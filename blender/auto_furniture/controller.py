@@ -164,6 +164,21 @@ def rank(root,statefile):
             assert metrics["joined_shell_components"]==[
                 "top_panel","side_gusset","underside_panel"
             ], "The welded shell report is missing a fabric panel"
+            assert metrics["physical_sewing_springs_enabled"] is True, (
+                "Top-to-gusset physical sewing springs were not enabled"
+            )
+            assert metrics["sewing_spring_pairs"] == 384, (
+                "Expected one physical sewing spring for each perimeter sample"
+            )
+            assert metrics["sewing_simulation_frames"] >= 20
+            initial_gap = metrics["sewing_initial_mean_gap_m"]
+            final_gap = metrics["sewing_final_mean_gap_m"]
+            assert 0.0018 <= initial_gap <= 0.0022, "Invalid initial seam allowance"
+            assert final_gap < initial_gap * 0.75, "Sewing springs did not measurably close the seam"
+            assert final_gap < 0.0015, "Sewn seam mean gap exceeds 1.5 mm"
+            assert metrics["sewing_final_max_gap_m"] < 0.004, "Local sewn seam gap is unstable"
+            assert metrics["sewing_max_vertex_displacement_m"] > 0.0001
+            assert metrics["sewing_snap_residual_m"] < 1e-8
             assert metrics["nonmanifold_edges"]==0,"Cloth shell contains unclosed geometry"
             assert 0.002<metrics["simulation_max_vertical_displacement_m"]<.055,"Unstable/unmoved cloth"
             assert .003<metrics["sculpted_seam_relief_max_m"]<.025,"Unrealistic/missing crease relief"
@@ -245,6 +260,17 @@ def rank(root,statefile):
     ]
     for x in results:
         summary.append(f'| {x["name"]} | {x["shape_looseness"]} | {x["normal_strength"]} | {x["texture_tile_m"]} | {x["technical_score"]} | {"PASS" if x["passed"] else x.get("error","FAIL")} |')
+    sewing = winner.get("geometry", {})
+    summary += [
+        "",
+        "## Physical seam simulation",
+        "",
+        f'- Sewing springs: **{sewing.get("sewing_spring_pairs", 0)}**',
+        f'- Mean seam gap: **{sewing.get("sewing_initial_mean_gap_m", 0):.4f} m → {sewing.get("sewing_final_mean_gap_m", 0):.4f} m**',
+        f'- Maximum final local gap: **{sewing.get("sewing_final_max_gap_m", 0):.4f} m**',
+        f'- Simulation frames: **{sewing.get("sewing_simulation_frames", 0)}**',
+        "",
+    ]
     summary+=["",f'Chosen technical baseline: **{winner["name"]}**.',
               f'Selection reason: {report["selection_reason"]}.',
               "Quality score covers lighting/clipping/contrast and valid PBR structure, not upholstery realism.",

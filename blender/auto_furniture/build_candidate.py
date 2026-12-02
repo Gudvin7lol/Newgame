@@ -438,6 +438,187 @@ top.data.update()
 simscene.frame_set(1)
 
 
+# ---- REAL TOP-TO-GUSSET SEWING SPRINGS ------------------------------------
+# Blender cloth sewing springs are loose mesh edges (not face edges) joining
+# corresponding vertices of two disconnected cloth panels.  The 2 mm initial
+# seam allowance makes the simulation measurable instead of enabling a flag
+# on already coincident edges.
+SEWING_ALLOWANCE_M = 0.0020
+SEWING_FORCE_MAX_N = 18.0
+SEWING_FRAMES = 30
+top_vertex_count = len(top.data.vertices)
+gusset_vertex_count = len(gusset.data.vertices)
+assert top_vertex_count == (nxg + 1) * (nyg + 1)
+assert gusset_vertex_count == 23 * count
+
+# Match the 384 samples in the top panel perimeter to the gusset's upper ring.
+top_boundary_ids = []
+for k in range(count):
+    side, t = divmod(k, 96)
+    if side == 0:
+        i, j = t, 0
+    elif side == 1:
+        i, j = 96, t
+    elif side == 2:
+        i, j = 96 - t, 96
+    else:
+        i, j = 0, 96 - t
+    top_boundary_ids.append(j * (nxg + 1) + i)
+assert len(set(top_boundary_ids)) == count
+
+sewn_vertices = [v.co.copy() for v in top.data.vertices]
+for k, vertex in enumerate(gusset.data.vertices):
+    co = vertex.co.copy()
+    if k < count:
+        co.z -= SEWING_ALLOWANCE_M
+    sewn_vertices.append(co)
+sewn_faces = [tuple(poly.vertices) for poly in top.data.polygons]
+sewn_faces.extend(
+    tuple(top_vertex_count + idx for idx in poly.vertices)
+    for poly in gusset.data.polygons
+)
+sewn_mesh = bpy.data.meshes.new("Top and gusset | sewn cloth simulation")
+sewn_mesh.from_pydata(sewn_vertices, [], sewn_faces)
+sewn_mesh.materials.append(fabric)
+sewn_mesh.update()
+
+# Preserve each cut panel's original UV coordinates through the temporary
+# combined simulation mesh. The simulation object is discarded afterwards.
+sewn_uv = sewn_mesh.uv_layers.new(name="UVMap")
+dst_poly_index = 0
+for source_mesh in (top.data, gusset.data):
+    source_uv = source_mesh.uv_layers.active
+    assert source_uv is not None, "A sewn fabric panel has no UV layer"
+    for source_poly in source_mesh.polygons:
+        destination_poly = sewn_mesh.polygons[dst_poly_index]
+        assert len(source_poly.loop_indices) == len(destination_poly.loop_indices)
+        for source_loop, destination_loop in zip(
+            source_poly.loop_indices, destination_poly.loop_indices
+        ):
+            sewn_uv.data[destination_loop].uv = source_uv.data[source_loop].uv
+        destination_poly.use_smooth = True
+        destination_poly.material_index = 0
+        dst_poly_index += 1
+assert dst_poly_index == len(sewn_mesh.polygons)
+
+# Add 384 loose edges: these are the actual sewing springs consumed by Cloth.
+spring_bm = bmesh.new()
+spring_bm.from_mesh(sewn_mesh)
+spring_bm.verts.ensure_lookup_table()
+spring_bm.verts.index_update()
+assert len(spring_bm.verts) == top_vertex_count + gusset_vertex_count
+for k, top_index in enumerate(top_boundary_ids):
+    gusset_index = top_vertex_count + k
+    spring_bm.edges.new((spring_bm.verts[top_index], spring_bm.verts[gusset_index]))
+spring_bm.to_mesh(sewn_mesh)
+spring_bm.free()
+sewn_mesh.update()
+
+sewn_obj = bpy.data.objects.new("TEMP | physically sewn top and gusset", sewn_mesh)
+bpy.context.collection.objects.link(sewn_obj)
+sewn_pin = sewn_obj.vertex_groups.new(name="Pinned top cut edge")
+sewn_pin.add(top_boundary_ids, 1.0, "REPLACE")
+sewn_cloth = sewn_obj.modifiers.new("Cloth | 384 top-to-gusset sewing springs", "CLOTH")
+sewn_settings = sewn_cloth.settings
+sewn_settings.quality = 6
+sewn_settings.mass = 0.25
+sewn_settings.tension_stiffness = 22
+sewn_settings.compression_stiffness = 18
+sewn_settings.shear_stiffness = 15
+sewn_settings.bending_stiffness = 0.62
+sewn_settings.vertex_group_mass = sewn_pin.name
+sewn_settings.pin_stiffness = 24
+sewn_settings.use_sewing_springs = True
+sewn_settings.sewing_force_max = SEWING_FORCE_MAX_N
+sewn_cloth.collision_settings.use_collision = True
+sewn_cloth.collision_settings.distance_min = 0.0015
+sewn_cloth.collision_settings.use_self_collision = False
+
+sewing_initial_gaps = [
+    (sewn_mesh.vertices[top_index].co -
+     sewn_mesh.vertices[top_vertex_count + k].co).length
+    for k, top_index in enumerate(top_boundary_ids)
+]
+sewing_initial_mean_gap = sum(sewing_initial_gaps) / len(sewing_initial_gaps)
+assert 0.0018 <= sewing_initial_mean_gap <= 0.0022, (
+    f"Unexpected initial seam allowance: {sewing_initial_mean_gap:.6f} m"
+)
+simscene.frame_start = 1
+simscene.frame_end = SEWING_FRAMES
+simscene.frame_set(1)
+print("SEWING_SPRINGS_START", count, "pairs",
+      "initial_mean_gap_m", round(sewing_initial_mean_gap, 6),
+      "force_max_n", SEWING_FORCE_MAX_N)
+for frame in range(2, SEWING_FRAMES + 1):
+    simscene.frame_set(frame)
+    if frame % 10 == 0:
+        print("SEWING_SPRINGS_FRAME", frame)
+depsgraph = bpy.context.evaluated_depsgraph_get()
+sewn_evaluated = sewn_obj.evaluated_get(depsgraph)
+sewn_result = bpy.data.meshes.new_from_object(
+    sewn_evaluated, preserve_all_data_layers=True, depsgraph=depsgraph
+)
+assert len(sewn_result.vertices) == top_vertex_count + gusset_vertex_count, (
+    "Sewing simulation changed panel topology"
+)
+sewing_final_gaps = [
+    (sewn_result.vertices[top_index].co -
+     sewn_result.vertices[top_vertex_count + k].co).length
+    for k, top_index in enumerate(top_boundary_ids)
+]
+sewing_final_mean_gap = sum(sewing_final_gaps) / len(sewing_final_gaps)
+sewing_final_max_gap = max(sewing_final_gaps)
+sewing_max_displacement = max(
+    (sewn_result.vertices[i].co - sewn_mesh.vertices[i].co).length
+    for i in range(len(sewn_mesh.vertices))
+)
+print("SEWING_SPRINGS_RESULT",
+      "mean_gap_m", round(sewing_final_mean_gap, 6),
+      "max_gap_m", round(sewing_final_max_gap, 6),
+      "max_displacement_m", round(sewing_max_displacement, 6))
+assert sewing_final_mean_gap < sewing_initial_mean_gap * 0.75, (
+    "Sewing springs did not close the seam by at least 25 percent"
+)
+assert sewing_final_mean_gap < 0.0015, (
+    f"Mean sewn-edge gap remains too large: {sewing_final_mean_gap:.6f} m"
+)
+assert sewing_final_max_gap < 0.004, (
+    f"Local sewn-edge gap is unstable: {sewing_final_max_gap:.6f} m"
+)
+assert sewing_max_displacement > 0.0001, (
+    "Sewing simulation produced no measurable vertex displacement"
+)
+
+# Transfer the evaluated positions back to the original UV-preserving panel
+# meshes. Average each paired seam vertex to make the final welded shell exact.
+for i in range(top_vertex_count):
+    top.data.vertices[i].co = sewn_result.vertices[i].co
+for i in range(gusset_vertex_count):
+    gusset.data.vertices[i].co = sewn_result.vertices[top_vertex_count + i].co
+for k, top_index in enumerate(top_boundary_ids):
+    top_co = top.data.vertices[top_index].co.copy()
+    gusset_co = gusset.data.vertices[k].co.copy()
+    seam_co = (top_co + gusset_co) * 0.5
+    top.data.vertices[top_index].co = seam_co
+    gusset.data.vertices[k].co = seam_co
+top.data.update()
+gusset.data.update()
+sewing_snap_residual = max(
+    (top.data.vertices[top_index].co - gusset.data.vertices[k].co).length
+    for k, top_index in enumerate(top_boundary_ids)
+)
+assert sewing_snap_residual < 1e-8, "Sewn seam did not close before shell welding"
+
+bpy.data.meshes.remove(sewn_result)
+bpy.data.objects.remove(sewn_obj, do_unlink=True)
+bpy.data.meshes.remove(sewn_mesh)
+simscene.frame_set(1)
+print("SEWING_SPRINGS_OK", count, "pairs",
+      "mean_gap_m", round(sewing_final_mean_gap, 6),
+      "max_gap_m", round(sewing_final_max_gap, 6),
+      "snap_residual_m", round(sewing_snap_residual, 9))
+
+
 bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.070))
 floor=bpy.context.object;floor.name="Ground | nonexport"
 floor.data.materials.append(ground)
@@ -504,7 +685,15 @@ geometry_report={
     "gusset_fullness_profile":"asymmetric lower-weighted sewn side; no uniform circumferential tube",
     "gusset_uv_wrap_faces_corrected":seam_faces,
     "gusset_uv_max_face_u_span":round(max_gusset_face_u_span,6),
-    "physical_sewing_springs_enabled":False,
+    "physical_sewing_springs_enabled":True,
+    "sewing_spring_pairs":count,
+    "sewing_force_max_n":SEWING_FORCE_MAX_N,
+    "sewing_simulation_frames":SEWING_FRAMES,
+    "sewing_initial_mean_gap_m":round(sewing_initial_mean_gap,6),
+    "sewing_final_mean_gap_m":round(sewing_final_mean_gap,6),
+    "sewing_final_max_gap_m":round(sewing_final_max_gap,6),
+    "sewing_max_vertex_displacement_m":round(sewing_max_displacement,6),
+    "sewing_snap_residual_m":round(sewing_snap_residual,9),
     "mobile_realism_verified":False
 }
 (OUT/"geometry_report.json").write_text(_json.dumps(geometry_report,indent=2),encoding="utf-8")
