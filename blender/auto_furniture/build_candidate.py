@@ -502,6 +502,7 @@ for source_mesh in (top.data, gusset.data):
 assert dst_poly_index == len(sewn_mesh.polygons)
 
 # Add 384 loose edges: these are the actual sewing springs consumed by Cloth.
+import bmesh
 spring_bm = bmesh.new()
 spring_bm.from_mesh(sewn_mesh)
 spring_bm.verts.ensure_lookup_table()
