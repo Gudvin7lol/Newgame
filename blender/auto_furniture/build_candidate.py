@@ -675,7 +675,7 @@ assert boundary==0, "Unclosed shell: check seam vertex matching and face winding
 # as realistic fabric geometry just because PBR files are present.
 import json as _json
 geometry_report={
-    "model_version":"v16",
+    "model_version":"v17",
     "sewing_stitch_segments_expected":len(stcurve.splines),
     "outer_shell_vertices_after_weld":len(bm.verts),
     "outer_shell_faces":len(bm.faces),
@@ -734,12 +734,12 @@ import json as _json
 (OUT/"candidate_settings.json").write_text(_json.dumps({
     "normal_strength":NORMAL_STRENGTH,
     "shape_looseness":SHAPE_LOOSENESS,
-    "sculpt_method":"broad asymmetric foam pockets, 8 radial seam folds, 6 nonuniform gusset puckers",
-    "quality_note":"physical cloth relaxation and sculpted seam microfolds; not fully sewn cloth simulation",
+    "sculpt_method":"broad asymmetric foam pockets, 8 radial seam folds, 6 nonuniform gusset puckers plus 384 top-to-gusset sewing springs",
+    "quality_note":"Blender Cloth sewing springs close the top-to-gusset seam; the lower gusset ring is anchored to the underside. This is a constrained upholstery prototype, not a complete fabric-tailoring solver or proof of photorealism.",
     "texture_tile_m":TEXTURE_TILE_M,
     "render_samples":RENDER_SAMPLES,
-    "source":"Poly Haven rough linen CC0 / fixed 3D geometry v14",
-    "physics":"Blender pinned cloth; shaped contour and preserved seam-relief geometry; sewing springs not implemented"
+    "source":"Poly Haven rough linen CC0 / procedural cushion geometry v17",
+    "physics":"Pinned top-panel relaxation followed by 384 actual loose-edge Cloth sewing springs between top panel and gusset; lower gusset ring pinned to underside seam; evaluated positions are welded into a manifold export shell."
 },indent=2),encoding="utf-8")
 for fn in ("cushion_v14.blend","cushion_v14.glb","cushion_v14_cycles.png","cushion_v14_detail.png"):
     f=OUT/fn
