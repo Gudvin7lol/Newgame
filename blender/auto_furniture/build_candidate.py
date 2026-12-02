@@ -517,8 +517,11 @@ sewn_mesh.update()
 
 sewn_obj = bpy.data.objects.new("TEMP | physically sewn top and gusset", sewn_mesh)
 bpy.context.collection.objects.link(sewn_obj)
-sewn_pin = sewn_obj.vertex_groups.new(name="Pinned top cut edge")
-sewn_pin.add(top_boundary_ids, 1.0, "REPLACE")
+sewn_pin = sewn_obj.vertex_groups.new(name="Pinned top and underside cut edges")
+# The top seam is the spring target; the gusset's lower ring stays registered
+# to the underside panel, which is not part of this two-panel simulation.
+bottom_gusset_ring_ids = [top_vertex_count + 22 * count + k for k in range(count)]
+sewn_pin.add(top_boundary_ids + bottom_gusset_ring_ids, 1.0, "REPLACE")
 sewn_cloth = sewn_obj.modifiers.new("Cloth | 384 top-to-gusset sewing springs", "CLOTH")
 sewn_settings = sewn_cloth.settings
 sewn_settings.quality = 6
@@ -688,6 +691,7 @@ geometry_report={
     "gusset_uv_max_face_u_span":round(max_gusset_face_u_span,6),
     "physical_sewing_springs_enabled":True,
     "sewing_spring_pairs":count,
+    "sewing_bottom_ring_pinned":True,
     "sewing_force_max_n":SEWING_FORCE_MAX_N,
     "sewing_simulation_frames":SEWING_FRAMES,
     "sewing_initial_mean_gap_m":round(sewing_initial_mean_gap,6),

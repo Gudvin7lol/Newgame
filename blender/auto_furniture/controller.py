@@ -170,6 +170,9 @@ def rank(root,statefile):
             assert metrics["sewing_spring_pairs"] == 384, (
                 "Expected one physical sewing spring for each perimeter sample"
             )
+            assert metrics["sewing_bottom_ring_pinned"] is True, (
+                "Gusset lower edge must remain registered to the underside panel"
+            )
             assert metrics["sewing_simulation_frames"] >= 20
             initial_gap = metrics["sewing_initial_mean_gap_m"]
             final_gap = metrics["sewing_final_mean_gap_m"]
@@ -269,6 +272,7 @@ def rank(root,statefile):
         f'- Mean seam gap: **{sewing.get("sewing_initial_mean_gap_m", 0):.4f} m → {sewing.get("sewing_final_mean_gap_m", 0):.4f} m**',
         f'- Maximum final local gap: **{sewing.get("sewing_final_max_gap_m", 0):.4f} m**',
         f'- Simulation frames: **{sewing.get("sewing_simulation_frames", 0)}**',
+        f'- Gusset lower edge pinned to underside seam: **{sewing.get("sewing_bottom_ring_pinned", False)}**',
         "",
     ]
     summary+=["",f'Chosen technical baseline: **{winner["name"]}**.',
