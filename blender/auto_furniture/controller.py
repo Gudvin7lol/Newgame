@@ -89,6 +89,14 @@ def glb_check(path):
         for tex in (p["baseColorTexture"],p["metallicRoughnessTexture"],m["normalTexture"]):
             idx=tex["index"]
             assert 0<=idx<len(textures),"Texture index invalid"
+        # Packed ORM uses R=AO, G=roughness, B=metallic. Require glTF's
+        # explicit occlusionTexture reference, not merely an unused AO channel.
+        ao=m.get("occlusionTexture")
+        assert ao is not None, f"Material {m.get('name','?')} has ORM pixels but no glTF occlusionTexture"
+        assert ao["index"]==p["metallicRoughnessTexture"]["index"], (
+            "AO must reference the packed ORM image's red channel"
+        )
+        assert 0.0 < float(ao.get("strength",1.0)) <= 1.0, "Invalid AO strength"
         assert "TEXCOORD_0" in data.get("accessors",{}) or any(
             "TEXCOORD_0" in pr.get("attributes",{})
             for me in data["meshes"] for pr in me.get("primitives",[])), "No UV0"
