@@ -719,6 +719,50 @@ bpy.ops.export_scene.gltf(
     export_format="GLB",use_selection=True,export_texcoords=True,
     export_normals=True,export_materials="EXPORT"
 )
+
+# glTF metallicRoughnessTexture stores ORM as R=AO, G=roughness, B=metallic.
+# Blender's exporter writes the G/B channels but may omit the separate glTF
+# occlusionTexture reference. Reuse the same embedded ORM texture: glTF reads
+# AO from its red channel, so no duplicate image or altered source pixels.
+import struct as _struct
+_glb_path = OUT / "cushion_v14.glb"
+_glb = bytearray(_glb_path.read_bytes())
+assert _glb[:4] == b"glTF", "Exporter did not create a GLB"
+_glb_version, _glb_length = _struct.unpack_from("<II", _glb, 4)
+assert _glb_version == 2 and _glb_length == len(_glb), "Invalid GLB header"
+_json_length, _json_type = _struct.unpack_from("<II", _glb, 12)
+assert _json_type == 0x4E4F534A, "GLB JSON chunk missing"
+_gltf = _json.loads(_glb[20:20 + _json_length].decode("utf-8"))
+_ao_materials = 0
+for _material in _gltf.get("materials", []):
+    _pbr = _material.get("pbrMetallicRoughness", {})
+    _orm_ref = _pbr.get("metallicRoughnessTexture")
+    if _orm_ref is None:
+        continue
+    _texture_index = int(_orm_ref["index"])
+    assert 0 <= _texture_index < len(_gltf.get("textures", [])), "Invalid ORM texture index"
+    _material["occlusionTexture"] = {"index": _texture_index, "strength": 1.0}
+    _ao_materials += 1
+assert _ao_materials >= 1, "No packed ORM texture found for AO export"
+_json_bytes = _json.dumps(_gltf, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+_json_bytes += b" " * ((4 - len(_json_bytes) % 4) % 4)
+_bin_offset = 20 + _json_length
+_bin_header = _glb[_bin_offset:_bin_offset + 8]
+assert len(_bin_header) == 8, "GLB binary chunk missing"
+_bin_length, _bin_type = _struct.unpack("<II", _bin_header)
+assert _bin_type == 0x004E4942, "Unexpected GLB binary chunk"
+_bin_data = _glb[_bin_offset + 8:_bin_offset + 8 + _bin_length]
+_tail = _glb[_bin_offset + 8 + _bin_length:]
+_new_glb = bytearray(b"glTF" + _struct.pack("<II", 2, 0))
+_new_glb += _struct.pack("<II", len(_json_bytes), 0x4E4F534A) + _json_bytes
+_new_glb += _struct.pack("<II", len(_bin_data), 0x004E4942) + _bin_data + _tail
+_struct.pack_into("<I", _new_glb, 8, len(_new_glb))
+_glb_path.write_bytes(_new_glb)
+assert all("occlusionTexture" in m for m in _gltf["materials"]
+           if m.get("pbrMetallicRoughness", {}).get("metallicRoughnessTexture")), (
+    "AO reference missing after GLB rewrite"
+)
+print("GLTF_ORM_AO_REFERENCE_OK", _ao_materials, "materials; shared packed ORM texture")
 # Foam is an internal support volume and is not part of the exported shell.
 # Keep lower welt visible in Cycles so the preview matches the complete GLB.
 foamobj.hide_render=True
