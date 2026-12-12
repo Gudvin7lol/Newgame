@@ -469,7 +469,7 @@ class _RecoveredProjectWorkspaceScreenState
         title: 'Пространственная модель',
         subtitle: 'Realtime-сцена, прогулка и фоторендер',
         icon: Icons.view_in_ar_outlined,
-        child: Floor3DScreen(floor: widget.floor),
+        child: Floor3DScreen(floor: widget.floor, embedded: true),
       );
     }
 

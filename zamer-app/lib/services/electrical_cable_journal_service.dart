@@ -52,6 +52,13 @@ class ElectricalCableJournal {
   final List<CableJournalRow> rows;
   final Map<String, List<CableJournalRow>> groups;
   final CableJournalTotals totals;
+
+  /// Multiple cables can share one physical path. Invalid, stale and
+  /// unassigned paths have no measured length and are reported separately.
+  Set<String> get routedPathIds => {
+    for (final row in rows)
+      if (row.hasRoute && row.cable.route3dId != null) row.cable.route3dId!,
+  };
 }
 
 /// A physical cable journal from explicit topology only. Legacy lines/groups

@@ -15,7 +15,8 @@ import '../services/walk_navigation_service.dart';
 import 'photo_studio_screen.dart';
 
 class Floor3DScreen extends StatefulWidget {
-  const Floor3DScreen({super.key, required this.floor});
+  const Floor3DScreen({super.key, required this.floor, this.embedded = false});
+  final bool embedded;
   final FloorPlan floor;
 
   @override
@@ -315,16 +316,21 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
         if (!_walkMode && _showSceneInfo)
           Positioned(
             left: ZamerSpace.md,
-            top: 64,
+            top: widget.embedded ? ZamerSpace.sm : 100,
+            right: 80,
             child: SafeArea(
               bottom: false,
-              child: ZGraphicsModeSelector(
-                value: _graphicsMode,
-                onChanged: _selectGraphicsMode,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: ZGraphicsModeSelector(
+                  value: _graphicsMode,
+                  onChanged: _selectGraphicsMode,
+                ),
               ),
             ),
           ),
-        if (!_walkMode)
+        if (!_walkMode && !widget.embedded)
           Positioned(
             left: ZamerSpace.md,
             right: ZamerSpace.md,
@@ -339,7 +345,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
             ),
           ),
         Positioned(
-          top: 64,
+          top: widget.embedded || _walkMode ? ZamerSpace.sm : 100,
           right: ZamerSpace.md,
           child: SafeArea(
             bottom: false,

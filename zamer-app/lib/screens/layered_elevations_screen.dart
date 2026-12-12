@@ -6,6 +6,7 @@ import '../design_system/zamer_components.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
+import '../services/electrical_cable_journal_service.dart';
 import '../services/material_catalog.dart';
 import '../widgets/elevation_dimension_overlay.dart';
 import '../widgets/elevation_electrical_editor.dart';
@@ -212,6 +213,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
     if (_roomIndex >= sourceFaces.length) _roomIndex = 0;
     final sourceFace = sourceFaces[_roomIndex];
+    final paths = ElectricalCableJournalService.create(widget.floor).routedPathIds;
     final sourceMeta = widget.floor.roomMetaByKey(sourceFace.key);
     final sourceRuns = GeometryService.elevationRuns(widget.floor, sourceFace);
     if (sourceMeta == null || sourceRuns.isEmpty) {
@@ -486,9 +488,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                   child: _InfoCard(
                     icon: Icons.layers_outlined,
                     title:
-                        '${widget.floor.electricalPoints.length} электр. • ${widget.floor.serviceRuns.length} трасс',
+                        'Точек ${widget.floor.electricalPoints.length} • 3D-трасс ${paths.length}',
                     subtitle:
-                        '${widget.floor.planObjects.length} объектов • живые слои',
+                        'Труб ${widget.floor.serviceRuns.length} • объектов ${widget.floor.planObjects.length}',
                   ),
                 ),
               ],

@@ -11,6 +11,7 @@ import '../models/models.dart';
 import '../widgets/floor_plan_painter.dart';
 import '../widgets/electrical_plan_painter.dart';
 import 'geometry_service.dart';
+import 'electrical_cable_journal_service.dart';
 import 'engineering_service.dart';
 import 'estimate_service.dart';
 import 'project_financial_report_service.dart';
@@ -196,7 +197,9 @@ class ReportService {
   ) async {
     GeometryService.syncRoomMetadata(floor);
     final doc = pw.Document();
-    final summary = await _renderSummary(project, floor);
+    final journal = ElectricalCableJournalService.create(floor);
+    final paths = journal.routedPathIds;
+    final summary = await _renderSummary(project, floor, paths.length);
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -227,13 +230,24 @@ class ReportService {
     }
 
     if (floor.electricalPoints.isNotEmpty) {
-      final electrical = await _renderElectrical(project, floor);
+      final electrical = await _renderElectrical(project, floor, paths);
       doc.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4.landscape,
           margin: pw.EdgeInsets.zero,
           build: (_) =>
               pw.Image(pw.MemoryImage(electrical), fit: pw.BoxFit.cover),
+        ),
+      );
+    }
+
+    for (var start = 0; start < journal.rows.length; start += _rowsPerPage) {
+      final image = await _renderCableJournal(floor, journal, start);
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: pw.EdgeInsets.zero,
+          build: (_) => pw.Image(pw.MemoryImage(image), fit: pw.BoxFit.cover),
         ),
       );
     }
@@ -403,6 +417,7 @@ class ReportService {
   static Future<Uint8List> _renderSummary(
     MeasureProject project,
     FloorPlan floor,
+    int pathCount,
   ) async {
     const size = Size(1240, 1754);
     final recorder = ui.PictureRecorder();
@@ -443,7 +458,7 @@ class ReportService {
       ['Стен / сегментов', '${floor.walls.length}'],
       ['Высота по умолчанию', '${floor.defaultHeightMm.round()} мм'],
       ['Электроточек', '${floor.electricalPoints.length}'],
-      ['Кабельных линий', '${floor.electricalRuns.length}'],
+      ['Кабельные трассы 3D / линии 2D', '$pathCount / ${floor.electricalRuns.length}'],
     ];
     for (final m in metrics) {
       canvas.drawRRect(
@@ -812,9 +827,81 @@ class ReportService {
     return _toPng(recorder, size);
   }
 
+  static const _rowsPerPage = 11;
+
+  /// One journal row per physical cable. Never add legacy drawing lengths
+  /// to 3D lengths, even if a cable references both representations.
+  static Future<Uint8List> _renderCableJournal(
+    FloorPlan floor,
+    ElectricalCableJournal journal,
+    int start,
+  ) async {
+    const size = Size(1240, 1754);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    void label(String text, double x, double y, double font, double width,
+        {FontWeight weight = FontWeight.w500}) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text.replaceAll(RegExp(r'\s+'), ' '),
+          style: TextStyle(
+            fontSize: font, fontWeight: weight, color: const Color(0xFF171A1F),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: width);
+      painter.paint(canvas, Offset(x, y));
+      painter.dispose();
+    }
+    String meters(double? mm) => mm == null
+        ? '—' : (mm / 1000).toStringAsFixed(3).replaceAll('.', ',');
+    final totals = journal.totals;
+    final page = 1 + start ~/ _rowsPerPage;
+    final pages = (journal.rows.length / _rowsPerPage).ceil();
+    label(floor.name, 70, 50, 20, 850);
+    label('$page / $pages', 1040, 50, 20, 140);
+    label('Кабельный журнал', 70, 94, 38, 1100, weight: FontWeight.w800);
+    label('Кабелей ${totals.cableCount}   •   3D-трасс ${journal.routedPathIds.length}'
+        '   •   Без трассы ${totals.unknownRouteCount}'
+        '   •   Проверить ${totals.invalidRouteCount}', 70, 159, 21, 1100);
+    label('Цепь и точки', 70, 235, 21, 535);
+    label('Длина, м', 645, 235, 21, 160);
+    label('Запас, м', 816, 235, 21, 160);
+    label('С запасом, м', 991, 235, 21, 184);
+    var y = 282.0;
+    for (final row in journal.rows.skip(start).take(_rowsPerPage)) {
+      canvas.drawLine(Offset(70, y - 10), Offset(1170, y - 10),
+          Paint()..color = const Color(0xFFC9D2D8));
+      label(row.circuitName, 70, y, 22, 545, weight: FontWeight.w700);
+      label('${row.fromLabel} — ${row.toLabel}', 70, y + 30, 20, 545);
+      final status = switch (row.status) {
+        CableJournalStatus.noRoute => 'Трасса не задана',
+        CableJournalStatus.invalidRoute => 'Проверить геометрию',
+        CableJournalStatus.measuredRoute => row.reserveMm == null
+            ? 'Запас не задан' : 'По данным модели',
+      };
+      label('${row.cable.id}   /   ${row.cable.route3dId ?? "—"}', 70, y + 61, 17, 540);
+      label(meters(row.geometricMm), 645, y, 23, 164);
+      label(meters(row.reserveMm), 816, y, 23, 164);
+      label(meters(row.withReserveMm), 991, y, 23, 184);
+      label(status, 645, y + 34, 19, 518);
+      y += 111;
+    }
+    label('Длины указаны по каждому кабелю. Общая трасса учитывается один раз в числе трасс.',
+        70, 1550, 20, 1100);
+    label('Линии 2D исключены из журнала. Прочерк означает отсутствие расчётного значения.',
+        70, 1591, 20, 1100);
+    label('Данные модели требуют проверки на объекте.', 70, 1645, 20, 1100);
+    return _toPng(recorder, size);
+  }
+
   static Future<Uint8List> _renderElectrical(
     MeasureProject project,
     FloorPlan floor,
+    Set<String> paths,
   ) async {
     const size = Size(1754, 1240);
     final recorder = ui.PictureRecorder();
@@ -841,6 +928,16 @@ class ReportService {
     for (final n in floor.nodes) points.add(math.Point(n.xMm, n.yMm));
     for (final e in floor.electricalPoints)
       points.add(math.Point(e.xMm, e.yMm));
+    final network = floor.electricalNetwork;
+    if (network != null) {
+      for (final route in network.routes3d) {
+        if (paths.contains(route.id)) {
+          for (final v in route.vertices) {
+            points.add(math.Point(v.xMm, v.yMm));
+          }
+        }
+      }
+    }
     if (points.isNotEmpty) {
       var minX = points.first.x,
           maxX = points.first.x,
@@ -860,10 +957,13 @@ class ReportService {
           Offset(((minX + maxX) / 2) * scale, ((minY + maxY) / 2) * scale);
       canvas.save();
       canvas.clipRect(rect);
+      // The painter clips physical routes in local coordinates.
+      canvas.translate(rect.left, rect.top);
       ElectricalPlanPainter(
         floor: floor,
+        show3dRoutes: paths.isNotEmpty,
         scale: scale,
-        origin: origin,
+        origin: origin - rect.topLeft,
       ).paint(canvas, rect.size);
       canvas.restore();
     }
@@ -886,7 +986,9 @@ class ReportService {
       y += 32;
     }
     y += 22;
-    _text(canvas, 'Кабель', Offset(1290, y), 22, FontWeight.w800);
+    _text(canvas, '3D-трасс  ${paths.length}', Offset(1290, y), 22, FontWeight.w800);
+    y += 42;
+    _text(canvas, 'Линии 2D • отдельно', Offset(1290, y), 20, FontWeight.w800);
     y += 40;
     final totals = <String, double>{};
     final byId = {for (final e in floor.electricalPoints) e.id: e};
