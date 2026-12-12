@@ -182,6 +182,13 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void initState() {
     super.initState();
+    // In this Flutter SDK, shader filters and Flutter GPU both require
+    // Impeller. Starting flutter_scene on a different backend launches
+    // multiple failing async resource loads before the first can be caught.
+    if (!ui.ImageFilter.isShaderFilterSupported) {
+      _loadError = UnsupportedError('Impeller unavailable');
+      return;
+    }
     WidgetsBinding.instance.addObserver(this);
     _lastFloorFingerprint = _floorFingerprint();
     // Wait until the visible 3D tab has produced its first Android surface.
@@ -218,6 +225,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void didUpdateWidget(covariant ZamerGpuViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
     final fingerprint = _floorFingerprint();
     final performanceChanged =
         oldWidget.performanceMode != widget.performanceMode;
@@ -368,6 +376,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   }
 
   void retryGpu() {
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
     _retryAttempt = 0;
     _scheduleRetry(immediate: true);
   }
@@ -2672,12 +2681,14 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
                     'Совместимый 3D',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(width: 4),
-                  TextButton.icon(
-                    onPressed: _initializing ? null : retryGpu,
-                    icon: const Icon(Icons.refresh, size: 17),
-                    label: const Text('GPU'),
-                  ),
+                  if (ui.ImageFilter.isShaderFilterSupported) ...[
+                    const SizedBox(width: 4),
+                    TextButton.icon(
+                      onPressed: _initializing ? null : retryGpu,
+                      icon: const Icon(Icons.refresh, size: 17),
+                      label: const Text('GPU'),
+                    ),
+                  ],
                 ],
               ),
             ),

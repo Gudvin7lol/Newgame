@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
@@ -102,11 +104,9 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Объекты: добавление и перемещение'), findsOneWidget);
-      final canvas = find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter != null,
-      );
-      final point = tester.getCenter(canvas.last);
+      expect(find.byTooltip('Открыть каталог'), findsOneWidget);
+      final canvas = find.byKey(const ValueKey('planning-objects-canvas'));
+      final point = tester.getCenter(canvas);
       await tester.tapAt(point);
       await tester.pump();
       expect(floor.planObjects, hasLength(1));
@@ -130,6 +130,10 @@ void main() {
         home: Scaffold(body: Floor3DScreen(floor: squareRoom())),
       ),
     );
+    if (!ui.ImageFilter.isShaderFilterSupported) {
+      expect(find.text('Совместимый 3D'), findsOneWidget);
+      expect(find.text('GPU'), findsNothing);
+    }
     final scene = find.byType(Floor3DScreen);
     final point = tester.getCenter(scene) - const Offset(0, 100);
     final one = await tester.startGesture(point);

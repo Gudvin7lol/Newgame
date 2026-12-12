@@ -22,6 +22,14 @@ import 'measure_plan_tool.dart';
 import '../widgets/zamer_ui_kit_v2.dart';
 import '../widgets/zamer_fan_profiles_v2.dart';
 
+/// A per-floor bookmark owned by the project route. Switching views can
+/// release the canvases without losing the user's place. Never resume an edit
+/// gesture, selection or placement tool on a newly mounted canvas.
+class MeasureBookmark {
+  WorkspaceDomain domain = WorkspaceDomain.plan;
+  PlanViewportSnapshot? viewport;
+}
+
 /// Unified Measure preserved from the functional 1.5.7 line, with the
 /// recovered four-destination project navigation.
 class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
@@ -43,6 +51,7 @@ class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
     required this.onHome,
     required this.onProfile,
     required this.onPrimaryMode,
+    this.bookmark,
   });
 
   final MeasureProject project;
@@ -61,6 +70,7 @@ class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
   final VoidCallback onHome;
   final VoidCallback onProfile;
   final ValueChanged<int> onPrimaryMode;
+  final MeasureBookmark? bookmark;
 
   @override
   State<RecoveredMeasureWorkspaceScreen> createState() =>
@@ -72,8 +82,21 @@ class _RecoveredMeasureWorkspaceScreenState
   final WorkspaceSession _session = WorkspaceSession();
   final ValueNotifier<String?> _objectFanCommands = ValueNotifier(null);
   final ValueNotifier<String?> _floorFanCommands = ValueNotifier(null);
-  final ValueNotifier<PlanViewportSnapshot?> _sharedViewport =
-      ValueNotifier<PlanViewportSnapshot?>(null);
+  late final ValueNotifier<PlanViewportSnapshot?> _sharedViewport;
+
+  @override
+  void initState() {
+    super.initState();
+    _session.selectDomain(widget.bookmark?.domain ?? WorkspaceDomain.plan);
+    _sharedViewport = ValueNotifier<PlanViewportSnapshot?>(
+      widget.bookmark?.viewport,
+    )..addListener(_rememberViewport);
+  }
+
+  void _rememberViewport() {
+    widget.bookmark?.viewport = _sharedViewport.value;
+  }
+
   int _objectCommandSerial = 0;
   int _floorCommandSerial = 0;
   MeasurePlanTool _planTool = MeasurePlanTool.select;
@@ -85,10 +108,12 @@ class _RecoveredMeasureWorkspaceScreenState
   // Compatibility accessors let the current production canvases migrate to
   // the shared workspace state without changing their public APIs yet.
   int get _layer => _session.domain.index;
-  set _layer(int value) => _session.selectDomain(
-    WorkspaceDomain.values[value.clamp(0, WorkspaceDomain.values.length - 1)
-        .toInt()],
-  );
+  set _layer(int value) {
+    final domain = WorkspaceDomain.values[value];
+    _session.selectDomain(domain);
+    widget.bookmark?.domain = domain;
+  }
+
   int get _categoryIndex => _session.taskIndex;
   set _categoryIndex(int value) => _session.selectTask(
     value,
@@ -201,16 +226,6 @@ class _RecoveredMeasureWorkspaceScreenState
     };
   }
 
-  static const _workingCommands = <String>{
-    'select', 'wall', 'opening', 'straight', 'arc',
-    'move', 'nodes', 'moveNode', 'measure',
-    'door', 'window', 'segment', 'whole',
-    'linearDimension', 'chainDimension',
-    'add', 'point', 'singlePoint',
-    'light', 'line', 'route',
-    'rotate', 'duplicate', 'delete',
-  };
-
   Set<String> get _availableFanActions {
     return WorkspaceActionRegistry.actions(
       WorkspaceDomain.values[_layer],
@@ -221,6 +236,11 @@ class _RecoveredMeasureWorkspaceScreenState
   void _selectTask(int value) {
     final options = ZamerKitNavigation.categories(_layer);
     if (value < 0 || value >= options.length) return;
+    if (_layer == WorkspaceDomain.objects.index) {
+      // A catalog is a repeatable action, including after dismissing it.
+      _openCatalogSheet();
+      return;
+    }
     if (_taskActivated && value == _categoryIndex) return;
     setState(() {
       _categoryIndex = value;
@@ -248,11 +268,10 @@ class _RecoveredMeasureWorkspaceScreenState
         };
       }
     });
-    if (_layer == 2) _openCatalogSheet();
   }
 
   void _fanCommand(String id) {
-    if (!_workingCommands.contains(id)) return;
+    if (!_availableFanActions.contains(id)) return;
     if (_layer == 0) {
       final planTool = switch (id) {
         'select' || 'move' => MeasurePlanTool.select,
@@ -296,7 +315,6 @@ class _RecoveredMeasureWorkspaceScreenState
     if (_layer == 1) {
       if (id == 'select' || id == 'direction' || id == 'start') {
         _floorFanCommands.value = '${++_floorCommandSerial}:$id';
-        setState(() => _activeFanCommand = id);
       }
       return;
     }
@@ -566,6 +584,10 @@ class _RecoveredMeasureWorkspaceScreenState
 
   @override
   Widget build(BuildContext context) {
+    final fan = ZamerFanProfilesV2.canonicalForDomain(
+      _layer,
+      enabledActions: _availableFanActions,
+    );
     final pages = <Widget>[
       PlanEditorProductionScreen(
         floor: widget.floor,
@@ -598,6 +620,10 @@ class _RecoveredMeasureWorkspaceScreenState
         sharedViewport: _sharedViewport,
         viewportActive: _layer == 1,
         fanCommand: _floorFanCommands,
+        onStartModeChanged: (active) {
+          if (!mounted || _layer != 1) return;
+          setState(() => _activeFanCommand = active ? 'start' : 'select');
+        },
       ),
       PlanningObjectsScreen(
         floor: widget.floor,
@@ -659,7 +685,8 @@ class _RecoveredMeasureWorkspaceScreenState
           _kitDomains(),
           if (_layer < 3)
             _kitTasks()
-          else if (_layer != 6)
+          // The electrical editor already provides its own mode switcher.
+          else if (_layer == 4 || _layer == 5)
             Container(
               height: 56,
               alignment: Alignment.centerLeft,
@@ -690,18 +717,9 @@ class _RecoveredMeasureWorkspaceScreenState
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
                     selectedCommand: _activeFanCommand,
-                    first: ZamerFanProfilesV2.canonicalForDomain(
-                      _layer,
-                      enabledActions: _availableFanActions,
-                    ).first,
-                    second: ZamerFanProfilesV2.canonicalForDomain(
-                      _layer,
-                      enabledActions: _availableFanActions,
-                    ).second,
-                    outer: ZamerFanProfilesV2.canonicalForDomain(
-                      _layer,
-                      enabledActions: _availableFanActions,
-                    ).outer,
+                    first: fan.first,
+                    second: fan.second,
+                    outer: fan.outer,
                     onCommand: _fanCommand,
                     ),
                   ),

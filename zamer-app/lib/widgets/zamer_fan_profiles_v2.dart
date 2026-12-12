@@ -112,6 +112,8 @@ abstract final class ZamerFanProfilesV2 {
 
   static IconData _icon(String id) => switch(id) {
     'select' => Icons.near_me_outlined,
+    'direction' => Icons.rotate_right_rounded,
+    'start' => Icons.my_location_rounded,
     'wall' || 'straight' => Icons.border_outer_rounded,
     'opening' || 'door' || 'arch' => Icons.door_front_door_outlined,
     'window' => Icons.window_outlined,

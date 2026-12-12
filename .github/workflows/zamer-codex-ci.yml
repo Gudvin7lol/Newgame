@@ -32,6 +32,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      ZAMER_FIELD_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-p18-field-158' && !inputs.stable_release }}
 
     steps:
       - name: Checkout
@@ -272,29 +274,20 @@ jobs:
         working-directory: zamer-app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Test headless-safe suite
+      - name: Test app and compatible 3D renderer
         working-directory: zamer-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -d '' tests < <(find test -name '*_test.dart' \
-            ! -name 'workspace_history_test.dart' \
-            ! -name 'v102_screen_smoke_test.dart' -print0)
-          if [ "${#tests[@]}" -gt 0 ]; then
-            flutter test "${tests[@]}"
-          fi
-
-      - name: GPU UI tests
-        working-directory: zamer-app
-        continue-on-error: true
-        run: flutter test test/workspace_history_test.dart test/v102_screen_smoke_test.dart
+        run: flutter test
 
       # PR builds must NOT receive signing keys. Their APK is for testing.
       - name: Build test-signed APK (cannot update other runner APKs)
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.stable_release }}
         working-directory: zamer-app
         run: |
-          flutter build apk --release
+          if [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
+            flutter build apk --release --target-platform android-arm64
+          else
+            flutter build apk --release
+          fi
           echo "mode=temporary-debug; in-place update NOT supported" > build/app/outputs/flutter-apk/signature-mode.txt
           echo "::warning::This APK uses an ephemeral runner debug signing identity."
 
@@ -380,6 +373,8 @@ jobs:
           cat apk-package.txt
           if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
             expected_package=ru.zamer.zamer_app
+          elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
+            expected_package=ru.zamer.zamer_app.preview.field
           else
             expected_package=ru.zamer.zamer_app.preview
           fi
@@ -409,7 +404,7 @@ jobs:
       - name: Upload APK and verification metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || 'Zamer-P18-UI-Kit-v5-APK' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.1-158-ARM64' || 'Zamer-P18-UI-Kit-v5-APK' }}
           path: |
             zamer-app/build/app/outputs/flutter-apk/app-release.apk
             zamer-app/build/app/outputs/flutter-apk/app-release.apk.sha256

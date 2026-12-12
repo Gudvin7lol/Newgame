@@ -10,7 +10,10 @@ import '../services/report_service.dart';
 import '../widgets/recovered_workspace_navigation.dart';
 import '../widgets/workspace_master_header.dart';
 import '../widgets/workspace_mode_context.dart';
+import 'budget_screen.dart';
+import 'estimate_screen.dart';
 import 'floor_3d_screen.dart';
+import 'procurement_screen.dart';
 import 'layered_elevations_screen.dart';
 import 'master_profile_screen.dart';
 import 'measurement_review_screen.dart';
@@ -46,6 +49,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
 
 class _RecoveredProjectWorkspaceScreenState
     extends State<RecoveredProjectWorkspaceScreen> {
+  final _measureBookmark = MeasureBookmark();
   int _mode = 0;
   final _history = <String>[];
   int _historyIndex = 0;
@@ -250,18 +254,75 @@ class _RecoveredProjectWorkspaceScreenState
     );
   }
 
+  Future<void> _openProjectLedger(Widget page) async {
+    // All three pages edit the project, not the current floor. Use the same
+    // persistence callback without adding entries to the floor undo stack.
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _showProjectActions() async {
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: ZamerColors.surface,
       barrierColor: Colors.black.withValues(alpha: .70),
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) => ZSheetFrame(
         title: 'Действия проекта',
         description: '${widget.project.name} • ${widget.floor.name}',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Row(
+              children: [
+                for (final (label, icon, page) in [
+                  ('Смета', Icons.calculate_outlined, EstimateScreen(
+                    project: widget.project, onChanged: widget.onChanged,
+                  )),
+                  ('Закупки', Icons.inventory_2_outlined, ProcurementScreen(
+                    project: widget.project, onChanged: widget.onChanged,
+                  )),
+                  ('Бюджет', Icons.account_balance_wallet_outlined, BudgetScreen(
+                    project: widget.project, onChanged: widget.onChanged,
+                  )),
+                ])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(ZamerRadius.md),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          _openProjectLedger(page);
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 22),
+                            const SizedBox(height: 5),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(label),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
             ZActionTile(
               icon: Icons.layers_outlined,
               title: 'Этажи',
@@ -382,6 +443,7 @@ class _RecoveredProjectWorkspaceScreenState
   Widget build(BuildContext context) {
     if (_mode == 0) {
       return RecoveredMeasureWorkspaceScreen(
+        bookmark: _measureBookmark,
         project: widget.project,
         floor: widget.floor,
         onChanged: _changed,

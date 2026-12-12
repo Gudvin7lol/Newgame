@@ -19,6 +19,7 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
     this.sharedViewport,
     this.viewportActive = true,
     this.fanCommand,
+    this.onStartModeChanged,
   });
 
   final FloorPlan floor;
@@ -26,6 +27,7 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
   final ValueNotifier<String?>? fanCommand;
+  final ValueChanged<bool>? onStartModeChanged;
 
   @override
   State<MeasureFloorPlanLayerScreen> createState() =>
@@ -82,6 +84,7 @@ class _MeasureFloorPlanLayerScreenState
       oldWidget.fanCommand?.removeListener(_handleFanCommand);
       widget.fanCommand?.addListener(_handleFanCommand);
     }
+    if (!widget.viewportActive) _placingLayoutStart = false;
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _adoptViewport());
@@ -95,6 +98,25 @@ class _MeasureFloorPlanLayerScreenState
     super.dispose();
   }
 
+  void _setStartMode(bool active) {
+    if (!mounted || active == _placingLayoutStart) return;
+    if (active && _faces.isEmpty) {
+      _hint('Сначала замкни контур помещения');
+      return;
+    }
+    setState(() => _placingLayoutStart = active);
+    widget.onStartModeChanged?.call(active);
+  }
+
+  void _hint(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(milliseconds: 1400),
+        content: Text(text),
+      ));
+  }
+
   Future<void> _handleFanCommand() async {
     final raw = widget.fanCommand?.value;
     if (raw == null) return;
@@ -102,25 +124,21 @@ class _MeasureFloorPlanLayerScreenState
     final command = separator < 0 ? raw : raw.substring(separator + 1);
     switch (command) {
       case 'select':
-        if (_placingLayoutStart && mounted) {
-          setState(() => _placingLayoutStart = false);
-        }
+        _setStartMode(false);
         break;
       case 'start':
-        if (mounted) {
-          setState(() => _placingLayoutStart = !_placingLayoutStart);
-        }
+        _setStartMode(!_placingLayoutStart);
         break;
       case 'direction':
-        await _rotate(90);
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(const SnackBar(
-              duration: Duration(milliseconds: 900),
-              content: Text('Направление раскладки повернуто на 90°'),
-            ));
+        if (_selectedMeta == null) {
+          _hint(_faces.isEmpty
+              ? 'Сначала замкни контур помещения'
+              : 'Выбери помещение на плане');
+          return;
         }
+        _setStartMode(false);
+        await _rotate(90);
+        if (mounted) _hint('Раскладка повёрнута на 90°');
     }
   }
 
@@ -176,10 +194,8 @@ class _MeasureFloorPlanLayerScreenState
           // grid phase. Reopening the project must restore the marker.
           settings.floorLayoutStartXMm = mm.x;
           settings.floorLayoutStartYMm = mm.y;
-          setState(() {
-            _selectedFaceKey = face.key;
-            _placingLayoutStart = false;
-          });
+          _selectedFaceKey = face.key;
+          _setStartMode(false);
           await widget.onChanged();
           return;
         }
@@ -299,7 +315,9 @@ class _MeasureFloorPlanLayerScreenState
               children: [
                 Expanded(
                   child: Text(
-                    meta == null
+                    _placingLayoutStart
+                        ? 'Укажи старт на плане'
+                        : meta == null
                         ? 'Нажми на помещение'
                         : '${meta.name} • ${_selectedFace?.areaM2.toStringAsFixed(2)} м²',
                     maxLines: 1,
@@ -314,8 +332,7 @@ class _MeasureFloorPlanLayerScreenState
                   tooltip: _placingLayoutStart
                       ? 'Отменить выбор начальной точки'
                       : 'Указать начало укладки',
-                  onPressed: () => setState(
-                    () => _placingLayoutStart = !_placingLayoutStart),
+                  onPressed: () => _setStartMode(!_placingLayoutStart),
                   icon: Icon(Icons.my_location_rounded,
                     color: _placingLayoutStart
                         ? ZamerColors.accent : null, size: 19),

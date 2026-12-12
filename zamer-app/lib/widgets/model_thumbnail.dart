@@ -40,6 +40,7 @@ class ZamerModelThumbnail extends StatelessWidget {
   }
 
   static Future<Uint8List?> _render(String catalogId) async {
+    if (!ui.ImageFilter.isShaderFilterSupported) return null;
     final asset = ZamerModelAssetCatalog.byId(catalogId);
     if (asset == null) return null;
     try {

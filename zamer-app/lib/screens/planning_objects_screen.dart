@@ -76,6 +76,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     super.initState();
     widget.fanCommand?.addListener(_handleFanCommand);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (widget.viewportActive) _adoptViewport();
       var changed = false;
       final liveFixtureIds = <String>{};
       for (final object in widget.floor.planObjects) {
@@ -1523,6 +1525,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 // mode/task header above this workspace.
                 Positioned.fill(child: ClipRect(child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  key: const ValueKey('planning-objects-canvas'),
                   onTapUp: (d) => _tap(d, size),
                   onScaleStart: (d) => _objectScaleStart(d, size),
                   onScaleUpdate: (d) => _objectScaleUpdate(d, size),
