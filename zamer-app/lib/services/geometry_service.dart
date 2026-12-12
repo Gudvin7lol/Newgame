@@ -1650,13 +1650,36 @@ class GeometryService {
     return face.perimeterM * h;
   }
 
+  /// Intersect a measured opening with the visible part of the wall.
+  /// The inner corners shift the ends of the wall, not the width of a door.
+  static double openingWidthOnFaceMm(
+    FloorPlan floor,
+    RoomFace face,
+    FaceEdge edge,
+    WallOpening opening,
+  ) {
+    final wall = floor.wallById(edge.wallId);
+    if (wall == null || opening.widthMm <= 0) return 0;
+    final start = openingOffsetFromFaceStart(floor, face, edge, opening);
+    final axisStart = -wallFaceStartShiftMm(floor, face, edge);
+    final left = math.max(start, math.max(0.0, axisStart));
+    final right = math.min(
+      start + opening.widthMm,
+      math.min(wallFaceLengthMm(face, edge), axisStart + floor.wallLengthMm(wall)),
+    );
+    return math.max(0.0, right - left);
+  }
+
   static double roomOpeningsAreaM2(FloorPlan floor, RoomFace face) {
     var area = 0.0;
     for (final edge in face.edges) {
       final wall = floor.wallById(edge.wallId);
       if (wall == null) continue;
       for (final o in wall.openings) {
-        area += o.widthMm * o.heightMm / 1000000.0;
+        final width = openingWidthOnFaceMm(floor, face, edge, o);
+        final bottom = math.max(0.0, o.sillHeightMm);
+        final top = math.min(roomHeightMm(floor, face), o.sillHeightMm + o.heightMm);
+        area += width * math.max(0.0, top - bottom) / 1000000.0;
       }
     }
     return area;

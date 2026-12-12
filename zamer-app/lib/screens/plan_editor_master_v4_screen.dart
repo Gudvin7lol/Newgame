@@ -3743,8 +3743,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   child: _compactEditingBar(),
                 ),
               Positioned(
-                right: 8,
-                bottom: _editingGeometry ? 60 : 8,
+                // Leave the bottom right corner free for the workspace fan.
+                left: widget.nativeKitV2
+                    ? (widget.planTool == MeasurePlanTool.overview ? 56 : 8)
+                    : null,
+                right: widget.nativeKitV2 ? null : 8,
+                bottom: !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
                 child: _CanvasControls(
                   floor: floor,
                   onFit: _fit,

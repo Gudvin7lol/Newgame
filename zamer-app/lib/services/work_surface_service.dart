@@ -72,12 +72,10 @@ class WorkSurfaceService {
           previewHeights: previewHeights).clamp(0.0, wallHeight).toDouble();
       var tileArea = innerLength * tileHeight / 1000000;
       var paintArea = innerLength * (wallHeight - tileHeight) / 1000000;
-      final projection = innerLength / centerLength;
       for (final opening in wall.openings) {
-        final left = opening.offsetFromStartMm.clamp(0, centerLength).toDouble();
-        final right = (opening.offsetFromStartMm + opening.widthMm)
-            .clamp(0, centerLength).toDouble();
-        final width = math.max(0.0, right - left) * projection;
+        final width = GeometryService.openingWidthOnFaceMm(
+          floor, face, face.edges[i], opening,
+        );
         final bottom = opening.sillHeightMm.clamp(0, wallHeight).toDouble();
         final top = (opening.sillHeightMm + opening.heightMm)
             .clamp(0, wallHeight).toDouble();

@@ -81,6 +81,28 @@ Future<void> tapSector(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('P18 zoom controls stay reachable under an open fan', (
+    tester,
+  ) async {
+    await openWorkspace(tester, width: 360);
+    await tap(tester, byKey('fan-expand'));
+    for (final layer in [0, 2]) {
+      if (layer == 2) await tap(tester, byKey('kit-v2-domain-2'));
+      expect(byKey('fan-expand'), findsNothing);
+      for (final icon in [
+        Icons.add_rounded,
+        Icons.remove_rounded,
+        Icons.center_focus_strong_rounded,
+      ]) {
+        final control = find.byIcon(icon).hitTestable();
+        expect(control, findsOneWidget);
+        expect(tester.getCenter(control).dx, lessThan(160));
+        await tap(tester, control);
+      }
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('P18 rotates from the fan and supports undo/redo across layers', (
     tester,
   ) async {

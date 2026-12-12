@@ -1542,7 +1542,12 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                     child: const SizedBox.expand(),
                   ),
                 ))),
-                Positioned(right: 9, bottom: 10, child: Row(children: [
+                // The shared tools fan occupies the lower right corner.
+                Positioned(
+                  left: widget.embedded ? 8 : null,
+                  right: widget.embedded ? null : 9,
+                  bottom: 10,
+                  child: Row(children: [
                   _viewportButton(Icons.remove_rounded,
                     () => _changeViewportZoom(1 / 1.2)),
                   const SizedBox(width: 5),
