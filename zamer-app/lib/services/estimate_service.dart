@@ -42,7 +42,7 @@ class _PurchaseGroup {
 }
 
 class EstimateService {
-  static ProjectEstimate buildWork(MeasureProject project) {
+  static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor}) {
     final amounts = <String, double>{};
     void add(String name, String unit, double quantity) {
       if (!quantity.isFinite || quantity <= 0) return;
@@ -50,7 +50,7 @@ class EstimateService {
       amounts[key] = (amounts[key] ?? 0) + quantity;
     }
 
-    for (final floor in project.floors) {
+    for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
       GeometryService.syncRoomMetadata(floor);
       for (final face in GeometryService.roomFaces(floor)) {
         final meta = floor.roomMetaByKey(face.key);
@@ -134,32 +134,40 @@ class EstimateService {
     return ProjectEstimate(lines);
   }
 
-/// The only material takeoff source for both consumption and purchasing.
+  /// Use the same assigned wall bands and floor zones on room sheets,
+  /// the material screen, and in the project-wide estimate.
+  static List<MaterialEstimate> roomMaterials(
+    MeasureProject project, FloorPlan floor, RoomFace face, RoomMeta meta,
+  ) {
+    final floorParts = WorkFloorSurfaceService.areas(
+        project.workBoard, floor, face);
+    final paintWalls = WorkSurfaceService.areaForCode(
+        project.workBoard, floor, face, 'wall_paint');
+    final tileWalls = WorkSurfaceService.areaForCode(
+        project.workBoard, floor, face, 'wall_tile');
+    final assigned = WorkSurfaceService.hasAssignments(
+        project.workBoard, floor, meta);
+    return MaterialService.roomEstimates(
+      floor, face, meta,
+      laminateAreaM2: floorParts.laminateM2,
+      tileFloorAreaM2: floorParts.tileM2,
+      paintWallAreaM2: (meta.materials.wallPaint || assigned)
+          ? paintWalls : 0,
+      tileWallAreaM2: (meta.materials.wallTile || assigned)
+          ? tileWalls : 0,
+    );
+  }
+
+  /// The only material takeoff source for both consumption and purchasing.
   /// Package rounding is deliberately performed AFTER aggregating demands.
-  static List<MaterialEstimate> _materialTakeoff(MeasureProject project) {
+  static List<MaterialEstimate> _materialTakeoff(MeasureProject project, {FloorPlan? onlyFloor}) {
     final lines = <MaterialEstimate>[];
-    for (final floor in project.floors) {
+    for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
       GeometryService.syncRoomMetadata(floor);
       for (final face in GeometryService.roomFaces(floor)) {
         final meta = floor.roomMetaByKey(face.key);
         if (meta == null) continue;
-        final floorParts = WorkFloorSurfaceService.areas(
-            project.workBoard, floor, face);
-        final paintWalls = WorkSurfaceService.areaForCode(
-            project.workBoard, floor, face, 'wall_paint');
-        final tileWalls = WorkSurfaceService.areaForCode(
-            project.workBoard, floor, face, 'wall_tile');
-        final assigned = WorkSurfaceService.hasAssignments(
-            project.workBoard, floor, meta);
-        lines.addAll(MaterialService.roomEstimates(
-          floor, face, meta,
-          laminateAreaM2: floorParts.laminateM2,
-          tileFloorAreaM2: floorParts.tileM2,
-          paintWallAreaM2: (meta.materials.wallPaint || assigned)
-              ? paintWalls : 0,
-          tileWallAreaM2: (meta.materials.wallTile || assigned)
-              ? tileWalls : 0,
-        ));
+        lines.addAll(roomMaterials(project, floor, face, meta));
       }
       final partitions = MaterialService.partitionTakeoff(floor);
       lines.add(MaterialEstimate(
@@ -182,9 +190,9 @@ class EstimateService {
   }
 
   /// Existing measured-consumption estimate, intentionally unchanged.
-  static ProjectEstimate build(MeasureProject project) {
+  static ProjectEstimate build(MeasureProject project, {FloorPlan? onlyFloor}) {
     final quantities = <String, double>{};
-    for (final item in _materialTakeoff(project)) {
+    for (final item in _materialTakeoff(project, onlyFloor: onlyFloor)) {
       final key = '${item.name}|${item.unit}';
       quantities[key] = (quantities[key] ?? 0) + item.quantity;
     }

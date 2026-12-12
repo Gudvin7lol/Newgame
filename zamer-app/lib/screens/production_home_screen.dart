@@ -405,7 +405,32 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Future<void> _sharePdf(MeasureProject project) async {
     if (project.floors.isEmpty) return;
     try {
-      await ReportService.shareFloorPdf(project, project.floors.first);
+      final floor = project.floors.length == 1
+          ? project.floors.single
+          : await showModalBottomSheet<FloorPlan>(
+              context: context,
+              backgroundColor: _surface,
+              showDragHandle: true,
+              builder: (sheet) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    const ListTile(
+                      title: Text('Какой этаж включить в PDF?'),
+                      subtitle: Text('План и смета выбранного этажа'),
+                    ),
+                    for (final item in project.floors)
+                      ListTile(
+                        leading: const Icon(Icons.layers_outlined),
+                        title: Text(item.name),
+                        onTap: () => Navigator.pop(sheet, item),
+                      ),
+                  ],
+                ),
+              ),
+            );
+      if (!mounted || floor == null) return;
+      await ReportService.shareFloorPdf(project, floor);
     } catch (error) {
       _error(error);
     }
@@ -441,7 +466,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
               ),
               _SheetAction(
                 icon: Icons.picture_as_pdf_outlined,
-                label: 'PDF проекта',
+                label: 'PDF этажа',
                 onTap: () {
                   Navigator.pop(sheetContext);
                   _sharePdf(project);

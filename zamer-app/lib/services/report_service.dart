@@ -11,7 +11,6 @@ import '../models/models.dart';
 import '../widgets/floor_plan_painter.dart';
 import '../widgets/electrical_plan_painter.dart';
 import 'geometry_service.dart';
-import 'material_service.dart';
 import 'engineering_service.dart';
 import 'estimate_service.dart';
 import 'project_financial_report_service.dart';
@@ -341,9 +340,11 @@ class ReportService {
         ),
       );
     }
-    final estimate = EstimateService.build(project);
+    final estimate = EstimateService.build(project, onlyFloor: floor);
     for (var start = 0; start < estimate.lines.length; start += 25) {
-      final sheet = await _renderEstimate(project, estimate, start);
+      final sheet = await _renderEstimate(
+        project, estimate, start, floorName: floor.name,
+      );
       doc.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
@@ -352,12 +353,13 @@ class ReportService {
         ),
       );
     }
-    final works = EstimateService.buildWork(project);
+    final works = EstimateService.buildWork(project, onlyFloor: floor);
     for (var start = 0; start < works.lines.length; start += 25) {
       final sheet = await _renderEstimate(
         project,
         works,
         start,
+        floorName: floor.name,
         title: 'Смета работ',
       );
       doc.addPage(
@@ -592,7 +594,7 @@ class ReportService {
     y += 28;
     _text(canvas, 'Материалы', Offset(70, y), 26, FontWeight.w800);
     y += 44;
-    final estimates = MaterialService.roomEstimates(floor, face, meta);
+    final estimates = EstimateService.roomMaterials(project, floor, face, meta);
     for (final e in estimates.take(10)) {
       _text(canvas, e.name, Offset(80, y), 18, FontWeight.w600);
       final right =
@@ -742,6 +744,7 @@ class ReportService {
     MeasureProject project,
     ProjectEstimate estimate,
     int start, {
+    required String floorName,
     String title = 'Смета материалов',
   }) async {
     const size = Size(1240, 1754);
@@ -752,7 +755,7 @@ class ReportService {
     _text(canvas, title, const Offset(70, 105), 36, FontWeight.w800);
     _text(
       canvas,
-      'Расценки пользователя • позиции без цены отмечены отдельно',
+      '$floorName • Только этот этаж • Позиции без цены отмечены отдельно',
       const Offset(70, 160),
       17,
       FontWeight.w400,

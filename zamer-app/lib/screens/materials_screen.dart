@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
 import '../services/material_service.dart';
+import '../services/estimate_service.dart';
 import '../services/material_catalog.dart';
 import '../widgets/material_finish_swatch.dart';
 import 'estimate_screen.dart';
@@ -677,7 +678,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       orElse: () => faces.first,
     );
     final meta = widget.floor.roomMetaByKey(face.key)!;
-    final estimates = MaterialService.roomEstimates(widget.floor, face, meta);
+    final project = widget.project;
+    final estimates = project == null
+        ? MaterialService.roomEstimates(widget.floor, face, meta)
+        : EstimateService.roomMaterials(project, widget.floor, face, meta);
     final partitions = MaterialService.partitionTakeoff(widget.floor);
     final wallVolumes = MaterialService.wallConstructionVolumes(widget.floor);
 
