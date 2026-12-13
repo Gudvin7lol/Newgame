@@ -38,6 +38,24 @@ jobs:
           cp -r experiments/filament_lab/assets "$RUNNER_TEMP/filament_lab/"
           cd "$RUNNER_TEMP/filament_lab"
           flutter pub get
+          # Thermion 0.8.0 declares compileSdk 33, but its resolved AndroidX
+          # dependencies require API 34. Patch only the pinned lab dependency.
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse, unquote
+          config = Path(".dart_tool/package_config.json").resolve()
+          package = next(p for p in json.loads(config.read_text())["packages"] if p["name"] == "thermion_flutter")
+          root = Path(unquote(urlparse(urljoin(config.as_uri(), package["rootUri"])).path))
+          files = [p for p in (root / "android").glob("build.gradle*") if p.is_file()]
+          assert len(files) == 1, files
+          gradle = files[0]
+          source = gradle.read_text()
+          patched, count = re.subn(r'(\bcompileSdk(?:Version)?\s*(?:=\s*|\(\s*)?)33\b', r'\g<1>34', source)
+          assert count == 1 or re.search(r'\bcompileSdk(?:Version)?\s*(?:=\s*|\(\s*)?34\b', source), source
+          gradle.write_text(patched)
+          print("Thermion compileSdk 34:", gradle)
+          PY
           flutter analyze --no-fatal-infos lib
       - name: Build ARM64 APK
         run: |
