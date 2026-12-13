@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../services/floor_finish.dart';
 import '../services/geometry_service.dart';
 import '../services/layout_service.dart';
 import '../widgets/floor_layout_painter.dart';
@@ -13,8 +14,12 @@ class LayoutsScreen extends StatefulWidget {
     super.key,
     required this.floor,
     required this.onChanged,
+    this.initialFaceKey,
+    this.initialKind,
   });
   final FloorPlan floor;
+  final String? initialFaceKey;
+  final FloorLayoutKind? initialKind;
   final Future<void> Function() onChanged;
 
   @override
@@ -25,10 +30,24 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
   String? _faceKey;
   FloorLayoutKind _kind = FloorLayoutKind.laminate;
   Timer? _saveTimer;
+  RoomMaterialSettings? _pendingLayout;
+
+  FloorLayoutKind _kindFor(String key) {
+    final settings = widget.floor.roomMetaByKey(key)?.materials;
+    return settings != null && FloorFinish.mode(settings) == 'tile'
+        ? FloorLayoutKind.tile : FloorLayoutKind.laminate;
+  }
+
+  void _flushLayout() {
+    _saveTimer?.cancel();
+    final pending = _pendingLayout;
+    _pendingLayout = null;
+    if (pending != null) unawaited(_changedLayout(pending));
+  }
 
   @override
   void dispose() {
-    _saveTimer?.cancel();
+    _flushLayout();
     super.dispose();
   }
 
@@ -42,6 +61,10 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
   }
 
   void _syncCarpet(RoomMaterialSettings source) {
+    // A room outside a linked layout must not overwrite the linked rooms.
+    if (!widget.floor.roomMetas.any((room) =>
+        identical(room.materials, source) &&
+        widget.floor.carpetRoomIds.contains(room.id))) return;
     for (final meta in widget.floor.roomMetas) {
       if (!widget.floor.carpetRoomIds.contains(meta.id) ||
           identical(meta.materials, source))
@@ -51,16 +74,18 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
   }
 
   Future<void> _changedLayout(RoomMaterialSettings source) async {
+    if (identical(_pendingLayout, source)) {
+      _saveTimer?.cancel();
+      _pendingLayout = null;
+    }
     _syncCarpet(source);
     await widget.onChanged();
   }
 
   void _queueSave(RoomMaterialSettings source) {
     _saveTimer?.cancel();
-    _saveTimer = Timer(
-      const Duration(milliseconds: 350),
-      () => _changedLayout(source),
-    );
+    _pendingLayout = source;
+    _saveTimer = Timer(const Duration(milliseconds: 350), _flushLayout);
   }
 
   Future<void> _chooseCarpet(
@@ -125,7 +150,11 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
     if (group.isNotEmpty) {
       widget.floor.carpetAnchorX = current.centroid.x;
       widget.floor.carpetAnchorY = current.centroid.y;
-      _syncCarpet(source);
+      if (identical(_pendingLayout, source)) {
+      _saveTimer?.cancel();
+      _pendingLayout = null;
+    }
+    _syncCarpet(source);
     }
     await widget.onChanged();
     if (mounted) setState(() {});
@@ -376,6 +405,7 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
       }
       _normalizeOffsets(s);
     });
+    _queueSave(s);
   }
 
   Future<void> _panEnd(RoomMaterialSettings s) async {
@@ -399,7 +429,11 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
       return const Center(
         child: Text('Сначала создай хотя бы одно замкнутое помещение.'),
       );
-    _faceKey ??= faces.first.key;
+    if (_faceKey == null) {
+      _faceKey = faces.any((face) => face.key == widget.initialFaceKey)
+          ? widget.initialFaceKey : faces.first.key;
+      _kind = widget.initialKind ?? _kindFor(_faceKey!);
+    }
     final face = faces.firstWhere(
       (e) => e.key == _faceKey,
       orElse: () => faces.first,
@@ -455,55 +489,10 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Материалы и раскладка',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: .1,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Один рисунок пола для плана и 3D',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF8C989D),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF171F23),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF2A3941)),
-                    ),
-                    child: Text(
-                      '${meta.name} • ${face.areaM2.toStringAsFixed(1)} м²',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFFF1C79E),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                value: face.key,
+                key: ValueKey(face.key),
+                initialValue: face.key,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Помещение'),
                 items: faces
                     .map(
@@ -511,11 +500,19 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
                         value: f.key,
                         child: Text(
                           '${widget.floor.roomMetaByKey(f.key)?.name ?? 'Помещение'} • ${f.areaM2.toStringAsFixed(2)} м²',
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     )
                     .toList(),
-                onChanged: (v) => setState(() => _faceKey = v),
+                onChanged: (v) {
+                  if (v == null) return;
+                  _flushLayout();
+                  setState(() {
+                    _faceKey = v;
+                    if (_kind != FloorLayoutKind.underlay) _kind = _kindFor(v);
+                  });
+                },
               ),
               if (faces.length > 1)
                 Align(
@@ -533,20 +530,21 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
               const SizedBox(height: 8),
               SegmentedButton<FloorLayoutKind>(
                 showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
                 segments: const [
                   ButtonSegment(
                     value: FloorLayoutKind.laminate,
-                    icon: Icon(Icons.view_agenda_outlined),
                     label: Text('Ламинат'),
                   ),
                   ButtonSegment(
                     value: FloorLayoutKind.underlay,
-                    icon: Icon(Icons.layers_outlined),
                     label: Text('Подложка'),
                   ),
                   ButtonSegment(
                     value: FloorLayoutKind.tile,
-                    icon: Icon(Icons.grid_view_rounded),
                     label: Text('Плитка'),
                   ),
                 ],
@@ -554,11 +552,9 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
                 onSelectionChanged: (v) async {
                   setState(() => _kind = v.first);
                   if (_kind == FloorLayoutKind.laminate) {
-                    s.floorMode = 'laminate';
-                    s.floorTile = false;
+                    FloorFinish.setMode(s, 'laminate');
                   } else if (_kind == FloorLayoutKind.tile) {
-                    s.floorMode = 'tile';
-                    s.floorTile = true;
+                    FloorFinish.setMode(s, 'tile');
                   }
                   await _changedLayout(s);
                 },
@@ -594,6 +590,7 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
                     behavior: HitTestBehavior.opaque,
                     onPanUpdate: (d) => _pan(s, d, scale),
                     onPanEnd: (_) => _panEnd(s),
+                    onPanCancel: _flushLayout,
                     child: CustomPaint(
                       painter: FloorLayoutPainter(
                         floor: widget.floor,

@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      ZAMER_FIELD_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-p18-field-158' && !inputs.stable_release }}
+      ZAMER_FIELD_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-p18-2-159' && !inputs.stable_release }}
 
     steps:
       - name: Checkout
@@ -284,7 +284,7 @@ jobs:
         working-directory: zamer-app
         run: |
           if [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
-            flutter build apk --release --target-platform android-arm64
+            flutter build apk --release --target-platform android-arm64,android-x64
           else
             flutter build apk --release
           fi
@@ -374,7 +374,7 @@ jobs:
           if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
             expected_package=ru.zamer.zamer_app
           elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
-            expected_package=ru.zamer.zamer_app.preview.field
+            expected_package=ru.zamer.zamer_app.preview.p182
           else
             expected_package=ru.zamer.zamer_app.preview
           fi
@@ -404,7 +404,7 @@ jobs:
       - name: Upload APK and verification metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.1-158-ARM64' || 'Zamer-P18-UI-Kit-v5-APK' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
           path: |
             zamer-app/build/app/outputs/flutter-apk/app-release.apk
             zamer-app/build/app/outputs/flutter-apk/app-release.apk.sha256
@@ -414,3 +414,56 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android-field:
+    needs: validate
+    if: github.ref == 'refs/heads/codex/zamer-p18-2-159' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: zamer-app/tool/android_field_smoke.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zamer-P18.2-159
+          path: apk
+      - name: Boot Android 34 and test the same APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c app-release.apk.sha256)
+          mkdir -p android-proof
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$manager"
+          export PATH="$(dirname "$manager"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager --install 'emulator' 'platform-tools' "$image"
+          avdmanager create avd --force --name p182 --package "$image" <<<no
+          emulator -accel-check
+          emulator -avd p182 -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          pid=$!
+          cleanup() {
+            adb -s emulator-5554 logcat -d -s flutter AndroidRuntime >android-proof/runtime.log 2>&1 || true
+            kill "$pid" || true
+          }
+          trap cleanup EXIT
+          for i in {1..100}; do
+            if ! kill -0 "$pid"; then tail -40 android-proof/boot.log; exit 1; fi
+            boot="$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$boot" = 1
+          python3 -u zamer-app/tool/android_field_smoke.py
+      - name: Keep Android evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zamer-Android-159
+          path: android-proof/
+          retention-days: 7

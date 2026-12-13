@@ -8,6 +8,7 @@ import '../design_system/zamer_components.dart';
 import '../design_system/zamer_press_effect.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../services/workspace_resume.dart';
 import '../services/demo_project_factory.dart';
 import '../services/geometry_service.dart';
 import '../services/project_backup_service.dart';
@@ -80,16 +81,11 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     final remember = preferences.getBool(_rememberLastProjectKey) ?? true;
     final showDemo = preferences.getBool(_showDemoProjectKey) ?? true;
 
-    if (!result.unreadable) {
-      loaded.removeWhere(
-        (project) => project.id.startsWith(DemoProjectFactory.demoPrefix),
-      );
-      if (showDemo) loaded.insert(0, DemoProjectFactory.create());
-      try {
-        await _store.save(loaded);
-      } catch (_) {
-        // Demo refresh must never block local projects.
-      }
+    // Opening the app is read-only. Keep actual edits to the example, and
+    // never replace the previous good backup just to refresh demo content.
+    if (!result.unreadable && showDemo &&
+        !loaded.any((p) => p.id == DemoProjectFactory.projectId)) {
+      loaded.insert(0, DemoProjectFactory.create());
     }
 
     if (!mounted) return;
@@ -117,10 +113,14 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     await preferences.setString(_lastOpenedProjectKey, project.id);
   }
 
+  Iterable<MeasureProject> get _availableProjects => _projects.where((p) =>
+      !p.id.startsWith(DemoProjectFactory.demoPrefix) ||
+      (_showDemoProject && p.id == DemoProjectFactory.projectId));
+
   MeasureProject? get _currentProject {
     final remembered = _rememberLastProject ? _lastOpenedProjectId : null;
     if (remembered != null) {
-      for (final project in _projects) {
+      for (final project in _availableProjects) {
         if (project.id == remembered) return project;
       }
     }
@@ -129,12 +129,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     if (work.isNotEmpty) return work.first;
-    return _projects.isEmpty ? null : _projects.first;
+    return _availableProjects.firstOrNull;
   }
 
   List<MeasureProject> get _visibleProjects {
     final query = _search.text.trim().toLowerCase();
-    final result = _projects.where((project) {
+    final result = _availableProjects.where((project) {
       final demo = project.id.startsWith(DemoProjectFactory.demoPrefix);
       if (_filter == _ProjectFilter.work && demo) return false;
       if (_filter == _ProjectFilter.demo && !demo) return false;
@@ -173,13 +173,17 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       await _save();
     }
     await _rememberOpened(project);
+    final resume = _rememberLastProject
+        ? WorkspaceResume(await SharedPreferences.getInstance(), project.id)
+        : null;
     if (!mounted) return;
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => RecoveredProjectWorkspaceScreen(
           project: project,
-          floor: project.floors.first,
+          floor: resume?.floor(project.floors) ?? project.floors.first,
+          resume: resume,
           onChanged: _save,
           initialMode: mode.clamp(0, 2),
         ),
@@ -391,9 +395,10 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     setState(() => _projects.remove(project));
     try {
       await _save();
+      final prefs = await SharedPreferences.getInstance();
+      await WorkspaceResume.clear(prefs, projectId: project.id);
       if (_lastOpenedProjectId == project.id) {
         _lastOpenedProjectId = null;
-        final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_lastOpenedProjectKey);
       }
     } catch (error) {
@@ -533,7 +538,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       MaterialPageRoute<void>(
         builder: (profileContext) => MasterProfileScreen(
           project: project,
-          projectCount: _projects.length,
+          projectCount: _availableProjects.length,
           onHome: () => Navigator.pop(profileContext),
           onOpenMeasure: () {
             Navigator.pop(profileContext);
@@ -575,12 +580,17 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
               children: [
                 SwitchListTile(
                   title: const Text('Запоминать последний проект'),
+                  subtitle: const Text('Включая этаж и слой замера'),
                   value: remember,
                   onChanged: (value) async {
                     setSheet(() => remember = value);
                     final prefs = await SharedPreferences.getInstance();
                     await prefs.setBool(_rememberLastProjectKey, value);
-                    if (!value) await prefs.remove(_lastOpenedProjectKey);
+                    if (!value) {
+                      await prefs.remove(_lastOpenedProjectKey);
+                      await WorkspaceResume.clear(prefs);
+                      _lastOpenedProjectId = null;
+                    }
                     if (mounted) {
                       setState(() => _rememberLastProject = value);
                     }
@@ -596,12 +606,11 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                     if (!mounted) return;
                     setState(() {
                       _showDemoProject = value;
-                      _projects.removeWhere(
-                        (p) => p.id.startsWith(DemoProjectFactory.demoPrefix),
-                      );
-                      if (value) _projects.insert(0, DemoProjectFactory.create());
+                      if (value && !_unreadable && !_projects.any(
+                          (p) => p.id == DemoProjectFactory.projectId)) {
+                        _projects.insert(0, DemoProjectFactory.create());
+                      }
                     });
-                    if (!_unreadable) await _save();
                   },
                 ),
               ],

@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../services/estimate_service.dart';
+import '../services/work_floor_surface_service.dart';
+import '../services/material_service.dart';
+import '../widgets/floor_layout_painter.dart';
+import '../services/floor_finish.dart';
+import '../services/material_catalog.dart';
+import '../widgets/material_finish_swatch.dart';
 import '../services/geometry_service.dart';
 import '../services/plan_viewport_link.dart';
 import '../widgets/cad_plan_painter.dart';
@@ -16,12 +23,14 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
     super.key,
     required this.floor,
     required this.onChanged,
+    this.project,
     this.sharedViewport,
     this.viewportActive = true,
     this.fanCommand,
     this.onStartModeChanged,
   });
 
+  final MeasureProject? project;
   final FloorPlan floor;
   final Future<void> Function() onChanged;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
@@ -128,6 +137,15 @@ class _MeasureFloorPlanLayerScreenState
         break;
       case 'start':
         _setStartMode(!_placingLayoutStart);
+        break;
+      case 'cover':
+        _setStartMode(false);
+        await _showFinishes();
+        break;
+      case 'underlay':
+      case 'plinth':
+        _setStartMode(false);
+        await _showQuantity(command == 'underlay');
         break;
       case 'direction':
         if (_selectedMeta == null) {
@@ -274,16 +292,157 @@ class _MeasureFloorPlanLayerScreenState
 
   Future<void> _setPattern(String pattern) => _mutate((settings) {
         settings.laminatePattern = pattern;
-        settings.floorMode = 'laminate';
-        settings.floorTile = false;
+        FloorFinish.setMode(settings, 'laminate');
       });
 
   Future<void> _setFloorMode(String mode) => _mutate((settings) {
-        settings.floorMode = mode;
-        settings.floorTile = mode == 'tile';
+        FloorFinish.setMode(settings, mode);
       });
 
-  Future<void> _openAdvanced() async {
+  Future<void> _showFinishes() async {
+    final room = _selectedMeta;
+    if (room == null) {
+      _hint(_faces.isEmpty
+          ? 'Сначала замкни контур помещения'
+          : 'Выбери помещение на плане');
+      return;
+    }
+    final current = room.materials;
+    var tile = FloorFinish.mode(current) == 'tile';
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * .64,
+          child: StatefulBuilder(
+            builder: (ctx, update) {
+              final finishes = MaterialCatalog.forCategory(tile ? 'Плитка' : 'Пол');
+              return Column(children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text('Покрытие · ${room.name}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: Theme.of(ctx).textTheme.titleLarge),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Ламинат / SPC')),
+                    ButtonSegment(value: true, label: Text('Плитка')),
+                  ],
+                  selected: {tile},
+                  onSelectionChanged: (v) => update(() => tile = v.first),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    key: ValueKey('floor-finishes-$tile'),
+                    itemCount: finishes.length,
+                    itemBuilder: (_, index) {
+                      final finish = finishes[index];
+                      final active = finish.id == current.floorMaterialId &&
+                          FloorFinish.mode(current) == (tile ? 'tile' : 'laminate');
+                      return ListTile(
+                        key: ValueKey('floor-finish-${finish.id}'),
+                        selected: active,
+                        leading: MaterialFinishSwatch(material: finish, size: 44),
+                        title: Text(finish.name.split(' · Runtime').first),
+                        trailing: active ? const Icon(Icons.check_rounded) : null,
+                        onTap: () => Navigator.pop(ctx, finish.id),
+                      );
+                    },
+                  ),
+                ),
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+    if (!mounted || selected == null || !identical(room, _selectedMeta)) return;
+    await _mutate((s) => FloorFinish.choose(s, selected));
+  }
+
+  Future<void> _showQuantity(bool underlay) async {
+    final face = _selectedFace;
+    final room = _selectedMeta;
+    if (face == null || room == null) {
+      _hint(_faces.isEmpty
+          ? 'Сначала замкни контур помещения'
+          : 'Выбери помещение на плане');
+      return;
+    }
+    final project = widget.project;
+    final lines = project == null
+        ? MaterialService.roomEstimates(widget.floor, face, room)
+        : EstimateService.roomMaterials(project, widget.floor, face, room);
+    final title = underlay ? 'Подложка' : 'Плинтус';
+    final line = lines.where((item) => item.name == title).firstOrNull;
+    final net = GeometryService.roomSkirtingM(widget.floor, face);
+    final laminateArea = project == null ? face.areaM2 :
+        WorkFloorSurfaceService.areas(project.workBoard, widget.floor, face).laminateM2;
+    String number(double value) => value.toStringAsFixed(2).replaceAll('.', ',');
+    final openLayout = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            key: ValueKey('floor-quantity-$title'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('$title · ${room.name}',
+                  style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              if (!underlay) ...[
+                Text('Периметр   ${number(face.perimeterM)} м'),
+                Text('Дверные проёмы   −${number(face.perimeterM - net)} м'),
+                Text('После вычета проёмов   ${number(net)} м'),
+                const SizedBox(height: 8),
+              ],
+              if (line == null)
+                Text(underlay
+                    ? 'В этой комнате нет участка ламината или SPC. Подложка в смету не включена.'
+                    : 'В смете плинтус учитывается только в комнатах с ламинатом или SPC.')
+              else ...[
+                if (underlay)
+                  Text('Ламинат / SPC   ${number(laminateArea)} м²'),
+                Text('С запасом 5%   ${number(line.quantity)} ${line.unit}',
+                    style: Theme.of(ctx).textTheme.titleMedium),
+                if (line.packages != null && line.packageSize != null)
+                  Text('На комнату   ${line.packages} ${line.packageLabel} по ${number(line.packageSize!)} м²'),
+                if (underlay)
+                  const Text('В закупках округление идёт по общей площади.'),
+              ],
+              const SizedBox(height: 16),
+              if (underlay && line != null)
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  icon: const Icon(Icons.layers_outlined),
+                  label: const Text('Раскладка подложки'),
+                )
+              else
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Готово'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && openLayout == true) {
+      await _openAdvanced(FloorLayoutKind.underlay);
+    }
+  }
+
+  Future<void> _openAdvanced([FloorLayoutKind? kind]) async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
@@ -291,6 +450,8 @@ class _MeasureFloorPlanLayerScreenState
           appBar: AppBar(title: const Text('Точная раскладка пола')),
           body: LayoutsScreen(
             floor: widget.floor,
+            initialFaceKey: _selectedFaceKey,
+            initialKind: kind,
             onChanged: widget.onChanged,
           ),
         ),
@@ -364,14 +525,14 @@ class _MeasureFloorPlanLayerScreenState
               children: [
                 ChoiceChip(
                   label: const Text('Ламинат'),
-                  selected: settings?.floorMode != 'tile',
+                  selected: settings != null && FloorFinish.mode(settings) == 'laminate',
                   onSelected:
                       meta == null ? null : (_) => _setFloorMode('laminate'),
                 ),
                 const SizedBox(width: 6),
                 ChoiceChip(
                   label: const Text('Плитка'),
-                  selected: settings?.floorMode == 'tile',
+                  selected: settings != null && FloorFinish.mode(settings) == 'tile',
                   onSelected: meta == null ? null : (_) => _setFloorMode('tile'),
                 ),
                 const SizedBox(width: 10),
@@ -389,14 +550,16 @@ class _MeasureFloorPlanLayerScreenState
                 const SizedBox(width: 10),
                 ChoiceChip(
                   label: const Text('Обычная'),
-                  selected: settings?.laminatePattern != 'herringbone',
+                  selected: settings != null && FloorFinish.mode(settings) == 'laminate' &&
+                      settings.laminatePattern != 'herringbone',
                   onSelected:
                       meta == null ? null : (_) => _setPattern('straight'),
                 ),
                 const SizedBox(width: 6),
                 ChoiceChip(
                   label: const Text('Ёлочка'),
-                  selected: settings?.laminatePattern == 'herringbone',
+                  selected: settings != null && FloorFinish.mode(settings) == 'laminate' &&
+                      settings.laminatePattern == 'herringbone',
                   onSelected:
                       meta == null ? null : (_) => _setPattern('herringbone'),
                 ),

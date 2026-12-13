@@ -111,9 +111,11 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
       guide,
     );
 
-    final mode = settings.floorMode == 'tile'
+    final mode = settings.floorTile || settings.floorMode == 'tile'
         ? 'ПЛИТКА'
-        : settings.laminatePattern == 'herringbone'
+        : settings.floorMode == 'none'
+            ? 'БЕЗ ПОКРЫТИЯ'
+            : settings.laminatePattern == 'herringbone'
             ? 'ЁЛОЧКА'
             : 'ЛАМИНАТ';
     final label = '$mode • ${settings.floorDirectionDeg.round()}°';

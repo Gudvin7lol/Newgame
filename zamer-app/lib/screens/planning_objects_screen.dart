@@ -346,6 +346,26 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     setState(() => _viewPan += center - focus);
   }
 
+  void _focusIssue(SpaceIssue issue) {
+    if (!mounted || _viewportSize.isEmpty) return;
+    final object = issue.objectIds.map(_objectById).nonNulls.firstOrNull;
+    if (object == null) return;
+    final tx = _tx(_viewportSize);
+    if (tx.scale <= 0) return;
+    final extent = math.max(1200.0, math.max(object.widthMm, object.depthMm));
+    final scale = _viewportSize.shortestSide * .55 / extent;
+    setState(() {
+      _mode = _ObjectMode.select;
+      _selectedId = object.id;
+      _viewZoom = (_viewZoom * scale / tx.scale).clamp(.5, 6.0).toDouble();
+      final next = _tx(_viewportSize);
+      _viewPan += _viewportSize.center(Offset.zero) - next.origin -
+          Offset(object.xMm * next.scale, object.yMm * next.scale);
+    });
+    _notifySelection();
+    _publishViewport();
+  }
+
   void _changeViewportZoom(double factor) {
     if (_viewportSize.isEmpty) return;
     setState(() => _viewZoom = (_viewZoom * factor).clamp(.5, 6.0).toDouble());
@@ -1666,6 +1686,12 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                           ListTile(
                             leading: const Icon(Icons.warning_amber_outlined),
                             title: Text(issue.description),
+                            trailing: const Icon(Icons.center_focus_strong),
+                            subtitle: const Text('Показать на плане'),
+                            onTap: () {
+                              Navigator.pop(context);
+                              _focusIssue(issue);
+                            },
                           ),
                         const SizedBox(height: 10),
                         const Text(

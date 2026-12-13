@@ -108,7 +108,8 @@ class WorkFloorSurfaceService {
           (room?.materials.floorTile ?? false);
       return (
         tileM2: tile ? face.areaM2 : 0,
-        laminateM2: tile ? 0 : face.areaM2,
+        laminateM2: tile || room?.materials.floorMode == 'none'
+            ? 0 : face.areaM2,
       );
     }
     final tile = polygonArea(clip(face, assigned, true));

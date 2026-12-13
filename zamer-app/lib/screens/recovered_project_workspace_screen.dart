@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../application/workspace_session.dart';
+
 import '../design_system/zamer_components.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../services/workspace_resume.dart';
 import '../services/geometry_service.dart';
 import '../services/report_service.dart';
 import '../widgets/recovered_workspace_navigation.dart';
@@ -33,6 +37,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
     required this.floor,
     required this.onChanged,
     this.initialMode = 0,
+    this.resume,
   });
 
   final MeasureProject project;
@@ -41,6 +46,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
 
   /// 0 = Measure, 1 = 3D, 2 = Elevations.
   final int initialMode;
+  final WorkspaceResume? resume;
 
   @override
   State<RecoveredProjectWorkspaceScreen> createState() =>
@@ -49,7 +55,9 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
 
 class _RecoveredProjectWorkspaceScreenState
     extends State<RecoveredProjectWorkspaceScreen> {
-  final _measureBookmark = MeasureBookmark();
+  late final MeasureBookmark _measureBookmark;
+  int _revision = 0;
+  bool _saveFailed = false;
   int _mode = 0;
   final _history = <String>[];
   int _historyIndex = 0;
@@ -57,6 +65,13 @@ class _RecoveredProjectWorkspaceScreenState
   @override
   void initState() {
     super.initState();
+    final resume = widget.resume;
+    final id = widget.floor.id;
+    _measureBookmark = MeasureBookmark(
+      domain: resume?.domain(id) ?? WorkspaceDomain.plan,
+      onDomain: (domain) => unawaited(resume?.remember(id, domain)),
+    );
+    unawaited(resume?.remember(id, _measureBookmark.domain));
     _mode = widget.initialMode.clamp(0, 2).toInt();
     _history.add(jsonEncode(widget.floor.toJson()));
   }
@@ -70,11 +85,35 @@ class _RecoveredProjectWorkspaceScreenState
     _historyIndex = _history.length - 1;
   }
 
+  Future<void> _persist() async {
+    final revision = ++_revision;
+    var failed = false;
+    try {
+      await widget.onChanged();
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted || revision != _revision) return;
+    final wasFailed = _saveFailed;
+    setState(() => _saveFailed = failed);
+    if (failed && ModalRoute.of(context)?.isCurrent != true) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: const Text('Не сохранено. Изменения остались в памяти.'),
+          action: SnackBarAction(label: 'Повторить', onPressed: _persist),
+        ));
+    } else if (wasFailed) {
+      ScaffoldMessenger.of(context).removeCurrentSnackBar(
+        reason: SnackBarClosedReason.remove,
+      );
+    }
+  }
+
   Future<void> _changed() async {
     GeometryService.syncRoomMetadata(widget.floor);
     _recordHistory();
-    await widget.onChanged();
-    if (mounted) setState(() {});
+    await _persist();
   }
 
   Future<void> _travel(int delta) async {
@@ -86,8 +125,7 @@ class _RecoveredProjectWorkspaceScreenState
         Map<String, dynamic>.from(jsonDecode(_history[next]) as Map),
       ),
     );
-    await widget.onChanged();
-    if (mounted) setState(() {});
+    await _persist();
   }
 
   void _selectPrimaryMode(int mode) {
@@ -96,7 +134,29 @@ class _RecoveredProjectWorkspaceScreenState
     setState(() => _mode = next);
   }
 
-  void _goHome() {
+  Future<void> _goHome() async {
+    if (_saveFailed) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Выйти без сохранения?'),
+          content: const Text('Последние правки есть только в памяти. '
+              'При закрытии приложения они могут пропасть. '
+              'В профиле можно сделать резервную копию.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Выйти без сохранения'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Остаться'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || leave != true) return;
+    }
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
@@ -184,6 +244,10 @@ class _RecoveredProjectWorkspaceScreenState
 
   Future<void> _switchFloor(FloorPlan floor) async {
     if (floor.id == widget.floor.id || !mounted) return;
+    if (_saveFailed) {
+      await _persist();
+      if (!mounted || _saveFailed) return;
+    }
     await Navigator.pushReplacement<void, void>(
       context,
       MaterialPageRoute<void>(
@@ -191,6 +255,7 @@ class _RecoveredProjectWorkspaceScreenState
           project: widget.project,
           floor: floor,
           onChanged: widget.onChanged,
+          resume: widget.resume,
           initialMode: _mode,
         ),
       ),
@@ -204,8 +269,8 @@ class _RecoveredProjectWorkspaceScreenState
       name: 'Этаж $nextNumber',
     );
     widget.project.floors.add(floor);
-    await widget.onChanged();
-    if (mounted) await _switchFloor(floor);
+    await _persist();
+    if (mounted && !_saveFailed) await _switchFloor(floor);
   }
 
   Future<void> _showFloorPicker() async {
@@ -281,13 +346,13 @@ class _RecoveredProjectWorkspaceScreenState
               children: [
                 for (final (label, icon, page) in [
                   ('Смета', Icons.calculate_outlined, EstimateScreen(
-                    project: widget.project, onChanged: widget.onChanged,
+                    project: widget.project, onChanged: _persist,
                   )),
                   ('Закупки', Icons.inventory_2_outlined, ProcurementScreen(
-                    project: widget.project, onChanged: widget.onChanged,
+                    project: widget.project, onChanged: _persist,
                   )),
                   ('Бюджет', Icons.account_balance_wallet_outlined, BudgetScreen(
-                    project: widget.project, onChanged: widget.onChanged,
+                    project: widget.project, onChanged: _persist,
                   )),
                 ])
                   Expanded(
@@ -441,6 +506,32 @@ class _RecoveredProjectWorkspaceScreenState
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saveFailed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _saveFailed) _goHome();
+      },
+      child: Column(
+        children: [
+          if (_saveFailed)
+            Material(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: SafeArea(
+                bottom: false,
+                child: Row(children: [
+                  const SizedBox(width: 12),
+                  const Expanded(child: Text('Изменения не сохранены')),
+                  TextButton(onPressed: _persist, child: const Text('Повторить')),
+                ]),
+              ),
+            ),
+          Expanded(child: _workspace()),
+        ],
+      ),
+    );
+  }
+
+  Widget _workspace() {
     if (_mode == 0) {
       return RecoveredMeasureWorkspaceScreen(
         bookmark: _measureBookmark,

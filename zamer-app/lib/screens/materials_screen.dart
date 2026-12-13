@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../services/floor_finish.dart';
 import '../services/geometry_service.dart';
 import '../services/material_service.dart';
 import '../services/estimate_service.dart';
@@ -295,7 +296,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           .toList(),
                       onChanged: (v) async {
                         if (v == null) return;
-                        s.floorMaterialId = v;
+                        FloorFinish.choose(s, v);
                         await widget.onChanged();
                         setModal(() {});
                       },
@@ -309,20 +310,20 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                     const SizedBox(height: 8),
                     RadioListTile<String>(
                       value: 'laminate',
-                      groupValue: s.floorMode,
+                      groupValue: FloorFinish.mode(s),
                       title: const Text('Ламинат / SPC'),
                       onChanged: (v) async {
-                        s.floorMode = v!;
+                        FloorFinish.setMode(s, v!);
                         await widget.onChanged();
                         setModal(() {});
                       },
                     ),
                     RadioListTile<String>(
                       value: 'none',
-                      groupValue: s.floorMode,
-                      title: const Text('Без ламината'),
+                      groupValue: FloorFinish.mode(s),
+                      title: const Text('Без покрытия'),
                       onChanged: (v) async {
-                        s.floorMode = v!;
+                        FloorFinish.setMode(s, v!);
                         await widget.onChanged();
                         setModal(() {});
                       },
@@ -350,10 +351,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                       ),
                     ),
                     SwitchListTile(
-                      value: s.floorTile,
+                      value: FloorFinish.mode(s) == 'tile',
                       title: const Text('Плитка на пол'),
                       onChanged: (v) async {
-                        s.floorTile = v;
+                        FloorFinish.setMode(s, v ? 'tile' : 'none');
                         await widget.onChanged();
                         setModal(() {});
                       },

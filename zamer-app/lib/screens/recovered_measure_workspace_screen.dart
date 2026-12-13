@@ -26,7 +26,9 @@ import '../widgets/zamer_fan_profiles_v2.dart';
 /// release the canvases without losing the user's place. Never resume an edit
 /// gesture, selection or placement tool on a newly mounted canvas.
 class MeasureBookmark {
-  WorkspaceDomain domain = WorkspaceDomain.plan;
+  MeasureBookmark({this.domain = WorkspaceDomain.plan, this.onDomain});
+  WorkspaceDomain domain;
+  final ValueChanged<WorkspaceDomain>? onDomain;
   PlanViewportSnapshot? viewport;
 }
 
@@ -112,6 +114,7 @@ class _RecoveredMeasureWorkspaceScreenState
     final domain = WorkspaceDomain.values[value];
     _session.selectDomain(domain);
     widget.bookmark?.domain = domain;
+    widget.bookmark?.onDomain?.call(domain);
   }
 
   int get _categoryIndex => _session.taskIndex;
@@ -239,6 +242,11 @@ class _RecoveredMeasureWorkspaceScreenState
     if (_layer == WorkspaceDomain.objects.index) {
       // A catalog is a repeatable action, including after dismissing it.
       _openCatalogSheet();
+      return;
+    }
+    if (_layer == WorkspaceDomain.floor.index) {
+      final action = const ['cover', 'underlay', 'plinth'][value];
+      _floorFanCommands.value = '${++_floorCommandSerial}:$action';
       return;
     }
     if (_taskActivated && value == _categoryIndex) return;
@@ -369,6 +377,34 @@ class _RecoveredMeasureWorkspaceScreenState
       ),
       child: Row(
         children: [
+          if (current == WorkspaceDomain.floor.index)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 3, 0, 4),
+                child: Row(
+                  key: const ValueKey('kit-v2-tasks'),
+                  children: [
+                    for (final index in visibleIndices) ...[
+                      if (index > 0) const SizedBox(width: 4),
+                      Expanded(
+                        child: ZamerKitSegment(
+                          key: ValueKey('kit-v2-task-$index'),
+                          label: categories[index],
+                          icon: const [
+                            Icons.grid_on_outlined,
+                            Icons.layers_outlined,
+                            Icons.format_color_fill_outlined,
+                          ][index],
+                          selected: index == 0,
+                          onTap: () => _selectTask(index),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            )
+          else
           Expanded(
             child: ListView.separated(
               key: const ValueKey('kit-v2-tasks'),
@@ -384,8 +420,6 @@ class _RecoveredMeasureWorkspaceScreenState
                   0 => [Icons.border_outer_rounded, Icons.view_week_outlined,
                     Icons.door_front_door_outlined, Icons.auto_delete_outlined,
                     Icons.straighten_outlined][sourceIndex],
-                  1 => [Icons.grid_on_outlined, Icons.layers_outlined,
-                    Icons.format_color_fill_outlined][sourceIndex],
                   2 => Icons.chair_alt_outlined,
                   _ => [Icons.power_outlined, Icons.toggle_on_outlined,
                     Icons.lightbulb_outline, Icons.polyline_outlined,
@@ -615,6 +649,7 @@ class _RecoveredMeasureWorkspaceScreenState
         canRedo: widget.canRedo,
       ),
       MeasureFloorPlanLayerScreen(
+        project: widget.project,
         floor: widget.floor,
         onChanged: _commitChanged,
         sharedViewport: _sharedViewport,

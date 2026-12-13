@@ -231,6 +231,12 @@ class WorkFloorPolygonService {
     final room = floor.roomMetaByKey(face.key)!;
     final tileBase = room.materials.floorMode == 'tile' ||
         room.materials.floorTile;
+    if (!tileBase && room.materials.floorMode == 'none') {
+      double assigned(String finish) => zones
+          .where((zone) => zone.material == finish)
+          .fold<double>(0, (total, zone) => total + area(zone.polygon));
+      return (tileM2: assigned('tile'), laminateM2: assigned('laminate'));
+    }
     var tile = tileBase ? face.areaM2 : 0.0;
     for (final zone in zones) {
       final square = area(zone.polygon);

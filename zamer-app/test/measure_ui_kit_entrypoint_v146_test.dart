@@ -44,7 +44,7 @@ void main() {
         File('lib/screens/production_home_screen.dart').readAsStringSync();
     expect(home, contains('initialMode: mode.clamp(0, 2)'));
     expect(home, contains('onChanged: _save'));
-    expect(home, contains('floor: project.floors.first'));
+    expect(home, contains('floor: resume?.floor(project.floors) ?? project.floors.first'));
   });
   testWidgets('UI Kit renders actual Measure canvas on narrow Android viewport',
       (tester) async {

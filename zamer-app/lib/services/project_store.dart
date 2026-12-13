@@ -5,9 +5,10 @@ import '../models/models.dart';
 class ProjectStore {
   static const _key = 'zamer_projects_v3';
   static const _backupKey = 'zamer_projects_v3_backup';
-  static Future<void> _pendingSave = Future<void>.value();
+  static Future<void>? _pendingSave;
 
   Future<ProjectLoadResult> loadWithStatus() async {
+    await _pendingSave?.catchError((Object _) {});
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
     final primary = _parse(raw);
@@ -35,19 +36,33 @@ class ProjectStore {
   Future<void> save(List<MeasureProject> projects) async {
     // Capture the state now, before another edit mutates these same objects.
     final snapshot = jsonEncode(projects.map((e) => e.toJson()).toList());
-    final write = _pendingSave.catchError((Object _) {}).then((_) => _write(snapshot));
+    final previous = _pendingSave;
+    final write = previous == null ? _write(snapshot)
+        : previous.catchError((Object _) {}).then((_) => _write(snapshot));
     _pendingSave = write;
-    await write;
+    try {
+      await write;
+    } finally {
+      if (identical(_pendingSave, write)) _pendingSave = null;
+    }
   }
 
   Future<void> _write(String snapshot) async {
     final prefs = await SharedPreferences.getInstance();
     final old = prefs.getString(_key);
-    if (_parse(old) != null && !await prefs.setString(_backupKey, old!)) {
-      throw StateError('Не удалось создать резервную копию проектов');
-    }
-    if (!await prefs.setString(_key, snapshot)) {
-      throw StateError('Не удалось сохранить проекты');
+    if (old == snapshot) return;
+    try {
+      if (_parse(old) != null && !await prefs.setString(_backupKey, old!)) {
+        throw StateError('Не удалось создать резервную копию проектов');
+      }
+      if (!await prefs.setString(_key, snapshot)) {
+        throw StateError('Не удалось сохранить проекты');
+      }
+    } catch (_) {
+      // SharedPreferences updates its cache before the platform write.
+      // A retry must compare against disk, not a rejected in-memory value.
+      await prefs.reload();
+      rethrow;
     }
   }
 }

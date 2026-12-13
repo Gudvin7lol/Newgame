@@ -45,7 +45,7 @@ android {
         manifestPlaceholders["zamerAppLabel"] =
             when {
                 stableSigning -> "Замер"
-                fieldPreview -> "Замер • P18.1"
+                fieldPreview -> "Замер • P18.2"
                 else -> "Замер • тест"
             }
         // You can update the following values to match your application needs.
@@ -65,7 +65,7 @@ android {
             if (!stableSigning) {
                 // Keep the main app/data untouched when the runner debug
                 // key changes between CI builds.
-                applicationIdSuffix = if (fieldPreview) ".preview.field" else ".preview"
+                applicationIdSuffix = if (fieldPreview) ".preview.p182" else ".preview"
             }
             // Stable signed APKs support in-place updates when versionCode
             // increases and the same signing key is kept. Ephemeral runner

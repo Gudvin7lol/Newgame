@@ -66,6 +66,7 @@ class LayoutService {
   ) {
     to.floorMode = from.floorMode;
     to.floorTile = from.floorTile;
+    to.floorMaterialId = from.floorMaterialId;
     to.floorDirectionDeg = from.floorDirectionDeg;
     to.laminatePlankLengthMm = from.laminatePlankLengthMm;
     to.laminatePlankWidthMm = from.laminatePlankWidthMm;

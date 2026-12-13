@@ -21,7 +21,8 @@ class MaterialService {
     // Explicit finish zones are computed by the same geometry services as
     // WorkGenerationService. Defaults preserve direct legacy callers.
     final laminateArea = laminateAreaM2 ??
-        ((s.floorMode == 'tile' || s.floorTile) ? 0.0 : floorArea);
+        ((s.floorMode == 'tile' || s.floorTile || s.floorMode == 'none')
+            ? 0.0 : floorArea);
     final tileFloorArea = tileFloorAreaM2 ??
         ((s.floorMode == 'tile' || s.floorTile) ? floorArea : 0.0);
     final paintWallArea = paintWallAreaM2 ?? (s.wallPaint ? wallArea : 0.0);
@@ -69,16 +70,19 @@ class MaterialService {
         ),
       );
       final underlayNeed = laminateArea * 1.05;
+      final sheet = s.underlayMode == 'sheet';
+      final packArea = sheet
+          ? s.underlaySheetWidthMm * s.underlaySheetHeightMm / 1000000
+          : s.underlayRollM2;
+      final hasArea = packArea.isFinite && packArea > 0;
       result.add(
         MaterialEstimate(
           name: 'Подложка',
           quantity: underlayNeed,
           unit: 'м²',
-          packages: s.underlayRollM2 > 0
-              ? (underlayNeed / s.underlayRollM2).ceil()
-              : null,
-          packageLabel: 'рул.',
-          packageSize: s.underlayRollM2 > 0 ? s.underlayRollM2 : null,
+          packages: hasArea ? (underlayNeed / packArea - 1e-9).ceil() : null,
+          packageLabel: sheet ? 'лист.' : 'рул.',
+          packageSize: hasArea ? packArea : null,
           note: 'Запас 5%',
         ),
       );
