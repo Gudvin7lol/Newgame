@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER / Hybrid P0.3.1 · запуск GPU");
+        status.setText("ZAMER / Hybrid P0.3.2 · запуск GPU");
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -98,6 +98,13 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->fast.setText(enabled?"Кэш ✓":"Точный"));
             renderer.reset();
         }));
+        Button adapt=button(bar,"Адапт ✓",()->{});
+        adapt.setOnClickListener(v->submit(()->{
+            renderer.adaptive=!renderer.adaptive;
+            boolean enabled=renderer.adaptive;
+            runOnUiThread(()->adapt.setText(enabled?"Адапт ✓":"Фикс."));
+            renderer.reset();
+        }));
         Button p=button(bar,"Пауза",()->{});
         p.setOnClickListener(v->{paused=!paused;boolean value=paused;p.setText(paused?"Продолжить":"Пауза");submit(()->renderer.paused=value);});
         surface.setOnTouchListener((v,e)->{
@@ -142,7 +149,9 @@ public final class MainActivity extends Activity {
     private final class TraceRenderer implements GLSurfaceView.Renderer {
         int trace,display,screenW,screenH,width,height,requestedWidth=640,index=0,current=0,precision=0,requestedSamples=128;
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
-        int previewProgram,primaryProgram,mode=0;
+        int previewProgram,primaryProgram,convergeProgram,mode=0;
+        int query=0;
+        boolean adaptive=true,queryPending=false,earlyDone=false;
         int cacheFbo=0,cacheY=0;
         int[] cacheTextures=new int[4];
         boolean fastCache=true,cacheReady=false,cacheUnavailable=false;
@@ -162,6 +171,7 @@ public final class MainActivity extends Activity {
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
             cacheFbo=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
+            query=0;queryPending=false;earlyDone=false;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
                 report("GPU: "+gpu+" · компиляция шейдеров");
@@ -171,6 +181,11 @@ public final class MainActivity extends Activity {
                     primaryProgram=program(vertex,source.replace("#version 300 es\n","#version 300 es\n#define PRIMARY_PASS 1\n"));
                 }catch(Exception e){
                     primaryProgram=0;android.util.Log.w("ZAMER_PT","Primary cache unavailable",e);
+                }
+                try{
+                    convergeProgram=program(vertex,asset("converge.frag"));
+                }catch(Exception e){
+                    convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
                 }
                 previewProgram=program(asset("preview.vert"),asset("preview.frag"));
                 report("GPU: "+gpu+" · загрузка BVH");
@@ -322,6 +337,8 @@ public final class MainActivity extends Activity {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);return true;
         }
         void reset(){
+            if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
+            queryPending=false;earlyDone=false;
             index=0;current=0;tileY=0;cacheReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
             report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
             surface.requestRender();
@@ -345,6 +362,35 @@ public final class MainActivity extends Activity {
             preview.draw(meshMode);
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         }
+        private void pollConvergence(){
+            if(!queryPending)return;
+            int[] value=new int[1];
+            GLES30.glGetQueryObjectuiv(query,GLES30.GL_QUERY_RESULT_AVAILABLE,value,0);
+            if(value[0]==0)return;
+            GLES30.glGetQueryObjectuiv(query,GLES30.GL_QUERY_RESULT,value,0);
+            queryPending=false;
+            if(value[0]==0){earlyDone=true;tileY=0;}
+        }
+        private void probeConvergence(){
+            if(convergeProgram==0||queryPending||earlyDone)return;
+            if(query==0){int[] ids=new int[1];GLES30.glGenQueries(1,ids,0);query=ids[0];}
+            if(query==0)return;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[1-current]);
+            GLES30.glViewport(0,0,width,height);
+            GLES30.glUseProgram(convergeProgram);bind(convergeProgram,"history",textures[current]);
+            GLES30.glColorMask(false,false,false,false);
+            GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,query);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);
+            GLES30.glColorMask(true,true,true,true);
+            int err=GLES30.glGetError();
+            if(err==GLES30.GL_NO_ERROR)queryPending=true;
+            else{
+                GLES30.glDeleteQueries(1,new int[]{query},0);query=0;
+                convergeProgram=0;
+                android.util.Log.w("ZAMER_PT","Convergence query disabled: "+err);
+            }
+        }
         @Override public void onDrawFrame(GL10 unused){
             if(failed||!initialized||width==0)return;
             try{
@@ -364,8 +410,10 @@ public final class MainActivity extends Activity {
                     report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
                     surface.requestRender();return;
                 }
+                boolean adapt=adaptive&&precision==0;
+                if(adapt)pollConvergence();
                 int batch=Math.min(limit-index,mode==2?4:2);
-                if(index==0||(!paused&&index<limit)){
+                if(!earlyDone&&(index==0||(!paused&&index<limit))){
                     int next=1-current;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
                     GLES30.glViewport(0,0,width,height);
@@ -373,6 +421,7 @@ public final class MainActivity extends Activity {
                     bind(trace,"history",textures[current]);
                     sceneUniforms(trace);
                     GLES30.glUniform1i(loc(trace,"batchCount"),batch);
+                    GLES30.glUniform1i(loc(trace,"adaptiveSampling"),adapt?1:0);
                     GLES30.glUniform1i(loc(trace,"usePrimaryCache"),cached?1:0);
                     if(cached){
                         bindUnit(trace,"primaryDepth",cacheTextures[0],3);
@@ -397,7 +446,10 @@ public final class MainActivity extends Activity {
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                     GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
                     tileY+=count;
-                    if(tileY>=height){current=next;index+=batch;tileY=0;}
+                    if(tileY>=height){
+                        current=next;index+=batch;tileY=0;
+                        if(adapt&&index>=64&&index%32==0&&index<limit)probeConvergence();
+                    }
                 }
                 if(index==0||(mode==0&&index<Math.min(8,limit)&&!paused)){
                     drawPreview();
@@ -407,19 +459,19 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(display);bind(display,"image",textures[current]);
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-                GLES30.glUniform1i(loc(display,"denoise"),denoise&&(index>=limit||paused)?1:0);
+                GLES30.glUniform1i(loc(display,"denoise"),denoise&&(earlyDone||index>=limit||paused)?1:0);
                 GLES30.glUniform1i(loc(display,"samples"),index);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 }
                 int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
-                if(tileY==0&&(index<=4||index%16==0||index>=limit||paused)){
+                if(tileY==0&&(earlyDone||index<=4||index%16==0||index>=limit||paused)){
                     GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
-                    if(index>=limit&&completedSeconds==0)completedSeconds=seconds;
+                    if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,meshMode?triangleCount+" tri":"BOX",cached?" · CACHE":" · EXACT",paused?" · пауза":""));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),meshMode?triangleCount+" tri":"BOX",cached?" · CACHE":" · EXACT",adapt?" · ADAPT":" · FIXED",earlyDone?" · готово":(paused?" · пауза":"")));
                 }
-                if((!paused||index==0)&&index<limit)surface.requestRender();
+                if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
         }
         int loc(int program,String name){return GLES30.glGetUniformLocation(program,name);}
