@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/elevation_scale.dart';
+
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
@@ -85,12 +87,7 @@ class ElevationEngineeringOverlayPainter extends CustomPainter {
     final totalOffset = accumulated + offset;
     if (totalOffset < -20 || totalOffset > run.lengthMm + 20) return null;
 
-    final horizontalMargin = math.min(38.0, size.width * .09);
-    final verticalMargin = math.min(34.0, size.height * .12);
-    final scale = math.min(
-      (size.width - horizontalMargin * 2) / run.lengthMm,
-      (size.height - verticalMargin * 2) / heightMm,
-    );
+    final scale = elevationScale(size, run.lengthMm, heightMm);
     if (!scale.isFinite || scale <= 0) return null;
     final drawW = run.lengthMm * scale;
     final drawH = heightMm * scale;

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/elevation_scale.dart';
+
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/equipment_placement_service.dart';
@@ -26,12 +28,7 @@ class ElevationRadiatorOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (run.lengthMm <= 0 || heightMm <= 0) return;
-    final horizontalMargin = math.min(38.0, size.width * .09);
-    final verticalMargin = math.min(34.0, size.height * .12);
-    final scale = math.min(
-      (size.width - horizontalMargin * 2) / run.lengthMm,
-      (size.height - verticalMargin * 2) / heightMm,
-    );
+    final scale = elevationScale(size, run.lengthMm, heightMm);
     if (!scale.isFinite || scale <= 0) return;
     final drawW = run.lengthMm * scale;
     final drawH = heightMm * scale;

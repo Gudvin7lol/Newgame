@@ -1,6 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+
+import '../widgets/elevation_scale.dart';
 
 import '../design_system/zamer_components.dart';
 import '../design_system/zamer_tokens.dart';
@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../services/geometry_service.dart';
 import '../services/electrical_cable_journal_service.dart';
 import '../services/material_catalog.dart';
+import '../widgets/drawing_workspace.dart';
 import '../widgets/elevation_dimension_overlay.dart';
 import '../widgets/elevation_electrical_editor.dart';
 import '../widgets/elevation_engineering_overlay.dart';
@@ -181,22 +182,20 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) => FilterChip(
-        selected: value,
-        avatar: Icon(icon, size: 16),
-        label: Text(label),
-        onSelected: onChanged,
-        showCheckmark: false,
-        selectedColor: ZamerColors.accent,
-        backgroundColor: ZamerColors.surface,
-        side: BorderSide(
-          color: value ? ZamerColors.accent : ZamerColors.outline,
-        ),
-        labelStyle: TextStyle(
-          color: value ? ZamerColors.accentInk : ZamerColors.textSecondary,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      );
+    selected: value,
+    avatar: Icon(icon, size: 16),
+    label: Text(label),
+    onSelected: onChanged,
+    showCheckmark: false,
+    selectedColor: ZamerColors.accent,
+    backgroundColor: ZamerColors.surface,
+    side: BorderSide(color: value ? ZamerColors.accent : ZamerColors.outline),
+    labelStyle: TextStyle(
+      color: value ? ZamerColors.accentInk : ZamerColors.textSecondary,
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -213,7 +212,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
     if (_roomIndex >= sourceFaces.length) _roomIndex = 0;
     final sourceFace = sourceFaces[_roomIndex];
-    final paths = ElectricalCableJournalService.create(widget.floor).routedPathIds;
+    final paths = ElectricalCableJournalService.create(
+      widget.floor,
+    ).routedPathIds;
     final sourceMeta = widget.floor.roomMetaByKey(sourceFace.key);
     final sourceRuns = GeometryService.elevationRuns(widget.floor, sourceFace);
     if (sourceMeta == null || sourceRuns.isEmpty) {
@@ -252,251 +253,257 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
     return ColoredBox(
       color: ZamerColors.background,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Container(
-              height: 54,
-              padding: const EdgeInsets.only(left: 14, right: 6),
-              decoration: BoxDecoration(
-                color: ZamerColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: ZamerColors.outline),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.meeting_room_outlined,
-                    color: ZamerColors.accent,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => _pickRoom(sourceFaces),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sourceMeta.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ZamerTypography.bodySmall.copyWith(
-                              color: ZamerColors.textPrimary,
-                              fontWeight: FontWeight.w800,
+      child: DrawingWorkspace(
+        controls: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 54),
+                padding: const EdgeInsets.only(left: 14, right: 6),
+                decoration: BoxDecoration(
+                  color: ZamerColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: ZamerColors.outline),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.meeting_room_outlined,
+                      color: ZamerColors.accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _pickRoom(sourceFaces),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              sourceMeta.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ZamerTypography.bodySmall.copyWith(
+                                color: ZamerColors.textPrimary,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          Text(
-                            '${sourceFace.areaM2.toStringAsFixed(2)} м² • ${sourceRuns.length} стен',
-                            style: ZamerTypography.caption,
-                          ),
-                        ],
+                            Text(
+                              '${sourceFace.areaM2.toStringAsFixed(2)} м² • ${sourceRuns.length} стен',
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: ZamerTypography.caption,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                    TextButton.icon(
+                      onPressed: () =>
+                          _editRoomHeight(sourceFace, sourceHeight),
+                      icon: const Icon(Icons.height_rounded, size: 17),
+                      label: Text('${sourceHeight.round()} мм'),
+                    ),
+                    IconButton(
+                      tooltip: 'Выбрать помещение',
+                      onPressed: () => _pickRoom(sourceFaces),
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 46,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                scrollDirection: Axis.horizontal,
+                itemCount: sourceRuns.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (_, index) {
+                  final selected = index == _wallIndex;
+                  return ChoiceChip(
+                    selected: selected,
+                    onSelected: (_) => setState(() => _wallIndex = index),
+                    showCheckmark: false,
+                    label: Text(
+                      '${String.fromCharCode(65 + index)}  ${sourceRuns[index].lengthMm.round()} мм',
+                    ),
+                    selectedColor: ZamerColors.accent,
+                    backgroundColor: ZamerColors.surface,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? ZamerColors.accentInk
+                          : ZamerColors.textSecondary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  );
+                },
+              ),
+            ),
+            SizedBox(
+              height: 44,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  _layerChip(
+                    label: 'Проёмы',
+                    icon: Icons.door_front_door_outlined,
+                    value: _showOpenings,
+                    onChanged: (v) => setState(() => _showOpenings = v),
                   ),
-                  TextButton.icon(
-                    onPressed: () => _editRoomHeight(sourceFace, sourceHeight),
-                    icon: const Icon(Icons.height_rounded, size: 17),
-                    label: Text('${sourceHeight.round()} мм'),
+                  const SizedBox(width: 6),
+                  _layerChip(
+                    label: 'Электрика',
+                    icon: Icons.electrical_services_outlined,
+                    value: _showElectrical,
+                    onChanged: (v) => setState(() => _showElectrical = v),
                   ),
-                  IconButton(
-                    tooltip: 'Выбрать помещение',
-                    onPressed: () => _pickRoom(sourceFaces),
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  const SizedBox(width: 6),
+                  _layerChip(
+                    label: 'Инженерия',
+                    icon: Icons.plumbing_outlined,
+                    value: _showEngineering,
+                    onChanged: (v) => setState(() => _showEngineering = v),
+                  ),
+                  const SizedBox(width: 6),
+                  _layerChip(
+                    label: 'Объекты',
+                    icon: Icons.chair_alt_outlined,
+                    value: _showObjects,
+                    onChanged: (v) => setState(() => _showObjects = v),
+                  ),
+                  const SizedBox(width: 6),
+                  _layerChip(
+                    label: 'Материалы',
+                    icon: Icons.inventory_2_outlined,
+                    value: _showMaterials,
+                    onChanged: (v) => setState(() => _showMaterials = v),
                   ),
                 ],
               ),
             ),
-          ),
-          SizedBox(
-            height: 46,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              scrollDirection: Axis.horizontal,
-              itemCount: sourceRuns.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (_, index) {
-                final selected = index == _wallIndex;
-                return ChoiceChip(
-                  selected: selected,
-                  onSelected: (_) => setState(() => _wallIndex = index),
-                  showCheckmark: false,
-                  label: Text(
-                    '${String.fromCharCode(65 + index)}  ${sourceRuns[index].lengthMm.round()} мм',
-                  ),
-                  selectedColor: ZamerColors.accent,
-                  backgroundColor: ZamerColors.surface,
-                  labelStyle: TextStyle(
-                    color: selected
-                        ? ZamerColors.accentInk
-                        : ZamerColors.textSecondary,
-                    fontWeight: FontWeight.w800,
-                  ),
-                );
-              },
+            if (_showElectrical)
+              ElevationElectricalEditor(
+                floor: widget.floor,
+                run: sourceRun,
+                onChanged: _changed,
+              ),
+            if (_showObjects)
+              ElevationObjectEditor(
+                floor: widget.floor,
+                run: sourceRun,
+                onChanged: _changed,
+              ),
+            if (_showMaterials)
+              ElevationMaterialEditor(
+                settings: sourceMeta.materials,
+                run: sourceRun,
+                heightMm: sourceHeight,
+                onChanged: _changed,
+              ),
+            const Divider(height: 1, color: ZamerColors.outlineSoft),
+          ],
+        ),
+        drawing: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Container(
+            decoration: BoxDecoration(
+              color: ZamerColors.surfaceLow,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: ZamerColors.outline),
             ),
-          ),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              scrollDirection: Axis.horizontal,
-              children: [
-                _layerChip(
-                  label: 'Проёмы',
-                  icon: Icons.door_front_door_outlined,
-                  value: _showOpenings,
-                  onChanged: (v) => setState(() => _showOpenings = v),
-                ),
-                const SizedBox(width: 6),
-                _layerChip(
-                  label: 'Электрика',
-                  icon: Icons.electrical_services_outlined,
-                  value: _showElectrical,
-                  onChanged: (v) => setState(() => _showElectrical = v),
-                ),
-                const SizedBox(width: 6),
-                _layerChip(
-                  label: 'Инженерия',
-                  icon: Icons.plumbing_outlined,
-                  value: _showEngineering,
-                  onChanged: (v) => setState(() => _showEngineering = v),
-                ),
-                const SizedBox(width: 6),
-                _layerChip(
-                  label: 'Объекты',
-                  icon: Icons.chair_alt_outlined,
-                  value: _showObjects,
-                  onChanged: (v) => setState(() => _showObjects = v),
-                ),
-                const SizedBox(width: 6),
-                _layerChip(
-                  label: 'Материалы',
-                  icon: Icons.inventory_2_outlined,
-                  value: _showMaterials,
-                  onChanged: (v) => setState(() => _showMaterials = v),
-                ),
-              ],
-            ),
-          ),
-          if (_showElectrical)
-            ElevationElectricalEditor(
-              floor: widget.floor,
-              run: sourceRun,
-              onChanged: _changed,
-            ),
-          if (_showObjects)
-            ElevationObjectEditor(
-              floor: widget.floor,
-              run: sourceRun,
-              onChanged: _changed,
-            ),
-          if (_showMaterials)
-            ElevationMaterialEditor(
-              settings: sourceMeta.materials,
-              run: sourceRun,
-              heightMm: sourceHeight,
-              onChanged: _changed,
-            ),
-          const Divider(height: 1, color: ZamerColors.outlineSoft),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: ZamerColors.surfaceLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: ZamerColors.outline),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InteractiveViewer(
-                  minScale: .8,
-                  maxScale: 5,
-                  boundaryMargin: const EdgeInsets.all(180),
-                  child: SizedBox.expand(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _ElevationMaterialSurface(
-                          runLengthMm: run.lengthMm,
-                          heightMm: height,
-                          material: finish,
-                        ),
-                        CustomPaint(
-                          painter: ElevationPainter(
+            clipBehavior: Clip.antiAlias,
+            child: InteractiveViewer(
+              minScale: .8,
+              maxScale: 5,
+              boundaryMargin: const EdgeInsets.all(180),
+              child: SizedBox.expand(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _ElevationMaterialSurface(
+                      runLengthMm: run.lengthMm,
+                      heightMm: height,
+                      material: finish,
+                    ),
+                    CustomPaint(
+                      painter: ElevationPainter(
+                        floor: displayFloor,
+                        face: face,
+                        run: run,
+                        heightMm: height,
+                        settings: settings,
+                        drawMaterialFill: false,
+                      ),
+                    ),
+                    if (_showObjects)
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: ElevationRadiatorOverlayPainter(
                             floor: displayFloor,
                             face: face,
                             run: run,
                             heightMm: height,
-                            settings: settings,
-                            drawMaterialFill: false,
                           ),
                         ),
-                        if (_showObjects)
-                          IgnorePointer(
-                            child: CustomPaint(
-                              painter: ElevationRadiatorOverlayPainter(
-                                floor: displayFloor,
-                                face: face,
-                                run: run,
-                                heightMm: height,
-                              ),
-                            ),
-                          ),
-                        if (_showEngineering)
-                          IgnorePointer(
-                            child: CustomPaint(
-                              painter: ElevationEngineeringOverlayPainter(
-                                floor: displayFloor,
-                                face: face,
-                                run: run,
-                                heightMm: height,
-                              ),
-                            ),
-                          ),
-                        IgnorePointer(
-                          child: CustomPaint(
-                            painter: ElevationDimensionOverlayPainter(
-                              floor: displayFloor,
-                              face: face,
-                              run: run,
-                              heightMm: height,
-                            ),
+                      ),
+                    if (_showEngineering)
+                      IgnorePointer(
+                        child: CustomPaint(
+                          painter: ElevationEngineeringOverlayPainter(
+                            floor: displayFloor,
+                            face: face,
+                            run: run,
+                            heightMm: height,
                           ),
                         ),
-                      ],
+                      ),
+                    IgnorePointer(
+                      child: CustomPaint(
+                        painter: ElevationDimensionOverlayPainter(
+                          floor: displayFloor,
+                          face: face,
+                          run: run,
+                          heightMm: height,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _InfoCard(
-                    icon: Icons.inventory_2_outlined,
-                    title: _showMaterials ? finish.name : 'Материал скрыт',
-                    subtitle: '${run.lengthMm.round()} × ${height.round()} мм',
-                  ),
+        ),
+        details: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: _InfoCard(
+                  icon: Icons.inventory_2_outlined,
+                  title: _showMaterials ? finish.name : 'Материал скрыт',
+                  subtitle: '${run.lengthMm.round()} × ${height.round()} мм',
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _InfoCard(
-                    icon: Icons.layers_outlined,
-                    title:
-                        'Точек ${widget.floor.electricalPoints.length} • 3D-трасс ${paths.length}',
-                    subtitle:
-                        'Труб ${widget.floor.serviceRuns.length} • объектов ${widget.floor.planObjects.length}',
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _InfoCard(
+                  icon: Icons.layers_outlined,
+                  title:
+                      'Точек ${widget.floor.electricalPoints.length} • 3D-трасс ${paths.length}',
+                  subtitle:
+                      'Труб ${widget.floor.serviceRuns.length} • объектов ${widget.floor.planObjects.length}',
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -515,51 +522,45 @@ class _ElevationMaterialSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) {
-          final size = constraints.biggest;
-          if (!size.width.isFinite ||
-              !size.height.isFinite ||
-              runLengthMm <= 0 ||
-              heightMm <= 0) {
-            return const SizedBox.shrink();
-          }
-          final horizontalMargin = math.min(38.0, size.width * .09);
-          final verticalMargin = math.min(34.0, size.height * .12);
-          final scale = math.min(
-            (size.width - horizontalMargin * 2) / runLengthMm,
-            (size.height - verticalMargin * 2) / heightMm,
-          );
-          final width = runLengthMm * scale;
-          final height = heightMm * scale;
-          final left = (size.width - width) / 2;
-          final top = (size.height - height) / 2;
-          return Stack(
-            children: [
-              Positioned(
-                left: left,
-                top: top,
-                width: width,
-                height: height,
-                child: ClipRect(
-                  child: ColoredBox(
-                    color: material.color,
-                    child: material.textureAsset == null
-                        ? const SizedBox.expand()
-                        : Image.asset(
-                            material.textureAsset!,
-                            fit: BoxFit.cover,
-                            repeat: ImageRepeat.repeat,
-                            filterQuality: FilterQuality.high,
-                            errorBuilder: (_, __, ___) =>
-                                const SizedBox.expand(),
-                          ),
-                  ),
-                ),
+    builder: (context, constraints) {
+      final size = constraints.biggest;
+      if (!size.width.isFinite ||
+          !size.height.isFinite ||
+          runLengthMm <= 0 ||
+          heightMm <= 0) {
+        return const SizedBox.shrink();
+      }
+      final scale = elevationScale(size, runLengthMm, heightMm);
+      final width = runLengthMm * scale;
+      final height = heightMm * scale;
+      final left = (size.width - width) / 2;
+      final top = (size.height - height) / 2;
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: width,
+            height: height,
+            child: ClipRect(
+              child: ColoredBox(
+                color: material.color,
+                child: material.textureAsset == null
+                    ? const SizedBox.expand()
+                    : Image.asset(
+                        material.textureAsset!,
+                        fit: BoxFit.cover,
+                        repeat: ImageRepeat.repeat,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, __, ___) => const SizedBox.expand(),
+                      ),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       );
+    },
+  );
 }
 
 class _InfoCard extends StatelessWidget {
@@ -575,37 +576,37 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minHeight: 66),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: ZamerColors.surface,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: ZamerColors.outline),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: ZamerColors.accent, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: ZamerTypography.caption.copyWith(
-                      color: ZamerColors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: ZamerTypography.caption),
-                ],
+    constraints: const BoxConstraints(minHeight: 66),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: ZamerColors.surface,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: ZamerColors.outline),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, color: ZamerColors.accent, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: ZamerTypography.caption.copyWith(
+                  color: ZamerColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(subtitle, style: ZamerTypography.caption),
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/elevation_scale.dart';
+
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
@@ -33,12 +35,7 @@ class ElevationPainter extends CustomPainter {
 
     // On a narrow phone the inline canvas used to be barely taller than
     // twice the old 52 px margin, shrinking a 2.7 m wall to a tiny square.
-    final horizontalMargin = math.min(38.0, size.width * .09);
-    final verticalMargin = math.min(34.0, size.height * .12);
-    final scale = math.min(
-      (size.width - horizontalMargin * 2) / runLen,
-      (size.height - verticalMargin * 2) / heightMm,
-    );
+    final scale = elevationScale(size, runLen, heightMm);
     final drawW = runLen * scale;
     final drawH = heightMm * scale;
     final left = (size.width - drawW) / 2;

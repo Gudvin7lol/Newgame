@@ -450,6 +450,7 @@ class _MeasureFloorPlanLayerScreenState
           appBar: AppBar(title: const Text('Точная раскладка пола')),
           body: LayoutsScreen(
             floor: widget.floor,
+            project: widget.project,
             initialFaceKey: _selectedFaceKey,
             initialKind: kind,
             onChanged: widget.onChanged,

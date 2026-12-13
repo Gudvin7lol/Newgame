@@ -472,7 +472,7 @@ class _RecoveredProjectWorkspaceScreenState
         children: [
           // On phones the header already names the active view. Reserve the
           // extra metrics row for a display wide enough to show it in full.
-          if (MediaQuery.sizeOf(context).width >= 600)
+          if (MediaQuery.sizeOf(context).shortestSide >= 600)
             ZWorkspaceContextStrip(
             icon: icon,
             title: title,

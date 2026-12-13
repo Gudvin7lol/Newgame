@@ -18,7 +18,8 @@ import 'package:zamer_app/services/workspace_resume.dart';
 import 'package:zamer_app/widgets/floor_layout_painter.dart';
 
 import 'floor_estimate_scope_test.dart' show twoFloors;
-import 'workspace_history_test.dart' show openWorkspace, tap, byKey, header;
+import 'workspace_history_test.dart'
+    show openWorkspace, tap, byKey, header, nav;
 
 Future<void> home(WidgetTester t) async {
   t.view.physicalSize = const Size(390, 844);
@@ -249,6 +250,26 @@ void main() {
       await tap(t, find.text('Показать на плане').first);
       expect(byKey('floating-object-inspector'), findsOneWidget);
       expect(find.text('Коллизии и проходы'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Landscape keeps the floor drawing and elevations beside controls',
+    (t) async {
+      await openWorkspace(t);
+      t.view.physicalSize = const Size(844, 390);
+      await t.pumpAndSettle();
+      await tap(t, byKey('kit-v2-domain-1'));
+      await tap(t, find.text('Точно'));
+      expect(byKey('drawing-side-controls'), findsOneWidget);
+      final drawing = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is FloorLayoutPainter,
+      );
+      expect(t.getSize(drawing).height, greaterThan(200));
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(t, nav('Развёртки'));
+      expect(byKey('drawing-side-controls'), findsOneWidget);
     },
   );
 }

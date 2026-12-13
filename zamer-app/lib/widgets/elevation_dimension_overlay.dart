@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/elevation_scale.dart';
+
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/equipment_placement_service.dart';
@@ -40,7 +42,7 @@ class ElevationDimensionOverlayPainter extends CustomPainter {
 
     anchors.sort((a, b) => a.offsetMm.compareTo(b.offsetMm));
     final compact = _compact(anchors);
-    final chainY = math.min(size.height - 7, layout.rect.bottom + 31);
+    final chainY = math.min(size.height - 13, layout.rect.bottom + 44);
 
     final positions = <double>[0, ...compact.map((e) => e.offsetMm), run.lengthMm]
       ..sort();
@@ -84,12 +86,7 @@ class ElevationDimensionOverlayPainter extends CustomPainter {
   }
 
   _ElevationLayout? _layout(Size size) {
-    final horizontalMargin = math.min(38.0, size.width * .09);
-    final verticalMargin = math.min(34.0, size.height * .12);
-    final scale = math.min(
-      (size.width - horizontalMargin * 2) / run.lengthMm,
-      (size.height - verticalMargin * 2) / heightMm,
-    );
+    final scale = elevationScale(size, run.lengthMm, heightMm);
     if (!scale.isFinite || scale <= 0) return null;
     final drawW = run.lengthMm * scale;
     final drawH = heightMm * scale;

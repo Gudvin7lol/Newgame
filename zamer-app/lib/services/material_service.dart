@@ -4,6 +4,24 @@ import 'geometry_service.dart';
 import 'engineering_service.dart';
 
 class MaterialService {
+  static MaterialEstimate underlay(RoomMaterialSettings s, double laminateArea) {
+    final underlayNeed = laminateArea * 1.05;
+    final sheet = s.underlayMode == 'sheet';
+    final packArea = sheet
+        ? s.underlaySheetWidthMm * s.underlaySheetHeightMm / 1000000
+        : s.underlayRollM2;
+    final hasArea = packArea.isFinite && packArea > 0;
+    return MaterialEstimate(
+        name: 'Подложка',
+        quantity: underlayNeed,
+        unit: 'м²',
+        packages: hasArea ? (underlayNeed / packArea - 1e-9).ceil() : null,
+        packageLabel: sheet ? 'лист.' : 'рул.',
+        packageSize: hasArea ? packArea : null,
+        note: 'Запас 5%',
+      );
+  }
+
   static List<MaterialEstimate> roomEstimates(
     FloorPlan floor,
     RoomFace face,
@@ -69,23 +87,7 @@ class MaterialService {
           note: 'Запас ${s.floorWastePct.toStringAsFixed(0)}%',
         ),
       );
-      final underlayNeed = laminateArea * 1.05;
-      final sheet = s.underlayMode == 'sheet';
-      final packArea = sheet
-          ? s.underlaySheetWidthMm * s.underlaySheetHeightMm / 1000000
-          : s.underlayRollM2;
-      final hasArea = packArea.isFinite && packArea > 0;
-      result.add(
-        MaterialEstimate(
-          name: 'Подложка',
-          quantity: underlayNeed,
-          unit: 'м²',
-          packages: hasArea ? (underlayNeed / packArea - 1e-9).ceil() : null,
-          packageLabel: sheet ? 'лист.' : 'рул.',
-          packageSize: hasArea ? packArea : null,
-          note: 'Запас 5%',
-        ),
-      );
+      result.add(underlay(s, laminateArea));
       result.add(
         MaterialEstimate(
           name: 'Плинтус',

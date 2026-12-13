@@ -596,13 +596,14 @@ class ZamerKitSegment extends StatelessWidget {
                 Icon(icon, size: 17, color: selected
                   ? ZamerKitColors.ink : ZamerKitColors.peach),
                 const SizedBox(height: 2),
-                Text(label, maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Flexible(child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label, maxLines: 1,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: selected
                     ? ZamerKitColors.ink : ZamerKitColors.text,
                     fontSize: 10, fontWeight: selected
-                      ? FontWeight.w700 : FontWeight.w600)),
+                      ? FontWeight.w700 : FontWeight.w600)))),
               ],
             ) : Row(
               mainAxisAlignment: MainAxisAlignment.center,

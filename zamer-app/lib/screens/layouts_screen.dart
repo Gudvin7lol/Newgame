@@ -7,6 +7,9 @@ import '../models/models.dart';
 import '../services/floor_finish.dart';
 import '../services/geometry_service.dart';
 import '../services/layout_service.dart';
+import '../widgets/drawing_workspace.dart';
+import '../services/work_floor_surface_service.dart';
+import '../services/material_service.dart';
 import '../widgets/floor_layout_painter.dart';
 
 class LayoutsScreen extends StatefulWidget {
@@ -14,10 +17,12 @@ class LayoutsScreen extends StatefulWidget {
     super.key,
     required this.floor,
     required this.onChanged,
+    this.project,
     this.initialFaceKey,
     this.initialKind,
   });
   final FloorPlan floor;
+  final MeasureProject? project;
   final String? initialFaceKey;
   final FloorLayoutKind? initialKind;
   final Future<void> Function() onChanged;
@@ -35,7 +40,8 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
   FloorLayoutKind _kindFor(String key) {
     final settings = widget.floor.roomMetaByKey(key)?.materials;
     return settings != null && FloorFinish.mode(settings) == 'tile'
-        ? FloorLayoutKind.tile : FloorLayoutKind.laminate;
+        ? FloorLayoutKind.tile
+        : FloorLayoutKind.laminate;
   }
 
   void _flushLayout() {
@@ -62,9 +68,12 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
 
   void _syncCarpet(RoomMaterialSettings source) {
     // A room outside a linked layout must not overwrite the linked rooms.
-    if (!widget.floor.roomMetas.any((room) =>
-        identical(room.materials, source) &&
-        widget.floor.carpetRoomIds.contains(room.id))) return;
+    if (!widget.floor.roomMetas.any(
+      (room) =>
+          identical(room.materials, source) &&
+          widget.floor.carpetRoomIds.contains(room.id),
+    ))
+      return;
     for (final meta in widget.floor.roomMetas) {
       if (!widget.floor.carpetRoomIds.contains(meta.id) ||
           identical(meta.materials, source))
@@ -151,10 +160,10 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
       widget.floor.carpetAnchorX = current.centroid.x;
       widget.floor.carpetAnchorY = current.centroid.y;
       if (identical(_pendingLayout, source)) {
-      _saveTimer?.cancel();
-      _pendingLayout = null;
-    }
-    _syncCarpet(source);
+        _saveTimer?.cancel();
+        _pendingLayout = null;
+      }
+      _syncCarpet(source);
     }
     await widget.onChanged();
     if (mounted) setState(() {});
@@ -431,7 +440,8 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
       );
     if (_faceKey == null) {
       _faceKey = faces.any((face) => face.key == widget.initialFaceKey)
-          ? widget.initialFaceKey : faces.first.key;
+          ? widget.initialFaceKey
+          : faces.first.key;
       _kind = widget.initialKind ?? _kindFor(_faceKey!);
     }
     final face = faces.firstWhere(
@@ -447,25 +457,26 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
             widget.floor.carpetAnchorY,
           )
         : null;
-    final area = face.areaM2;
+    final project = widget.project;
+    final areas = project == null
+        ? null
+        : WorkFloorSurfaceService.areas(project.workBoard, widget.floor, face);
+    final laminateArea =
+        areas?.laminateM2 ??
+        (FloorFinish.mode(s) == 'laminate' ? face.areaM2 : 0.0);
+    final tileArea =
+        areas?.tileM2 ?? (FloorFinish.mode(s) == 'tile' ? face.areaM2 : 0.0);
     final laminatePieces =
-        (area *
+        (laminateArea *
                 (1 + s.floorWastePct / 100) /
                 math.max(
                   0.001,
                   s.laminatePlankLengthMm * s.laminatePlankWidthMm / 1000000,
                 ))
             .ceil();
-    final underlayPacks = s.underlayMode == 'sheet'
-        ? (area /
-                  math.max(
-                    0.001,
-                    s.underlaySheetWidthMm * s.underlaySheetHeightMm / 1000000,
-                  ))
-              .ceil()
-        : (area / math.max(0.1, s.underlayRollM2)).ceil();
+    final underlayPacks = MaterialService.underlay(s, laminateArea).packages;
     final tilePieces =
-        (area *
+        (tileArea *
                 (1 + s.floorTileWastePct / 100) /
                 math.max(0.001, s.tileWidthMm * s.tileHeightMm / 1000000))
             .ceil();
@@ -482,426 +493,407 @@ class _LayoutsScreenState extends State<LayoutsScreen> {
     final thin = minCut.isFinite && minCut < s.tileMinCutMm;
     final laminateRows = LayoutService.laminateRows(face, s);
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                key: ValueKey(face.key),
-                initialValue: face.key,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Помещение'),
-                items: faces
-                    .map(
-                      (f) => DropdownMenuItem(
-                        value: f.key,
-                        child: Text(
-                          '${widget.floor.roomMetaByKey(f.key)?.name ?? 'Помещение'} • ${f.areaM2.toStringAsFixed(2)} м²',
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
+    return DrawingWorkspace(
+      scrollDetails: true,
+      controls: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              key: ValueKey(face.key),
+              initialValue: face.key,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Помещение'),
+              items: faces
+                  .map(
+                    (f) => DropdownMenuItem(
+                      value: f.key,
+                      child: Text(
+                        '${widget.floor.roomMetaByKey(f.key)?.name ?? 'Помещение'} • ${f.areaM2.toStringAsFixed(2)} м²',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) {
+                if (v == null) return;
+                _flushLayout();
+                setState(() {
+                  _faceKey = v;
+                  if (_kind != FloorLayoutKind.underlay) _kind = _kindFor(v);
+                });
+              },
+            ),
+            if (faces.length > 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => _chooseCarpet(faces, face, s),
+                  icon: const Icon(Icons.layers_outlined, size: 18),
+                  label: Text(
+                    widget.floor.carpetRoomIds.isEmpty
+                        ? 'Единый ковёр по помещениям'
+                        : 'Единый ковёр • ${widget.floor.carpetRoomIds.length} помещения',
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            SegmentedButton<FloorLayoutKind>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: FloorLayoutKind.laminate,
+                  label: Text('Ламинат'),
+                ),
+                ButtonSegment(
+                  value: FloorLayoutKind.underlay,
+                  label: Text('Подложка'),
+                ),
+                ButtonSegment(
+                  value: FloorLayoutKind.tile,
+                  label: Text('Плитка'),
+                ),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (v) async {
+                setState(() => _kind = v.first);
+                if (_kind == FloorLayoutKind.laminate) {
+                  FloorFinish.setMode(s, 'laminate');
+                } else if (_kind == FloorLayoutKind.tile) {
+                  FloorFinish.setMode(s, 'tile');
+                }
+                await _changedLayout(s);
+              },
+            ),
+          ],
+        ),
+      ),
+      drawing: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Card(
+          color: const Color(0xFF0B1115),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF243139)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final scale = carpetFaces.length > 1
+                  ? LayoutService.groupPreviewScale(
+                      carpetFaces,
+                      c.maxWidth,
+                      c.maxHeight,
+                    )
+                  : LayoutService.previewScale(face, c.maxWidth, c.maxHeight);
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: (d) => _pan(s, d, scale),
+                onPanEnd: (_) => _panEnd(s),
+                onPanCancel: _flushLayout,
+                child: CustomPaint(
+                  painter: FloorLayoutPainter(
+                    floor: widget.floor,
+                    face: face,
+                    settings: s,
+                    kind: _kind,
+                    selectedFaces: carpetFaces,
+                    worldAnchor: carpetAnchor,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      details: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+        child: Card(
+          color: const Color(0xFF11191E),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF243139)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _setting(
+                        'Направление',
+                        '${s.floorDirectionDeg.round()}°',
+                        () => _edit(s, 'angle'),
+                      ),
+                    ),
+                    if (_kind == FloorLayoutKind.laminate)
+                      Expanded(
+                        child: _setting(
+                          'Панель',
+                          '${s.laminatePlankLengthMm.round()}×${s.laminatePlankWidthMm.round()}',
+                          () async {
+                            await _edit(s, 'plankL');
+                            await _edit(s, 'plankW');
+                          },
                         ),
                       ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v == null) return;
-                  _flushLayout();
-                  setState(() {
-                    _faceKey = v;
-                    if (_kind != FloorLayoutKind.underlay) _kind = _kindFor(v);
-                  });
-                },
-              ),
-              if (faces.length > 1)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _chooseCarpet(faces, face, s),
-                    icon: const Icon(Icons.layers_outlined, size: 18),
-                    label: Text(
-                      widget.floor.carpetRoomIds.isEmpty
-                          ? 'Единый ковёр по помещениям'
-                          : 'Единый ковёр • ${widget.floor.carpetRoomIds.length} помещения',
+                    if (_kind == FloorLayoutKind.underlay)
+                      Expanded(
+                        child: _setting(
+                          s.underlayMode == 'sheet' ? 'Лист' : 'Рулон',
+                          s.underlayMode == 'sheet'
+                              ? '${s.underlaySheetWidthMm.round()}×${s.underlaySheetHeightMm.round()}'
+                              : '${s.underlayRollWidthMm.round()} мм',
+                          () async {
+                            if (s.underlayMode == 'sheet') {
+                              await _edit(s, 'sheetW');
+                              await _edit(s, 'sheetH');
+                            } else {
+                              await _edit(s, 'rollW');
+                            }
+                          },
+                        ),
+                      ),
+                    if (_kind == FloorLayoutKind.tile)
+                      Expanded(
+                        child: _setting(
+                          'Плитка',
+                          '${s.tileWidthMm.round()}×${s.tileHeightMm.round()}',
+                          () async {
+                            await _edit(s, 'tileW');
+                            await _edit(s, 'tileH');
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _rotate(s, -90),
+                      icon: const Icon(Icons.rotate_90_degrees_ccw),
+                      label: const Text('-90°'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _rotate(s, 90),
+                      icon: const Icon(Icons.rotate_90_degrees_cw),
+                      label: const Text('+90°'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _align(face, s, 'symmetric'),
+                      icon: const Icon(Icons.align_horizontal_center),
+                      label: const Text('От центра'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _align(face, s, 'balanced'),
+                      icon: const Icon(Icons.grid_4x4),
+                      label: const Text('Без узких подрезок'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_kind == FloorLayoutKind.laminate) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Поперёк направления: ${laminateRows.crossSpanMm.round()} мм • примерно ${laminateRows.rows} рядов по ${s.laminatePlankWidthMm.round()} мм',
+                      style: Theme.of(context).textTheme.bodySmall,
+                      textAlign: TextAlign.center,
                     ),
                   ),
-                ),
-              const SizedBox(height: 8),
-              SegmentedButton<FloorLayoutKind>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  textStyle: const TextStyle(fontSize: 12),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: FloorLayoutKind.laminate,
-                    label: Text('Ламинат'),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'straight', label: Text('Обычная')),
+                      ButtonSegment(
+                        value: 'herringbone',
+                        label: Text('Ёлочка'),
+                      ),
+                    ],
+                    selected: {s.laminatePattern},
+                    onSelectionChanged: (v) async {
+                      s.laminatePattern = v.first;
+                      await _changedLayout(s);
+                      setState(() {});
+                    },
                   ),
-                  ButtonSegment(
-                    value: FloorLayoutKind.underlay,
-                    label: Text('Подложка'),
+                  const SizedBox(height: 8),
+                  if (s.laminatePattern == 'straight')
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'half', label: Text('1/2')),
+                        ButtonSegment(value: 'third', label: Text('1/3')),
+                        ButtonSegment(
+                          value: 'straight',
+                          label: Text('Без смещения'),
+                        ),
+                      ],
+                      selected: {s.laminateOffsetMode},
+                      onSelectionChanged: (v) async {
+                        s.laminateOffsetMode = v.first;
+                        await _changedLayout(s);
+                        setState(() {});
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  _offsetControls(
+                    s,
+                    'lamX',
+                    'lamY',
+                    s.laminateOffsetXMm,
+                    s.laminateOffsetYMm,
                   ),
-                  ButtonSegment(
-                    value: FloorLayoutKind.tile,
-                    label: Text('Плитка'),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Раскладку можно двигать пальцем по плану.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-                selected: {_kind},
-                onSelectionChanged: (v) async {
-                  setState(() => _kind = v.first);
-                  if (_kind == FloorLayoutKind.laminate) {
-                    FloorFinish.setMode(s, 'laminate');
-                  } else if (_kind == FloorLayoutKind.tile) {
-                    FloorFinish.setMode(s, 'tile');
-                  }
-                  await _changedLayout(s);
-                },
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Card(
-              color: const Color(0xFF0B1115),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFF243139)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: LayoutBuilder(
-                builder: (context, c) {
-                  final scale = carpetFaces.length > 1
-                      ? LayoutService.groupPreviewScale(
-                          carpetFaces,
-                          c.maxWidth,
-                          c.maxHeight,
-                        )
-                      : LayoutService.previewScale(
-                          face,
-                          c.maxWidth,
-                          c.maxHeight,
-                        );
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onPanUpdate: (d) => _pan(s, d, scale),
-                    onPanEnd: (_) => _panEnd(s),
-                    onPanCancel: _flushLayout,
-                    child: CustomPaint(
-                      painter: FloorLayoutPainter(
-                        floor: widget.floor,
-                        face: face,
-                        settings: s,
-                        kind: _kind,
-                        selectedFaces: carpetFaces,
-                        worldAnchor: carpetAnchor,
+                if (_kind == FloorLayoutKind.underlay) ...[
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'roll', label: Text('Рулонная')),
+                      ButtonSegment(value: 'sheet', label: Text('Листовая')),
+                    ],
+                    selected: {s.underlayMode},
+                    onSelectionChanged: (v) async {
+                      s.underlayMode = v.first;
+                      await _changedLayout(s);
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  _offsetControls(
+                    s,
+                    'undX',
+                    'undY',
+                    s.underlayOffsetXMm,
+                    s.underlayOffsetYMm,
+                  ),
+                  if (s.underlayMode == 'sheet')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Листы укладываются со смещением каждого второго ряда на 1/2 листа.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
                       ),
-                      child: const SizedBox.expand(),
                     ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-        SizedBox(
-          height: math.min(300, MediaQuery.sizeOf(context).height * .32),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-              child: Card(
-                color: const Color(0xFF11191E),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFF243139)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
+                ],
+                if (_kind == FloorLayoutKind.tile) ...[
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'straight', label: Text('Прямая')),
+                      ButtonSegment(value: 'half', label: Text('1/2')),
+                      ButtonSegment(
+                        value: 'diagonal',
+                        label: Text('Диагональ'),
+                      ),
+                    ],
+                    selected: {s.tilePattern},
+                    onSelectionChanged: (v) async {
+                      s.tilePattern = v.first;
+                      await _changedLayout(s);
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _setting(
-                              'Направление',
-                              '${s.floorDirectionDeg.round()}°',
-                              () => _edit(s, 'angle'),
-                            ),
-                          ),
-                          if (_kind == FloorLayoutKind.laminate)
-                            Expanded(
-                              child: _setting(
-                                'Панель',
-                                '${s.laminatePlankLengthMm.round()}×${s.laminatePlankWidthMm.round()}',
-                                () async {
-                                  await _edit(s, 'plankL');
-                                  await _edit(s, 'plankW');
-                                },
-                              ),
-                            ),
-                          if (_kind == FloorLayoutKind.underlay)
-                            Expanded(
-                              child: _setting(
-                                s.underlayMode == 'sheet' ? 'Лист' : 'Рулон',
-                                s.underlayMode == 'sheet'
-                                    ? '${s.underlaySheetWidthMm.round()}×${s.underlaySheetHeightMm.round()}'
-                                    : '${s.underlayRollWidthMm.round()} мм',
-                                () async {
-                                  if (s.underlayMode == 'sheet') {
-                                    await _edit(s, 'sheetW');
-                                    await _edit(s, 'sheetH');
-                                  } else {
-                                    await _edit(s, 'rollW');
-                                  }
-                                },
-                              ),
-                            ),
-                          if (_kind == FloorLayoutKind.tile)
-                            Expanded(
-                              child: _setting(
-                                'Плитка',
-                                '${s.tileWidthMm.round()}×${s.tileHeightMm.round()}',
-                                () async {
-                                  await _edit(s, 'tileW');
-                                  await _edit(s, 'tileH');
-                                },
-                              ),
-                            ),
-                        ],
+                      FilledButton.icon(
+                        onPressed: () => _autoBalance(face, s),
+                        icon: const Icon(Icons.center_focus_strong),
+                        label: const Text('Авто без узких'),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => _rotate(s, -90),
-                            icon: const Icon(Icons.rotate_90_degrees_ccw),
-                            label: const Text('-90°'),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: () => _rotate(s, 90),
-                            icon: const Icon(Icons.rotate_90_degrees_cw),
-                            label: const Text('+90°'),
-                          ),
-                        ],
+                      OutlinedButton(
+                        onPressed: () => _edit(s, 'grout'),
+                        child: Text(
+                          'Шов ${s.floorTileGroutMm.toStringAsFixed(s.floorTileGroutMm % 1 == 0 ? 0 : 1)} мм',
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: () => _align(face, s, 'symmetric'),
-                            icon: const Icon(Icons.align_horizontal_center),
-                            label: const Text('От центра'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => _align(face, s, 'balanced'),
-                            icon: const Icon(Icons.grid_4x4),
-                            label: const Text('Без узких подрезок'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_kind == FloorLayoutKind.laminate) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'Поперёк направления: ${laminateRows.crossSpanMm.round()} мм • примерно ${laminateRows.rows} рядов по ${s.laminatePlankWidthMm.round()} мм',
-                            style: Theme.of(context).textTheme.bodySmall,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(
-                              value: 'straight',
-                              label: Text('Обычная'),
-                            ),
-                            ButtonSegment(
-                              value: 'herringbone',
-                              label: Text('Ёлочка'),
-                            ),
-                          ],
-                          selected: {s.laminatePattern},
-                          onSelectionChanged: (v) async {
-                            s.laminatePattern = v.first;
-                            await _changedLayout(s);
-                            setState(() {});
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        if (s.laminatePattern == 'straight')
-                          SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment(value: 'half', label: Text('1/2')),
-                              ButtonSegment(value: 'third', label: Text('1/3')),
-                              ButtonSegment(
-                                value: 'straight',
-                                label: Text('Без смещения'),
-                              ),
-                            ],
-                            selected: {s.laminateOffsetMode},
-                            onSelectionChanged: (v) async {
-                              s.laminateOffsetMode = v.first;
-                              await _changedLayout(s);
-                              setState(() {});
-                            },
-                          ),
-                        const SizedBox(height: 8),
-                        _offsetControls(
-                          s,
-                          'lamX',
-                          'lamY',
-                          s.laminateOffsetXMm,
-                          s.laminateOffsetYMm,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Раскладку можно двигать пальцем по плану.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                      if (_kind == FloorLayoutKind.underlay) ...[
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(
-                              value: 'roll',
-                              label: Text('Рулонная'),
-                            ),
-                            ButtonSegment(
-                              value: 'sheet',
-                              label: Text('Листовая'),
-                            ),
-                          ],
-                          selected: {s.underlayMode},
-                          onSelectionChanged: (v) async {
-                            s.underlayMode = v.first;
-                            await _changedLayout(s);
-                            setState(() {});
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        _offsetControls(
-                          s,
-                          'undX',
-                          'undY',
-                          s.underlayOffsetXMm,
-                          s.underlayOffsetYMm,
-                        ),
-                        if (s.underlayMode == 'sheet')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              'Листы укладываются со смещением каждого второго ряда на 1/2 листа.',
-                              style: Theme.of(context).textTheme.bodySmall,
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                      ],
-                      if (_kind == FloorLayoutKind.tile) ...[
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(
-                              value: 'straight',
-                              label: Text('Прямая'),
-                            ),
-                            ButtonSegment(value: 'half', label: Text('1/2')),
-                            ButtonSegment(
-                              value: 'diagonal',
-                              label: Text('Диагональ'),
-                            ),
-                          ],
-                          selected: {s.tilePattern},
-                          onSelectionChanged: (v) async {
-                            s.tilePattern = v.first;
-                            await _changedLayout(s);
-                            setState(() {});
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: () => _autoBalance(face, s),
-                              icon: const Icon(Icons.center_focus_strong),
-                              label: const Text('Авто без узких'),
-                            ),
-                            OutlinedButton(
-                              onPressed: () => _edit(s, 'grout'),
-                              child: Text(
-                                'Шов ${s.floorTileGroutMm.toStringAsFixed(s.floorTileGroutMm % 1 == 0 ? 0 : 1)} мм',
-                              ),
-                            ),
-                            OutlinedButton(
-                              onPressed: () => _edit(s, 'minCut'),
-                              child: Text('Мин. ${s.tileMinCutMm.round()}'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        _offsetControls(
-                          s,
-                          'offX',
-                          'offY',
-                          s.tileOffsetXMm,
-                          s.tileOffsetYMm,
-                        ),
-                        Text(
-                          'Можно также тянуть раскладку пальцем прямо на плане.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: thin
-                                ? const Color(0xFF38241A)
-                                : const Color(0xFF173127),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            'Подрезки по габариту: слева ${cuts.leftMm.round()} • справа ${cuts.rightMm.round()} • сверху ${cuts.topMm.round()} • снизу ${cuts.bottomMm.round()} мм${thin ? '  • есть узкая подрезка' : ''}',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: thin
-                                  ? const Color(0xFFF0A06A)
-                                  : const Color(0xFF8AC8AE),
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      Text(
-                        _kind == FloorLayoutKind.laminate
-                            ? 'Ориентировочно: $laminatePieces панелей + ${s.floorWastePct.round()}% запас'
-                            : _kind == FloorLayoutKind.underlay
-                            ? (s.underlayMode == 'sheet'
-                                  ? 'Ориентировочно: $underlayPacks листов'
-                                  : 'Ориентировочно: $underlayPacks рул. по ${s.underlayRollM2.toStringAsFixed(1)} м²')
-                            : 'Ориентировочно: $tilePieces плиток + ${s.floorTileWastePct.round()}% запас',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      OutlinedButton(
+                        onPressed: () => _edit(s, 'minCut'),
+                        child: Text('Мин. ${s.tileMinCutMm.round()}'),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  _offsetControls(
+                    s,
+                    'offX',
+                    'offY',
+                    s.tileOffsetXMm,
+                    s.tileOffsetYMm,
+                  ),
+                  Text(
+                    'Можно также тянуть раскладку пальцем прямо на плане.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: thin
+                          ? const Color(0xFF38241A)
+                          : const Color(0xFF173127),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Подрезки по габариту: слева ${cuts.leftMm.round()} • справа ${cuts.rightMm.round()} • сверху ${cuts.topMm.round()} • снизу ${cuts.bottomMm.round()} мм${thin ? '  • есть узкая подрезка' : ''}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: thin
+                            ? const Color(0xFFF0A06A)
+                            : const Color(0xFF8AC8AE),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  _kind == FloorLayoutKind.laminate
+                      ? 'С запасом ${s.floorWastePct.round()}% · $laminatePieces панелей'
+                      : _kind == FloorLayoutKind.underlay
+                      ? (laminateArea <= .0001
+                            ? 'В этой комнате подложка не учтена'
+                            : underlayPacks == null
+                            ? 'Укажите размер упаковки'
+                            : s.underlayMode == 'sheet'
+                            ? 'С запасом 5% · $underlayPacks лист.'
+                            : 'С запасом 5% · $underlayPacks рул. по ${s.underlayRollM2.toStringAsFixed(1)} м²')
+                      : 'С запасом ${s.floorTileWastePct.round()}% · $tilePieces плиток',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ),
+              ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
