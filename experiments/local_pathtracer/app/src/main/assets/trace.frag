@@ -36,19 +36,28 @@ float random() {
     return float(rng >> 8u) / 16777216.0;
 }
 struct Hit { float t; vec3 n; vec3 albedo; int id; vec3 geometric; };
-void boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi, vec3 c, int id, inout Hit h) {
-    vec3 safeDir = mix(vec3(1e-7), rd, greaterThan(abs(rd),vec3(1e-7)));
-    vec3 a=(lo-ro)/safeDir, b=(hi-ro)/safeDir;
-    vec3 mn=min(a,b), mx=max(a,b);
+vec3 inverseDirection(vec3 d){
+    vec3 eps=mix(vec3(-1e-8),vec3(1e-8),greaterThanEqual(d,vec3(0.)));
+    return 1./mix(eps,d,greaterThan(abs(d),vec3(1e-8)));
+}
+bool boxHit(vec3 ro, vec3 rd, vec3 inv, vec3 lo, vec3 hi, vec3 c, int id, bool anyHit, inout Hit h) {
+    vec3 a=(lo-ro)*inv,b=(hi-ro)*inv;
+    vec3 mn=min(a,b),mx=max(a,b);
     float t0=max(max(mn.x,mn.y),mn.z), t1=min(min(mx.x,mx.y),mx.z);
-    if(t1<max(t0,0.001)) return;
-    float t=t0>0.001?t0:t1;
-    if(t>=h.t || t<0.001) return;
-    vec3 q=ro+t*rd, mid=(lo+hi)*.5;
-    vec3 f=abs((q-mid)/((hi-lo)*.5));
-    vec3 n=f.x>f.y&&f.x>f.z?vec3(sign(q.x-mid.x),0,0):
-           f.y>f.z?vec3(0,sign(q.y-mid.y),0):vec3(0,0,sign(q.z-mid.z));
+    if(t1<max(t0,0.001))return false;
+    bool entry=t0>0.001;
+    float t=entry?t0:t1;
+    if(t>=h.t||t<0.001)return false;
+    if(anyHit){h.id=id;h.t=t;return true;}
+    vec3 q=entry?mn:mx;
+    float signX=inv.x>0.?1.:-1.,signY=inv.y>0.?1.:-1.,signZ=inv.z>0.?1.:-1.;
+    vec3 n;
+    if(q.x==t)n=vec3(signX,0.,0.);
+    else if(q.y==t)n=vec3(0.,signY,0.);
+    else n=vec3(0.,0.,signZ);
+    if(entry)n=-n;
     h=Hit(t,n,c,id,n);
+    return true;
 }
 vec4 readData(highp sampler2D tex,int index){
     return texelFetch(tex,ivec2(index & 1023,index >> 10),0);
@@ -58,7 +67,7 @@ bool intersectsBounds(vec3 o,vec3 inv,vec3 lo,vec3 hi,float maxT){
     vec3 mn=min(a,b),mx=max(a,b);
     return min(min(min(mx.x,mx.y),mx.z),maxT)>=max(max(max(mn.x,mn.y),mn.z),.001);
 }
-bool triangleHit(vec3 o,vec3 d,int index,bool anyHit,inout Hit h){
+bool triangleIntersection(vec3 o,vec3 d,int index,inout float best,inout vec2 uv){
     int base=index*7;
     vec3 a=readData(triangleData,base).xyz;
     vec3 e1=readData(triangleData,base+1).xyz;
@@ -71,78 +80,88 @@ bool triangleHit(vec3 o,vec3 d,int index,bool anyHit,inout Hit h){
     vec3 q=cross(s,e1);float v=dot(d,q)*invDet;
     if(v<0.||u+v>1.)return false;
     float t=dot(e2,q)*invDet;
-    if(t<=.001||t>=h.t)return false;
-    if(anyHit)return true;
+    if(t<=.001||t>=best)return false;
+    best=t;uv=vec2(u,v);return true;
+}
+Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
+    int base=index*7;
+    vec3 e1=readData(triangleData,base+1).xyz;
+    vec3 e2=readData(triangleData,base+2).xyz;
     vec3 g=normalize(cross(e1,e2));if(dot(g,d)>0.)g=-g;
-    vec3 n=readData(triangleData,base+3).xyz*(1.-u-v)
-         +readData(triangleData,base+4).xyz*u
-         +readData(triangleData,base+5).xyz*v;
+    vec3 n=readData(triangleData,base+3).xyz*(1.-uv.x-uv.y)
+         +readData(triangleData,base+4).xyz*uv.x
+         +readData(triangleData,base+5).xyz*uv.y;
     n=dot(n,n)>1e-8?normalize(n):g;
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
-    h=Hit(t,n,readData(triangleData,base+6).xyz,6,g);
-    return true;
+    return Hit(t,n,readData(triangleData,base+6).xyz,6,g);
 }
-bool meshHit(vec3 o,vec3 d,bool anyHit,inout Hit h){
-    vec3 safe=mix(vec3(1e-8),d,greaterThan(abs(d),vec3(1e-8)));
-    vec3 inv=1./safe;
-    int i=0;
+bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
+    int i=0,closest=-1;
+    float best=h.t;
+    vec2 uv=vec2(0.);
     while(i<nodeCount){
         vec4 lo=readData(bvhData,i*2),hi=readData(bvhData,i*2+1);
         int escape=int(lo.w);
-        if(!intersectsBounds(o,inv,lo.xyz,hi.xyz,h.t)){i=escape;continue;}
+        if(!intersectsBounds(o,inv,lo.xyz,hi.xyz,best)){i=escape;continue;}
         int meta=int(hi.w);
         if(meta<0){i++;continue;}
         int first=meta>>3,count=meta&7;
         for(int j=0;j<4;j++){
             if(j>=count)break;
-            if(triangleHit(o,d,first+j,anyHit,h)&&anyHit)return true;
+            if(triangleIntersection(o,d,first+j,best,uv)){
+                if(anyHit)return true;
+                closest=first+j;
+            }
         }
         i=escape;
     }
-    return h.id==6;
+    if(closest<0)return false;
+    h=shadeTriangle(d,closest,best,uv);
+    return true;
 }
 Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     Hit h=Hit(maxT,vec3(0),vec3(0),0,vec3(0));
+    vec3 inv=inverseDirection(d);
     vec3 wall=vec3(.75,.68,.58), fabric=vec3(.48,.35,.23), oak=vec3(.40,.23,.11);
-    boxHit(o,d,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,h);
-    boxHit(o,d,vec3(-2.6,2.7,-2.1),vec3(2.6,2.82,2.1),vec3(.82),2,h);
-    boxHit(o,d,vec3(-2.6,0,-2.1),vec3(-2.5,2.7,2.1),wall,2,h);
-    boxHit(o,d,vec3(2.5,0,-2.1),vec3(2.6,2.7,2.1),wall,2,h);
-    boxHit(o,d,vec3(-2.5,0,2),vec3(2.5,2.7,2.1),wall,2,h);
+    if(boxHit(o,d,inv,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-2.6,2.7,-2.1),vec3(2.6,2.82,2.1),vec3(.82),2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-2.6,0,-2.1),vec3(-2.5,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(2.5,0,-2.1),vec3(2.6,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-2.5,0,2),vec3(2.5,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
     // Rear wall, actual 1.8 x 1.4 m opening.
-    boxHit(o,d,vec3(-2.5,0,-2.1),vec3(-.9,2.7,-2),wall,2,h);
-    boxHit(o,d,vec3(.9,0,-2.1),vec3(2.5,2.7,-2),wall,2,h);
-    boxHit(o,d,vec3(-.9,0,-2.1),vec3(.9,.85,-2),wall,2,h);
-    boxHit(o,d,vec3(-.9,2.25,-2.1),vec3(.9,2.7,-2),wall,2,h);
-    boxHit(o,d,vec3(-.025,.85,-2.07),vec3(.025,2.25,-1.98),vec3(.12),2,h);
-    boxHit(o,d,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,h);
-    boxHit(o,d,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,h);
+    if(boxHit(o,d,inv,vec3(-2.5,0,-2.1),vec3(-.9,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(.9,0,-2.1),vec3(2.5,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-.9,0,-2.1),vec3(.9,.85,-2),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-.9,2.25,-2.1),vec3(.9,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-.025,.85,-2.07),vec3(.025,2.25,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,anyHit,h)&&anyHit)return h;
     if(meshMode==1){
         if(anyHit&&h.id!=0)return h;
-        if(meshHit(o,d,anyHit,h)&&anyHit)h.id=6;
+        if(meshHit(o,d,inv,anyHit,h)&&anyHit)h.id=6;
         return h;
     }
     // Sofa: separate body, armrests, seat cushions and backs.
-    boxHit(o,d,vec3(-2.1,.10,-1.8),vec3(.35,.38,-.88),fabric,3,h);
-    boxHit(o,d,vec3(-2.1,.38,-1.8),vec3(-1.88,.75,-.88),fabric,3,h);
-    boxHit(o,d,vec3(.13,.38,-1.8),vec3(.35,.75,-.88),fabric,3,h);
+    if(boxHit(o,d,inv,vec3(-2.1,.10,-1.8),vec3(.35,.38,-.88),fabric,3,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(-2.1,.38,-1.8),vec3(-1.88,.75,-.88),fabric,3,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(.13,.38,-1.8),vec3(.35,.75,-.88),fabric,3,anyHit,h)&&anyHit)return h;
     for(int i=0;i<3;i++){
         float x=-1.87+float(i)*.67;
-        boxHit(o,d,vec3(x,.38,-1.56),vec3(x+.65,.52,-.9),fabric*1.14,3,h);
-        boxHit(o,d,vec3(x,.52,-1.78),vec3(x+.65,.88,-1.56),fabric*1.08,3,h);
+        if(boxHit(o,d,inv,vec3(x,.38,-1.56),vec3(x+.65,.52,-.9),fabric*1.14,3,anyHit,h)&&anyHit)return h;
+        if(boxHit(o,d,inv,vec3(x,.52,-1.78),vec3(x+.65,.88,-1.56),fabric*1.08,3,anyHit,h)&&anyHit)return h;
     }
     // Coffee table, four legs.
-    boxHit(o,d,vec3(-1.55,.43,-.46),vec3(.05,.49,.40),oak,5,h);
+    if(boxHit(o,d,inv,vec3(-1.55,.43,-.46),vec3(.05,.49,.40),oak,5,anyHit,h)&&anyHit)return h;
     for(int i=0;i<4;i++){
         float x=(i%2==0)?-1.48:-.10, z=(i<2)?-.39:.30;
-        boxHit(o,d,vec3(x,.015,z),vec3(x+.045,.43,z+.045),vec3(.035),5,h);
+        if(boxHit(o,d,inv,vec3(x,.015,z),vec3(x+.045,.43,z+.045),vec3(.035),5,anyHit,h)&&anyHit)return h;
     }
     // Sideboard and cabinet.
-    boxHit(o,d,vec3(1.45,.09,-1.90),vec3(2.37,1.06,-.95),vec3(.46,.29,.15),5,h);
-    boxHit(o,d,vec3(1.42,1.06,-1.94),vec3(2.40,1.12,-.91),vec3(.14,.12,.10),5,h);
-    boxHit(o,d,vec3(1.45,.25,-.95),vec3(2.37,.96,-.93),vec3(.56,.42,.26),5,h);
-    boxHit(o,d,vec3(1.88,.65,-.93),vec3(1.94,.83,-.90),vec3(.06),5,h);
+    if(boxHit(o,d,inv,vec3(1.45,.09,-1.90),vec3(2.37,1.06,-.95),vec3(.46,.29,.15),5,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(1.42,1.06,-1.94),vec3(2.40,1.12,-.91),vec3(.14,.12,.10),5,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(1.45,.25,-.95),vec3(2.37,.96,-.93),vec3(.56,.42,.26),5,anyHit,h)&&anyHit)return h;
+    if(boxHit(o,d,inv,vec3(1.88,.65,-.93),vec3(1.94,.83,-.90),vec3(.06),5,anyHit,h)&&anyHit)return h;
     return h;
 }
 vec3 surface(Hit h, vec3 p) {
@@ -192,6 +211,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
         radiance+=throughput*directLight(p,n,h.geometric,a);
         throughput*=a;
+        if(i+1>=bounceLimit)break;
         o=p+h.geometric*.002; d=cosineDir(n);
         if(dot(d,h.geometric)<=0.)break;
     }
