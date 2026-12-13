@@ -43,7 +43,15 @@ jobs:
           sudo chmod a+rw /dev/kvm
           image='system-images;android-34;google_apis;x86_64'
           "$cli/sdkmanager" --sdk_root="$sdk" --install 'emulator' 'platform-tools' "$image"
-          echo no | "$cli/avdmanager" create avd --force --name p18-smoke --package "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/p18-android-home"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          {
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+          } >> "$GITHUB_ENV"
+          echo no | "$cli/avdmanager" create avd --force --name p18-smoke --package "$image" --path "$ANDROID_AVD_HOME/p18-smoke.avd"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx p18-smoke
           "$sdk/emulator/emulator" -accel-check
 
       - name: Restore imported visual pack
@@ -246,6 +254,8 @@ jobs:
         run: |
           set -euo pipefail
           emulator="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/emulator/emulator"
+          test -d "${ANDROID_AVD_HOME:?}/p18-smoke.avd"
+          "$emulator" -list-avds | grep -Fx p18-smoke
           adb start-server
           nohup "$emulator" -avd p18-smoke -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 > "$RUNNER_TEMP/p18-emulator.log" 2>&1 </dev/null &
           pid=$!
