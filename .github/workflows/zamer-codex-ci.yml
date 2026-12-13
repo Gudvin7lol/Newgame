@@ -1,4 +1,4 @@
-name: Zamer P18 full QA
+name: Zamer P18 isolated Android QA
 on:
   push:
     branches:
@@ -260,6 +260,8 @@ jobs:
                   names[t["id"]] = t["name"]
               elif kind == "testDone" and not event.get("hidden"):
                   results.append((event["testID"], "skip" if event.get("skipped") else event["result"]))
+              elif kind == "print" and any(k in event.get("message", "") for k in ("EXCEPTION", "Expected:", "Actual:", "Impeller", "No element", "Finder", "Bad state")):
+                  print(f"P18_HOST_DETAIL {names.get(event.get('testID'), '')}: {event['message'][:2800]}")
               elif kind == "error":
                   errors.append((event.get("testID"), event.get("error", "")))
               elif kind == "done":
@@ -304,6 +306,7 @@ jobs:
           adb start-server
           nohup "$emulator" -avd p18-smoke -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 > "$RUNNER_TEMP/p18-emulator.log" 2>&1 </dev/null &
           pid=$!
+          echo "$pid" > "$RUNNER_TEMP/p18-emulator.pid"
           for attempt in {1..100}; do
             if ! kill -0 "$pid" 2>/dev/null; then
               grep -Ei 'error|fatal|panic|kvm' "$RUNNER_TEMP/p18-emulator.log" | tail -20 || true
@@ -360,7 +363,8 @@ jobs:
           "${a[@]}" logcat -d -s AndroidRuntime flutter | grep -E 'FATAL EXCEPTION|Process: ru.zamer.zamer_app.preview|Impeller|Unhandled Exception' | tail -20 || true
           exit 1
 
-      - name: Run Flutter UI and GPU scenarios on Android 34
+      - name: Run Android editor, undo and electrical UI separately from GPU
+        continue-on-error: true
         id: android_tests
         if: ${{ !cancelled() && steps.android_boot.outcome == 'success' }}
         working-directory: zamer-app
@@ -380,7 +384,20 @@ jobs:
               raise SystemExit("Electrical screenshot write target changed")
           file.write_text(text.replace(before, after))
           PY
+          adb -s emulator-5554 shell am force-stop ru.zamer.zamer_app.preview
           mkdir -p integration_test
+          python3 - <<'PY'
+          from pathlib import Path
+          original = Path("test/v102_screen_smoke_test.dart")
+          source = original.read_text()
+          boundary = "  testWidgets('3D scene survives one- and two-pointer camera gestures'"
+          if source.count(boundary) != 1 or source.count("void main() {") != 1:
+              raise SystemExit("Cannot split editor tests safely")
+          two_d, gpu_tail = source.split(boundary)
+          shared = source.split("void main() {")[0]
+          Path("test/p18_editor_2d_ci.dart").write_text(two_d + "}\n")
+          Path("test/p18_editor_3d_ci.dart").write_text(shared + "void main() {\n" + boundary + gpu_tail)
+          PY
           cat > integration_test/p18_android_test.dart <<'DART'
           import 'package:flutter/material.dart';
           import 'package:flutter_scene/scene.dart';
@@ -427,7 +444,44 @@ jobs:
             group('Electrical point and installation dimensions', electrical.main);
           }
           DART
-          flutter test --no-pub --reporter expanded -d emulator-5554 integration_test/p18_android_test.dart
+          python3 - <<'PY'
+          from pathlib import Path
+          template = Path("integration_test/p18_android_test.dart")
+          source = template.read_text()
+          gpu = "  testWidgets('GPU viewport"
+          bottom = "  group('Editor, 3D and finishes'"
+          if source.count(gpu) != 1 or source.count(bottom) != 1:
+              raise SystemExit("Integration test split anchors not found")
+          header = source[:source.index("  testWidgets('P18 opens production home")]
+          gpu_body = source[source.index(gpu):source.index(bottom)]
+          basic = source.replace(gpu_body, "").replace("v102_screen_smoke_test.dart", "p18_editor_2d_ci.dart")
+          Path("integration_test/p18_android_ui_test.dart").write_text(basic)
+          only_gpu = header + gpu_body + "  group('3D and materials', editor.main);\n}\n"
+          Path("integration_test/p18_android_gpu_test.dart").write_text(only_gpu.replace("v102_screen_smoke_test.dart", "p18_editor_3d_ci.dart"))
+          PY
+          timeout 420 flutter test --no-pub --reporter expanded -d emulator-5554 integration_test/p18_android_ui_test.dart
+
+      - name: Run isolated Android 3D and collect emulator diagnostics
+        id: android_gpu
+        if: ${{ !cancelled() && steps.android_boot.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: zamer-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=(adb -s emulator-5554)
+          pid="$(cat "$RUNNER_TEMP/p18-emulator.pid")"
+          adb devices -l
+          timeout 20 "${a[@]}" shell getprop sys.boot_completed | grep -q 1
+          timeout 15 "${a[@]}" logcat -c
+          (timeout 440 "${a[@]}" logcat -v brief -s AndroidRuntime flutter libc DEBUG > "$RUNNER_TEMP/p18-gpu-logcat.txt" 2>&1 || true) &
+          rc=0
+          timeout 420 flutter test --no-pub --reporter expanded -d emulator-5554 integration_test/p18_android_gpu_test.dart || rc=$?
+          adb devices -l
+          if kill -0 "$pid" 2>/dev/null; then echo P18_EMULATOR_ALIVE=1; else echo P18_EMULATOR_ALIVE=0; fi
+          tail -100 "$RUNNER_TEMP/p18-emulator.log" || true
+          tail -120 "$RUNNER_TEMP/p18-gpu-logcat.txt" || true
+          exit "$rc"
 
       - name: Require host and Android checks to pass
         if: ${{ !cancelled() }}
@@ -436,3 +490,4 @@ jobs:
           test '${{ steps.host_tests.outcome }}' = success
           test '${{ steps.release_smoke.outcome }}' = success
           test '${{ steps.android_tests.outcome }}' = success
+          test '${{ steps.android_gpu.outcome }}' = success
