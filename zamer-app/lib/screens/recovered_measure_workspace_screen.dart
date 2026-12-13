@@ -390,6 +390,7 @@ class _RecoveredMeasureWorkspaceScreenState
                         child: ZamerKitSegment(
                           key: ValueKey('kit-v2-task-$index'),
                           label: categories[index],
+                          fitLabel: true,
                           icon: const [
                             Icons.grid_on_outlined,
                             Icons.layers_outlined,

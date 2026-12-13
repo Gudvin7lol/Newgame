@@ -545,6 +545,7 @@ class ZamerKitSegment extends StatelessWidget {
     super.key, required this.label, required this.icon,
     required this.selected, required this.onTap,
     this.stacked = false,
+    this.fitLabel = false,
   });
   final String label;
   final IconData icon;
@@ -552,11 +553,14 @@ class ZamerKitSegment extends StatelessWidget {
   final VoidCallback onTap;
   /// Compact icon-over-label mode for five main Measure destinations.
   final bool stacked;
+  final bool fitLabel;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, limits) {
-      final compact = limits.maxWidth < 108;
+      final compact = limits.maxWidth < 108 || fitLabel;
+      final textOnly = fitLabel && (limits.maxWidth < 94 ||
+          MediaQuery.textScalerOf(context).scale(11) > 12);
       return Material(
         color: Colors.transparent,
         child: InkWell(
@@ -604,15 +608,17 @@ class ZamerKitSegment extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: compact ? 16 : 19, color: selected
-                    ? ZamerKitColors.ink : ZamerKitColors.peach),
-                SizedBox(width: compact ? 3 : 7),
+                if (!textOnly) ...[
+                  Icon(icon, size: compact ? 16 : 19, color: selected
+                      ? ZamerKitColors.ink : ZamerKitColors.peach),
+                  SizedBox(width: compact ? 3 : 7),
+                ],
                 Flexible(
                   child: Text(label, maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: selected
                       ? ZamerKitColors.ink : ZamerKitColors.text,
-                      fontSize: compact ? 10 : 12, fontWeight: selected
+                      fontSize: fitLabel ? 11 : compact ? 10 : 12, fontWeight: selected
                         ? FontWeight.w700 : FontWeight.w600),
                   ),
                 ),
