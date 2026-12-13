@@ -69,16 +69,35 @@ assert 0<len(T)<=100000, f"triangle budget exceeded: {len(T)}"
 assert np.isfinite(T).all() and np.isfinite(N).all() and np.isfinite(C).all()
 mins=T.min(axis=1); maxs=T.max(axis=1); cent=(mins+maxs)*.5
 nodes=[]; order=[]
+def area(lo,hi):
+    d=np.maximum(hi-lo,0)
+    return 2*(d[0]*d[1]+d[1]*d[2]+d[2]*d[0])
+def split_sah(ids):
+    best=None
+    for axis in range(3):
+        ordered=ids[np.argsort(cent[ids,axis],kind="stable")]
+        lmin=np.minimum.accumulate(mins[ordered],axis=0)
+        lmax=np.maximum.accumulate(maxs[ordered],axis=0)
+        rmin=np.minimum.accumulate(mins[ordered][::-1],axis=0)[::-1]
+        rmax=np.maximum.accumulate(maxs[ordered][::-1],axis=0)[::-1]
+        for k in sorted(set(max(1,min(len(ids)-1,len(ids)*j//12)) for j in range(1,12))):
+            cost=k*area(lmin[k-1],lmax[k-1])+(len(ids)-k)*area(rmin[k],rmax[k])
+            if best is None or cost<best[0]: best=(cost,ordered,k)
+    return best[1][:best[2]],best[1][best[2]:]
 def build(ids,depth=0):
     idx=len(nodes);nodes.append(None)
     low=mins[ids].min(axis=0)-1e-5;high=maxs[ids].max(axis=0)+1e-5
     if len(ids)<=4:
         start=len(order);order.extend(ids.tolist()); count=len(ids)
     else:
-        axis=int(np.argmax(np.ptp(cent[ids],axis=0)))
-        ids=ids[np.argsort(cent[ids,axis],kind="stable")]
-        middle=len(ids)//2
-        build(ids[:middle],depth+1);build(ids[middle:],depth+1)
+        if depth>=24:
+            axis=int(np.argmax(np.ptp(cent[ids],axis=0)))
+            ids=ids[np.argsort(cent[ids,axis],kind="stable")]
+            middle=len(ids)//2
+            left,right=ids[:middle],ids[middle:]
+        else:
+            left,right=split_sah(ids)
+        build(left,depth+1);build(right,depth+1)
         start=-1;count=0
     nodes[idx]=(low,high,len(nodes),start,count)
     return idx
@@ -98,7 +117,7 @@ def intersect(ids,o,d):
     valid=ok&(u>=0)&(v>=0)&(u+v<=1)&(dist>.001)
     return float(np.min(dist[valid])) if np.any(valid) else 100.
 rng=np.random.default_rng(42)
-for _ in range(64):
+for _ in range(256):
     o=rng.uniform([-2.4,.15,-1.9],[2.4,2.5,1.9])
     target=T[rng.integers(len(T))].mean(axis=0)
     d=target-o;d/=np.linalg.norm(d)
@@ -115,15 +134,17 @@ for _ in range(64):
     brute=intersect(np.arange(len(T)),o,d)
     assert abs(best-brute)<2e-4,(best,brute)
 
-# Three texels per node, seven per triangle.
-B=np.zeros((len(nodes),3,4),dtype="<f4")
+# Two texels per node; leaf metadata packs first*8+count, internal=-1.
+B=np.zeros((len(nodes),2,4),dtype="<f4")
 for i,(lo,hi,escape,first,count) in enumerate(nodes):
-    B[i,0]=[*lo,escape];B[i,1]=[*hi,first];B[i,2,0]=count
+    meta=first*8+count if count else -1
+    B[i,0]=[*lo,escape];B[i,1]=[*hi,meta]
+    assert int(B[i,1,3])==meta
 P=np.zeros((len(T),7,4),dtype="<f4")
 t=T[order];P[:,0,:3]=t[:,0];P[:,1,:3]=t[:,1]-t[:,0];P[:,2,:3]=t[:,2]-t[:,0]
 P[:,3:6,:3]=N[order];P[:,6,:3]=C[order]
 def padded(a):
     rows=a.reshape(-1,4)
     return np.pad(rows,((0,(-len(rows))%WIDTH),(0,0))).astype("<f4").tobytes()
-OUT.write_bytes(struct.pack("<4sIII",b"ZPT2",WIDTH,len(nodes),len(T))+padded(B)+padded(P))
+OUT.write_bytes(struct.pack("<4sIII",b"ZPT3",WIDTH,len(nodes),len(T))+padded(B)+padded(P))
 print(f"BVH validated: {len(nodes)} nodes, {len(T)} triangles, {OUT.stat().st_size} bytes")
