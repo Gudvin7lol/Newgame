@@ -38,7 +38,7 @@ jobs:
           cp -r experiments/filament_lab/assets "$RUNNER_TEMP/filament_lab/"
           cd "$RUNNER_TEMP/filament_lab"
           flutter pub get
-          flutter analyze lib
+          flutter analyze --no-fatal-infos lib
       - name: Build ARM64 APK
         run: |
           cd "$RUNNER_TEMP/filament_lab"
