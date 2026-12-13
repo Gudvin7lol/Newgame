@@ -23,9 +23,9 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TraceRenderer renderer;
     private float lastX,lastY;
-    private int quality=1, sampleChoice=0;
+    private int quality=1, sampleChoice=2;
     private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
-    private static final int[] SAMPLES={128,256,512};
+    private static final int[] SAMPLES={32,64,128,256,512};
     private boolean lamp=false, paused=false;
     private final String vertex="#version 300 es\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0,1); }";
 
@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER / Mesh P0.2 · запуск GPU");
+        status.setText("ZAMER / Mesh P0.2.1 · запуск GPU");
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -137,12 +137,12 @@ public final class MainActivity extends Activity {
             byte[] raw;
             try(InputStream s=getAssets().open("scene.mesh")){raw=s.readAllBytes();}
             ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
-            if(b.remaining()<16||b.getInt()!=0x3254505a)throw new IllegalStateException("Неверный формат ZPT2");
+            if(b.remaining()<16||b.getInt()!=0x3354505a)throw new IllegalStateException("Неверный формат ZPT3");
             dataWidth=b.getInt();nodeCount=b.getInt();triangleCount=b.getInt();
             int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
-            if(dataWidth<1||dataWidth>cap[0]||nodeCount<1||nodeCount>200000||triangleCount<1||triangleCount>100000)
+            if(dataWidth!=1024||dataWidth>cap[0]||nodeCount<1||nodeCount>200000||triangleCount<1||triangleCount>100000)
                 throw new IllegalStateException("Недопустимый размер BVH");
-            int bh=(nodeCount*3+dataWidth-1)/dataWidth,th=(triangleCount*7+dataWidth-1)/dataWidth;
+            int bh=(nodeCount*2+dataWidth-1)/dataWidth,th=(triangleCount*7+dataWidth-1)/dataWidth;
             if(bh>cap[0]||th>cap[0]||b.remaining()!=(bh+th)*dataWidth*16)
                 throw new IllegalStateException("Поврежденные данные BVH");
             bvhTexture=uploadData(b,bh);
@@ -234,7 +234,6 @@ public final class MainActivity extends Activity {
                     bindUnit(trace,"bvhData",bvhTexture,1);
                     bindUnit(trace,"triangleData",triangleTexture,2);
                     GLES30.glUniform1i(loc(trace,"nodeCount"),nodeCount);
-                    GLES30.glUniform1i(loc(trace,"dataWidth"),dataWidth);
                     GLES30.glUniform1i(loc(trace,"meshMode"),meshMode?1:0);
                     GLES30.glUniform2f(loc(trace,"resolution"),width,height);
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
@@ -250,11 +249,11 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(display);bind(display,"image",textures[current]);
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-                GLES30.glUniform1i(loc(display,"denoise"),denoise?1:0);
+                GLES30.glUniform1i(loc(display,"denoise"),denoise&&(index>=limit||paused)?1:0);
                 GLES30.glUniform1i(loc(display,"samples"),index);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
-                if(index==1||index%8==0||index>=limit||paused){
+                if(index==1||index%16==0||index>=limit||paused){
                     GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
                     report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,meshMode?triangleCount+" tri":"BOX",paused?" · пауза":""));
