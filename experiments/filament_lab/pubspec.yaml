@@ -1,0 +1,15 @@
+name: zamer_filament_lab
+description: Isolated Zamer Filament rendering experiment
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  thermion_flutter: 0.8.0
+  vector_math: ^2.2.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/room.glb
