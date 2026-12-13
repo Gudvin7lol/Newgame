@@ -61,7 +61,7 @@ jobs:
           test -d "${ANDROID_AVD_HOME:?}/p18-smoke.avd"
           "$emulator" -list-avds | grep -Fx p18-smoke
           adb start-server
-          nohup "$emulator" -avd p18-smoke -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 > "$RUNNER_TEMP/p18-emulator.log" 2>&1 </dev/null &
+          nohup "$emulator" -avd p18-smoke -accel on -gpu swiftshader -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 > "$RUNNER_TEMP/p18-emulator.log" 2>&1 </dev/null &
           pid=$!
           for attempt in {1..100}; do
             if ! kill -0 "$pid" 2>/dev/null; then
@@ -85,10 +85,11 @@ jobs:
           set -euo pipefail
           a=(adb -s emulator-5554)
           "${a[@]}" shell input keyevent 82
-          "${a[@]}" shell wm size 1080x2340
-          "${a[@]}" shell wm density 440
+          "${a[@]}" shell wm size 720x1560
+          "${a[@]}" shell wm density 294
           timeout 110 "${a[@]}" install --no-streaming --abi x86_64 apk/app-release.apk
           "${a[@]}" logcat -c
+          nohup adb -s emulator-5554 logcat -s flutter AndroidRuntime >android-proof/stream.log 2>&1 </dev/null &
           timeout 40 "${a[@]}" shell am start -W -n ru.zamer.zamer_app.preview.p182/ru.zamer.zamer_app.MainActivity
           cat >field.py <<'PYTHON'
           """Install and exercise the just-built field APK on a clean emulator."""
@@ -166,7 +167,7 @@ jobs:
 
 
           PYTHON
-      - name: Read home and open the demo floor
+      - name: Verify plan, electrical tabs and skirting
         timeout-minutes: 2
         run: |
           python3 -u - <<'PYTHON'
@@ -174,6 +175,14 @@ jobs:
           home_nodes = screen('home','Продолжить работу','Новый проект','Недавние проекты')
           tap(home_nodes,'Продолжить')
           plan=screen('plan','Стены','Проёмы','Перегородки')
+          tap(plan,'Электрика')
+          electric=screen('electric','Щит','Нагрузки','Точки и трассы')
+          tap(electric, 'Нагрузки')
+          loads=screen('loads','Щит','Точки и трассы')
+          tap(loads,'Щит')
+          panel=screen('panel','Нагрузки','Точки и трассы')
+          tap(panel,'Точки и трассы')
+          plan=screen('back-to-electric','Щит','Нагрузки')
           tap(plan,'Пол')
           floor=screen('floor','Подложка','Плинтус')
           tap(floor,'Плинтус')
@@ -192,7 +201,7 @@ jobs:
           tap(restored,'Объекты')
           objects = screen('objects','Коллизии','Каталог','Мебель')
           tap(objects,'Электрика')
-          screen('electric','Щит','Нагрузки','Точки и трассы')
+          screen('electric-again','Щит','Нагрузки','Точки и трассы')
           PYTHON
       - name: Collect logs and last screen
         if: always()
