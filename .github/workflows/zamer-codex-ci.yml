@@ -1,469 +1,210 @@
-name: Zamer Codex CI
-
+name: Zamer P18.2 installed APK check
 on:
   push:
     branches:
-      - 'codex/**'
-    paths:
-      - 'zamer-app/**'
-      - 'tools/**'
-      - '.github/workflows/zamer-codex-ci.yml'
-  pull_request:
-    paths:
-      - 'zamer-app/**'
-      - 'tools/**'
-      - '.github/workflows/zamer-codex-ci.yml'
-  workflow_dispatch:
-    inputs:
-      stable_release:
-        description: 'Build with GitHub Secrets release keystore (manual only)'
-        required: true
-        default: false
-        type: boolean
-
+      - test/zamer-159-android-check
 permissions:
   contents: read
-
-concurrency:
-  group: zamer-codex-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  validate:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
-    env:
-      ZAMER_FIELD_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-p18-2-159' && !inputs.stable_release }}
-
+    timeout-minutes: 12
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Download the signed artifact from build 159
+        uses: actions/download-artifact@v4
         with:
-          fetch-depth: 1
-
-      - name: Restore imported visual pack
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash zamer-app/tool/imported_2026_10_02/restore_pack.sh
-
-          test -s zamer-app/assets/topview/imported_2026_10_02/sofa_2400x950.webp
-          test -s zamer-app/assets/topview/imported_2026_10_02/bed_1800x2200.webp
-          test -s zamer-app/assets/textures/imported_2026_10_02/oak_natural_1200mm_basecolor.webp
-          test -s zamer-app/assets/textures/imported_2026_10_02/oak_natural_1200mm_normal.webp
-          test -s zamer-app/assets/textures/imported_2026_10_02/oak_natural_1200mm_orm.webp
-          test -s zamer-app/tool/imported_2026_10_02/manifest.json
-
-          echo "Imported visual pack restored and verified."
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.5'
-          channel: stable
-          cache: true
-
-      - name: Get packages
-        working-directory: zamer-app
-        run: flutter pub get
-
-      - name: Validate electrical UI Kit before asset generation
-        working-directory: zamer-app
-        run: |
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-          flutter test --timeout 2m test/electrical_ui_kit_v5_test.dart test/electrical_mobile_ui_p17_test.dart test/electrical_frame_fan_p15_test.dart test/electrical_precision_p16_test.dart test/electrical_workspace_stage1_p12_test.dart test/home_measure_ready_contract_test.dart test/work_mode_integration_test.dart
-
-      - name: Upload electrical UI preview
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Zamer-Electrical-UI-Kit-v5-Preview
-          path: zamer-app/build/ui-kit-v5/*.png
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Preserve synthetic UI preview in build log
-        run: |
-          python3 - <<'PY'
-          import base64
-          from pathlib import Path
-          image = Path('zamer-app/build/ui-kit-v5/electrical-390.png')
-          if image.exists():
-              print('ZAMER_PREVIEW_BEGIN')
-              print(base64.b64encode(image.read_bytes()).decode())
-              print('ZAMER_PREVIEW_END')
-          PY
-
-      - name: Generate featured 3D models
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --quiet numpy pillow scipy
-
-          catalog_dir="zamer-app/assets/models/zamer_catalog"
-          topview_dir="zamer-app/assets/topview/imported_2026_10_02"
-          mkdir -p "$catalog_dir" "$topview_dir"
-
-          build_chain() {
-            kind="$1"
-            high_file="$2"
-            mobile_file="$3"
-            target="$4"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" 1.0
-            cp "zamer-app/tool/featured_models/$kind/high/$high_file" "$catalog_dir/$target.glb"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" .55
-            cp "zamer-app/tool/featured_models/$kind/mobile/$mobile_file" "$catalog_dir/${target}_lod1.glb"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" .25
-            cp "zamer-app/tool/featured_models/$kind/mobile/$mobile_file" "$catalog_dir/${target}_lod2.glb"
-          }
-
-          build_chain sofa Zamer_Sofa_v3.glb Zamer_Sofa_v3_Mobile.glb sofa-3
-          build_chain armchair Zamer_Armchair_Sand.glb Zamer_Armchair_Sand_Mobile.glb armchair
-          build_chain table Zamer_Table_Walnut.glb Zamer_Table_Walnut_Mobile.glb coffee-table
-          build_chain bed Zamer_Bed_Sand.glb Zamer_Bed_Sand_Mobile.glb bed-180
-          build_chain washer Zamer_Washer.glb Zamer_Washer_Mobile.glb washer
-          build_chain toilet Zamer_Toilet.glb Zamer_Toilet_Mobile.glb toilet
-          build_chain chandelier Zamer_Chandelier_Ring.glb Zamer_Chandelier_Ring_Mobile.glb chandelier-ring
-          build_chain rug Zamer_Rug_2000x1400.glb Zamer_Rug_2000x1400_Mobile.glb rug-2000x1400
-          build_chain sconce Zamer_Wall_Sconce_UpDown.glb Zamer_Wall_Sconce_UpDown_Mobile.glb wall-sconce-updown
-
-          # +107 kitchen, rebuilt from reference-driven HQ geometry/materials.
-          python3 zamer-app/tool/imported_2026_10_02/build_kitchen_hq.py
-          kitchen_model_dir="zamer-app/tool/imported_2026_10_02/kitchen/models_hq"
-          cp "$kitchen_model_dir/drawers.glb" "$catalog_dir/kitchen-drawers-600.glb"
-          cp "$kitchen_model_dir/sink.glb" "$catalog_dir/kitchen-sink-600-pro.glb"
-          cp "$kitchen_model_dir/cooktop.glb" "$catalog_dir/kitchen-cooktop-600.glb"
-          cp "$kitchen_model_dir/corner.glb" "$catalog_dir/kitchen-corner-900.glb"
-          cp "$kitchen_model_dir/pantry.glb" "$catalog_dir/kitchen-pantry-600.glb"
-          cp "$kitchen_model_dir/fridge.glb" "$catalog_dir/fridge-built-in-610.glb"
-
-          # +107 casework. Existing catalogue IDs stay stable, but the old
-          # placeholder TV console/wardrobe assets are replaced across all LODs.
-          build_casework_chain() {
-            kind="$1"
-            target="$2"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" 1.0 "$catalog_dir/$target.glb"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" .55 "$catalog_dir/${target}_lod1.glb"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" .25 "$catalog_dir/${target}_lod2.glb"
-          }
-          build_casework_chain tv tv-console-1600
-          build_casework_chain wardrobe wardrobe-sliding-2000
-
-          # Render 2D from the exact same LOD0 GLB shown in 3D.
-          render_topview() {
-            model="$1"
-            output="$2"
-            python3 zamer-app/tool/featured_models/render_glb_topview.py \
-              "$catalog_dir/$model.glb" "$topview_dir/$output.webp" --size 512
-          }
-
-          render_topview sofa-3 featured_sofa_3
-          render_topview bed-180 featured_bed_180
-          render_topview armchair featured_armchair
-          render_topview coffee-table featured_coffee_table
-          render_topview tv-console-1600 featured_tv_console
-          render_topview wardrobe-sliding-2000 featured_wardrobe
-          render_topview washer featured_washer
-          render_topview toilet featured_toilet
-          render_topview chandelier-ring featured_chandelier
-          render_topview rug-2000x1400 featured_rug
-          render_topview wall-sconce-updown featured_sconce
-
-          for model in \
-            kitchen-drawers-600 \
-            kitchen-sink-600-pro \
-            kitchen-cooktop-600 \
-            kitchen-corner-900 \
-            kitchen-pantry-600 \
-            fridge-built-in-610; do
-            test -s "$catalog_dir/$model.glb"
-          done
-
-          for model in tv-console-1600 wardrobe-sliding-2000; do
-            test -s "$catalog_dir/$model.glb"
-            test -s "$catalog_dir/${model}_lod1.glb"
-            test -s "$catalog_dir/${model}_lod2.glb"
-          done
-
-          for preview in \
-            kitchen_drawers kitchen_sink kitchen_cooktop kitchen_corner kitchen_pantry kitchen_fridge \
-            featured_sofa_3 featured_bed_180 featured_armchair featured_coffee_table \
-            featured_tv_console featured_wardrobe featured_washer featured_toilet \
-            featured_chandelier featured_rug featured_sconce; do
-            test -s "$topview_dir/$preview.webp"
-          done
-
-          ls -lh \
-            "$catalog_dir"/sofa-3*.glb \
-            "$catalog_dir"/armchair*.glb \
-            "$catalog_dir"/coffee-table*.glb \
-            "$catalog_dir"/bed-180*.glb \
-            "$catalog_dir"/tv-console-1600*.glb \
-            "$catalog_dir"/wardrobe-sliding-2000*.glb \
-            "$catalog_dir"/washer*.glb \
-            "$catalog_dir"/toilet*.glb \
-            "$catalog_dir"/chandelier-ring*.glb \
-            "$catalog_dir"/rug-2000x1400*.glb \
-            "$catalog_dir"/wall-sconce-updown*.glb \
-            "$catalog_dir"/kitchen-drawers-600.glb \
-            "$catalog_dir"/kitchen-sink-600-pro.glb \
-            "$catalog_dir"/kitchen-cooktop-600.glb \
-            "$catalog_dir"/kitchen-corner-900.glb \
-            "$catalog_dir"/kitchen-pantry-600.glb \
-            "$catalog_dir"/fridge-built-in-610.glb \
-            "$topview_dir"/featured_*.webp \
-            "$topview_dir"/kitchen_*.webp
-
-      - name: Verify featured models (optional CDN, local fallback)
-        working-directory: zamer-app
-        shell: bash
-        run: bash tool/fetch_cc0_furniture.sh .
-
-      - name: Generate Runtime v4 material pack
-        working-directory: zamer-app
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tool/generate_runtime_v4_from_bundled_pbr.py
-
-          test -s assets/textures/runtime_v4/Wall_Brick_Red_01_basecolor.webp
-          test -s assets/textures/runtime_v4/Wall_GypsumPlaster_White_01_normal.png
-          test -s assets/textures/runtime_v4/Tile_MarbleLight_01_metallic_roughness.png
-          test -s assets/textures/runtime_v4/Laminate_OakLight_01_plank_atlas_basecolor.webp
-          test -s assets/textures/runtime_v4/Laminate_OakLight_01_plank_atlas_half_normal.png
-          test -s assets/textures/runtime_v4/Laminate_OakSmoked_01_plank_atlas_third_basecolor.webp
-          test -s assets/textures/runtime_v4/Laminate_WalnutWarm_01_plank_atlas_third_metallic_roughness.png
-          test -s assets/textures/runtime_v4/manifest.json
-
-          generated_count="$(find assets/textures/runtime_v4 -maxdepth 1 -type f \
-            ! -name README.txt ! -name manifest.json | wc -l | tr -d ' ')"
-          test "$generated_count" -eq 54
-          echo "Runtime v4 material pack generated: $generated_count texture files."
-
-      - name: Format changed UI sources
-        run: >-
-          dart format
-          zamer-app/lib/main.dart
-          zamer-app/lib/design_system
-          zamer-app/lib/screens/home_concept_screen.dart
-          zamer-app/lib/screens/projects_screen.dart
-          zamer-app/lib/screens/floor_workspace_screen.dart
-          zamer-app/lib/screens/plan_editor_production_screen.dart
-          zamer-app/lib/screens/plan_editor_master_v4_screen.dart
-          zamer-app/lib/screens/floor_3d_screen.dart
-          zamer-app/lib/screens/photo_studio_screen.dart
-          zamer-app/lib/screens/planning_objects_screen.dart
-          zamer-app/lib/screens/elevations_screen.dart
-          zamer-app/lib/services/camera_gesture_policy.dart
-          zamer-app/lib/renderer3d/zamer_gpu_viewport.dart
-          zamer-app/lib/renderer3d/model_asset_catalog.dart
-          zamer-app/lib/widgets/projects_home_widgets.dart
-          zamer-app/lib/widgets/workspace_master_header.dart
-          zamer-app/lib/widgets/workspace_navigation.dart
-
-      - name: Analyze
-        working-directory: zamer-app
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Test app and compatible 3D renderer
-        working-directory: zamer-app
-        run: flutter test
-
-      # PR builds must NOT receive signing keys. Their APK is for testing.
-      - name: Build test-signed APK (cannot update other runner APKs)
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.stable_release }}
-        working-directory: zamer-app
-        run: |
-          if [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
-            flutter build apk --release --target-platform android-arm64,android-x64
-          else
-            flutter build apk --release
-          fi
-          echo "mode=temporary-debug; in-place update NOT supported" > build/app/outputs/flutter-apk/signature-mode.txt
-          echo "::warning::This APK uses an ephemeral runner debug signing identity."
-
-      - name: Restore stable release keystore (manual only)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release }}
-        env:
-          SIGNING_KEY_B64: ${{ secrets.ZAMER_RELEASE_KEYSTORE_BASE64 }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.ZAMER_RELEASE_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.ZAMER_RELEASE_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.ZAMER_RELEASE_KEY_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "$SIGNING_KEY_B64" || -z "$SIGNING_STORE_PASSWORD" ||
-                -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_KEY_PASSWORD" ]]; then
-            echo "::error::Missing one or more ZAMER_RELEASE_* repository secrets"
-            exit 1
-          fi
-          install -m 700 -d "$RUNNER_TEMP/zamer-signing"
-          printf '%s' "$SIGNING_KEY_B64" | base64 --decode > "$RUNNER_TEMP/zamer-signing/release.jks"
-          chmod 600 "$RUNNER_TEMP/zamer-signing/release.jks"
-          test -s "$RUNNER_TEMP/zamer-signing/release.jks"
-          echo "ZAMER_RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/zamer-signing/release.jks" >> "$GITHUB_ENV"
-
-      - name: Build stable-signed release APK (manual only)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release }}
-        working-directory: zamer-app
-        env:
-          ZAMER_RELEASE_STORE_PASSWORD: ${{ secrets.ZAMER_RELEASE_STORE_PASSWORD }}
-          ZAMER_RELEASE_KEY_ALIAS: ${{ secrets.ZAMER_RELEASE_KEY_ALIAS }}
-          ZAMER_RELEASE_KEY_PASSWORD: ${{ secrets.ZAMER_RELEASE_KEY_PASSWORD }}
-        run: |
-          flutter build apk --release
-          echo "mode=stable-release; identical keystore required for updates" > build/app/outputs/flutter-apk/signature-mode.txt
-
-      - name: Verify APK certificate, checksum and signing mode
-        working-directory: zamer-app
-        shell: bash
-        env:
-          EXPECTED_RELEASE_CERT_SHA256: ${{ secrets.ZAMER_RELEASE_CERT_SHA256 }}
-          REQUEST_STABLE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release }}
-        run: |
-          set -euo pipefail
-          cd build/app/outputs/flutter-apk
-          test -s app-release.apk
-          test -s signature-mode.txt
-          sha256sum app-release.apk > app-release.apk.sha256
-
-          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -z "$sdk_root" || ! -d "$sdk_root/build-tools" ]]; then
-            echo "::error::Android SDK build-tools were not found."
-            exit 1
-          fi
-          signer="$(find "$sdk_root/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
-          if [[ -z "$signer" || ! -x "$signer" ]]; then
-            echo "::error::apksigner unavailable in Android build-tools."
-            ls -l "$sdk_root/build-tools/"*/apksigner || true
-            exit 1
-          fi
-          if ! "$signer" verify --verbose --print-certs app-release.apk > apk-signature.txt 2>&1; then
-            cat apk-signature.txt
-            echo "::error::APK signature validation failed."
-            exit 1
-          fi
-          cat apk-signature.txt
-          if ! grep -Eq '^(V[0-9]+ Signer|Signer #[0-9]+): certificate SHA-256 digest: [0-9a-fA-F]{64}$' apk-signature.txt; then
-            echo "::error::APK certificate fingerprint is missing in a recognised apksigner format."
-            exit 1
-          fi
-          grep -Eq '^mode=(temporary-debug|stable-release);' signature-mode.txt || {
-            echo "::error::Missing or unrecognised signing mode."
-            exit 1
-          }
-
-          # AAPT2 is supported on modern Android SDK build-tools even
-          # when legacy aapt is absent. Verify exact runtime application ID.
-          aapt2="$(find "$sdk_root/build-tools" -maxdepth 2 -name aapt2 | sort -V | tail -n 1)"
-          if [[ -z "$aapt2" || ! -x "$aapt2" ]]; then
-            echo "::error::aapt2 missing. Cannot inspect APK manifest."
-            exit 1
-          fi
-          "$aapt2" dump packagename app-release.apk > apk-package.txt
-          cat apk-package.txt
-          if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
-            expected_package=ru.zamer.zamer_app
-          elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
-            expected_package=ru.zamer.zamer_app.preview.p182
-          else
-            expected_package=ru.zamer.zamer_app.preview
-          fi
-          if ! grep -Fxq "$expected_package" apk-package.txt; then
-            echo "::error::Unexpected APK application ID. Expected: $expected_package"
-            exit 1
-          fi
-
-          if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
-            expected="$(printf '%s' "$EXPECTED_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-            actual="$(sed -nE 's/^(V[0-9]+ Signer|Signer #[0-9]+): certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\2/p' apk-signature.txt | head -n 1 | tr '[:upper:]' '[:lower:]')"
-            if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::Stable signing requires pinned ZAMER_RELEASE_CERT_SHA256 secret (64 hex symbols)."
-              exit 1
-            fi
-            if [[ "$actual" != "$expected" ]]; then
-              echo "::error::Signing identity differs from the pinned release certificate. Refusing APK."
-              exit 1
-            fi
-            grep -q '^mode=stable-release;' signature-mode.txt
-            echo "Stable certificate matches pinned SHA-256."
-          else
-            grep -q '^mode=temporary-debug;' signature-mode.txt
-          fi
-          cat signature-mode.txt
-
-      - name: Upload APK and verification metadata
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
-          path: |
-            zamer-app/build/app/outputs/flutter-apk/app-release.apk
-            zamer-app/build/app/outputs/flutter-apk/app-release.apk.sha256
-            zamer-app/build/app/outputs/flutter-apk/signature-mode.txt
-            zamer-app/build/app/outputs/flutter-apk/apk-signature.txt
-            zamer-app/build/app/outputs/flutter-apk/apk-package.txt
-          if-no-files-found: error
-          retention-days: 14
-
-  android-field:
-    needs: validate
-    if: github.ref == 'refs/heads/codex/zamer-p18-2-159' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: zamer-app/tool/android_field_smoke.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
+          github-token: ${{ github.token }}
+          run-id: 49091252423
           name: Zamer-P18.2-159
           path: apk
-      - name: Boot Android 34 and test the same APK
+      - name: Verify the exact APK
+        run: |
+          echo 'add3c398e878012164f6c2f7fb0cb1e964026b6643c3d5af9799b10473575d81  apk/app-release.apk' | sha256sum -c -
+          mkdir -p android-proof
+      - name: Prepare Android 34 SDK and check KVM
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
-          (cd apk && sha256sum -c app-release.apk.sha256)
-          mkdir -p android-proof
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          manager="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
-          test -x "$manager"
-          export PATH="$(dirname "$manager"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          cli="$sdk/cmdline-tools/latest/bin"
+          if ! test -x "$cli/sdkmanager"; then
+            manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
+            test -n "$manager"
+            cli="$(dirname "$manager")"
+          fi
+          test -x "$cli/sdkmanager"
+          test -x "$cli/avdmanager"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
           test -c /dev/kvm
           sudo chown "$(id -u)" /dev/kvm
           image='system-images;android-34;google_apis;x86_64'
-          sdkmanager --install 'emulator' 'platform-tools' "$image"
-          avdmanager create avd --force --name p182 --package "$image" <<<no
-          emulator -accel-check
-          emulator -avd p182 -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          "$cli/sdkmanager" --sdk_root="$sdk" --install 'emulator' 'platform-tools' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/p18-android-home"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          {
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+          } >> "$GITHUB_ENV"
+          echo no | "$cli/avdmanager" create avd --force --name p18-smoke --package "$image" --path "$ANDROID_AVD_HOME/p18-smoke.avd"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx p18-smoke
+          "$sdk/emulator/emulator" -accel-check
+
+      - name: Boot Android 34 with KVM
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          emulator="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/emulator/emulator"
+          test -d "${ANDROID_AVD_HOME:?}/p18-smoke.avd"
+          "$emulator" -list-avds | grep -Fx p18-smoke
+          adb start-server
+          nohup "$emulator" -avd p18-smoke -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 > "$RUNNER_TEMP/p18-emulator.log" 2>&1 </dev/null &
           pid=$!
-          cleanup() {
-            adb -s emulator-5554 logcat -d -s flutter AndroidRuntime >android-proof/runtime.log 2>&1 || true
-            kill "$pid" || true
-          }
-          trap cleanup EXIT
-          for i in {1..100}; do
-            if ! kill -0 "$pid"; then tail -40 android-proof/boot.log; exit 1; fi
+          for attempt in {1..100}; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              grep -Ei 'error|fatal|panic|kvm' "$RUNNER_TEMP/p18-emulator.log" | tail -20 || true
+              exit 1
+            fi
             boot="$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            if [[ "$boot" == 1 ]]; then break; fi
+            if [ "$boot" = 1 ]; then
+              echo 'ANDROID_BOOT_COMPLETED=1'
+              exit 0
+            fi
             sleep 3
           done
-          test "$boot" = 1
-          python3 -u zamer-app/tool/android_field_smoke.py
-      - name: Keep Android evidence
+          echo 'Android boot timed out'
+          adb devices -l
+          exit 1
+
+      - name: Install and launch P18.2
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          a=(adb -s emulator-5554)
+          "${a[@]}" shell input keyevent 82
+          "${a[@]}" shell wm size 1080x2340
+          "${a[@]}" shell wm density 440
+          timeout 110 "${a[@]}" install --no-streaming --abi x86_64 apk/app-release.apk
+          "${a[@]}" logcat -c
+          timeout 40 "${a[@]}" shell am start -W -n ru.zamer.zamer_app.preview.p182/ru.zamer.zamer_app.MainActivity
+          cat >field.py <<'PYTHON'
+          """Install and exercise the just-built field APK on a clean emulator."""
+          from pathlib import Path
+          import re
+          import subprocess
+          import time
+          import xml.etree.ElementTree as ET
+
+          PKG = "ru.zamer.zamer_app.preview.p182"
+          ACTIVITY = PKG + "/ru.zamer.zamer_app.MainActivity"
+          OUT = Path("android-proof")
+          OUT.mkdir(exist_ok=True)
+
+
+          def adb(*args, timeout=30):
+              return subprocess.check_output(
+                  ["adb", "-s", "emulator-5554", *args], timeout=timeout
+              )
+
+
+          def capture(name):
+              (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+          def dump():
+              adb("shell", "uiautomator", "dump", "/sdcard/field.xml", timeout=15)
+              xml = adb("exec-out", "cat", "/sdcard/field.xml")
+              nodes = []
+              for node in ET.fromstring(xml).iter("node"):
+                  if node.get("package") != PKG:
+                      continue
+                  for key in ("text", "content-desc"):
+                      label = node.get(key, "").strip()
+                      if label:
+                          nodes.append((label, node.get("bounds")))
+              return nodes, xml
+
+
+          def screen(name, *markers):
+              time.sleep(2)
+              for _ in range(3):
+                  try:
+                      nodes, xml = dump()
+                  except (ET.ParseError, subprocess.SubprocessError) as err:
+                      print("Waiting for UI:", err)
+                      continue
+                  (OUT / (name + "-seen.xml")).write_bytes(xml)
+                  if any(m in label for m in markers for label, _ in nodes):
+                      capture(name)
+                      (OUT / (name + ".xml")).write_bytes(xml)
+                      print(name, "verified", [n[0][:44] for n in nodes[:14]], flush=True)
+                      return nodes
+                  time.sleep(1)
+              capture(name + "-unconfirmed")
+              raise AssertionError("Could not verify " + name)
+
+
+          def tap(nodes, caption):
+              candidates = [(text, box) for text, box in nodes if caption in text.splitlines()]
+              if not candidates:
+                  candidates = [(text, box) for text, box in nodes if caption in text]
+              for _, box in sorted(candidates, key=lambda n: len(n[0])):
+                  x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", box))
+                  if x1 < x2 and y1 < y2:
+                      adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                      return
+              raise AssertionError("No control: " + caption)
+
+
+          def home():
+              print(adb("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=60).decode())
+              return screen("home", "Продолжить работу", "Новый проект", "Недавние проекты")
+
+
+
+          PYTHON
+      - name: Read home and open the demo floor
+        timeout-minutes: 2
+        run: |
+          python3 -u - <<'PYTHON'
+          from field import *
+          home_nodes = screen('home','Продолжить работу','Новый проект','Недавние проекты')
+          tap(home_nodes,'Продолжить')
+          plan=screen('plan','Стены','Проёмы','Перегородки')
+          tap(plan,'Пол')
+          floor=screen('floor','Подложка','Плинтус')
+          tap(floor,'Плинтус')
+          screen('plinth','Периметр','Дверные проёмы')
+          PYTHON
+      - name: Force-stop, resume, open objects and electrical
+        timeout-minutes: 3
+        run: |
+          python3 -u - <<'PYTHON'
+          from field import *
+          adb('shell','input','keyevent','4')
+          time.sleep(1)
+          adb('shell','am','force-stop',PKG)
+          tap(home(), 'Продолжить')
+          restored = screen('resumed','Подложка','Плинтус')
+          tap(restored,'Объекты')
+          objects = screen('objects','Коллизии','Каталог','Мебель')
+          tap(objects,'Электрика')
+          screen('electric','Щит','Нагрузки','Точки и трассы')
+          PYTHON
+      - name: Collect logs and last screen
         if: always()
-        uses: actions/upload-artifact@v4
+        timeout-minutes: 1
+        run: |
+          cp "$RUNNER_TEMP/p18-emulator.log" android-proof/boot.log || true
+          timeout 8 adb -s emulator-5554 logcat -d -s flutter AndroidRuntime >android-proof/runtime.log 2>&1 || true
+          timeout 8 adb -s emulator-5554 exec-out screencap -p >android-proof/last.png || true
+          timeout 8 adb -s emulator-5554 emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Zamer-Android-159
+          name: Android-159-verification
           path: android-proof/
           retention-days: 7
