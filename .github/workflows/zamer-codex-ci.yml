@@ -237,7 +237,8 @@ jobs:
 
       - name: Confirm exact P18 source version
         working-directory: zamer-app
-        run: grep -Fx 'version: 1.5.8+157' pubspec.yaml
+        run: |
+          grep -Fx 'version: 1.5.8+157' pubspec.yaml
 
       - name: Boot Android 34 with KVM
         id: android_boot
