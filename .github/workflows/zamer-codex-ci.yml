@@ -1,4 +1,4 @@
-name: Zamer P18 emulator smoke
+name: Zamer P18 full QA
 on:
   push:
     branches:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CI: 'true'
     steps:
@@ -235,6 +235,50 @@ jobs:
           test "$generated_count" -eq 54
           echo "Runtime v4 material pack generated: $generated_count texture files."
 
+      - name: Run every existing Flutter test on the host
+        id: host_tests
+        continue-on-error: true
+        working-directory: zamer-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/p18-host-tests.jsonl"
+          errors="$RUNNER_TEMP/p18-host-tests.stderr"
+          rc=0
+          flutter test --no-pub --machine test >"$report" 2>"$errors" || rc=$?
+          python3 - "$report" <<'PY'
+          import json, sys
+          names, results, errors = {}, [], []
+          ended = False
+          for line in open(sys.argv[1]):
+              try: event = json.loads(line)
+              except ValueError: continue
+              if not isinstance(event, dict): continue
+              kind = event.get("type")
+              if kind == "testStart":
+                  t = event["test"]
+                  names[t["id"]] = t["name"]
+              elif kind == "testDone" and not event.get("hidden"):
+                  results.append((event["testID"], "skip" if event.get("skipped") else event["result"]))
+              elif kind == "error":
+                  errors.append((event.get("testID"), event.get("error", "")))
+              elif kind == "done":
+                  ended = True
+          passed = sum(s == "success" for _, s in results)
+          skipped = sum(s == "skip" for _, s in results)
+          failed = sum(s not in ("success", "skip") for _, s in results)
+          print(f"P18_HOST_SUMMARY passed={passed} failed={failed} skipped={skipped} ended={ended}", flush=True)
+          for i, status in results:
+              if status not in ("success", "skip"):
+                  print(f"P18_HOST_FAILURE: {names.get(i, i)} [{status}]")
+          for i, err in errors:
+              print(f"ERROR {names.get(i, i)}: {err[:1100]}")
+          if not ended or not results:
+              sys.exit(2)
+          PY
+          if [ -s "$errors" ]; then tail -30 "$errors"; fi
+          exit "$rc"
+
       - name: Build P18 preview for x86_64 emulator (no upload)
         working-directory: zamer-app
         shell: bash
@@ -250,6 +294,7 @@ jobs:
           unzip -Z1 "$apk" | grep -Fx 'lib/x86_64/libapp.so'
 
       - name: Boot Android 34 with KVM
+        id: android_boot
         shell: bash
         run: |
           set -euo pipefail
@@ -276,6 +321,8 @@ jobs:
           exit 1
 
       - name: Install preview and verify visible home screen
+        id: release_smoke
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -312,3 +359,68 @@ jobs:
           echo 'Preview home UI was not confirmed'
           "${a[@]}" logcat -d -s AndroidRuntime flutter | grep -E 'FATAL EXCEPTION|Process: ru.zamer.zamer_app.preview|Impeller|Unhandled Exception' | tail -20 || true
           exit 1
+
+      - name: Run Flutter UI and GPU scenarios on Android 34
+        id: android_tests
+        if: ${{ !cancelled() && steps.android_boot.outcome == 'success' }}
+        working-directory: zamer-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub add 'dev:integration_test:{sdk: flutter}'
+          mkdir -p integration_test
+          cat > integration_test/p18_android_test.dart <<'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_scene/scene.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:integration_test/integration_test.dart';
+          import 'package:zamer_app/main.dart' as app;
+          import 'package:zamer_app/screens/floor_3d_screen.dart';
+          import '../test/electrical_ui_kit_v5_test.dart' as electrical;
+          import '../test/v102_screen_smoke_test.dart' as editor;
+          import '../test/workspace_history_test.dart' as history;
+
+          void main() {
+            IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+            testWidgets('P18 opens production home on Android', (tester) async {
+              app.main();
+              final home = find.text('Продолжить работу');
+              for (var i = 0; i < 40 && home.evaluate().isEmpty; i++) {
+                await tester.pump(const Duration(milliseconds: 250));
+              }
+              expect(home, findsOneWidget);
+              expect(tester.takeException(), isNull);
+            });
+
+            testWidgets('GPU viewport reaches SceneView and survives a camera drag', (tester) async {
+              final floor = editor.squareRoom();
+              await tester.pumpWidget(MaterialApp(
+                home: Scaffold(body: Floor3DScreen(floor: floor)),
+              ));
+              final viewport = find.byType(SceneView);
+              for (var i = 0; i < 80 && viewport.evaluate().isEmpty; i++) {
+                await tester.pump(const Duration(milliseconds: 250));
+              }
+              expect(viewport, findsOneWidget, reason: 'GPU did not become ready; a fallback does not pass this test');
+              final point = tester.getCenter(viewport);
+              await tester.dragFrom(point, const Offset(50, -20));
+              await tester.pump(const Duration(milliseconds: 350));
+              expect(viewport, findsOneWidget);
+              expect(tester.takeException(), isNull);
+            });
+
+            group('Editor, 3D and finishes', editor.main);
+            group('Cross-tab undo', history.main);
+            group('Electrical point and installation dimensions', electrical.main);
+          }
+          DART
+          flutter test --no-pub --reporter expanded -d emulator-5554 integration_test/p18_android_test.dart
+
+      - name: Require host and Android checks to pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          test '${{ steps.host_tests.outcome }}' = success
+          test '${{ steps.release_smoke.outcome }}' = success
+          test '${{ steps.android_tests.outcome }}' = success
