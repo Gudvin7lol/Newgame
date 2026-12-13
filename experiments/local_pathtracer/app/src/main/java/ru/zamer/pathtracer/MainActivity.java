@@ -13,6 +13,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
@@ -21,7 +23,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TraceRenderer renderer;
     private float lastX,lastY;
-    private int quality=2, sampleChoice=1;
+    private int quality=1, sampleChoice=0;
     private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
     private static final int[] SAMPLES={128,256,512};
     private boolean lamp=false, paused=false;
@@ -39,7 +41,7 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER / Local Path Tracer · запуск GPU");
+        status.setText("ZAMER / Mesh P0.2 · запуск GPU");
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -52,7 +54,7 @@ public final class MainActivity extends Activity {
         root.addView(bar);
         button(bar,"Сброс",()->submit(()->{renderer.yaw=-.18f;renderer.pitch=-.12f;renderer.reset();}));
         button(bar,"Свет",()->{lamp=!lamp;boolean v=lamp;submit(()->{renderer.lamp=v;renderer.reset();});});
-        Button q=button(bar,"960 px",()->{});
+        Button q=button(bar,"640 px",()->{});
         q.setOnClickListener(v->{
             String[] labels={"320 px","640 px","960 px","1280 px","1920 px","2560 px","3840 px"};
             new android.app.AlertDialog.Builder(this).setTitle("Ширина рендера").setSingleChoiceItems(labels,quality,(dialog,which)->{
@@ -60,7 +62,7 @@ public final class MainActivity extends Activity {
                 submit(()->{renderer.requestedWidth=width;renderer.resize();});dialog.dismiss();
             }).setNegativeButton("Отмена",null).show();
         });
-        Button s=button(bar,"256 spp",()->{});
+        Button s=button(bar,"128 spp",()->{});
         s.setOnClickListener(v->{
             sampleChoice=(sampleChoice+1)%SAMPLES.length;int count=SAMPLES[sampleChoice];s.setText(count+" spp");
             submit(()->{renderer.requestedSamples=count;});
@@ -69,6 +71,13 @@ public final class MainActivity extends Activity {
         dn.setOnClickListener(v->submit(()->{
             renderer.denoise=!renderer.denoise;
             boolean enabled=renderer.denoise;runOnUiThread(()->dn.setText(enabled?"Шум −":"Шум +"));
+        }));
+        Button mesh=button(bar,"GLB",()->{});
+        mesh.setOnClickListener(v->submit(()->{
+            renderer.meshMode=!renderer.meshMode;
+            boolean enabled=renderer.meshMode;
+            runOnUiThread(()->mesh.setText(enabled?"GLB":"Боксы"));
+            renderer.reset();
         }));
         Button p=button(bar,"Пауза",()->{});
         p.setOnClickListener(v->{paused=!paused;boolean value=paused;p.setText(paused?"Продолжить":"Пауза");submit(()->renderer.paused=value);});
@@ -91,7 +100,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
     private Button button(LinearLayout bar,String label,Runnable action){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());bar.addView(b);return b;
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(10,0,10,0);bar.addView(b);return b;
     }
     private void submit(Runnable r){
         surface.queueEvent(()->{try{r.run();}catch(Exception e){renderer.fail(e);}});
@@ -105,7 +114,9 @@ public final class MainActivity extends Activity {
     }
 
     private final class TraceRenderer implements GLSurfaceView.Renderer {
-        int trace,display,screenW,screenH,width,height,requestedWidth=960,index=0,current=0,precision=0,requestedSamples=256;
+        int trace,display,screenW,screenH,width,height,requestedWidth=640,index=0,current=0,precision=0,requestedSamples=128;
+        int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
+        boolean meshMode=true;
         int[] textures=new int[2],fbos=new int[2];
         boolean initialized=false,failed=false,paused=false,lamp=false,denoise=true;
         float yaw=-.18f,pitch=-.12f;
@@ -117,8 +128,48 @@ public final class MainActivity extends Activity {
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
                 report("GPU: "+gpu+" · компиляция шейдеров");
                 trace=program(vertex,asset("trace.frag"));display=program(vertex,asset("display.frag"));
+                report("GPU: "+gpu+" · загрузка BVH");
+                loadMesh();
                 initialized=true;
             }catch(Exception e){fail(e);}
+        }
+        private void loadMesh() throws Exception {
+            byte[] raw;
+            try(InputStream s=getAssets().open("scene.mesh")){raw=s.readAllBytes();}
+            ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+            if(b.remaining()<16||b.getInt()!=0x3254505a)throw new IllegalStateException("Неверный формат ZPT2");
+            dataWidth=b.getInt();nodeCount=b.getInt();triangleCount=b.getInt();
+            int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
+            if(dataWidth<1||dataWidth>cap[0]||nodeCount<1||nodeCount>200000||triangleCount<1||triangleCount>100000)
+                throw new IllegalStateException("Недопустимый размер BVH");
+            int bh=(nodeCount*3+dataWidth-1)/dataWidth,th=(triangleCount*7+dataWidth-1)/dataWidth;
+            if(bh>cap[0]||th>cap[0]||b.remaining()!=(bh+th)*dataWidth*16)
+                throw new IllegalStateException("Поврежденные данные BVH");
+            bvhTexture=uploadData(b,bh);
+            triangleTexture=uploadData(b,th);
+            report("GLB: "+triangleCount+" треуг. · "+nodeCount+" BVH");
+        }
+        private int uploadData(ByteBuffer source,int rows){
+            int count=dataWidth*rows*4;
+            ByteBuffer bytes=ByteBuffer.allocateDirect(count*4).order(ByteOrder.nativeOrder());
+            for(int i=0;i<count;i++)bytes.putFloat(source.getFloat());
+            bytes.flip();
+            int[] tex=new int[1];
+            GLES30.glGenTextures(1,tex,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA32F,dataWidth,rows,0,GLES30.GL_RGBA,GLES30.GL_FLOAT,bytes.asFloatBuffer());
+            int err=GLES30.glGetError();
+            if(err!=GLES30.GL_NO_ERROR)throw new IllegalStateException("BVH texture GL 0x"+Integer.toHexString(err));
+            return tex[0];
+        }
+        void bindUnit(int program,String name,int tex,int unit){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0+unit);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);
+            GLES30.glUniform1i(loc(program,name),unit);
         }
         @Override public void onSurfaceChanged(GL10 unused,int w,int h){
             screenW=w;screenH=h;
@@ -180,6 +231,11 @@ public final class MainActivity extends Activity {
                     GLES30.glViewport(0,0,width,height);
                     GLES30.glUseProgram(trace);
                     bind(trace,"history",textures[current]);
+                    bindUnit(trace,"bvhData",bvhTexture,1);
+                    bindUnit(trace,"triangleData",triangleTexture,2);
+                    GLES30.glUniform1i(loc(trace,"nodeCount"),nodeCount);
+                    GLES30.glUniform1i(loc(trace,"dataWidth"),dataWidth);
+                    GLES30.glUniform1i(loc(trace,"meshMode"),meshMode?1:0);
                     GLES30.glUniform2f(loc(trace,"resolution"),width,height);
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
                     GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
@@ -201,7 +257,7 @@ public final class MainActivity extends Activity {
                 if(index==1||index%8==0||index>=limit||paused){
                     GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,paused?" · пауза":""));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,meshMode?triangleCount+" tri":"BOX",paused?" · пауза":""));
                 }
                 if(!paused&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
