@@ -1,0 +1,138 @@
+#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D history;
+uniform vec2 resolution;
+uniform int sampleIndex;
+uniform int bounceLimit;
+uniform float yaw;
+uniform float pitch;
+uniform int lampOn;
+uniform int lowPrecision;
+out vec4 color;
+
+uint rng;
+float random() {
+    rng ^= rng << 13u; rng ^= rng >> 17u; rng ^= rng << 5u;
+    return float(rng >> 8u) / 16777216.0;
+}
+struct Hit { float t; vec3 n; vec3 albedo; int id; };
+void boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi, vec3 c, int id, inout Hit h) {
+    vec3 safeDir = mix(vec3(1e-7), rd, greaterThan(abs(rd),vec3(1e-7)));
+    vec3 a=(lo-ro)/safeDir, b=(hi-ro)/safeDir;
+    vec3 mn=min(a,b), mx=max(a,b);
+    float t0=max(max(mn.x,mn.y),mn.z), t1=min(min(mx.x,mx.y),mx.z);
+    if(t1<max(t0,0.001)) return;
+    float t=t0>0.001?t0:t1;
+    if(t>=h.t || t<0.001) return;
+    vec3 q=ro+t*rd, mid=(lo+hi)*.5;
+    vec3 f=abs((q-mid)/((hi-lo)*.5));
+    vec3 n=f.x>f.y&&f.x>f.z?vec3(sign(q.x-mid.x),0,0):
+           f.y>f.z?vec3(0,sign(q.y-mid.y),0):vec3(0,0,sign(q.z-mid.z));
+    h=Hit(t,n,c,id);
+}
+Hit scene(vec3 o, vec3 d, float maxT) {
+    Hit h=Hit(maxT,vec3(0),vec3(0),0);
+    vec3 wall=vec3(.75,.68,.58), fabric=vec3(.48,.35,.23), oak=vec3(.40,.23,.11);
+    boxHit(o,d,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,h);
+    boxHit(o,d,vec3(-2.6,2.7,-2.1),vec3(2.6,2.82,2.1),vec3(.82),2,h);
+    boxHit(o,d,vec3(-2.6,0,-2.1),vec3(-2.5,2.7,2.1),wall,2,h);
+    boxHit(o,d,vec3(2.5,0,-2.1),vec3(2.6,2.7,2.1),wall,2,h);
+    boxHit(o,d,vec3(-2.5,0,2),vec3(2.5,2.7,2.1),wall,2,h);
+    // Rear wall, actual 1.8 x 1.4 m opening.
+    boxHit(o,d,vec3(-2.5,0,-2.1),vec3(-.9,2.7,-2),wall,2,h);
+    boxHit(o,d,vec3(.9,0,-2.1),vec3(2.5,2.7,-2),wall,2,h);
+    boxHit(o,d,vec3(-.9,0,-2.1),vec3(.9,.85,-2),wall,2,h);
+    boxHit(o,d,vec3(-.9,2.25,-2.1),vec3(.9,2.7,-2),wall,2,h);
+    boxHit(o,d,vec3(-.025,.85,-2.07),vec3(.025,2.25,-1.98),vec3(.12),2,h);
+    boxHit(o,d,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,h);
+    // Sofa: separate body, armrests, seat cushions and backs.
+    boxHit(o,d,vec3(-2.1,.10,-1.8),vec3(.35,.38,-.88),fabric,3,h);
+    boxHit(o,d,vec3(-2.1,.38,-1.8),vec3(-1.88,.75,-.88),fabric,3,h);
+    boxHit(o,d,vec3(.13,.38,-1.8),vec3(.35,.75,-.88),fabric,3,h);
+    for(int i=0;i<3;i++){
+        float x=-1.87+float(i)*.67;
+        boxHit(o,d,vec3(x,.38,-1.56),vec3(x+.65,.52,-.9),fabric*1.14,3,h);
+        boxHit(o,d,vec3(x,.52,-1.78),vec3(x+.65,.88,-1.56),fabric*1.08,3,h);
+    }
+    // Rug and coffee table, four legs.
+    boxHit(o,d,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,h);
+    boxHit(o,d,vec3(-1.55,.43,-.46),vec3(.05,.49,.40),oak,5,h);
+    for(int i=0;i<4;i++){
+        float x=(i%2==0)?-1.48:-.10, z=(i<2)?-.39:.30;
+        boxHit(o,d,vec3(x,.015,z),vec3(x+.045,.43,z+.045),vec3(.035),5,h);
+    }
+    // Sideboard and cabinet.
+    boxHit(o,d,vec3(1.45,.09,-1.90),vec3(2.37,1.06,-.95),vec3(.46,.29,.15),5,h);
+    boxHit(o,d,vec3(1.42,1.06,-1.94),vec3(2.40,1.12,-.91),vec3(.14,.12,.10),5,h);
+    boxHit(o,d,vec3(1.45,.25,-.95),vec3(2.37,.96,-.93),vec3(.56,.42,.26),5,h);
+    boxHit(o,d,vec3(1.88,.65,-.93),vec3(1.94,.83,-.90),vec3(.06),5,h);
+    return h;
+}
+vec3 surface(Hit h, vec3 p) {
+    if(h.id==1){
+        float row=floor((p.z+2.0)/.19);
+        vec2 uv=vec2((p.x+2.5+mod(row,2.0)*.6)/1.2,(p.z+2.0)/.19);
+        float seam=min(min(fract(uv.x),1.-fract(uv.x)),min(fract(uv.y),1.-fract(uv.y)));
+        float v=fract(sin(dot(floor(uv),vec2(12.9898,78.233)))*43758.5453);
+        float grain=.95+.05*sin(p.z*210.+sin(p.x*7.)*3.);
+        return h.albedo*(.8+.35*v)*grain*mix(.52,1.,smoothstep(.004,.016,seam));
+    }
+    return h.albedo;
+}
+vec3 cosineDir(vec3 n){
+    float u=random(), a=6.2831853*random(), r=sqrt(u);
+    vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
+    return normalize(t*(r*cos(a))+cross(n,t)*(r*sin(a))+n*sqrt(1.-u));
+}
+vec3 directLight(vec3 p,vec3 n,vec3 albedo){
+    // Next-event estimation: one uniformly sampled rectangular emitter.
+    bool ceiling=lampOn==1&&random()<.5;
+    float invPdf=lampOn==1?2.:1.;
+    vec3 lp,ln,le;float area;
+    if(ceiling){
+        lp=vec3((random()-.5)*.8,2.68,(random()-.5)*.6);
+        ln=vec3(0,-1,0);le=vec3(15.,10.,6.);area=.48;
+    }else{
+        lp=vec3((random()-.5)*1.8,.85+random()*1.4,-2.11);
+        ln=vec3(0,0,1);le=vec3(6.,7.,8.);area=2.52;
+    }
+    vec3 delta=lp-p;float dist=length(delta);vec3 l=delta/max(dist,.001);
+    float cs=max(dot(n,l),0.),cl=max(dot(ln,-l),0.);
+    if(cs*cl<=0.)return vec3(0);
+    Hit shadow=scene(p+n*.002,l,dist-.004);
+    if(shadow.id!=0)return vec3(0);
+    return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist*dist,.001)));
+}
+vec3 path(vec3 o,vec3 d){
+    vec3 radiance=vec3(0), throughput=vec3(1);
+    for(int i=0;i<5;i++){
+        if(i>=bounceLimit)break;
+        Hit h=scene(o,d,100.);
+        if(h.id==0){
+            if(i==0)radiance+=throughput*vec3(.8,1.05,1.3);
+            break;
+        }
+        vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
+        radiance+=throughput*directLight(p,n,a);
+        throughput*=a;
+        o=p+n*.002; d=cosineDir(n);
+    }
+    return max(radiance,vec3(0));
+}
+void main(){
+    uvec2 pix=uvec2(gl_FragCoord.xy);
+    rng=(pix.x+1u)*1973u^(pix.y+1u)*9277u^uint(sampleIndex+1)*26699u;
+    rng|=1u;
+    vec2 uv=(gl_FragCoord.xy+vec2(random(),random())-.5)/resolution;
+    vec3 o=vec3(.65,1.55,1.77);
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
+    vec2 screen=(uv*2.-1.)*vec2(resolution.x/resolution.y,1.);
+    vec3 d=normalize(f+.63*(r*screen.x+up*screen.y));
+    vec3 v=min(path(o,d),vec3(32.));
+    // RGBA8 fallback stores compressed radiance; quantization limits convergence.
+    if(lowPrecision==1)v=v/(1.+v);
+    vec3 prev=sampleIndex==0?vec3(0):texelFetch(history,ivec2(pix),0).rgb;
+    color=vec4(prev+(v-prev)/float(sampleIndex+1),1.);
+}
