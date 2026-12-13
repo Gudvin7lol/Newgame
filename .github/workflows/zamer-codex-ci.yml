@@ -368,6 +368,18 @@ jobs:
         run: |
           set -euo pipefail
           flutter pub add 'dev:integration_test:{sdk: flutter}'
+          # The original widget test writes its synthetic preview relative to
+          # the source checkout. Android's test process needs an app-writable path.
+          python3 - <<'PY'
+          from pathlib import Path
+          file = Path("test/electrical_ui_kit_v5_test.dart")
+          before = "File('build/ui-kit-v5/electrical-390.png')"
+          after = "File('\x24{Directory.systemTemp.path}/p18-electrical-390.png')"
+          text = file.read_text()
+          if text.count(before) != 1:
+              raise SystemExit("Electrical screenshot write target changed")
+          file.write_text(text.replace(before, after))
+          PY
           mkdir -p integration_test
           cat > integration_test/p18_android_test.dart <<'DART'
           import 'package:flutter/material.dart';
