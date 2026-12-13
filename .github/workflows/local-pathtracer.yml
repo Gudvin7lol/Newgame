@@ -37,6 +37,7 @@ jobs:
           sudo apt-get install -y glslang-tools
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/trace.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/display.frag
+          glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
       - name: Build native Android APK
         working-directory: experiments/local_pathtracer
         run: |
@@ -49,6 +50,6 @@ jobs:
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert 'assets/scene.mesh' in z.namelist(); print(z.getinfo('assets/scene.mesh').file_size)"
       - uses: actions/upload-artifact@v4
         with:
-          name: zamer-local-pathtracer-p021
+          name: zamer-local-pathtracer-p03
           path: experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
