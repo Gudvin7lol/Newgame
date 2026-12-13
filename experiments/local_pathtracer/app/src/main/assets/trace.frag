@@ -14,7 +14,20 @@ uniform highp sampler2D triangleData;
 uniform int nodeCount;
 
 uniform int meshMode;
+#ifdef PRIMARY_PASS
+layout(location=0) out vec4 cachedDepth;
+layout(location=1) out vec4 cachedNormal;
+layout(location=2) out vec4 cachedGeometric;
+layout(location=3) out vec4 cachedAlbedo;
+#else
 out vec4 color;
+uniform int batchCount;
+uniform int usePrimaryCache;
+uniform highp sampler2D primaryDepth;
+uniform highp sampler2D primaryNormal;
+uniform highp sampler2D primaryGeometric;
+uniform highp sampler2D primaryAlbedo;
+#endif
 
 uint rng;
 float random() {
@@ -166,11 +179,11 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
     if(shadow.id!=0)return vec3(0);
     return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist*dist,.001)));
 }
-vec3 path(vec3 o,vec3 d){
+vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
     vec3 radiance=vec3(0), throughput=vec3(1);
     for(int i=0;i<5;i++){
         if(i>=bounceLimit)break;
-        Hit h=scene(o,d,100.,false);
+        Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
         if(h.id==0){
             if(i==0)radiance+=throughput*vec3(.8,1.05,1.3);
             break;
@@ -183,19 +196,54 @@ vec3 path(vec3 o,vec3 d){
     }
     return max(radiance,vec3(0));
 }
-void main(){
-    uvec2 pix=uvec2(gl_FragCoord.xy);
-    rng=(pix.x+1u)*1973u^(pix.y+1u)*9277u^uint(sampleIndex+1)*26699u;
-    rng|=1u;
-    vec2 uv=(gl_FragCoord.xy+vec2(random(),random())-.5)/resolution;
-    vec3 o=vec3(.65,1.55,1.77);
+vec3 cameraRay(vec2 pixel){
+    vec2 uv=pixel/resolution;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
     vec2 screen=(uv*2.-1.)*vec2(resolution.x/resolution.y,1.);
-    vec3 d=normalize(f+.63*(r*screen.x+up*screen.y));
-    vec3 v=min(path(o,d),vec3(32.));
-    // RGBA8 fallback stores compressed radiance; quantization limits convergence.
-    if(lowPrecision==1)v=v/(1.+v);
-    vec3 prev=sampleIndex==0?vec3(0):texelFetch(history,ivec2(pix),0).rgb;
-    color=vec4(prev+(v-prev)/float(sampleIndex+1),1.);
+    return normalize(f+.63*(r*screen.x+up*screen.y));
+}
+const vec3 cameraOrigin=vec3(.65,1.55,1.77);
+void main(){
+#ifdef PRIMARY_PASS
+    vec3 d=cameraRay(gl_FragCoord.xy);
+    Hit h=scene(cameraOrigin,d,100.,false);
+    // Split depth into exactly representable coarse units and a small residual.
+    float coarse=floor(h.t*128.)/128.;
+    cachedDepth=vec4(coarse,h.t-coarse,float(h.id),0.);
+    cachedNormal=vec4(h.n,0.);
+    cachedGeometric=vec4(h.geometric,0.);
+    cachedAlbedo=vec4(h.albedo,0.);
+#else
+    ivec2 pixel=ivec2(gl_FragCoord.xy);
+    uvec2 pix=uvec2(pixel);
+    bool cached=usePrimaryCache==1;
+    Hit firstHit=Hit(100.,vec3(0),vec3(0),0,vec3(0));
+    vec3 centerDir=cameraRay(gl_FragCoord.xy);
+    if(cached){
+        vec4 info=texelFetch(primaryDepth,pixel,0);
+        firstHit.t=info.x+info.y;
+        firstHit.id=int(info.z+.5);
+        if(firstHit.id!=0){
+            firstHit.n=normalize(texelFetch(primaryNormal,pixel,0).xyz);
+            firstHit.geometric=normalize(texelFetch(primaryGeometric,pixel,0).xyz);
+            firstHit.albedo=texelFetch(primaryAlbedo,pixel,0).xyz;
+        }
+    }
+    vec3 sum=vec3(0.);
+    for(int j=0;j<4;j++){
+        if(j>=batchCount)break;
+        int s=sampleIndex+j;
+        rng=(pix.x+1u)*1973u^(pix.y+1u)*9277u^uint(s+1)*26699u;
+        rng|=1u;
+        vec2 jitter=vec2(random(),random())-.5;
+        vec3 d=cached?centerDir:cameraRay(gl_FragCoord.xy+jitter);
+        vec3 v=min(path(cameraOrigin,d,firstHit,cached),vec3(32.));
+        if(lowPrecision==1)v=v/(1.+v);
+        sum+=v;
+    }
+    vec3 prev=sampleIndex==0?vec3(0):texelFetch(history,pixel,0).rgb;
+    float n=float(batchCount);
+    color=vec4(prev+(sum-prev*n)/float(sampleIndex+batchCount),1.);
+#endif
 }
