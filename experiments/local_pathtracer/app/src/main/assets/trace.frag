@@ -9,6 +9,11 @@ uniform float yaw;
 uniform float pitch;
 uniform int lampOn;
 uniform int lowPrecision;
+uniform highp sampler2D bvhData;
+uniform highp sampler2D triangleData;
+uniform int nodeCount;
+uniform int dataWidth;
+uniform int meshMode;
 out vec4 color;
 
 uint rng;
@@ -16,7 +21,7 @@ float random() {
     rng ^= rng << 13u; rng ^= rng >> 17u; rng ^= rng << 5u;
     return float(rng >> 8u) / 16777216.0;
 }
-struct Hit { float t; vec3 n; vec3 albedo; int id; };
+struct Hit { float t; vec3 n; vec3 albedo; int id; vec3 geometric; };
 void boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi, vec3 c, int id, inout Hit h) {
     vec3 safeDir = mix(vec3(1e-7), rd, greaterThan(abs(rd),vec3(1e-7)));
     vec3 a=(lo-ro)/safeDir, b=(hi-ro)/safeDir;
@@ -29,10 +34,56 @@ void boxHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi, vec3 c, int id, inout Hit h) {
     vec3 f=abs((q-mid)/((hi-lo)*.5));
     vec3 n=f.x>f.y&&f.x>f.z?vec3(sign(q.x-mid.x),0,0):
            f.y>f.z?vec3(0,sign(q.y-mid.y),0):vec3(0,0,sign(q.z-mid.z));
-    h=Hit(t,n,c,id);
+    h=Hit(t,n,c,id,n);
+}
+vec4 readData(highp sampler2D tex,int index){
+    return texelFetch(tex,ivec2(index%dataWidth,index/dataWidth),0);
+}
+bool intersectsBounds(vec3 o,vec3 inv,vec3 lo,vec3 hi,float maxT){
+    vec3 a=(lo-o)*inv,b=(hi-o)*inv;
+    vec3 mn=min(a,b),mx=max(a,b);
+    return min(min(min(mx.x,mx.y),mx.z),maxT)>=max(max(max(mn.x,mn.y),mn.z),.001);
+}
+void triangleHit(vec3 o,vec3 d,int index,inout Hit h){
+    int base=index*7;
+    vec3 a=readData(triangleData,base).xyz;
+    vec3 e1=readData(triangleData,base+1).xyz;
+    vec3 e2=readData(triangleData,base+2).xyz;
+    vec3 p=cross(d,e2);float det=dot(e1,p);
+    if(abs(det)<1e-8)return;
+    float invDet=1./det;
+    vec3 s=o-a;float u=dot(s,p)*invDet;
+    if(u<0.||u>1.)return;
+    vec3 q=cross(s,e1);float v=dot(d,q)*invDet;
+    if(v<0.||u+v>1.)return;
+    float t=dot(e2,q)*invDet;
+    if(t<=.001||t>=h.t)return;
+    vec3 g=normalize(cross(e1,e2));if(dot(g,d)>0.)g=-g;
+    vec3 n=readData(triangleData,base+3).xyz*(1.-u-v)
+         +readData(triangleData,base+4).xyz*u
+         +readData(triangleData,base+5).xyz*v;
+    n=dot(n,n)>1e-8?normalize(n):g;
+    if(dot(n,g)<0.)n=-n;
+    if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
+    h=Hit(t,n,readData(triangleData,base+6).xyz,6,g);
+}
+void meshHit(vec3 o,vec3 d,inout Hit h){
+    vec3 safe=mix(vec3(1e-8),d,greaterThan(abs(d),vec3(1e-8)));
+    vec3 inv=1./safe;
+    int i=0;
+    while(i<nodeCount){
+        vec4 lo=readData(bvhData,i*3),hi=readData(bvhData,i*3+1);
+        int escape=int(lo.w);
+        if(!intersectsBounds(o,inv,lo.xyz,hi.xyz,h.t)){i=escape;continue;}
+        int first=int(hi.w);
+        if(first<0){i++;continue;}
+        int count=int(readData(bvhData,i*3+2).x);
+        for(int j=0;j<4;j++){if(j>=count)break;triangleHit(o,d,first+j,h);}
+        i=escape;
+    }
 }
 Hit scene(vec3 o, vec3 d, float maxT) {
-    Hit h=Hit(maxT,vec3(0),vec3(0),0);
+    Hit h=Hit(maxT,vec3(0),vec3(0),0,vec3(0));
     vec3 wall=vec3(.75,.68,.58), fabric=vec3(.48,.35,.23), oak=vec3(.40,.23,.11);
     boxHit(o,d,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,h);
     boxHit(o,d,vec3(-2.6,2.7,-2.1),vec3(2.6,2.82,2.1),vec3(.82),2,h);
@@ -46,6 +97,8 @@ Hit scene(vec3 o, vec3 d, float maxT) {
     boxHit(o,d,vec3(-.9,2.25,-2.1),vec3(.9,2.7,-2),wall,2,h);
     boxHit(o,d,vec3(-.025,.85,-2.07),vec3(.025,2.25,-1.98),vec3(.12),2,h);
     boxHit(o,d,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,h);
+    boxHit(o,d,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,h);
+    if(meshMode==1){meshHit(o,d,h);return h;}
     // Sofa: separate body, armrests, seat cushions and backs.
     boxHit(o,d,vec3(-2.1,.10,-1.8),vec3(.35,.38,-.88),fabric,3,h);
     boxHit(o,d,vec3(-2.1,.38,-1.8),vec3(-1.88,.75,-.88),fabric,3,h);
@@ -55,8 +108,7 @@ Hit scene(vec3 o, vec3 d, float maxT) {
         boxHit(o,d,vec3(x,.38,-1.56),vec3(x+.65,.52,-.9),fabric*1.14,3,h);
         boxHit(o,d,vec3(x,.52,-1.78),vec3(x+.65,.88,-1.56),fabric*1.08,3,h);
     }
-    // Rug and coffee table, four legs.
-    boxHit(o,d,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,h);
+    // Coffee table, four legs.
     boxHit(o,d,vec3(-1.55,.43,-.46),vec3(.05,.49,.40),oak,5,h);
     for(int i=0;i<4;i++){
         float x=(i%2==0)?-1.48:-.10, z=(i<2)?-.39:.30;
@@ -85,7 +137,7 @@ vec3 cosineDir(vec3 n){
     vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
     return normalize(t*(r*cos(a))+cross(n,t)*(r*sin(a))+n*sqrt(1.-u));
 }
-vec3 directLight(vec3 p,vec3 n,vec3 albedo){
+vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
     // Next-event estimation: one uniformly sampled rectangular emitter.
     bool ceiling=lampOn==1&&random()<.5;
     float invPdf=lampOn==1?2.:1.;
@@ -99,8 +151,8 @@ vec3 directLight(vec3 p,vec3 n,vec3 albedo){
     }
     vec3 delta=lp-p;float dist=length(delta);vec3 l=delta/max(dist,.001);
     float cs=max(dot(n,l),0.),cl=max(dot(ln,-l),0.);
-    if(cs*cl<=0.)return vec3(0);
-    Hit shadow=scene(p+n*.002,l,dist-.004);
+    if(cs*cl<=0.||dot(g,l)<=0.)return vec3(0);
+    Hit shadow=scene(p+g*.002,l,dist-.004);
     if(shadow.id!=0)return vec3(0);
     return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist*dist,.001)));
 }
@@ -114,9 +166,10 @@ vec3 path(vec3 o,vec3 d){
             break;
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
-        radiance+=throughput*directLight(p,n,a);
+        radiance+=throughput*directLight(p,n,h.geometric,a);
         throughput*=a;
-        o=p+n*.002; d=cosineDir(n);
+        o=p+h.geometric*.002; d=cosineDir(n);
+        if(dot(d,h.geometric)<=0.)break;
     }
     return max(radiance,vec3(0));
 }
