@@ -21,7 +21,9 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TraceRenderer renderer;
     private float lastX,lastY;
-    private int quality=0;
+    private int quality=2, sampleChoice=1;
+    private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
+    private static final int[] SAMPLES={128,256,512};
     private boolean lamp=false, paused=false;
     private final String vertex="#version 300 es\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0,1); }";
 
@@ -33,6 +35,9 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(Color.rgb(20,22,25));
         status=new TextView(this);
         status.setTextColor(Color.WHITE);
+        status.setTextSize(13);
+        status.setSingleLine(true);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
         status.setText("ZAMER / Local Path Tracer · запуск GPU");
         root.addView(status);
@@ -47,9 +52,24 @@ public final class MainActivity extends Activity {
         root.addView(bar);
         button(bar,"Сброс",()->submit(()->{renderer.yaw=-.18f;renderer.pitch=-.12f;renderer.reset();}));
         button(bar,"Свет",()->{lamp=!lamp;boolean v=lamp;submit(()->{renderer.lamp=v;renderer.reset();});});
-        Button q=button(bar,"360p low",()->{});
-        q.setText("320 px");
-        q.setOnClickListener(v->{quality=(quality+1)%3;int width=new int[]{320,480,640}[quality];q.setText(width+" px");submit(()->{renderer.requestedWidth=width;renderer.resize();});});
+        Button q=button(bar,"960 px",()->{});
+        q.setOnClickListener(v->{
+            String[] labels={"320 px","640 px","960 px","1280 px","1920 px","2560 px","3840 px"};
+            new android.app.AlertDialog.Builder(this).setTitle("Ширина рендера").setSingleChoiceItems(labels,quality,(dialog,which)->{
+                quality=which;int width=WIDTHS[which];q.setText(labels[which]);
+                submit(()->{renderer.requestedWidth=width;renderer.resize();});dialog.dismiss();
+            }).setNegativeButton("Отмена",null).show();
+        });
+        Button s=button(bar,"256 spp",()->{});
+        s.setOnClickListener(v->{
+            sampleChoice=(sampleChoice+1)%SAMPLES.length;int count=SAMPLES[sampleChoice];s.setText(count+" spp");
+            submit(()->{renderer.requestedSamples=count;});
+        });
+        Button dn=button(bar,"Шум −",()->{});
+        dn.setOnClickListener(v->submit(()->{
+            renderer.denoise=!renderer.denoise;
+            boolean enabled=renderer.denoise;runOnUiThread(()->dn.setText(enabled?"Шум −":"Шум +"));
+        }));
         Button p=button(bar,"Пауза",()->{});
         p.setOnClickListener(v->{paused=!paused;boolean value=paused;p.setText(paused?"Продолжить":"Пауза");submit(()->renderer.paused=value);});
         surface.setOnTouchListener((v,e)->{
@@ -60,6 +80,14 @@ public final class MainActivity extends Activity {
             }
             return true;
         });
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
         setContentView(root);
     }
     private Button button(LinearLayout bar,String label,Runnable action){
@@ -77,9 +105,9 @@ public final class MainActivity extends Activity {
     }
 
     private final class TraceRenderer implements GLSurfaceView.Renderer {
-        int trace,display,screenW,screenH,width,height,requestedWidth=320,index=0,current=0,precision=0;
+        int trace,display,screenW,screenH,width,height,requestedWidth=960,index=0,current=0,precision=0,requestedSamples=256;
         int[] textures=new int[2],fbos=new int[2];
-        boolean initialized=false,failed=false,paused=false,lamp=false;
+        boolean initialized=false,failed=false,paused=false,lamp=false,denoise=true;
         float yaw=-.18f,pitch=-.12f;
         String gpu="";
         long start;
@@ -98,7 +126,12 @@ public final class MainActivity extends Activity {
         }
         void resize(){
             if(!initialized||failed||screenW<1||screenH<1)return;
-            width=Math.min(requestedWidth,screenW);height=Math.max(1,Math.round((float)width*screenH/screenW));
+            int[] maxSize=new int[1];
+            GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,maxSize,0);
+            float aspect=(float)screenW/screenH;
+            int pixelCap=(int)Math.sqrt(8294400.0*aspect);
+            width=Math.max(1,Math.min(requestedWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
+            height=Math.max(1,Math.round(width/aspect));
             deleteBuffers();
             precision=0;
             if(!allocate(GLES30.GL_RGBA16F,GLES30.GL_HALF_FLOAT)){
@@ -116,8 +149,8 @@ public final class MainActivity extends Activity {
             GLES30.glGenTextures(2,textures,0);GLES30.glGenFramebuffers(2,fbos,0);
             for(int i=0;i<2;i++){
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,textures[i]);
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
                 GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,format,width,height,0,GLES30.GL_RGBA,type,null);
@@ -140,7 +173,7 @@ public final class MainActivity extends Activity {
         @Override public void onDrawFrame(GL10 unused){
             if(failed||!initialized||width==0)return;
             try{
-                int limit=precision==0?128:48;
+                int limit=precision==0?requestedSamples:48;
                 if(index==0||(!paused&&index<limit)){
                     int next=1-current;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
@@ -161,9 +194,11 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(display);bind(display,"image",textures[current]);
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
+                GLES30.glUniform1i(loc(display,"denoise"),denoise?1:0);
+                GLES30.glUniform1i(loc(display,"samples"),index);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
-                if(index==1||index%8==0||index==limit||paused){
+                if(index==1||index%8==0||index>=limit||paused){
                     GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
                     report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,paused?" · пауза":""));
