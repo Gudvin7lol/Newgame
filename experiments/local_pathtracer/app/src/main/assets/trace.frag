@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D history;
+uniform highp sampler2D history;
 uniform vec2 resolution;
 uniform int sampleIndex;
 uniform int bounceLimit;
@@ -23,6 +23,7 @@ layout(location=3) out vec4 cachedAlbedo;
 out vec4 color;
 uniform int batchCount;
 uniform int usePrimaryCache;
+uniform int adaptiveSampling;
 uniform highp sampler2D primaryDepth;
 uniform highp sampler2D primaryNormal;
 uniform highp sampler2D primaryGeometric;
@@ -219,6 +220,11 @@ void main(){
     uvec2 pix=uvec2(pixel);
     bool cached=usePrimaryCache==1;
     Hit firstHit=Hit(100.,vec3(0),vec3(0),0,vec3(0));
+    vec4 previous=sampleIndex==0?vec4(0.):texelFetch(history,pixel,0);
+    // Negative alpha is a persistent convergence flag, with the frozen sample count.
+    if(adaptiveSampling==1&&sampleIndex>0&&previous.a<0.){
+        color=previous;return;
+    }
     vec3 centerDir=cameraRay(gl_FragCoord.xy);
     if(cached){
         vec4 info=texelFetch(primaryDepth,pixel,0);
@@ -231,6 +237,7 @@ void main(){
         }
     }
     vec3 sum=vec3(0.);
+    float sumMoment=0.;
     for(int j=0;j<4;j++){
         if(j>=batchCount)break;
         int s=sampleIndex+j;
@@ -241,9 +248,23 @@ void main(){
         vec3 v=min(path(cameraOrigin,d,firstHit,cached),vec3(32.));
         if(lowPrecision==1)v=v/(1.+v);
         sum+=v;
+        if(adaptiveSampling==1){float l=dot(v,vec3(.2126,.7152,.0722));sumMoment+=l*l;}
     }
-    vec3 prev=sampleIndex==0?vec3(0):texelFetch(history,pixel,0).rgb;
-    float n=float(batchCount);
-    color=vec4(prev+(sum-prev*n)/float(sampleIndex+batchCount),1.);
+    float n=float(batchCount),total=float(sampleIndex+batchCount);
+    vec3 mean=previous.rgb+(sum-previous.rgb*n)/total;
+    float moment=1.;
+    if(adaptiveSampling==1){
+        moment=previous.a+(sumMoment-previous.a*n)/total;
+        // Conservative floor accounts for FP16 moment rounding.
+        float l=dot(mean,vec3(.2126,.7152,.0722));
+        float variance=max(moment-l*l,.002*max(moment,l*l)+.00002);
+        float error=1.96*sqrt(variance/max(total-1.,1.));
+        float minimum=l<.025?128.:64.;
+        // The stopping rule is heuristic; dark pixels keep a higher minimum.
+        // Check every 32 samples, and keep the original mean when frozen.
+        if(total>=minimum && (int(total)&31)==0 && error<max(.0025,.045*l))
+            moment=-total;
+    }
+    color=vec4(mean,moment);
 #endif
 }
