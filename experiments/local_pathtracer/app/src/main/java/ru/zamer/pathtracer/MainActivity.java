@@ -26,9 +26,9 @@ public final class MainActivity extends Activity {
     private int viewMode=0;
     private final android.os.Handler uiHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable settle=()->submit(()->{renderer.moving=false;renderer.reset();});
-    private int quality=1, sampleChoice=2;
+    private int quality=1, sampleChoice=4;
     private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
-    private static final int[] SAMPLES={32,64,128,256,512,1024,2048,4096};
+    private static final int[] SAMPLES={8,16,32,64,128,256,512,1024,2048,4096};
     private boolean lamp=false, paused=false;
     private final String vertex="#version 300 es\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0,1); }";
 
@@ -73,10 +73,11 @@ public final class MainActivity extends Activity {
             sampleChoice=(sampleChoice+1)%SAMPLES.length;int count=SAMPLES[sampleChoice];s.setText(count+" spp");
             submit(()->{renderer.requestedSamples=count;renderer.reset();});
         });
-        Button dn=button(bar,"Шум −",()->{});
+        Button dn=button(bar,"DN Multi",()->{});
         dn.setOnClickListener(v->submit(()->{
-            renderer.denoise=!renderer.denoise;
-            boolean enabled=renderer.denoise;runOnUiThread(()->dn.setText(enabled?"Шум −":"Шум +"));
+            renderer.denoiseMode=(renderer.denoiseMode+1)%3;
+            renderer.denoise=renderer.denoiseMode!=0;
+            int mode=renderer.denoiseMode;runOnUiThread(()->dn.setText(mode==0?"DN OFF":mode==1?"DN Basic":"DN Multi"));
         }));
         Button mesh=button(bar,"GLB",()->{});
         mesh.setOnClickListener(v->submit(()->{
@@ -177,6 +178,7 @@ public final class MainActivity extends Activity {
         boolean meshMode=true;
         int[] textures=new int[2],fbos=new int[2];
         boolean initialized=false,failed=false,paused=false,lamp=false,denoise=true;
+        int denoiseMode=2;
         float yaw=-.18f,pitch=-.12f;
         String gpu="";
         long start;
@@ -307,7 +309,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(display);bind(display,"image",textures[current]);
             GLES30.glUniform2f(loc(display,"size"),width,height);
             GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-            GLES30.glUniform1i(loc(display,"denoise"),denoise?1:0);
+            GLES30.glUniform1i(loc(display,"denoise"),denoiseMode);
             GLES30.glUniform1i(loc(display,"samples"),index);
             boolean guide=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
             GLES30.glUniform1i(loc(display,"guided"),guide?1:0);
@@ -592,7 +594,7 @@ public final class MainActivity extends Activity {
                 }else{
                 fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
                 if(!fsrDrawn){
-                boolean recon=reconstruct&&denoise&&(earlyDone||index>=limit||paused)&&buildGuide();
+                boolean recon=reconstruct&&denoiseMode==2&&(earlyDone||index>=limit||paused)&&buildGuide();
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
                 GLES30.glViewport(0,0,screenW,screenH);
                 if(recon){
@@ -609,7 +611,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(display);bind(display,"image",textures[current]);
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-                GLES30.glUniform1i(loc(display,"denoise"),denoise&&(earlyDone||index>=limit||paused)?1:0);
+                GLES30.glUniform1i(loc(display,"denoise"),(earlyDone||index>=limit||paused)?denoiseMode:0);
                 GLES30.glUniform1i(loc(display,"samples"),index);
                 boolean guided=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
                 GLES30.glUniform1i(loc(display,"guided"),guided?1:0);
