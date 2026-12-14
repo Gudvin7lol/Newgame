@@ -161,6 +161,8 @@ public final class MainActivity extends Activity {
         int fsrEasu,fsrRcas,fsrInput,fsrInputFbo,fsrOutput,fsrOutputFbo; boolean fsr=false;
         int guideFbo,guideZ,guideW,guideH,upscaleProgram; int[] fullGuide=new int[4]; boolean fullReady=false,reconstruct=true;
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
+        int shadowProgram,shadowFbo,shadowTex;
+        int shadowMesh=-1;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
         int query=0;
@@ -206,6 +208,23 @@ public final class MainActivity extends Activity {
                     convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
                 }
                 previewProgram=program(asset("preview.vert"),asset("preview.frag"));
+                shadowProgram=shadowFbo=shadowTex=0;shadowMesh=-1;
+                try{
+                    shadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; void main(){vec3 d=position-vec3(0,1.55,-2.11);gl_Position=vec4(d.x/3.,d.y/2.,1.004008*d.z-.02004008,d.z);}", "#version 300 es\nprecision highp float; void main(){}");
+                    int[] ids=new int[1];GLES30.glGenTextures(1,ids,0);shadowTex=ids[0];
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,1024,1024,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glGenFramebuffers(1,ids,0);shadowFbo=ids[0];
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,shadowTex,0);
+                    GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                    if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE)shadowProgram=0;
+                }catch(Exception e){shadowProgram=0;}
+                finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
                 try{upscaleProgram=program(vertex,asset("hybrid_upscale.frag"));}catch(Exception e){upscaleProgram=0;}
                 try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
                 report("GPU: "+gpu+" · загрузка BVH");
@@ -485,6 +504,15 @@ public final class MainActivity extends Activity {
             failed=true;report("Ошибка GPU: "+e.getMessage());android.util.Log.e("ZAMER_PT","Renderer failed",e);
         }
         private void drawPreview(){
+            if(shadowProgram!=0&&shadowMesh!=(meshMode?1:0)){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                GLES30.glViewport(0,0,1024,1024);
+                GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+                GLES30.glUseProgram(shadowProgram);preview.draw(meshMode);
+                shadowMesh=meshMode?1:0;
+            }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
             GLES30.glViewport(0,0,screenW,screenH);
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
@@ -497,6 +525,9 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1f(loc(previewProgram,"pitch"),pitch);
             GLES30.glUniform1f(loc(previewProgram,"aspect"),(float)screenW/screenH);
             GLES30.glUniform1i(loc(previewProgram,"lampOn"),lamp?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             preview.draw(meshMode);
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         }
