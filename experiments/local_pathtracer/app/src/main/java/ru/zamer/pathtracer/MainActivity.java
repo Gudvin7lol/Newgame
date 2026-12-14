@@ -75,9 +75,9 @@ public final class MainActivity extends Activity {
         });
         Button dn=button(bar,"DN Multi",()->{});
         dn.setOnClickListener(v->submit(()->{
-            renderer.denoiseMode=(renderer.denoiseMode+1)%3;
+            renderer.denoiseMode=(renderer.denoiseMode+1)%4;
             renderer.denoise=renderer.denoiseMode!=0;
-            int mode=renderer.denoiseMode;runOnUiThread(()->dn.setText(mode==0?"DN OFF":mode==1?"DN Basic":"DN Multi"));
+            int mode=renderer.denoiseMode;runOnUiThread(()->dn.setText(new String[]{"DN OFF","DN Basic","DN Multi","DN Live"}[mode]));
         }));
         Button mesh=button(bar,"GLB",()->{});
         mesh.setOnClickListener(v->submit(()->{
@@ -106,12 +106,12 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->hd.setText(enabled?"Мебель HD":"Мебель A"));
             renderer.reset();
         }));
-        Button ref=button(bar,"REF −",()->{});
+        Button ref=button(bar,"REF RT −",()->{});
         ref.setOnClickListener(v->submit(()->{
             renderer.referenceFurniture=!renderer.referenceFurniture;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             boolean enabled=renderer.referenceFurniture&&renderer.referenceReady();
-            runOnUiThread(()->ref.setText(enabled?"REF ✓":renderer.referenceReady()?"REF −":"REF N/A"));
+            runOnUiThread(()->ref.setText(enabled?"REF RT ✓":renderer.referenceReady()?"REF RT −":"REF N/A"));
             renderer.reset();
         }));
         Button fast=button(bar,"Кэш ✓",()->{});
@@ -447,7 +447,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(display);bind(display,"image",textures[current]);
             GLES30.glUniform2f(loc(display,"size"),width,height);
             GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-            GLES30.glUniform1i(loc(display,"denoise"),denoiseMode);
+            GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,true));
             GLES30.glUniform1i(loc(display,"samples"),index);
             boolean guide=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
             GLES30.glUniform1i(loc(display,"guided"),guide?1:0);
@@ -794,7 +794,7 @@ public final class MainActivity extends Activity {
                 }else{
                 fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
                 if(!fsrDrawn){
-                boolean recon=reconstruct&&denoiseMode==2&&(earlyDone||index>=limit||paused)&&buildGuide();
+                boolean recon=reconstruct&&denoiseMode>=2&&(earlyDone||index>=limit||paused)&&buildGuide();
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
                 GLES30.glViewport(0,0,screenW,screenH);
                 if(recon){
@@ -811,7 +811,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(display);bind(display,"image",textures[current]);
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
-                GLES30.glUniform1i(loc(display,"denoise"),(earlyDone||index>=limit||paused)?denoiseMode:0);
+                GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,earlyDone||index>=limit||paused));
                 GLES30.glUniform1i(loc(display,"samples"),index);
                 boolean guided=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
                 GLES30.glUniform1i(loc(display,"guided"),guided?1:0);
@@ -828,7 +828,7 @@ public final class MainActivity extends Activity {
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}

@@ -43,6 +43,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zamer-ref"
           gh release download furniture-lab21-sofa-cabinet-cc0 --repo "${{ github.repository }}" --pattern '*_mobile_1k.glb' --dir "$RUNNER_TEMP/zamer-ref"
           python experiments/local_pathtracer/prepare_reference.py "$RUNNER_TEMP/zamer-ref"
+      - name: Test progressive denoise policy
+        run: |
+          mkdir -p "$RUNNER_TEMP/denoise-test"
+          javac -d "$RUNNER_TEMP/denoise-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/DenoisePolicy.java experiments/local_pathtracer/tests/DenoisePolicyTest.java
+          java -cp "$RUNNER_TEMP/denoise-test" ru.zamer.pathtracer.DenoisePolicyTest
       - name: Validate GLSL
         run: |
           sudo apt-get update -qq
