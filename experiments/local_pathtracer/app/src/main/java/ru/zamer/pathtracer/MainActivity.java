@@ -301,7 +301,7 @@ public final class MainActivity extends Activity {
                 int[] a=fsrTarget(width,height),b=fsrTarget(screenW,screenH);
                 if(a!=null){fsrInput=a[0];fsrInputFbo=a[1];}
                 if(b!=null){fsrOutput=b[0];fsrOutputFbo=b[1];}
-                if(a==null||b==null){deleteFsr();return false;}
+                if(a==null||b==null){GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);deleteFsr();fsrEasu=0;return false;}
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fsrInputFbo);GLES30.glViewport(0,0,width,height);
             GLES30.glUseProgram(display);bind(display,"image",textures[current]);
@@ -309,7 +309,11 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
             GLES30.glUniform1i(loc(display,"denoise"),denoise?1:0);
             GLES30.glUniform1i(loc(display,"samples"),index);
-            GLES30.glUniform1i(loc(display,"guided"),0);
+            boolean guide=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
+            GLES30.glUniform1i(loc(display,"guided"),guide?1:0);
+            bindUnit(display,"guideDepth",guide?cacheTextures[0]:textures[current],3);
+            bindUnit(display,"guideNormal",guide?cacheTextures[1]:textures[current],4);
+            bindUnit(display,"guideAlbedo",guide?cacheTextures[3]:textures[current],5);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fsrOutputFbo);GLES30.glViewport(0,0,screenW,screenH);
             GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",fsrInput);
@@ -582,10 +586,11 @@ public final class MainActivity extends Activity {
                         if(adapt&&index>=64&&index%32==0&&index<limit)probeConvergence();
                     }
                 }
+                boolean fsrDrawn=false;
                 if(index==0||(mode==0&&index<Math.min(8,limit)&&!paused)){
                     drawPreview();
                 }else{
-                boolean fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
+                fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
                 if(!fsrDrawn){
                 boolean recon=reconstruct&&denoise&&(earlyDone||index>=limit||paused)&&buildGuide();
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
