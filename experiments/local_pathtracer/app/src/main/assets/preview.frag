@@ -6,7 +6,9 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 flat in int materialKind;
-uniform int gameMaterials; // 0 legacy A, 1 P7, 2 P8, 3 P9
+uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12
+uniform int mapsReady;
+uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
@@ -122,6 +124,18 @@ vec3 bumpNormal(vec3 p,vec3 n,float h){
     vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
     return normalize(max(abs(det),1e-10)*n-grad);
 }
+// Sample seamless world-space textures with explicit gradients for mip filtering.
+// The three projected normal gradients are blended in world space, then projected
+// onto the surface tangent plane. This avoids dependence on missing GLB UVs.
+vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 grad){
+    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec4 x=textureGrad(map,p.zy,dx.zy,dy.zy);
+    vec4 y=textureGrad(map,p.xz,dx.xz,dy.xz);
+    vec4 z=textureGrad(map,p.xy,dx.xy,dy.xy);
+    vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
+    grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.x,0.,ny.y)+w.z*vec3(nz.x,nz.y,0.);
+    return w.x*x+w.y*y+w.z*z;
+}
 // Screen-space hemisphere occlusion using reconstructed camera-space positions.
 float screenAO(vec3 p,vec3 n){
     if(aoEnabled==0)return 1.;
@@ -155,7 +169,7 @@ void main(){
     // The catalog GLBs contain positions but no authored vertex normals.
     // Trimesh's generated smooth normals round off the sides of hard boxes.
     // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
-    if(gameMaterials==3&&kind==6){
+    if(gameMaterials>=3&&kind==6){
         vec3 face=cross(dFdx(p),dFdy(p));
         float len2=dot(face,face);
         if(len2>1e-20){
@@ -196,7 +210,8 @@ void main(){
             m=materialKind>=10?(gameMaterials>=2?materialKind%10:materialKind/10):materialKind;
         }
     }
-    if(gameMaterials!=0){
+    bool mapped=gameMaterials==4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
+    if(gameMaterials!=0&&!mapped){
         if(m==3||m==4){
             vec3 w=abs(geometricNormal);w*=w;w/=max(dot(w,vec3(1.)),.001);
             float weave=dot(w,vec3(filteredWave(p.y*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.y*1600.)));
@@ -221,7 +236,23 @@ void main(){
         if(m==5||m==8)rough=clamp((m==5?.34:.48)+roughnessOffset,.2,.85);
         if(m==7){metal=.85;rough=.32;}
         if(gameMaterials>=2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
-        if(gameMaterials==3&&(m==5||m==8))rough=clamp(.76+roughnessOffset,.65,.90);
+        if(gameMaterials>=3&&(m==5||m==8))rough=clamp(.76+roughnessOffset,.65,.90);
+    }
+    // Derivatives evaluated outside material-dependent control flow.
+    vec3 dpdx=dFdx(p),dpdy=dFdy(p);
+    if(mapped){
+        vec3 grad;vec4 packedMap;
+        bool cloth=m==3||m==4;
+        // A fabric tile covers ~0.32 m; a wood tile covers 1.2 x 0.35 m.
+        // Stretch the wood's grain along the horizontal boards.
+        vec3 scale=cloth?vec3(3.125):vec3(.833,2.857,2.857);
+        if(m==8)scale=vec3(2.857,.833,2.857);
+        if(cloth)packedMap=sampleMaterial(fabricMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
+        else packedMap=sampleMaterial(woodMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
+        grad-=geometricNormal*dot(grad,geometricNormal);
+        n=normalize(n+grad*(cloth?.45:.30));
+        a*=mix(.72,1.28,packedMap.b);
+        rough=clamp(packedMap.a,.45,.96);
     }
     vec3 lit=vec3(0.);
     float shadow=meshShadow(p,geometricNormal);
@@ -263,8 +294,13 @@ void main(){
         vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-max(dot(n,v),0.),5.);
         vec3 env=vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough);
         float specWeight=gameMaterials>=2?(m==3||m==4?.12:m==7?1.:.55):1.;
-        if(gameMaterials==3&&(m==5||m==8))specWeight=.25;
+        if(gameMaterials>=3&&(m==5||m==8))specWeight=.25;
         lit+=fresnel*env*ambientOcclusion*specWeight;
+    }
+    if(mapped&&(m==3||m==4)){
+        // Small broad cloth sheen, not a sharp plastic-like specular lobe.
+        float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
+        lit+=a*grazing*.065*ambientOcclusion;
     }
     color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
 }
