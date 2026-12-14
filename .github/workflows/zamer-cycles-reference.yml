@@ -1,0 +1,83 @@
+name: Zamer Cycles reference
+on:
+  push:
+    branches: [feat/zamer-local-pathtracer]
+    paths: ['.github/workflows/zamer-cycles-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+          python -m pip install numpy trimesh pillow scipy
+          python experiments/local_pathtracer/pack_mesh.py
+      - name: Render reference
+        run: |
+          mkdir -p reference
+          cat > /tmp/reference.py <<'PY'
+          import bpy, struct, math, time, json
+          from mathutils import Vector
+          from pathlib import Path
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          def xyz(v): return (v[0],-v[2],v[1])
+          def mat(c):
+              m=bpy.data.materials.new(str(c));m.use_nodes=True
+              n=m.node_tree.nodes;n.clear()
+              d=n.new('ShaderNodeBsdfDiffuse');d.inputs[0].default_value=(*c,1)
+              o=n.new('ShaderNodeOutputMaterial');m.node_tree.links.new(d.outputs[0],o.inputs[0]);return m
+          def box(lo,hi,c):
+              bpy.ops.mesh.primitive_cube_add(size=1,location=xyz([(a+b)/2 for a,b in zip(lo,hi)]))
+              ob=bpy.context.object;ob.dimensions=(hi[0]-lo[0],hi[2]-lo[2],hi[1]-lo[1]);ob.data.materials.append(mat(c))
+          wall=(.75,.68,.58)
+          box((-2.6,-.12,-2.1),(2.6,0,2.1),(.4,.23,.11))
+          box((-2.6,2.7,-2.1),(2.6,2.82,2.1),(.82,)*3)
+          for lo,hi in [((-2.6,0,-2.1),(-2.5,2.7,2.1)),((2.5,0,-2.1),(2.6,2.7,2.1)),((-2.5,0,2),(2.5,2.7,2.1)),((-2.5,0,-2.1),(-.9,2.7,-2)),((.9,0,-2.1),(2.5,2.7,-2)),((-.9,0,-2.1),(.9,.85,-2)),((-.9,2.25,-2.1),(.9,2.7,-2))]: box(lo,hi,wall)
+          box((-.025,.85,-2.07),(.025,2.25,-1.98),(.12,)*3)
+          box((-.9,1.52,-2.07),(.9,1.57,-1.98),(.12,)*3)
+          box((-1.95,.002,-.82),(.65,.015,1.03),(.53,.49,.42))
+          data=Path('experiments/local_pathtracer/app/src/main/assets/scene.mesh').read_bytes()
+          magic,w,n,t=struct.unpack_from('<4sIII',data);assert magic==b'ZPT3'
+          off=16+((n*2+w-1)//w)*w*16
+          verts=[];faces=[];normals=[];cols=[]
+          for i in range(t):
+              a=struct.unpack_from('<28f',data,off+i*112)
+              p=Vector(a[:3]);j=len(verts)
+              verts.extend([xyz(p),xyz(p+Vector(a[4:7])),xyz(p+Vector(a[8:11]))]);faces.append((j,j+1,j+2))
+              normals.extend([xyz(a[12:15]),xyz(a[16:19]),xyz(a[20:23])]);cols.append(tuple(a[24:27]))
+          mesh=bpy.data.meshes.new('Packed catalog');mesh.from_pydata(verts,[],faces);mesh.update()
+          ob=bpy.data.objects.new('Exact packed triangles',mesh);bpy.context.collection.objects.link(ob)
+          materials={}
+          for p,c in zip(mesh.polygons,cols):
+              if c not in materials: materials[c]=len(mesh.materials);mesh.materials.append(mat(c))
+              p.material_index=materials[c];p.use_smooth=True
+          mesh.normals_split_custom_set(normals)
+          s=bpy.context.scene;s.render.engine='CYCLES';s.cycles.device='CPU';s.cycles.max_bounces=4;s.cycles.diffuse_bounces=4;s.cycles.use_adaptive_sampling=False
+          s.world=bpy.data.worlds.new('Black world');s.world.use_nodes=True;s.world.node_tree.nodes.get('Background').inputs[1].default_value=0
+          light=bpy.data.lights.new('Window','AREA');light.shape='RECTANGLE';light.size=1.8;light.size_y=1.4;light.energy=math.pi*2.52*8;light.color=(.75,.875,1)
+          ob=bpy.data.objects.new('Window',light);bpy.context.collection.objects.link(ob);ob.location=xyz((0,1.55,-2.11));ob.rotation_euler=Vector(xyz((0,0,1))).to_track_quat('-Z','Y').to_euler()
+          cam=bpy.data.cameras.new('Reference camera');ob=bpy.data.objects.new('Camera',cam);bpy.context.collection.objects.link(ob);s.camera=ob
+          ob.location=xyz((.65,1.55,1.77));yaw=-.18;pitch=-.12
+          ob.rotation_euler=Vector(xyz((math.sin(yaw)*math.cos(pitch),math.sin(pitch),-math.cos(yaw)*math.cos(pitch)))).to_track_quat('-Z','Y').to_euler()
+          cam.sensor_fit='VERTICAL';cam.sensor_height=24;cam.lens=24/1.26
+          s.render.resolution_x=1920;s.render.resolution_y=634;s.render.resolution_percentage=100
+          s.view_settings.view_transform='Standard'
+          s.render.image_settings.file_format='PNG'
+          results=[]
+          for spp,dn in [(16,False),(16,True),(32,False),(32,True),(128,False),(128,True),(1024,True)]:
+              s.cycles.samples=spp;s.cycles.use_denoising=dn;s.render.filepath=str(Path('reference',f'cycles-{spp}-dn{int(dn)}.png').resolve())
+              start=time.monotonic();bpy.ops.render.render(write_still=True);results.append(dict(spp=spp,denoise=dn,seconds=time.monotonic()-start))
+              Path('reference/results.json').write_text(json.dumps(dict(triangles=t,renders=results),indent=2))
+          PY
+          blender -b -t 4 --python-exit-code 1 --python /tmp/reference.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zamer-cycles-reference
+          path: reference/
+          if-no-files-found: error
