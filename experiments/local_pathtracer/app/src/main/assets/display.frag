@@ -6,6 +6,20 @@ uniform vec2 size;
 uniform int lowPrecision;
 uniform int denoise;
 uniform int samples;
+uniform int guided;
+uniform sampler2D guideDepth;
+uniform sampler2D guideNormal;
+uniform sampler2D guideAlbedo;
+float geometryWeight(vec2 a,vec2 b){
+ if(guided==0)return 1.;
+ vec4 d=texture(guideDepth,a),e=texture(guideDepth,b);
+ if(abs(d.z-e.z)>.25)return 0.;
+ float z=d.x+d.y,zz=e.x+e.y;
+ if(z<=0.||zz<=0.)return z<=0.&&zz<=0.?1.:0.;
+ vec3 n=texture(guideNormal,a).xyz,m=texture(guideNormal,b).xyz;
+ vec3 delta=texture(guideAlbedo,a).rgb-texture(guideAlbedo,b).rgb;
+ return exp(-abs(z-zz)/max(.02,z*.04)-8.*dot(delta,delta))*pow(max(dot(n,m),0.),12.);
+}
 out vec4 color;
 
 vec3 mapped(vec3 c){
@@ -27,6 +41,7 @@ void main(){
                 vec3 v=mapped(texture(image,uv+vec2(float(x),float(y))*stepUV).rgb);
                 vec3 delta=v-center;
                 float w=exp(-dot(delta,delta)/(2.*sigma*sigma)-.55*float(x*x+y*y));
+                w*=geometryWeight(uv,uv+vec2(float(x),float(y))*stepUV);
                 sum+=v*w;
                 weight+=w;
             }
