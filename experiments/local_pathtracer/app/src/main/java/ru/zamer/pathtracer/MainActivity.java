@@ -100,11 +100,12 @@ public final class MainActivity extends Activity {
         }));
         Button aa=button(bar,"AA OFF",()->{});
         aa.setOnClickListener(v->submit(()->{
-            renderer.previewQuality=(renderer.previewQuality+1)%4;
+            renderer.previewQuality=(renderer.previewQuality+1)%5;
+            renderer.adaptivePreview.reset();
             renderer.aaSamples=0;renderer.aaPhase=0;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             int value=renderer.previewQuality;
-            runOnUiThread(()->aa.setText(new String[]{"AA OFF","AA 100%","AA 85%","AA 70%"}[value]));
+            runOnUiThread(()->aa.setText(new String[]{"AA OFF","AA 100%","AA 85%","AA 70%","AA AUTO"}[value]));
         }));
         Button hd=button(bar,"Мебель HD",()->{});
         hd.setOnClickListener(v->submit(()->{
@@ -204,6 +205,11 @@ public final class MainActivity extends Activity {
         int aaResolveProgram,aaPresentProgram;
         int[] aaTextures=new int[3],aaFbos=new int[3];
         boolean aaUnavailable=false,aaActive=false;
+        final AdaptivePreview adaptivePreview=new AdaptivePreview();
+        final GpuFrameTimer gpuTimer=new GpuFrameTimer();
+        long lastGameFrame=0;
+        int aoKey=-1;
+        float aoYaw,aoPitch;
         int fabricMap,woodMap;
         int refBase,refNormal,refOrm;
         boolean referenceFurniture=false;
@@ -236,6 +242,7 @@ public final class MainActivity extends Activity {
             aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=0;aaTextures=new int[3];aaFbos=new int[3];aaUnavailable=aaActive=false;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
+                gpuTimer.init();adaptivePreview.reset();lastGameFrame=0;aoKey=-1;
                 report("GPU: "+gpu+" · компиляция шейдеров");
                 String source=asset("trace.frag");
                 trace=program(vertex,source);display=program(vertex,asset("display.frag"));
@@ -691,6 +698,7 @@ public final class MainActivity extends Activity {
         }
         void reset(){
             aaSamples=aaPhase=0;
+            lastGameFrame=0;adaptivePreview.resetWindow();
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
             queryPending=false;earlyDone=false;
             fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
@@ -722,13 +730,16 @@ public final class MainActivity extends Activity {
                 GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,aoTex,0);
                 GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
                 if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE){aoProgram=0;return false;}
-                aoW=w;aoH=h;
+                aoW=w;aoH=h;aoKey=-1;
             }
+            int key=useReference()?3:useHd()?2:meshMode?1:0;
+            if(aoKey==key&&aoYaw==yaw&&aoPitch==pitch)return true;
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);GLES30.glViewport(0,0,w,h);
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
             GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);GLES30.glUseProgram(aoProgram);
             GLES30.glUniform1f(loc(aoProgram,"yaw"),yaw);GLES30.glUniform1f(loc(aoProgram,"pitch"),pitch);
             GLES30.glUniform1f(loc(aoProgram,"aspect"),(float)screenW/screenH);drawGameGeometry();
+            aoKey=key;aoYaw=yaw;aoPitch=pitch;
             return true;
         }
         private void initShadowAtlas(){
@@ -785,7 +796,8 @@ public final class MainActivity extends Activity {
         }
         private boolean ensurePreviewTargets(){
             if(mode!=1||previewQuality==0||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0)return false;
-            int w=PreviewQuality.dimension(screenW,previewQuality),h=PreviewQuality.dimension(screenH,previewQuality);
+            int tier=previewQuality==4?adaptivePreview.tier():previewQuality;
+            int w=PreviewQuality.dimension(screenW,tier),h=PreviewQuality.dimension(screenH,tier);
             if(aaTextures[0]!=0&&aaW==w&&aaH==h)return true;
             deletePreviewTargets();
             try{
@@ -938,18 +950,26 @@ public final class MainActivity extends Activity {
             if(failed||!initialized||width==0)return;
             try{
                 if(moving||touchActive||mode==1){
-                    drawPreview();
+                    long frameStart=System.nanoTime();
+                    if(mode==1&&previewQuality==4&&!aaUnavailable&&lastGameFrame!=0){
+                        adaptivePreview.observe((frameStart-lastGameFrame)/1e6);
+                    }
+                    lastGameFrame=frameStart;
+                    gpuTimer.poll();
+                    gpuTimer.begin();
+                    try{drawPreview();}finally{gpuTimer.end();}
                     long now=System.nanoTime();
                     if(lastPreviewReport==0||now-lastPreviewReport>2000000000L){lastPreviewReport=now;previewFrames=0;}
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK"}[gameMaterials])+(aaActive?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK"}[gameMaterials])+(aaActive?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
                     return;
                 }
+                lastGameFrame=0;adaptivePreview.resetWindow();
                 int limit=precision==0?requestedSamples:48;
                 boolean cached=ensureCache();
                 if(cached&&!cacheReady){
