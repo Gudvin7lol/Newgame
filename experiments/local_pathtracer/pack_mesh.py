@@ -58,11 +58,16 @@ for name, size, pos, fallback in objects:
             col=v
         col=np.clip(col,.015,.95)
         # Preview-only material class in unused color alpha; RT RGB unchanged.
-        preview_id = {'sofa-3': 3, 'table-rect': 5, 'wardrobe-2': 8}[name]
+        dielectric_id = {'sofa-3': 3, 'table-rect': 5, 'wardrobe-2': 8}[name]
+        legacy_id = dielectric_id
         metallic = getattr(mat, 'metallicFactor', None)
         if metallic is not None and float(metallic) >= .65:
-            preview_id = 7
-        preview_materials.extend([preview_id]*len(t))
+            legacy_id = 7
+        # Catalog assets often have glTF's default metallic=1, not intentional metal.
+        # Only honor explicitly identified metallic parts in the corrected preview.
+        label = str(getattr(mat, 'name', '') or '').lower()
+        corrected_id = 7 if legacy_id == 7 and any(x in label for x in ('metal', 'steel', 'chrome', 'aluminium', 'aluminum', 'brass')) else dielectric_id
+        preview_materials.extend([legacy_id*10+corrected_id]*len(t))
         triangles.extend(t);normals.extend(n[faces])
         colors.extend(np.broadcast_to(col,(len(t),3)))
     count=len(triangles)-before
@@ -152,7 +157,10 @@ t=T[order];P[:,0,:3]=t[:,0];P[:,1,:3]=t[:,1]-t[:,0];P[:,2,:3]=t[:,2]-t[:,0]
 P[:,3:6,:3]=N[order];P[:,6,:3]=C[order]
 assert len(preview_materials)==len(T)
 P[:,6,3]=np.asarray(preview_materials,dtype=np.float32)[order]
-assert np.isin(P[:,6,3],[3,5,7,8]).all()
+material_codes=P[:,6,3].astype(np.int32)
+assert np.isin(material_codes//10,[3,5,7,8]).all()
+assert np.isin(material_codes%10,[3,5,7,8]).all()
+print("Preview material codes:", dict(zip(*np.unique(material_codes,return_counts=True))))
 def padded(a):
     rows=a.reshape(-1,4)
     return np.pad(rows,((0,(-len(rows))%WIDTH),(0,0))).astype("<f4").tobytes()

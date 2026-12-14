@@ -6,7 +6,7 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 flat in int materialKind;
-uniform int gameMaterials;
+uniform int gameMaterials; // 0 legacy A, 1 P7, 2 P8
 uniform int lampOn;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
@@ -44,6 +44,12 @@ float visibility(vec3 p,vec3 n,vec3 target){
         float t=(-2.04-o.z)/d.z;
         if(t>0.&&t<1.){
             vec3 q=o+d*t;
+            if(gameMaterials==2){
+                // Filter aperture boundaries instead of abrupt four-sample transitions.
+                float border=(1.-smoothstep(.85,.95,abs(q.x)))*smoothstep(.80,.90,q.y)*(1.-smoothstep(2.20,2.30,q.y));
+                float frame=smoothstep(.008,.045,abs(q.x))*smoothstep(.008,.045,abs(q.y-1.545));
+                return border*frame;
+            }
             if(abs(q.x)>.9||q.y<.85||q.y>2.25||abs(q.x)<.025||abs(q.y-1.545)<.025)return 0.;
         }
     }
@@ -66,11 +72,34 @@ vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
-    vec3 d=p+n*.012-vec3(0,1.55,-2.11);
+    vec3 origin=gameMaterials==2?vec3(.45,1.90,-2.11):vec3(0,1.55,-2.11);
+    vec3 d=p+n*.012-origin;
     if(d.z<=.02)return 1.;
     vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
     if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
     float depth=(1.004008-.02004008/d.z)*.5+.5;
+    if(gameMaterials==2){
+        // Blocker-distance-dependent filter. One cached window shadow map.
+        // Approximate penumbra, not a full multi-source area-light solution.
+        float blockers=0.,blockerZ=0.;
+        float bias=max(.00012,.00032/max(d.z,.5));
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            float z=texture(shadowMap,uv+vec2(float(x),float(y))*3./1024.).r;
+            if(z<depth-bias){
+                blockerZ+=.01002004/max(1.002004-z,.0001);
+                blockers+=1.;
+            }
+        }
+        float avg=blockerZ/max(blockers,1.);
+        float radius=blockers>0.?clamp(2.+12.*max(d.z-avg,0.)/max(avg,.15),2.,18.):2.;
+        float result=0.;
+        for(int i=0;i<12;i++){
+            float angle=float(i)*2.39996323;
+            vec2 off=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/12.)*radius/1024.;
+            result+=step(depth-bias,texture(shadowMap,uv+off).r);
+        }
+        return result/12.;
+    }
     float sum=0.;
     for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
         float z=texture(shadowMap,uv+vec2(float(x),float(y))*1.5/1024.).r;
@@ -147,8 +176,11 @@ void main(){
         roughnessOffset=.06*(detail-.5)*fade;
     }
     // World-space, footprint-filtered detail for catalog materials.
-    int m=gameMaterials==1&&materialKind>0?materialKind:kind;
-    if(gameMaterials==1){
+    int m=kind;
+    if(gameMaterials!=0&&materialKind>0){
+        m=materialKind>=10?(gameMaterials==2?materialKind%10:materialKind/10):materialKind;
+    }
+    if(gameMaterials!=0){
         if(m==3||m==4){
             vec3 w=abs(geometricNormal);w*=w;w/=max(dot(w,vec3(1.)),.001);
             float weave=dot(w,vec3(filteredWave(p.y*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.y*1600.)));
@@ -168,10 +200,11 @@ void main(){
     vec3 v=normalize(vec3(.65,1.55,1.77)-p);
     float rough=clamp((kind==1?.38:kind==3?.88:kind==6?.62:.78)+roughnessOffset,.15,.95);
     float metal=0.;
-    if(gameMaterials==1){
+    if(gameMaterials!=0){
         if(m==3||m==4)rough=.91;
         if(m==5||m==8)rough=clamp((m==5?.34:.48)+roughnessOffset,.2,.85);
         if(m==7){metal=.85;rough=.32;}
+        if(gameMaterials==2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
     }
     vec3 lit=vec3(0.);
     float shadow=meshShadow(p,geometricNormal);
@@ -193,8 +226,14 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
     float ambientOcclusion=ao*screenAO(p,geometricNormal);
-    lit+=a*(1.-metal)*(vec3(.055,.055,.06)+indirect)*ambientOcclusion;
-    if(gameMaterials==1){
+    vec3 ambient=vec3(.055,.055,.06);
+    if(gameMaterials==2){
+        // Low-frequency room fill, especially for surfaces facing the floor.
+        // Still analytic, deliberately not represented as measured GI.
+        ambient+=mix(vec3(.12,.085,.055),vec3(.045,.055,.07),clamp(n.y*.5+.5,0.,1.));
+    }
+    lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
+    if(gameMaterials!=0){
         // Approximate rough window reflection; not SSR or traced reflection.
         vec3 r=reflect(-v,n);
         float rz=min(r.z,-.0001);
@@ -206,7 +245,8 @@ void main(){
         vec3 f0=mix(vec3(.04),a,metal);
         vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-max(dot(n,v),0.),5.);
         vec3 env=vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough);
-        lit+=fresnel*env*ambientOcclusion;
+        float specWeight=gameMaterials==2?(m==3||m==4?.12:m==7?1.:.55):1.;
+        lit+=fresnel*env*ambientOcclusion*specWeight;
     }
     color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
 }
