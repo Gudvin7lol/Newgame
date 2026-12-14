@@ -10,6 +10,7 @@ import java.util.ArrayList;
 final class PreviewMesh {
     private static final float[] WALL={.75f,.68f,.58f}, OAK={.40f,.23f,.11f}, FABRIC={.48f,.35f,.23f};
     int vao,vbo,count,boxVao,boxVbo,boxCount,hdVao,hdVbo,hdCount,hdTriangles;
+    int refVao,refVbo,refCount,refTriangles;
     private static final int STRIDE=11;
     private static void vertex(ArrayList<Float> dst,float[] p,float[] n,float[] c,float id){
         for(float x:p)dst.add(x);
@@ -75,6 +76,40 @@ final class PreviewMesh {
     void drawHd(){
         GLES30.glBindVertexArray(hdVao);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,hdCount);
+        GLES30.glBindVertexArray(0);
+    }
+    void loadReference(ByteBuffer packed,int triangles){
+        ArrayList<Float> shell=new ArrayList<>();room(shell);
+        // Keep a simple coffee table for context; reference assets are sofa and cabinet.
+        box(shell,-1.35f,.445f,-.15f,.05f,.51f,.65f,OAK,5);
+        for(int i=0;i<4;i++){
+            float x=i%2==0?-1.27f:-.06f,z=i<2?-.08f:.53f;
+            box(shell,x,.015f,z,x+.055f,.445f,z+.055f,col(.045f,.045f,.045f),7);
+        }
+        int stride=13,size=(shell.size()/STRIDE+triangles*3)*stride;
+        FloatBuffer f=ByteBuffer.allocateDirect(size*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        for(int i=0;i<shell.size();i+=STRIDE){
+            for(int k=0;k<STRIDE;k++)f.put(shell.get(i+k));
+            f.put(0).put(0);
+        }
+        for(int i=0;i<triangles*3*stride;i++)f.put(packed.getFloat());
+        f.flip();
+        int[] va=new int[1],vb=new int[1];
+        GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
+        GLES30.glBindVertexArray(va[0]);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vb[0]);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,size*4,f,GLES30.GL_STATIC_DRAW);
+        for(int i=0;i<6;i++){
+            GLES30.glEnableVertexAttribArray(i);
+            GLES30.glVertexAttribPointer(i,i<3?3:i==5?2:1,GLES30.GL_FLOAT,false,stride*4,i==5?44:i==4?40:i*12);
+        }
+        GLES30.glBindVertexArray(0);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
+        int err=GLES30.glGetError();
+        if(err!=0){GLES30.glDeleteVertexArrays(1,va,0);GLES30.glDeleteBuffers(1,vb,0);throw new IllegalStateException("Reference VBO "+err);}
+        refVao=va[0];refVbo=vb[0];refCount=size/stride;refTriangles=triangles;
+    }
+    void drawReference(){
+        GLES30.glBindVertexArray(refVao);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,refCount);
         GLES30.glBindVertexArray(0);
     }
     private static float[] vec(ByteBuffer b,int off){

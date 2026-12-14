@@ -6,6 +6,8 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 flat in int materialKind;
+in vec2 refUV;
+uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12
 uniform int mapsReady;
 uniform highp sampler2D fabricMap,woodMap;
@@ -254,6 +256,29 @@ void main(){
         a*=mix(.72,1.28,packedMap.b);
         rough=clamp(packedMap.a,.45,.96);
     }
+    // Reference GLB: preserve source UVs and independent PBR texture channels.
+    // Compute a tangent frame from position/UV gradients, including mirrored UVs.
+    vec2 ux=dFdx(refUV),uy=dFdy(refUV);
+    float sourceAO=1.;
+    if(kind>=10){
+        float layer=float(kind-10);
+        a=textureGrad(referenceBase,vec3(refUV,layer),ux,uy).rgb;
+        vec3 orm=textureGrad(referenceOrm,vec3(refUV,layer),ux,uy).rgb;
+        sourceAO=orm.r;rough=clamp(orm.g,.08,1.);metal=clamp(orm.b,0.,1.);
+        float det=ux.x*uy.y-ux.y*uy.x;
+        if(abs(det)>1e-12){
+            vec3 t=(dpdx*uy.y-dpdy*ux.y)/det;
+            vec3 b=(dpdy*ux.x-dpdx*uy.x)/det;
+            t-=geometricNormal*dot(t,geometricNormal);
+            if(dot(t,t)>1e-12&&dot(b,b)>1e-12){
+                t=normalize(t);
+                vec3 bt=cross(geometricNormal,t);
+                bt*=dot(bt,b)<0.?-1.:1.;
+                vec3 tn=textureGrad(referenceNormal,vec3(refUV,layer),ux,uy).xyz*2.-1.;
+                n=normalize(mat3(t,bt,geometricNormal)*tn);
+            }
+        }
+    }
     vec3 lit=vec3(0.);
     float shadow=meshShadow(p,geometricNormal);
     // Four deterministic samples of the window, not a single point light.
@@ -273,7 +298,7 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(2.49,1.35,0),vec3(-1,0,0),vec3(.75,.68,.58),5.);
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
-    float ambientOcclusion=ao*screenAO(p,geometricNormal);
+    float ambientOcclusion=ao*screenAO(p,geometricNormal)*sourceAO;
     vec3 ambient=vec3(.055,.055,.06);
     if(gameMaterials>=2){
         // Low-frequency room fill, especially for surfaces facing the floor.

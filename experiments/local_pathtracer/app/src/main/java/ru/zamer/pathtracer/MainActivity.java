@@ -106,6 +106,14 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->hd.setText(enabled?"Мебель HD":"Мебель A"));
             renderer.reset();
         }));
+        Button ref=button(bar,"REF −",()->{});
+        ref.setOnClickListener(v->submit(()->{
+            renderer.referenceFurniture=!renderer.referenceFurniture;
+            renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.referenceFurniture&&renderer.referenceReady();
+            runOnUiThread(()->ref.setText(enabled?"REF ✓":renderer.referenceReady()?"REF −":"REF N/A"));
+            renderer.reset();
+        }));
         Button fast=button(bar,"Кэш ✓",()->{});
         fast.setOnClickListener(v->submit(()->{
             renderer.fastCache=!renderer.fastCache;
@@ -183,6 +191,8 @@ public final class MainActivity extends Activity {
         boolean hybrid=true,hybridReady=false;
         int gameMaterials=4;
         int fabricMap,woodMap;
+        int refBase,refNormal,refOrm;
+        boolean referenceFurniture=false;
         boolean hdFurniture=true;
         int query=0;
         boolean adaptive=true,queryPending=false,earlyDone=false;
@@ -259,6 +269,7 @@ public final class MainActivity extends Activity {
                 try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
                 report("GPU: "+gpu+" · загрузка BVH");
                 loadMesh();
+                loadReference();
                 initialized=true;
             }catch(Exception e){fail(e);}
         }
@@ -297,6 +308,45 @@ public final class MainActivity extends Activity {
                 android.util.Log.w("ZAMER_PT","HD furniture unavailable",e);
             }
             report("GLB: "+triangleCount+" треуг. · "+nodeCount+" BVH");
+        }
+        private void loadReference(){
+            refBase=refNormal=refOrm=0;
+            try(InputStream s=getAssets().open("reference.mesh")){
+                ByteBuffer b=ByteBuffer.wrap(s.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+                if(b.remaining()<12||b.getInt()!=0x3146525a)throw new IllegalStateException("REF magic");
+                int tris=b.getInt(),layers=b.getInt();
+                if(tris<1||tris>100000||layers<1||layers>8||b.remaining()!=tris*3*13*4)throw new IllegalStateException("REF size");
+                refBase=loadReferenceMap("reference_base.rgba",layers,GLES30.GL_SRGB8_ALPHA8);
+                refNormal=loadReferenceMap("reference_normal.rgba",layers,GLES30.GL_RGBA8);
+                refOrm=loadReferenceMap("reference_orm.rgba",layers,GLES30.GL_RGBA8);
+                preview.loadReference(b.slice().order(ByteOrder.LITTLE_ENDIAN),tris);
+            }catch(Exception e){
+                GLES30.glDeleteTextures(3,new int[]{refBase,refNormal,refOrm},0);
+                refBase=refNormal=refOrm=0;
+                android.util.Log.w("ZAMER_PT","Reference unavailable",e);
+            }
+        }
+        private int loadReferenceMap(String name,int layers,int format)throws Exception{
+            byte[] raw;try(InputStream s=getAssets().open(name)){raw=s.readAllBytes();}
+            int n=1024;
+            if(raw.length!=n*n*4*layers)throw new IllegalStateException("REF texture "+name);
+            ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
+            int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY,0,format,n,n,layers,0,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,data);
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D_ARRAY);
+            int err=GLES30.glGetError();
+            if(err!=0){GLES30.glDeleteTextures(1,id,0);throw new IllegalStateException("REF texture GL "+err);}
+            return id[0];
+        }
+        private void bindReferenceMap(int program,String name,int tex,int unit){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0+unit);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,tex);
+            GLES30.glUniform1i(loc(program,name),unit);
         }
         private int loadMaterialMap(String name)throws Exception{
             byte[] raw;
@@ -574,7 +624,9 @@ public final class MainActivity extends Activity {
         }
         // Select the same mesh for preview, guides, primary rays and secondary rays.
         private boolean useHd(){return meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
-        private void drawGameGeometry(){if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
+        private boolean useReference(){return mode==1&&meshMode&&referenceFurniture&&referenceReady();}
+        private void drawGameGeometry(){if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         private boolean aoDepth(){
             if(aoProgram==0)return false;
             int w=Math.max(1,screenW/2),h=Math.max(1,screenH/2);
@@ -602,7 +654,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         private void drawPreview(){
-            int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0);
+            int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
             if(shadowProgram!=0&&shadowMesh!=shadowKey){
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
                 GLES30.glViewport(0,0,1024,1024);
@@ -631,6 +683,9 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(previewProgram,"mapsReady"),fabricMap!=0&&woodMap!=0?1:0);
             bindUnit(previewProgram,"fabricMap",fabricMap,4);
             bindUnit(previewProgram,"woodMap",woodMap,5);
+            bindReferenceMap(previewProgram,"referenceBase",refBase,8);
+            bindReferenceMap(previewProgram,"referenceNormal",refNormal,9);
+            bindReferenceMap(previewProgram,"referenceOrm",refOrm,10);
             GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),screenW,screenH);
@@ -679,7 +734,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK"}[gameMaterials])));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK"}[gameMaterials])));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
