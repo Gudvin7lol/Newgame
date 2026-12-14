@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
         Button mode=button(bar,"Авто",()->{});
         mode.setOnClickListener(v->{
             viewMode=(viewMode+1)%3;int value=viewMode;
-            mode.setText(new String[]{"Авто","Обзор","Фото"}[value]);
+            mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.reset();});
         });
         Button fast=button(bar,"Кэш ✓",()->{});
@@ -174,6 +174,7 @@ public final class MainActivity extends Activity {
         PreviewMesh preview;
         int tileY=0;
         long lastPreviewReport=0;
+        int previewFrames=0;
         double completedSeconds=0;
         boolean meshMode=true;
         int[] textures=new int[2],fbos=new int[2];
@@ -534,10 +535,14 @@ public final class MainActivity extends Activity {
                 if(moving||touchActive||mode==1){
                     drawPreview();
                     long now=System.nanoTime();
-                    if(now-lastPreviewReport>200000000L){
-                        lastPreviewReport=now;
-                        report(gpu+" · Обзор / Raster · "+(meshMode?triangleCount+" tri":"BOX"));
+                    if(lastPreviewReport==0||now-lastPreviewReport>2000000000L){lastPreviewReport=now;previewFrames=0;}
+                    previewFrames++;
+                    if(now-lastPreviewReport>=500000000L){
+                        double fps=previewFrames*1e9/(now-lastPreviewReport);
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,meshMode?triangleCount+" tri":"BOX"));
+                        lastPreviewReport=now;previewFrames=0;
                     }
+                    if(mode==1)surface.requestRender();
                     return;
                 }
                 int limit=precision==0?requestedSamples:48;
