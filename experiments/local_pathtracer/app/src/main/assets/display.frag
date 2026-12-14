@@ -47,10 +47,28 @@ void main(){
             }
         }
         c=mix(center,sum/weight,.85);
+        // Wider geometry-guided spatial filter for low sample counts.
+        // Preserve the original bilateral path when no geometry guide exists.
+        if(guided==1){
+            vec3 accum=c*4.;float total=4.;
+            for(int ring=1;ring<=3;ring++){
+                float stride=float(1<<(ring-1));
+                for(int k=0;k<8;k++){
+                    vec2 offset=vec2(float(k%3-1),float(k/3-1));
+                    if(k>=4)offset=vec2(float((k+1)%3-1),float((k+1)/3-1));
+                    vec2 p=clamp(uv+offset*stepUV*stride,stepUV*.5,1.-stepUV*.5);
+                    vec3 v=mapped(texture(image,p).rgb);
+                    vec3 delta=v-c;
+                    float w=geometryWeight(uv,p)*exp(-dot(delta,delta)/max(.012,4.*sigma*sigma));
+                    accum+=v*w;total+=w;
+                }
+            }
+            c=accum/total;
+        }
     }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
     // Experimental baseline, not AMD FSR.
-    if(denoise==1 && samples>=32 && size.x>float(textureSize(image,0).x)*1.2){
+    if(denoise==1 && guided==0 && samples>=32 && size.x>float(textureSize(image,0).x)*1.2){
         vec2 s=1./vec2(textureSize(image,0));
         vec3 a=mapped(texture(image,uv+vec2(s.x,0.)).rgb);
         vec3 b=mapped(texture(image,uv-vec2(s.x,0.)).rgb);
