@@ -92,11 +92,11 @@ public final class MainActivity extends Activity {
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.reset();});
         });
-        Button material=button(bar,"PBR P12",()->{});
+        Button material=button(bar,"PBR P15",()->{});
         material.setOnClickListener(v->submit(()->{
-            renderer.gameMaterials=(renderer.gameMaterials+1)%5;
+            renderer.gameMaterials=(renderer.gameMaterials+1)%6;
             int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;
-            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12"}[m]));
+            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15"}[m]));
         }));
         Button hd=button(bar,"Мебель HD",()->{});
         hd.setOnClickListener(v->submit(()->{
@@ -187,9 +187,10 @@ public final class MainActivity extends Activity {
         int aoProgram,aoFbo,aoTex,aoW,aoH;
         int shadowProgram,shadowFbo,shadowTex;
         int shadowMesh=-1;
+        int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
-        int gameMaterials=4;
+        int gameMaterials=5;
         int fabricMap,woodMap;
         int refBase,refNormal,refOrm;
         boolean referenceFurniture=false;
@@ -265,6 +266,9 @@ public final class MainActivity extends Activity {
                     if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE)shadowProgram=0;
                 }catch(Exception e){shadowProgram=0;}
                 finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+                shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;skyProgram=0;
+                try{skyProgram=program(asset("sky.vert"),asset("sky.frag"));}catch(Exception e){android.util.Log.w("ZAMER_PT","Sky unavailable",e);}
+                if(shadowProgram!=0)try{initShadowAtlas();}catch(Exception e){android.util.Log.w("ZAMER_PT","Shadow atlas unavailable",e);}
                 try{upscaleProgram=program(vertex,asset("hybrid_upscale.frag"));}catch(Exception e){upscaleProgram=0;}
                 try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
                 report("GPU: "+gpu+" · загрузка BVH");
@@ -653,9 +657,55 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1f(loc(aoProgram,"aspect"),(float)screenW/screenH);drawGameGeometry();
             return true;
         }
+        private void initShadowAtlas(){
+            int[] ids=new int[1];
+            GLES30.glGenTextures(1,ids,0);shadowAtlasTex=ids[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowAtlasTex);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,2048,2048,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glGenFramebuffers(1,ids,0);shadowAtlasFbo=ids[0];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowAtlasFbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,shadowAtlasTex,0);
+            GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+            boolean valid=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)==GLES30.GL_FRAMEBUFFER_COMPLETE;
+            int err=GLES30.glGetError();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            if(!valid||err!=0){
+                GLES30.glDeleteTextures(1,new int[]{shadowAtlasTex},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{shadowAtlasFbo},0);
+                shadowAtlasTex=shadowAtlasFbo=0;
+                throw new IllegalStateException("Shadow atlas GL "+err);
+            }
+        }
+        private void updateShadowAtlas(int key){
+            if(shadowAtlasFbo==0||atlasMesh==key)return;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowAtlasFbo);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(shadowProgram);
+            for(int i=0;i<4;i++){
+                GLES30.glViewport((i%2)*1024,(i/2)*1024,1024,1024);
+                GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),i%2==0?-.45f:.45f,i<2?1.2f:1.9f,-2.11f);
+                drawGameGeometry();
+            }
+            int err=GLES30.glGetError();
+            if(err==0)atlasMesh=key;
+            else{
+                GLES30.glDeleteTextures(1,new int[]{shadowAtlasTex},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{shadowAtlasFbo},0);
+                shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;
+                android.util.Log.w("ZAMER_PT","Shadow atlas fallback: "+err);
+            }
+        }
         private void drawPreview(){
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
-            if(shadowProgram!=0&&shadowMesh!=shadowKey){
+            if(gameMaterials==5)updateShadowAtlas(shadowKey);
+            boolean atlasReady=gameMaterials==5&&shadowAtlasTex!=0&&atlasMesh==shadowKey;
+            if(!atlasReady&&shadowProgram!=0&&shadowMesh!=shadowKey){
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
                 GLES30.glViewport(0,0,1024,1024);
                 GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
@@ -687,12 +737,24 @@ public final class MainActivity extends Activity {
             bindReferenceMap(previewProgram,"referenceNormal",refNormal,9);
             bindReferenceMap(previewProgram,"referenceOrm",refOrm,10);
             GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"atlasReady"),atlasReady?1:0);
+            bindUnit(previewProgram,"shadowAtlas",shadowAtlasTex,11);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),screenW,screenH);
             bindUnit(previewProgram,"aoDepthMap",aoTex,6);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             drawGameGeometry();
+            if(gameMaterials==5&&skyProgram!=0){
+                // Sky at the far plane, so opaque geometry stays in front of it.
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL);GLES30.glDepthMask(false);
+                GLES30.glUseProgram(skyProgram);
+                GLES30.glUniform1f(loc(skyProgram,"yaw"),yaw);
+                GLES30.glUniform1f(loc(skyProgram,"pitch"),pitch);
+                GLES30.glUniform2f(loc(skyProgram,"viewportSize"),screenW,screenH);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
+            }
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         }
         private void pollConvergence(){
@@ -734,7 +796,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK"}[gameMaterials])));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK"}[gameMaterials])));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

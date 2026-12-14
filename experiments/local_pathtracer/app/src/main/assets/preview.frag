@@ -8,7 +8,9 @@ flat in int kind;
 flat in int materialKind;
 in vec2 refUV;
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
-uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12
+uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
+uniform highp sampler2D shadowAtlas;
+uniform int atlasReady;
 uniform int mapsReady;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn;
@@ -111,6 +113,25 @@ float meshShadow(vec3 p,vec3 n){
     }
     return sum/25.;
 }
+// Four separately cached visibility maps, each matching its quadrature light.
+float windowShadow(vec3 p,vec3 n,vec3 light,int index){
+    vec3 d=p+n*.009-light;
+    if(d.z<=.02)return 1.;
+    vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=(1.004008-.02004008/d.z)*.5+.5;
+    float bias=max(.00010,.00025/max(d.z,.5));
+    vec2 tile=vec2(float(index%2),float(index/2));
+    float result=0.;
+    // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
+    const vec2 taps[8]=vec2[8](vec2(-.5,-1.5),vec2(1.5,-.5),vec2(.5,1.5),vec2(-1.5,.5),vec2(-2.5,-.5),vec2(.5,-2.5),vec2(2.5,.5),vec2(-.5,2.5));
+    for(int k=0;k<8;k++){
+        vec2 local=clamp(uv+taps[k]*2./1024.,vec2(.0005),vec2(.9995));
+        float z=texture(shadowAtlas,(local+tile)*.5).r;
+        result+=step(depth-bias,z);
+    }
+    return result*.125;
+}
 float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise2(vec2 p){
     vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -212,7 +233,7 @@ void main(){
             m=materialKind>=10?(gameMaterials>=2?materialKind%10:materialKind/10):materialKind;
         }
     }
-    bool mapped=gameMaterials==4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
+    bool mapped=gameMaterials>=4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
     if(gameMaterials!=0&&!mapped){
         if(m==3||m==4){
             vec3 w=abs(geometricNormal);w*=w;w/=max(dot(w,vec3(1.)),.001);
@@ -280,12 +301,14 @@ void main(){
         }
     }
     vec3 lit=vec3(0.);
-    float shadow=meshShadow(p,geometricNormal);
+    float shadow=atlasReady==1?1.:meshShadow(p,geometricNormal);
     // Four deterministic samples of the window, not a single point light.
     for(int i=0;i<4;i++){
-        vec3 delta=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11)-p;
+        vec3 light=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11);
+        vec3 delta=light-p;
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
-        lit+=brdf(n,v,l,a,rough,metal)*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*shadow*visibility(p,n,p+delta);
+        float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
+        lit+=brdf(n,v,l,a,rough,metal)*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*vis;
     }
     vec3 delta=vec3(0,2.68,0)-p;
     if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough,metal)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
