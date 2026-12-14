@@ -138,7 +138,6 @@ Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     if(boxHit(o,d,inv,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,anyHit,h)&&anyHit)return h;
     if(meshMode==1){
-        if(anyHit&&h.id!=0)return h;
         if(meshHit(o,d,inv,anyHit,h)&&anyHit)h.id=6;
         return h;
     }
@@ -192,12 +191,12 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
         lp=vec3((random()-.5)*1.8,.85+random()*1.4,-2.11);
         ln=vec3(0,0,1);le=vec3(6.,7.,8.);area=2.52;
     }
-    vec3 delta=lp-p;float dist=length(delta);vec3 l=delta/max(dist,.001);
+    vec3 delta=lp-p;float dist2=dot(delta,delta);float dist=sqrt(dist2);vec3 l=delta/max(dist,.001);
     float cs=max(dot(n,l),0.),cl=max(dot(ln,-l),0.);
     if(cs*cl<=0.||dot(g,l)<=0.)return vec3(0);
     Hit shadow=scene(p+g*.002,l,dist-.004,true);
     if(shadow.id!=0)return vec3(0);
-    return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist*dist,.001)));
+    return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist2,.001)));
 }
 vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
     vec3 radiance=vec3(0), throughput=vec3(1);
@@ -245,7 +244,8 @@ void main(){
     if(adaptiveSampling==1&&sampleIndex>0&&previous.a<0.){
         color=previous;return;
     }
-    vec3 centerDir=cameraRay(gl_FragCoord.xy);
+    vec3 centerDir=vec3(0.);
+    if(cached)centerDir=cameraRay(gl_FragCoord.xy);
     if(cached){
         vec4 info=texelFetch(primaryDepth,pixel,0);
         firstHit.t=info.x+info.y;
