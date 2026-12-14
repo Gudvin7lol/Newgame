@@ -71,21 +71,53 @@ float meshShadow(vec3 p,vec3 n){
     }
     return sum/25.;
 }
+float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise2(vec2 p){
+    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+}
+float filteredWave(float phase){
+    return sin(phase)*(1.-smoothstep(.6,3.14,fwidth(phase)));
+}
+vec3 bumpNormal(vec3 p,vec3 n,float h){
+    vec3 dx=dFdx(p),dy=dFdy(p);
+    vec3 r1=cross(dy,n),r2=cross(n,dx);
+    float det=dot(dx,r1);
+    vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
+    return normalize(max(abs(det),1e-10)*n-grad);
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
     if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
+    vec3 geometricNormal=n;
+    float heightField=0.,roughnessOffset=0.;
     if(kind==1){
         float row=floor((p.z+2.0)/.19);
         vec2 uv=vec2((p.x+2.5+mod(row,2.0)*.6)/1.2,(p.z+2.0)/.19);
         float seam=min(min(fract(uv.x),1.-fract(uv.x)),min(fract(uv.y),1.-fract(uv.y)));
         float v=fract(sin(dot(floor(uv),vec2(12.9898,78.233)))*43758.5453);
-        a*= (.8+.35*v)*mix(.52,1.,smoothstep(.004,.016,seam));
+        float grainPhase=p.z*420.+8.*noise2(p.xz*vec2(3.,16.))+v*12.;
+        float grain=filteredWave(grainPhase);
+        float broad=noise2(p.xz*vec2(5.,65.));
+        a*= (.8+.35*v)*mix(.52,1.,smoothstep(.004,.016,seam))*(.88+.18*broad+.045*grain);
+        heightField=.00008*grain+.00012*broad-.00045*(1.-smoothstep(.004,.016,seam));
+        roughnessOffset=.12*(broad-.5);
     }
+    // Subtle plaster grain on vertical room surfaces; world-space projection.
+    if(kind==2){
+        vec2 uv=abs(n.x)>.5?p.zy:p.xy;
+        float detail=noise2(uv*180.);
+        float fade=1.-smoothstep(.3,1.2,max(length(dFdx(uv*180.)),length(dFdy(uv*180.))));
+        a*=1.+.045*(detail-.5)*fade;
+        heightField=.00012*(detail-.5)*fade;
+        roughnessOffset=.06*(detail-.5)*fade;
+    }
+    n=bumpNormal(p,geometricNormal,heightField);
     vec3 v=normalize(vec3(.65,1.55,1.77)-p);
-    float rough=kind==1?.38:kind==3?.88:kind==6?.62:.78;
+    float rough=clamp((kind==1?.38:kind==3?.88:kind==6?.62:.78)+roughnessOffset,.15,.95);
     vec3 lit=vec3(0.);
-    float shadow=meshShadow(p,n);
+    float shadow=meshShadow(p,geometricNormal);
     // Four deterministic samples of the window, not a single point light.
     for(int i=0;i<4;i++){
         vec3 delta=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11)-p;
