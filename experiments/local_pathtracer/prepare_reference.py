@@ -80,7 +80,7 @@ def accessor(doc,blob,index):
 def matrix(node):
     if 'matrix' in node:return np.array(node['matrix'],dtype=float).reshape(4,4).T
     x,y,z,w=node.get('rotation',[0,0,0,1])
-    q=np.array([x,y,z,w]);q/=np.linalg.norm(q);x,y,z,w=q
+    q=np.array([x,y,z,w],dtype=float);q/=np.linalg.norm(q);x,y,z,w=q
     r=np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],
         [2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],
         [2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
