@@ -6,6 +6,10 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 uniform int lampOn;
+uniform int aoEnabled;
+uniform highp sampler2D aoDepthMap;
+uniform vec2 viewportSize;
+uniform float yaw,pitch,aspect;
 uniform int shadowEnabled;
 uniform highp sampler2D shadowMap;
 out vec4 color;
@@ -86,6 +90,32 @@ vec3 bumpNormal(vec3 p,vec3 n,float h){
     vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
     return normalize(max(abs(det),1e-10)*n-grad);
 }
+// Screen-space hemisphere occlusion using reconstructed camera-space positions.
+float screenAO(vec3 p,vec3 n){
+    if(aoEnabled==0)return 1.;
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f);
+    float z=dot(p-vec3(.65,1.55,1.77),f);
+    vec2 uv=gl_FragCoord.xy/viewportSize;
+    float occ=0.,count=0.;
+    for(int i=0;i<8;i++){
+        float angle=float(i)*.78539816;
+        vec2 dir=vec2(cos(angle),sin(angle));
+        for(int j=1;j<=2;j++){
+            vec2 q=uv+dir*(.18*float(j)/max(z,.1)) / vec2(1.26*aspect,1.26);
+            if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
+            float dep=texture(aoDepthMap,q).r;
+            if(dep>=.999999)continue;
+            float qz=.02002002/(1.002002-(dep*2.-1.));
+            vec2 ndc=q*2.-1.;
+            vec3 hit=vec3(.65,1.55,1.77)+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
+            vec3 d=hit-p;float dist=length(d);
+            if(dist>.025&&dist<.65)occ+=max(dot(n,d/max(dist,.001))-.12,0.)*(1.-smoothstep(.15,.65,dist));
+            count+=1.;
+        }
+    }
+    return clamp(1.-2.4*occ/max(count,1.),.38,1.);
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
@@ -135,6 +165,6 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(2.49,1.35,0),vec3(-1,0,0),vec3(.75,.68,.58),5.);
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
-    lit+=a*(vec3(.055,.055,.06)+indirect)*ao;
+    lit+=a*(vec3(.055,.055,.06)+indirect)*ao*screenAO(p,geometricNormal);
     color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
 }
