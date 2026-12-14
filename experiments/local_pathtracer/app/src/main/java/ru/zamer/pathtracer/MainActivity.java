@@ -488,6 +488,11 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
                 GLES30.glUniform1i(loc(display,"denoise"),denoise&&(earlyDone||index>=limit||paused)?1:0);
                 GLES30.glUniform1i(loc(display,"samples"),index);
+                boolean guided=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
+                GLES30.glUniform1i(loc(display,"guided"),guided?1:0);
+                bindUnit(display,"guideDepth",guided?cacheTextures[0]:textures[current],3);
+                bindUnit(display,"guideNormal",guided?cacheTextures[1]:textures[current],4);
+                bindUnit(display,"guideAlbedo",guided?cacheTextures[3]:textures[current],5);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 }
                 int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
