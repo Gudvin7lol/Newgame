@@ -38,11 +38,8 @@ float visibility(vec3 p,vec3 n,vec3 target){
             if(abs(q.x)>.9||q.y<.85||q.y>2.25||abs(q.x)<.025||abs(q.y-1.545)<.025)return 0.;
         }
     }
-    float b=blockedBox(o,d,vec3(-1.98,.12,-1.79),vec3(.22,.42,-.89));
-    b=max(b,blockedBox(o,d,vec3(-1.98,.42,-1.79),vec3(.22,.85,-1.57)));
-    b=max(b,blockedBox(o,d,vec3(1.36,.02,-1.94),vec3(2.36,2.2,-1.34)));
-    b=max(b,blockedBox(o,d,vec3(-1.35,.69,-.13),vec3(.05,.75,.67)));
-    return 1.-b;
+    // Disable mismatched catalog proxy shadows until mesh shadow maps are available.
+    return 1.;
 }
 // First-bounce diffuse approximation using fixed surface patches.
 // Patch radiance is estimated from the window and optional ceiling lamp.
