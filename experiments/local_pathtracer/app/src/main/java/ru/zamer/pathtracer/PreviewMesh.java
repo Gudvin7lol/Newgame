@@ -9,7 +9,7 @@ import java.util.ArrayList;
 /** Rasterizes the exact packed GLB triangles and the analytic room shell. */
 final class PreviewMesh {
     private static final float[] WALL={.75f,.68f,.58f}, OAK={.40f,.23f,.11f}, FABRIC={.48f,.35f,.23f};
-    int vao,vbo,count,boxVao,boxVbo,boxCount;
+    int vao,vbo,count,boxVao,boxVbo,boxCount,hdVao,hdVbo,hdCount,hdTriangles;
     private static final int STRIDE=11;
     private static void vertex(ArrayList<Float> dst,float[] p,float[] n,float[] c,float id){
         for(float x:p)dst.add(x);
@@ -62,16 +62,26 @@ final class PreviewMesh {
     void load(ByteBuffer packed,int triangles){
         ArrayList<Float> shell=new ArrayList<>();room(shell);
         ArrayList<Float> boxes=new ArrayList<>(shell);furniture(boxes);
-        int[] boxIds=upload(boxes, null,0);
+        int[] boxIds=upload(boxes, null,0,6);
         boxVao=boxIds[0];boxVbo=boxIds[1];boxCount=boxIds[2];
-        int[] ids=upload(shell,packed,triangles);
+        int[] ids=upload(shell,packed,triangles,6);
         vao=ids[0];vbo=ids[1];count=ids[2];
+    }
+    void loadHd(ByteBuffer packed,int triangles){
+        ArrayList<Float> shell=new ArrayList<>();room(shell);
+        int[] ids=upload(shell,packed,triangles,9);
+        hdVao=ids[0];hdVbo=ids[1];hdCount=ids[2];hdTriangles=triangles;
+    }
+    void drawHd(){
+        GLES30.glBindVertexArray(hdVao);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,hdCount);
+        GLES30.glBindVertexArray(0);
     }
     private static float[] vec(ByteBuffer b,int off){
         return col(b.getFloat(off),b.getFloat(off+4),b.getFloat(off+8));
     }
     private static float[] add(float[] a,float[] b){return col(a[0]+b[0],a[1]+b[1],a[2]+b[2]);}
-    private int[] upload(ArrayList<Float> prefix,ByteBuffer mesh,int triangles){
+    private int[] upload(ArrayList<Float> prefix,ByteBuffer mesh,int triangles,int surfaceKind){
         int size=prefix.size()+triangles*3*STRIDE;
         FloatBuffer f=ByteBuffer.allocateDirect(size*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         for(float value:prefix)f.put(value);
@@ -80,7 +90,7 @@ final class PreviewMesh {
             float[] a=vec(mesh,off),b=add(a,vec(mesh,off+16)),c=add(a,vec(mesh,off+32));
             float[][] p={a,b,c};float[] rgb=vec(mesh,off+96);
             for(int j=0;j<3;j++){
-                f.put(p[j]);f.put(vec(mesh,off+(3+j)*16));f.put(rgb);f.put(6);f.put(mesh.getFloat(off+108));
+                f.put(p[j]);f.put(vec(mesh,off+(3+j)*16));f.put(rgb);f.put(surfaceKind);f.put(mesh.getFloat(off+108));
             }
         }
         f.flip();

@@ -31,6 +31,7 @@ jobs:
         run: |
           python -m pip install numpy==2.2.6 trimesh==4.6.13 pillow==11.2.1
           python experiments/local_pathtracer/pack_mesh.py
+          python experiments/local_pathtracer/generate_furniture.py
           python experiments/local_pathtracer/test_adaptive.py
       - name: Validate GLSL
         run: |
@@ -64,7 +65,7 @@ jobs:
           gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Verify APK contains mesh
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert 'assets/scene.mesh' in z.namelist(); print(z.getinfo('assets/scene.mesh').file_size)"
+          python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb')); print(z.getinfo('assets/scene.mesh').file_size)"
       - uses: actions/upload-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1
