@@ -92,11 +92,11 @@ public final class MainActivity extends Activity {
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.reset();});
         });
-        Button material=button(bar,"PBR P8",()->{});
+        Button material=button(bar,"PBR P9",()->{});
         material.setOnClickListener(v->submit(()->{
-            renderer.gameMaterials=(renderer.gameMaterials+1)%3;
+            renderer.gameMaterials=(renderer.gameMaterials+1)%4;
             int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;
-            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8"}[m]));
+            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9"}[m]));
         }));
         Button fast=button(bar,"Кэш ✓",()->{});
         fast.setOnClickListener(v->submit(()->{
@@ -172,7 +172,7 @@ public final class MainActivity extends Activity {
         int shadowMesh=-1;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
-        int gameMaterials=2;
+        int gameMaterials=3;
         int query=0;
         boolean adaptive=true,queryPending=false,earlyDone=false;
         int cacheFbo=0,cacheY=0;
@@ -540,7 +540,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         private void drawPreview(){
-            int shadowKey=(meshMode?1:0)+(gameMaterials==2?2:0);
+            int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0);
             if(shadowProgram!=0&&shadowMesh!=shadowKey){
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
                 GLES30.glViewport(0,0,1024,1024);
@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
                 GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
                 GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
                 GLES30.glUseProgram(shadowProgram);
-                GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),gameMaterials==2?.45f:0f,gameMaterials==2?1.90f:1.55f,-2.11f);
+                GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),gameMaterials>=2?.45f:0f,gameMaterials>=2?1.90f:1.55f,-2.11f);
                 preview.draw(meshMode);
                 shadowMesh=shadowKey;
             }
@@ -614,7 +614,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"}[gameMaterials])));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9"}[gameMaterials])));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

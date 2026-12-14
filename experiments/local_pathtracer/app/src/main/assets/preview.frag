@@ -6,7 +6,7 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 flat in int materialKind;
-uniform int gameMaterials; // 0 legacy A, 1 P7, 2 P8
+uniform int gameMaterials; // 0 legacy A, 1 P7, 2 P8, 3 P9
 uniform int lampOn;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
@@ -44,7 +44,7 @@ float visibility(vec3 p,vec3 n,vec3 target){
         float t=(-2.04-o.z)/d.z;
         if(t>0.&&t<1.){
             vec3 q=o+d*t;
-            if(gameMaterials==2){
+            if(gameMaterials>=2){
                 // Filter aperture boundaries instead of abrupt four-sample transitions.
                 float border=(1.-smoothstep(.85,.95,abs(q.x)))*smoothstep(.80,.90,q.y)*(1.-smoothstep(2.20,2.30,q.y));
                 float frame=smoothstep(.008,.045,abs(q.x))*smoothstep(.008,.045,abs(q.y-1.545));
@@ -72,13 +72,13 @@ vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
-    vec3 origin=gameMaterials==2?vec3(.45,1.90,-2.11):vec3(0,1.55,-2.11);
+    vec3 origin=gameMaterials>=2?vec3(.45,1.90,-2.11):vec3(0,1.55,-2.11);
     vec3 d=p+n*.012-origin;
     if(d.z<=.02)return 1.;
     vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
     if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
     float depth=(1.004008-.02004008/d.z)*.5+.5;
-    if(gameMaterials==2){
+    if(gameMaterials>=2){
         // Blocker-distance-dependent filter. One cached window shadow map.
         // Approximate penumbra, not a full multi-source area-light solution.
         float blockers=0.,blockerZ=0.;
@@ -152,6 +152,18 @@ void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
     if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
+    // The catalog GLBs contain positions but no authored vertex normals.
+    // Trimesh's generated smooth normals round off the sides of hard boxes.
+    // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
+    if(gameMaterials==3&&kind==6){
+        vec3 face=cross(dFdx(p),dFdy(p));
+        float len2=dot(face,face);
+        if(len2>1e-20){
+            face*=inversesqrt(len2);
+            if(dot(face,vec3(.65,1.55,1.77)-p)<0.)face=-face;
+            n=face;
+        }
+    }
     vec3 geometricNormal=n;
     float heightField=0.,roughnessOffset=0.;
     if(kind==1){
@@ -178,7 +190,11 @@ void main(){
     // World-space, footprint-filtered detail for catalog materials.
     int m=kind;
     if(gameMaterials!=0&&materialKind>0){
-        m=materialKind>=10?(gameMaterials==2?materialKind%10:materialKind/10):materialKind;
+        if(materialKind>=100){
+            m=gameMaterials==1?materialKind/100:gameMaterials==2?(materialKind/10)%10:materialKind%10;
+        }else{
+            m=materialKind>=10?(gameMaterials>=2?materialKind%10:materialKind/10):materialKind;
+        }
     }
     if(gameMaterials!=0){
         if(m==3||m==4){
@@ -204,7 +220,8 @@ void main(){
         if(m==3||m==4)rough=.91;
         if(m==5||m==8)rough=clamp((m==5?.34:.48)+roughnessOffset,.2,.85);
         if(m==7){metal=.85;rough=.32;}
-        if(gameMaterials==2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
+        if(gameMaterials>=2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
+        if(gameMaterials==3&&(m==5||m==8))rough=clamp(.76+roughnessOffset,.65,.90);
     }
     vec3 lit=vec3(0.);
     float shadow=meshShadow(p,geometricNormal);
@@ -227,7 +244,7 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
     float ambientOcclusion=ao*screenAO(p,geometricNormal);
     vec3 ambient=vec3(.055,.055,.06);
-    if(gameMaterials==2){
+    if(gameMaterials>=2){
         // Low-frequency room fill, especially for surfaces facing the floor.
         // Still analytic, deliberately not represented as measured GI.
         ambient+=mix(vec3(.12,.085,.055),vec3(.045,.055,.07),clamp(n.y*.5+.5,0.,1.));
@@ -245,7 +262,8 @@ void main(){
         vec3 f0=mix(vec3(.04),a,metal);
         vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-max(dot(n,v),0.),5.);
         vec3 env=vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough);
-        float specWeight=gameMaterials==2?(m==3||m==4?.12:m==7?1.:.55):1.;
+        float specWeight=gameMaterials>=2?(m==3||m==4?.12:m==7?1.:.55):1.;
+        if(gameMaterials==3&&(m==5||m==8))specWeight=.25;
         lit+=fresnel*env*ambientOcclusion*specWeight;
     }
     color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
