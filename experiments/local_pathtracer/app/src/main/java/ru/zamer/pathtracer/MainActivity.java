@@ -92,6 +92,8 @@ public final class MainActivity extends Activity {
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.reset();});
         });
+        Button material=button(bar,"PBR ✓",()->{});
+        material.setOnClickListener(v->submit(()->{renderer.gameMaterials=!renderer.gameMaterials;boolean b=renderer.gameMaterials;runOnUiThread(()->material.setText(b?"PBR ✓":"PBR A"));}));
         Button fast=button(bar,"Кэш ✓",()->{});
         fast.setOnClickListener(v->submit(()->{
             renderer.fastCache=!renderer.fastCache;
@@ -166,6 +168,7 @@ public final class MainActivity extends Activity {
         int shadowMesh=-1;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
+        boolean gameMaterials=true;
         int query=0;
         boolean adaptive=true,queryPending=false,earlyDone=false;
         int cacheFbo=0,cacheY=0;
@@ -555,6 +558,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1f(loc(previewProgram,"pitch"),pitch);
             GLES30.glUniform1f(loc(previewProgram,"aspect"),(float)screenW/screenH);
             GLES30.glUniform1i(loc(previewProgram,"lampOn"),lamp?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"gameMaterials"),gameMaterials?1:0);
             GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),screenW,screenH);
@@ -603,7 +607,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,meshMode?triangleCount+" tri":"BOX"));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(meshMode?triangleCount+" tri":"BOX")+(gameMaterials?" · PBR B":" · PBR A")));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

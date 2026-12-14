@@ -10,11 +10,12 @@ import java.util.ArrayList;
 final class PreviewMesh {
     private static final float[] WALL={.75f,.68f,.58f}, OAK={.40f,.23f,.11f}, FABRIC={.48f,.35f,.23f};
     int vao,vbo,count,boxVao,boxVbo,boxCount;
-    private static final int STRIDE=10;
+    private static final int STRIDE=11;
     private static void vertex(ArrayList<Float> dst,float[] p,float[] n,float[] c,float id){
         for(float x:p)dst.add(x);
         for(float x:n)dst.add(x);
         for(float x:c)dst.add(x);
+        dst.add(id);
         dst.add(id);
     }
     private static void box(ArrayList<Float> dst,float x,float y,float z,float X,float Y,float Z,float[] c,float id){
@@ -79,7 +80,7 @@ final class PreviewMesh {
             float[] a=vec(mesh,off),b=add(a,vec(mesh,off+16)),c=add(a,vec(mesh,off+32));
             float[][] p={a,b,c};float[] rgb=vec(mesh,off+96);
             for(int j=0;j<3;j++){
-                f.put(p[j]);f.put(vec(mesh,off+(3+j)*16));f.put(rgb);f.put(6);
+                f.put(p[j]);f.put(vec(mesh,off+(3+j)*16));f.put(rgb);f.put(6);f.put(mesh.getFloat(off+108));
             }
         }
         f.flip();
@@ -88,9 +89,9 @@ final class PreviewMesh {
         GLES30.glBindVertexArray(va[0]);
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vb[0]);
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,size*4,f,GLES30.GL_STATIC_DRAW);
-        for(int i=0;i<4;i++){
+        for(int i=0;i<5;i++){
             GLES30.glEnableVertexAttribArray(i);
-            GLES30.glVertexAttribPointer(i,i==3?1:3,GLES30.GL_FLOAT,false,STRIDE*4,i*12);
+            GLES30.glVertexAttribPointer(i,i>=3?1:3,GLES30.GL_FLOAT,false,STRIDE*4,i==4?40:i*12);
         }
         GLES30.glBindVertexArray(0);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
         int err=GLES30.glGetError();

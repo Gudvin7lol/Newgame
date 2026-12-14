@@ -14,6 +14,7 @@ WIDTH = 1024
 triangles = []
 normals = []
 colors = []
+preview_materials = []
 objects = [
     ("sofa-3", (2.2, .85, .9), (-.88, 0., -1.34), (.55,.43,.32)),
     ("table-rect", (1.4, .75, .8), (-.65, .015, .27), (.40,.23,.11)),
@@ -56,6 +57,12 @@ for name, size, pos, fallback in objects:
             v=np.asarray(mesh.visual.face_colors,dtype=float)[valid,:3]/255
             col=v
         col=np.clip(col,.015,.95)
+        # Preview-only material class in unused color alpha; RT RGB unchanged.
+        preview_id = {'sofa-3': 3, 'table-rect': 5, 'wardrobe-2': 8}[name]
+        metallic = getattr(mat, 'metallicFactor', None)
+        if metallic is not None and float(metallic) >= .65:
+            preview_id = 7
+        preview_materials.extend([preview_id]*len(t))
         triangles.extend(t);normals.extend(n[faces])
         colors.extend(np.broadcast_to(col,(len(t),3)))
     count=len(triangles)-before
@@ -143,6 +150,9 @@ for i,(lo,hi,escape,first,count) in enumerate(nodes):
 P=np.zeros((len(T),7,4),dtype="<f4")
 t=T[order];P[:,0,:3]=t[:,0];P[:,1,:3]=t[:,1]-t[:,0];P[:,2,:3]=t[:,2]-t[:,0]
 P[:,3:6,:3]=N[order];P[:,6,:3]=C[order]
+assert len(preview_materials)==len(T)
+P[:,6,3]=np.asarray(preview_materials,dtype=np.float32)[order]
+assert np.isin(P[:,6,3],[3,5,7,8]).all()
 def padded(a):
     rows=a.reshape(-1,4)
     return np.pad(rows,((0,(-len(rows))%WIDTH),(0,0))).astype("<f4").tobytes()

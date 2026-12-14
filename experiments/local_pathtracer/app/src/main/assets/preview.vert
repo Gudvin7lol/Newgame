@@ -4,6 +4,7 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 baseColor;
 layout(location=3) in float surfaceId;
+layout(location=4) in float materialId;
 uniform float yaw;
 uniform float pitch;
 uniform float aspect;
@@ -11,11 +12,12 @@ out vec3 worldPos;
 out vec3 worldNormal;
 out vec3 albedo;
 flat out int kind;
+flat out int materialKind;
 void main(){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
     vec3 delta=position-vec3(.65,1.55,1.77);
     float z=dot(delta,f);
     gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,1.002002*z-.02002002,z);
-    worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);
+    worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);
 }
