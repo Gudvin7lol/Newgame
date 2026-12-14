@@ -5,7 +5,7 @@ def camera(rgb,exposure=1):
     x=np.maximum(np.asarray(rgb)*exposure,0)
     l=x@W
     m=np.clip(l*(2.51*l+.03)/(l*(2.43*l+.59)+.14),0,1)
-    h=x*m/np.maximum(l[...,None],1e-6)
+    h=x*m[...,None]/np.maximum(l[...,None],1e-6)
     hi=h.max(axis=-1)
     s=np.where(hi>1,np.clip((1-m)/np.maximum(hi-m,1e-6),0,1),1)
     v=np.clip(m[...,None]+(h-m[...,None])*s[...,None],0,1)
