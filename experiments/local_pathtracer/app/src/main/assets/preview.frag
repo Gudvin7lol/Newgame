@@ -13,6 +13,8 @@ uniform highp sampler2D shadowAtlas;
 uniform int atlasReady;
 uniform highp sampler3D giVolume;
 uniform int giScene;
+uniform highp sampler2DArray reflectionMap;
+uniform int reflectionScene;
 uniform int mapsReady;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn;
@@ -202,6 +204,32 @@ vec3 probeGroup(vec3 p,vec3 n,int g,out float confidence){
     confidence=c.a;
     return max(irradiance/max(c.a,.001),vec3(0));
 }
+// Box-projected static reflection probes. Blend neighboring x positions.
+// Projection corrects the room envelope, not individual furniture surfaces.
+vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
+    vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
+    vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
+    vec3 distance=(wall-clamp(p,lo+.001,hi-.001))/safe;
+    float t=min(distance.x,min(distance.y,distance.z));
+    vec3 d=normalize(p+r*max(t,.001)-vec3(float(i)*1.5-1.5,1.3,.4));
+    vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    return textureLod(reflectionMap,vec3(uv,float(reflectionScene*6+group*3+i)),rough*4.).rgb;
+}
+vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
+    float cell=clamp((p.x+1.5)/1.5,0.,2.);
+    int i=min(int(floor(cell)),1);
+    float blend=cell-float(i);
+    vec3 result=mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
+    if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
+    return result;
+}
+// Analytic approximation to split-sum GGX integration (not an exact BRDF LUT).
+vec2 envBRDF(float rough,float nv){
+    vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+    float a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+    return vec2(-1.04,1.04)*a004+r.zw;
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
@@ -325,7 +353,16 @@ void main(){
         vec3 delta=light-p;
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
         float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
-        lit+=brdf(n,v,l,a,rough,metal)*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*vis;
+        vec3 directTerm=brdf(n,v,l,a,rough,metal);
+        if(reflectionScene>=0){
+            // Daylight sky is already included in the reflection probes.
+            // Keep only the diffuse window contribution to avoid double specular.
+            vec3 h=normalize(v+l);
+            vec3 f0=mix(vec3(.04),a,metal);
+            vec3 f=f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.);
+            directTerm=(1.-f)*a*(1.-metal)*max(dot(n,l),0.)/PI;
+        }
+        lit+=directTerm*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*vis;
     }
     vec3 delta=vec3(0,2.68,0)-p;
     if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough,metal)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
@@ -357,7 +394,14 @@ void main(){
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
         lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,.45);
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
-    if(gameMaterials!=0){
+    if(reflectionScene>=0){
+        vec3 r=reflect(-v,n);
+        vec3 env=reflectionRadiance(p,r,rough);
+        vec3 f0=mix(vec3(.04),a,metal);
+        vec2 br=envBRDF(rough,max(dot(n,v),.001));
+        vec3 response=max(f0*br.x+br.y,vec3(0));
+        lit+=env*response*mix(ambientOcclusion,1.,.20);
+    }else if(gameMaterials!=0){
         // Approximate rough window reflection; not SSR or traced reflection.
         vec3 r=reflect(-v,n);
         float rz=min(r.z,-.0001);

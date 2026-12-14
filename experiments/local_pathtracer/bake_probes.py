@@ -155,3 +155,84 @@ assert np.isfinite(vol).all()
 (ROOT/'gi_probes.rgba16f').write_bytes(vol.tobytes())
 (ROOT/'gi_probes_qa.json').write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))
 assert (ROOT/'gi_probes.rgba16f').stat().st_size==NX*16*NY*NZ*8
+
+
+# P17: three spatial reflection probes per scene. Keep daylight and lamp
+# separate; sample only reflected light from surfaces for the lamp group.
+# HDR equirectangular images are prefiltered offline with GGX importance
+# samples. Mip 0 is sharp; levels 1..4 represent roughness .25..1.
+RW,RH,LEVELS=128,64,5
+CENTERS=np.array([[-1.5,1.3,.4],[0.,1.3,.4],[1.5,1.3,.4]])
+def latlong_dirs(w,h):
+    u,v=np.meshgrid((np.arange(w)+.5)/w,(np.arange(h)+.5)/h)
+    phi=(u-.5)*2*np.pi;theta=v*np.pi
+    return np.stack([np.sin(phi)*np.sin(theta),np.cos(theta),np.cos(phi)*np.sin(theta)],axis=-1).reshape(-1,3)
+def lookup(img,d):
+    h,w=img.shape[:2]
+    u=(np.arctan2(d[:,0],d[:,2])/(2*np.pi)+.5)*w-.5
+    v=np.arccos(np.clip(d[:,1],-1,1))/np.pi*h-.5
+    v=np.clip(v,0,h-1)
+    x0=np.floor(u).astype(int);y0=np.floor(v).astype(int)
+    fx=(u-x0)[:,None];fy=(v-y0)[:,None]
+    return (img[y0,x0%w]*(1-fx)+img[y0,(x0+1)%w]*fx)*(1-fy)+(img[np.minimum(y0+1,h-1),x0%w]*(1-fx)+img[np.minimum(y0+1,h-1),(x0+1)%w]*fx)*fy
+def prefilter(img,level):
+    if level==0:return img
+    w,h=RW>>level,RH>>level
+    n=latlong_dirs(w,h);rough=level/(LEVELS-1)
+    alpha=rough*rough
+    axis=np.zeros_like(n);axis[:,1]=1;axis[np.abs(n[:,1])>.99]=[1,0,0]
+    t=np.cross(axis,n);t/=np.linalg.norm(t,axis=1,keepdims=True)
+    b=np.cross(n,t)
+    accum=np.zeros((len(n),3));weight=np.zeros(len(n))
+    count=64
+    for i in range(count):
+        u=(i+.5)/count;phi=2*np.pi*((i*.618033988749895)%1)
+        ct=np.sqrt((1-u)/(1+(alpha*alpha-1)*u))
+        st=np.sqrt(max(0,1-ct*ct))
+        half=t*(st*np.cos(phi))+b*(st*np.sin(phi))+n*ct
+        l=2*ct*half-n
+        nl=np.maximum(np.einsum('ij,ij->i',n,l),0)
+        accum+=lookup(img,l)*nl[:,None];weight+=nl
+    return (accum/np.maximum(weight[:,None],1e-8)).reshape(h,w,3)
+constant=np.full((RH,RW,3),.4)
+for level in range(LEVELS):
+    assert np.allclose(prefilter(constant,level),.4,atol=1e-6)
+capture_dirs=latlong_dirs(RW,RH)
+assert np.allclose(np.linalg.norm(capture_dirs,axis=1),1)
+reflection_layers=[]
+for name in ('HD','REF'):
+    ray,normals,albedo,triangles=read_scene(name)
+    group_layers=[[],[]]
+    for center in CENTERS:
+        origins=np.broadcast_to(center,capture_dirs.shape).copy()
+        p,ids,face=hit(ray,origins,capture_dirs)
+        assert len(ids)>len(origins)*.7
+        assert np.mean(np.linalg.norm(p-origins[ids],axis=1)<.05)<.05
+        n=normals[face].copy()
+        n[np.einsum('ij,ij->i',n,capture_dirs[ids])>0]*=-1
+        L=direct(ray,p,n)*albedo[face,None,:]
+        sd=cosine(n)
+        q,k,f2=hit(ray,p+n*.003,sd)
+        n2=normals[f2].copy()
+        n2[np.einsum('ij,ij->i',n2,sd[k])>0]*=-1
+        L[k]+=albedo[face[k],None,:]*direct(ray,q,n2)*albedo[f2,None,:]
+        full=np.zeros((RW*RH,2,3))
+        # Unoccluded rays leave through the window. Exterior radiance is a
+        # constant matching the existing direct daylight, not a photo HDRI.
+        full[:,0]=[6,7,8]
+        full[ids]=np.clip(L,0,16)
+        for group in range(2):
+            group_layers[group].append(full[:,group].reshape(RH,RW,3))
+    reflection_layers.extend(group_layers[0]+group_layers[1])
+assert len(reflection_layers)==12
+for level in range(LEVELS):
+    w,h=RW>>level,RH>>level
+    pixels=np.ones((12,h,w,4),dtype='<f2')
+    for layer,img in enumerate(reflection_layers):
+        pixels[layer,:,:,:3]=prefilter(img,level)
+    assert np.isfinite(pixels).all() and (pixels>=0).all()
+    assert pixels[:3,:,:,:3].max()>.1
+    (ROOT/f'reflections_{level}.rgba16f').write_bytes(pixels.tobytes())
+    assert (ROOT/f'reflections_{level}.rgba16f').stat().st_size==12*w*h*8
+(ROOT/'reflection_qa.json').write_text(json.dumps({'centers':CENTERS.tolist(),'size':[RW,RH],'layers':12,'mips':LEVELS,'ggx_samples':64,'static_scenes':['HD','REF'],'gpu_tested':False},indent=2))
+print('REFLECTION_PROBES_OK',len(reflection_layers),LEVELS,flush=True)

@@ -92,11 +92,11 @@ public final class MainActivity extends Activity {
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.reset();});
         });
-        Button material=button(bar,"PBR P16",()->{});
+        Button material=button(bar,"PBR P17",()->{});
         material.setOnClickListener(v->submit(()->{
-            renderer.gameMaterials=(renderer.gameMaterials+1)%7;
+            renderer.gameMaterials=(renderer.gameMaterials+1)%8;
             int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;
-            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16"}[m]));
+            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16","PBR P17"}[m]));
         }));
         Button hd=button(bar,"Мебель HD",()->{});
         hd.setOnClickListener(v->submit(()->{
@@ -190,8 +190,8 @@ public final class MainActivity extends Activity {
         int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
-        int gameMaterials=6;
-        int giVolume;
+        int gameMaterials=7;
+        int giVolume,reflectionTex;
         int fabricMap,woodMap;
         int refBase,refNormal,refOrm;
         boolean referenceFurniture=false;
@@ -276,6 +276,7 @@ public final class MainActivity extends Activity {
                 loadMesh();
                 loadReference();
                 loadGiVolume();
+                loadReflectionProbes();
                 initialized=true;
             }catch(Exception e){fail(e);}
         }
@@ -375,6 +376,33 @@ public final class MainActivity extends Activity {
             }catch(Exception e){
                 GLES30.glDeleteTextures(1,id,0);
                 android.util.Log.w("ZAMER_PT","GI probes unavailable",e);
+            }
+        }
+        private void loadReflectionProbes(){
+            reflectionTex=0;
+            int[] id=new int[1];
+            try{
+                GLES30.glGenTextures(1,id,0);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAX_LEVEL,4);
+                for(int level=0;level<5;level++){
+                    int w=128>>level,h=64>>level;
+                    byte[] raw;
+                    try(InputStream s=getAssets().open("reflections_"+level+".rgba16f")){raw=s.readAllBytes();}
+                    if(raw.length!=w*h*12*8)throw new IllegalStateException("Reflection size");
+                    ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());data.put(raw).flip();
+                    GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY,level,GLES30.GL_RGBA16F,w,h,12,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
+                }
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Reflection GL "+err);
+                reflectionTex=id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","Reflection probes unavailable",e);
             }
         }
         private int loadMaterialMap(String name)throws Exception{
@@ -765,10 +793,12 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(previewProgram,"atlasReady"),atlasReady?1:0);
             bindUnit(previewProgram,"shadowAtlas",shadowAtlasTex,11);
             int giScene=useReference()?1:useHd()?0:-1;
-            GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials==6&&giVolume!=0?giScene:-1);
+            GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials>=6&&giVolume!=0?giScene:-1);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE12);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,giVolume);
             GLES30.glUniform1i(loc(previewProgram,"giVolume"),12);
+            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials==7&&reflectionTex!=0?giScene:-1);
+            bindReferenceMap(previewProgram,"reflectionMap",reflectionTex,13);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),screenW,screenH);
             bindUnit(previewProgram,"aoDepthMap",aoTex,6);
@@ -826,7 +856,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK"}[gameMaterials])));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,screenW,screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK"}[gameMaterials])));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
