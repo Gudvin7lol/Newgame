@@ -44,6 +44,20 @@ float visibility(vec3 p,vec3 n,vec3 target){
     b=max(b,blockedBox(o,d,vec3(-1.35,.69,-.13),vec3(.05,.75,.67)));
     return 1.-b;
 }
+// First-bounce diffuse approximation using fixed surface patches.
+// Patch radiance is estimated from the window and optional ceiling lamp.
+vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
+    vec3 d=q-p;float d2=max(dot(d,d),.09);vec3 l=d*inversesqrt(d2);
+    float form=max(dot(n,l),0.)*max(dot(qn,-l),0.)*area/(PI*d2+area);
+    if(form<=0.)return vec3(0.);
+    vec3 w=vec3(0,1.55,-2.11)-q;float w2=max(dot(w,w),.05);vec3 wl=w*inversesqrt(w2);
+    vec3 e=vec3(6.,7.,8.)*2.52*max(dot(qn,wl),0.)*max(-wl.z,0.)/w2*visibility(q,qn,q+w);
+    if(lampOn==1){
+        vec3 a=vec3(0,2.68,0)-q;float a2=max(dot(a,a),.05);vec3 al=a*inversesqrt(a2);
+        e+=vec3(15.,10.,6.)*.48*max(dot(qn,al),0.)*max(al.y,0.)/a2*visibility(q,qn,q+a);
+    }
+    return reflectance*e*(form/PI)*visibility(p,n,q);
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
@@ -68,6 +82,13 @@ void main(){
     if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
     // Analytic ambient approximation, not traced GI.
     float ao=mix(.58,1.,smoothstep(0.,.32,min(p.y,2.7-p.y)));
-    lit+=a*vec3(.24,.23,.22)*ao;
+    vec3 indirect=vec3(0.);
+    indirect+=bouncePatch(p,n,vec3(0,.02,-.65),vec3(0,1,0),vec3(.40,.23,.11),4.);
+    indirect+=bouncePatch(p,n,vec3(0,.02,1.15),vec3(0,1,0),vec3(.40,.23,.11),4.);
+    indirect+=bouncePatch(p,n,vec3(-2.49,1.35,0),vec3(1,0,0),vec3(.75,.68,.58),5.);
+    indirect+=bouncePatch(p,n,vec3(2.49,1.35,0),vec3(-1,0,0),vec3(.75,.68,.58),5.);
+    indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
+    indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
+    lit+=a*(vec3(.055,.055,.06)+indirect)*ao;
     color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
 }
