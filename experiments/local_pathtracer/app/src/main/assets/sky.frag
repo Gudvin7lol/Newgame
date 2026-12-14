@@ -1,6 +1,7 @@
 #version 300 es
 precision highp float;
 uniform float yaw,pitch;
+uniform int linearHDR;
 uniform vec2 viewportSize,jitterNdc;
 out vec4 color;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -21,5 +22,7 @@ void main(){
     float mask=smoothstep(.70,1.12,clouds)*smoothstep(-.03,.12,d.y);
     sky=mix(sky,vec3(.93,.95,.97),mask*.68);
     sky=mix(vec3(.74,.79,.80),sky,smoothstep(-.14,.015,d.y));
-    color=vec4(clamp(sky,0.,1.),1.);
+    // Analytic sky is still an approximation, but now has scene-linear
+    // headroom instead of being clipped to display RGB before exposure.
+    color=linearHDR==1?vec4(3.*pow(clamp(sky,0.,1.),vec3(2.2)),1.):vec4(clamp(sky,0.,1.),1.);
 }

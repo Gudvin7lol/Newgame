@@ -36,6 +36,7 @@ jobs:
           python experiments/local_pathtracer/pack_mesh.py --hd
           python experiments/local_pathtracer/test_adaptive.py
           python experiments/local_pathtracer/test_shadow_atlas.py
+          python experiments/local_pathtracer/test_hdr.py
       - name: Import licensed reference furniture with pinned checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

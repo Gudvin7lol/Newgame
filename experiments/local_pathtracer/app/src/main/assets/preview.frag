@@ -17,7 +17,7 @@ uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
 uniform int mapsReady;
 uniform highp sampler2D fabricMap,woodMap;
-uniform int lampOn;
+uniform int lampOn,linearHDR;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
 uniform vec2 viewportSize,jitterNdc;
@@ -422,5 +422,5 @@ void main(){
         float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
         lit+=a*grazing*.065*ambientOcclusion;
     }
-    color=vec4(pow(filmic(lit),vec3(1./2.2)),1.);
+    color=linearHDR==1?vec4(clamp(lit,vec3(0),vec3(1000)),1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
 }

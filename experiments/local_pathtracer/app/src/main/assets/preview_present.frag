@@ -2,25 +2,40 @@
 precision highp float;
 uniform sampler2D image;
 uniform vec2 outputSize;
-uniform int spatialAA;
+uniform int spatialAA,linearHDR;
+uniform float exposure;
 out vec4 color;
 float luma(vec3 x){return dot(x,vec3(.299,.587,.114));}
+// Luminance-based filmic shoulder preserves relative hue in bright materials.
+vec3 cameraColor(vec3 rgb){
+    if(linearHDR==0)return rgb;
+    vec3 x=max(rgb*exposure,vec3(0));
+    float l=dot(x,vec3(.2126,.7152,.0722));
+    float mapped=clamp(l*(2.51*l+.03)/(l*(2.43*l+.59)+.14),0.,1.);
+    vec3 hue=x*(mapped/max(l,1e-6));
+    // Compress out-of-gamut highlights toward neutral rather than channel clip.
+    float hi=max(hue.r,max(hue.g,hue.b));
+    float sat=hi>1.?clamp((1.-mapped)/max(hi-mapped,1e-6),0.,1.):1.;
+    vec3 display=clamp(mix(vec3(mapped),hue,sat),0.,1.);
+    return mix(12.92*display,1.055*pow(display,vec3(1./2.4))-.055,greaterThan(display,vec3(.0031308)));
+}
+vec3 sampleColor(vec2 uv){return cameraColor(texture(image,uv).rgb);}
 void main(){
     vec2 uv=gl_FragCoord.xy/outputSize;
     vec2 px=1./vec2(textureSize(image,0));
-    vec3 m=texture(image,uv).rgb;
+    vec3 m=sampleColor(uv);
     if(spatialAA==0){color=vec4(m,1);return;}
-    float a=luma(texture(image,uv-px).rgb);
-    float b=luma(texture(image,uv+vec2(px.x,-px.y)).rgb);
-    float c=luma(texture(image,uv+vec2(-px.x,px.y)).rgb);
-    float d=luma(texture(image,uv+px).rgb);
+    float a=luma(sampleColor(uv-px));
+    float b=luma(sampleColor(uv+vec2(px.x,-px.y)));
+    float c=luma(sampleColor(uv+vec2(-px.x,px.y)));
+    float d=luma(sampleColor(uv+px));
     float lm=luma(m),lo=min(lm,min(min(a,b),min(c,d))),hi=max(lm,max(max(a,b),max(c,d)));
     if(hi-lo<max(.04,.12*hi)){color=vec4(m,1);return;}
     vec2 dir=vec2(-(a+b-c-d),a+c-b-d);
     float divisor=min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.015,.008);
     dir=clamp(dir/divisor,vec2(-6),vec2(6))*px;
-    vec3 inner=.5*(texture(image,uv-dir/6.).rgb+texture(image,uv+dir/6.).rgb);
-    vec3 outer=.5*inner+.25*(texture(image,uv-dir*.5).rgb+texture(image,uv+dir*.5).rgb);
+    vec3 inner=.5*(sampleColor(uv-dir/6.)+sampleColor(uv+dir/6.));
+    vec3 outer=.5*inner+.25*(sampleColor(uv-dir*.5)+sampleColor(uv+dir*.5));
     float l=luma(outer);
     color=vec4(l<lo||l>hi?inner:outer,1);
 }
