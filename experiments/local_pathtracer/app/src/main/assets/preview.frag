@@ -20,7 +20,7 @@ uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
-uniform vec2 viewportSize;
+uniform vec2 viewportSize,jitterNdc;
 uniform float yaw,pitch,aspect;
 uniform int shadowEnabled;
 uniform highp sampler2D shadowMap;
@@ -169,7 +169,7 @@ float screenAO(vec3 p,vec3 n){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f);
     float z=dot(p-vec3(.65,1.55,1.77),f);
-    vec2 uv=gl_FragCoord.xy/viewportSize;
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
     float occ=0.,count=0.;
     for(int i=0;i<8;i++){
         float angle=float(i)*.78539816;

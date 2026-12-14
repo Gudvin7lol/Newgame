@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;
 uniform float yaw,pitch;
-uniform vec2 viewportSize;
+uniform vec2 viewportSize,jitterNdc;
 out vec4 color;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){
@@ -11,7 +11,7 @@ float noise(vec2 p){
 void main(){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
-    vec2 q=(gl_FragCoord.xy/viewportSize*2.-1.)*vec2(viewportSize.x/viewportSize.y,1.);
+    vec2 q=(gl_FragCoord.xy/viewportSize*2.-1.-jitterNdc)*vec2(viewportSize.x/viewportSize.y,1.);
     vec3 d=normalize(f+.63*(r*q.x+up*q.y));
     // Static analytic sky, not a photographic HDRI or an additional light source.
     float h=max(d.y,0.);

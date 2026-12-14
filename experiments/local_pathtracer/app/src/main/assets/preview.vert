@@ -9,6 +9,7 @@ layout(location=5) in vec2 texCoord;
 uniform float yaw;
 uniform float pitch;
 uniform float aspect;
+uniform vec2 jitterNdc;
 out vec3 worldPos;
 out vec3 worldNormal;
 out vec3 albedo;
@@ -21,5 +22,6 @@ void main(){
     vec3 delta=position-vec3(.65,1.55,1.77);
     float z=dot(delta,f);
     gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,1.002002*z-.02002002,z);
+    gl_Position.xy+=jitterNdc*gl_Position.w;
     worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);refUV=texCoord;
 }

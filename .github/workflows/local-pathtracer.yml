@@ -53,6 +53,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/denoise-test"
           javac -d "$RUNNER_TEMP/denoise-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/DenoisePolicy.java experiments/local_pathtracer/tests/DenoisePolicyTest.java
           java -cp "$RUNNER_TEMP/denoise-test" ru.zamer.pathtracer.DenoisePolicyTest
+      - name: Test preview AA and resolution tiers
+        run: |
+          mkdir -p "$RUNNER_TEMP/preview-test"
+          javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/PreviewQuality.java experiments/local_pathtracer/tests/PreviewQualityTest.java
+          java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.PreviewQualityTest
       - name: Validate GLSL
         run: |
           sudo apt-get update -qq
@@ -62,6 +67,8 @@ jobs:
           glslangValidator -S frag /tmp/primary.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/converge.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/display.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/temporal_resolve.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/preview_present.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/sky.vert experiments/local_pathtracer/app/src/main/assets/sky.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/hybrid_gbuffer.frag
