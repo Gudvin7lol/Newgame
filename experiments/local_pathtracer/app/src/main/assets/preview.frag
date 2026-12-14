@@ -6,6 +6,8 @@ in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
 uniform int lampOn;
+uniform int shadowEnabled;
+uniform highp sampler2D shadowMap;
 out vec4 color;
 const float PI=3.14159265;
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough){
@@ -55,6 +57,20 @@ vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
     }
     return reflectance*e*(form/PI)*visibility(p,n,q);
 }
+float meshShadow(vec3 p,vec3 n){
+    if(shadowEnabled==0)return 1.;
+    vec3 d=p+n*.012-vec3(0,1.55,-2.11);
+    if(d.z<=.02)return 1.;
+    vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=(1.004008-.02004008/d.z)*.5+.5;
+    float sum=0.;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+        float z=texture(shadowMap,uv+vec2(float(x),float(y))*1.5/1024.).r;
+        sum+=step(depth-.00035,z);
+    }
+    return sum/25.;
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
@@ -69,11 +85,12 @@ void main(){
     vec3 v=normalize(vec3(.65,1.55,1.77)-p);
     float rough=kind==1?.38:kind==3?.88:kind==6?.62:.78;
     vec3 lit=vec3(0.);
+    float shadow=meshShadow(p,n);
     // Four deterministic samples of the window, not a single point light.
     for(int i=0;i<4;i++){
         vec3 delta=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11)-p;
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
-        lit+=brdf(n,v,l,a,rough)*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*visibility(p,n,p+delta);
+        lit+=brdf(n,v,l,a,rough)*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*shadow*visibility(p,n,p+delta);
     }
     vec3 delta=vec3(0,2.68,0)-p;
     if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
