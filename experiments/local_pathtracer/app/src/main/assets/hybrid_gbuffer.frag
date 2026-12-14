@@ -1,0 +1,26 @@
+#version 300 es
+precision highp float;
+precision highp int;
+in vec3 worldPos;
+in vec3 worldNormal;
+in vec3 albedo;
+flat in int kind;
+layout(location=0) out vec4 cachedDepth;
+layout(location=1) out vec4 cachedNormal;
+layout(location=2) out vec4 cachedGeometric;
+layout(location=3) out vec4 cachedAlbedo;
+void main(){
+    vec3 ray=worldPos-vec3(.65,1.55,1.77);
+    float t=length(ray);
+    vec3 d=ray/max(t,1e-8);
+    vec3 g=normalize(cross(dFdx(worldPos),dFdy(worldPos)));
+    if(dot(g,d)>0.)g=-g;
+    vec3 n=normalize(worldNormal);
+    if(dot(n,g)<0.)n=-n;
+    if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
+    float coarse=floor(t*128.)/128.;
+    cachedDepth=vec4(coarse,t-coarse,float(kind),0.);
+    cachedNormal=vec4(n,0.);
+    cachedGeometric=vec4(g,0.);
+    cachedAlbedo=vec4(albedo,0.);
+}
