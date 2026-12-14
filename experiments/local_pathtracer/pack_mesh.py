@@ -4,6 +4,7 @@ No geometry is generated in place of a missing model.
 """
 from pathlib import Path
 import struct
+import sys
 import numpy as np
 import trimesh
 
@@ -21,63 +22,76 @@ objects = [
     ("wardrobe-2", (1., 2.2, .6), (1.86, 0., -1.64), (.55,.42,.29)),
 ]
 
-for name, size, pos, fallback in objects:
-    scene = trimesh.load(CAT / (name + ".glb"), force="scene", process=False)
-    lo, hi = scene.bounds
-    extent = hi-lo
-    assert np.all(extent > 1e-6), name
-    center = (lo+hi)*.5
-    center[1] = lo[1]
-    scale = np.asarray(size)/extent
-    before = len(triangles)
-    for node in sorted(scene.graph.nodes_geometry):
-        matrix, geom = scene.graph[node]
-        mesh = scene.geometry[geom]
-        vertices = (trimesh.transform_points(mesh.vertices, matrix)-center)*scale+pos
-        faces = np.asarray(mesh.faces)
-        if not len(faces): continue
-        t = vertices[faces]
-        linear = np.diag(scale) @ matrix[:3,:3]
-        if np.linalg.det(linear) < 0:
-            faces = faces[:, [0,2,1]]
+if '--hd' in sys.argv:
+    OUT=OUT.with_name("scene_hd.mesh")
+    raw=OUT.with_name("furniture_hd.mesh").read_bytes()
+    magic,count=struct.unpack_from("<4sI",raw)
+    assert magic==b"ZHD1" and 0<count<=25000 and len(raw)==8+count*112
+    source=np.frombuffer(raw,offset=8,dtype="<f4").reshape(count,7,4)
+    a=source[:,0,:3]
+    triangles=np.stack([a,a+source[:,1,:3],a+source[:,2,:3]],axis=1)
+    normals=source[:,3:6,:3]
+    colors=source[:,6,:3]
+    preview_materials=source[:,6,3]
+    print("HD scene:",count,"triangles")
+else:
+    for name, size, pos, fallback in objects:
+        scene = trimesh.load(CAT / (name + ".glb"), force="scene", process=False)
+        lo, hi = scene.bounds
+        extent = hi-lo
+        assert np.all(extent > 1e-6), name
+        center = (lo+hi)*.5
+        center[1] = lo[1]
+        scale = np.asarray(size)/extent
+        before = len(triangles)
+        for node in sorted(scene.graph.nodes_geometry):
+            matrix, geom = scene.graph[node]
+            mesh = scene.geometry[geom]
+            vertices = (trimesh.transform_points(mesh.vertices, matrix)-center)*scale+pos
+            faces = np.asarray(mesh.faces)
+            if not len(faces): continue
             t = vertices[faces]
-        n = np.asarray(mesh.vertex_normals) @ np.linalg.inv(linear)
-        n /= np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-12)
-        cross = np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
-        valid = np.linalg.norm(cross,axis=1)>1e-9
-        if not np.any(valid): continue
-        t = t[valid]; faces=faces[valid]
-        col = np.array(fallback, dtype=float)
-        mat = getattr(mesh.visual, "material", None)
-        factor = getattr(mat, "baseColorFactor", None)
-        if factor is not None:
-            v = np.asarray(factor,dtype=float)[:3]
-            col = v/255 if np.max(v)>1 else v
-        elif getattr(mesh.visual,"kind",None) in ("face","vertex"):
-            v=np.asarray(mesh.visual.face_colors,dtype=float)[valid,:3]/255
-            col=v
-        col=np.clip(col,.015,.95)
-        # Preview-only material class in unused color alpha; RT RGB unchanged.
-        dielectric_id = {'sofa-3': 3, 'table-rect': 5, 'wardrobe-2': 8}[name]
-        legacy_id = dielectric_id
-        metallic = getattr(mat, 'metallicFactor', None)
-        if metallic is not None and float(metallic) >= .65:
-            legacy_id = 7
-        # Catalog assets often have glTF's default metallic=1, not intentional metal.
-        # Only honor explicitly identified metallic parts in the corrected preview.
-        label = str(getattr(mat, 'name', '') or '').lower()
-        corrected_id = 7 if legacy_id == 7 and any(x in label for x in ('metal', 'steel', 'chrome', 'aluminium', 'aluminum', 'brass')) else dielectric_id
-        # P9: use actual catalog material labels, not the parent furniture type.
-        material_id = corrected_id
-        if 'fabric' in label: material_id = 3
-        elif 'wood' in label: material_id = 5 if name != 'wardrobe-2' else 8
-        elif corrected_id == 7: material_id = 7
-        preview_materials.extend([legacy_id*100+corrected_id*10+material_id]*len(t))
-        triangles.extend(t);normals.extend(n[faces])
-        colors.extend(np.broadcast_to(col,(len(t),3)))
-    count=len(triangles)-before
-    assert count>0, name
-    print(name, count, "triangles")
+            linear = np.diag(scale) @ matrix[:3,:3]
+            if np.linalg.det(linear) < 0:
+                faces = faces[:, [0,2,1]]
+                t = vertices[faces]
+            n = np.asarray(mesh.vertex_normals) @ np.linalg.inv(linear)
+            n /= np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-12)
+            cross = np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
+            valid = np.linalg.norm(cross,axis=1)>1e-9
+            if not np.any(valid): continue
+            t = t[valid]; faces=faces[valid]
+            col = np.array(fallback, dtype=float)
+            mat = getattr(mesh.visual, "material", None)
+            factor = getattr(mat, "baseColorFactor", None)
+            if factor is not None:
+                v = np.asarray(factor,dtype=float)[:3]
+                col = v/255 if np.max(v)>1 else v
+            elif getattr(mesh.visual,"kind",None) in ("face","vertex"):
+                v=np.asarray(mesh.visual.face_colors,dtype=float)[valid,:3]/255
+                col=v
+            col=np.clip(col,.015,.95)
+            # Preview-only material class in unused color alpha; RT RGB unchanged.
+            dielectric_id = {'sofa-3': 3, 'table-rect': 5, 'wardrobe-2': 8}[name]
+            legacy_id = dielectric_id
+            metallic = getattr(mat, 'metallicFactor', None)
+            if metallic is not None and float(metallic) >= .65:
+                legacy_id = 7
+            # Catalog assets often have glTF's default metallic=1, not intentional metal.
+            # Only honor explicitly identified metallic parts in the corrected preview.
+            label = str(getattr(mat, 'name', '') or '').lower()
+            corrected_id = 7 if legacy_id == 7 and any(x in label for x in ('metal', 'steel', 'chrome', 'aluminium', 'aluminum', 'brass')) else dielectric_id
+            # P9: use actual catalog material labels, not the parent furniture type.
+            material_id = corrected_id
+            if 'fabric' in label: material_id = 3
+            elif 'wood' in label: material_id = 5 if name != 'wardrobe-2' else 8
+            elif corrected_id == 7: material_id = 7
+            preview_materials.extend([legacy_id*100+corrected_id*10+material_id]*len(t))
+            triangles.extend(t);normals.extend(n[faces])
+            colors.extend(np.broadcast_to(col,(len(t),3)))
+        count=len(triangles)-before
+        assert count>0, name
+        print(name, count, "triangles")
 
 T=np.asarray(triangles,dtype=np.float32)
 N=np.asarray(normals,dtype=np.float32)

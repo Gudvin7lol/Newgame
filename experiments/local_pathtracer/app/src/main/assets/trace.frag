@@ -98,7 +98,7 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     n=dot(n,n)>1e-8?normalize(n):g;
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
-    return Hit(t,n,readData(triangleData,base+6).xyz,6,g);
+    return Hit(t,n,readData(triangleData,base+6).xyz,meshMode==2?9:6,g);
 }
 bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
     int i=0,closest=-1;
@@ -144,7 +144,7 @@ Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     if(boxHit(o,d,inv,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
     }
     if(boxHit(o,d,inv,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,anyHit,h)&&anyHit)return h;
-    if(meshMode==1){
+    if(meshMode!=0){
         if(meshHit(o,d,inv,anyHit,h)&&anyHit)h.id=6;
         return h;
     }

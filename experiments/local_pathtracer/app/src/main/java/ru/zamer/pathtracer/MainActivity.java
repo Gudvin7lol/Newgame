@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             boolean enabled=renderer.hdFurniture;
             runOnUiThread(()->hd.setText(enabled?"Мебель HD":"Мебель A"));
+            renderer.reset();
         }));
         Button fast=button(bar,"Кэш ✓",()->{});
         fast.setOnClickListener(v->submit(()->{
@@ -174,6 +175,7 @@ public final class MainActivity extends Activity {
         int fsrEasu,fsrRcas,fsrInput,fsrInputFbo,fsrOutput,fsrOutputFbo; boolean fsr=false;
         int guideFbo,guideZ,guideW,guideH,upscaleProgram; int[] fullGuide=new int[4]; boolean fullReady=false,reconstruct=true;
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
+        int hdNodeCount,hdBvhTexture,hdTriangleTexture;
         int aoProgram,aoFbo,aoTex,aoW,aoH;
         int shadowProgram,shadowFbo,shadowTex;
         int shadowMesh=-1;
@@ -266,13 +268,24 @@ public final class MainActivity extends Activity {
             ByteBuffer rasterData=b.slice().order(ByteOrder.LITTLE_ENDIAN);
             triangleTexture=uploadData(b,th);
             preview=new PreviewMesh();preview.load(rasterData,triangleCount);
-            try(InputStream s=getAssets().open("furniture_hd.mesh")){
+            hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
+            try(InputStream s=getAssets().open("scene_hd.mesh")){
                 ByteBuffer hd=ByteBuffer.wrap(s.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
-                if(hd.remaining()<8||hd.getInt()!=0x3144485a)throw new IllegalStateException("HD magic");
-                int tris=hd.getInt();
-                if(tris<1||tris>25000||hd.remaining()!=tris*112)throw new IllegalStateException("HD size");
-                preview.loadHd(hd.slice().order(ByteOrder.LITTLE_ENDIAN),tris);
-            }catch(Exception e){android.util.Log.w("ZAMER_PT","HD furniture unavailable",e);}
+                if(hd.remaining()<16||hd.getInt()!=0x3354505a||hd.getInt()!=dataWidth)throw new IllegalStateException("HD magic");
+                int nodes=hd.getInt(),tris=hd.getInt();
+                if(nodes<1||nodes>50000||tris<1||tris>25000)throw new IllegalStateException("HD count");
+                int bRows=(nodes*2+dataWidth-1)/dataWidth,tRows=(tris*7+dataWidth-1)/dataWidth;
+                if(bRows>cap[0]||tRows>cap[0]||hd.remaining()!=(bRows+tRows)*dataWidth*16)throw new IllegalStateException("HD size");
+                hdBvhTexture=uploadData(hd,bRows);
+                ByteBuffer hdRaster=hd.slice().order(ByteOrder.LITTLE_ENDIAN);
+                hdTriangleTexture=uploadData(hd,tRows);
+                preview.loadHd(hdRaster,tris);
+                hdNodeCount=nodes;
+            }catch(Exception e){
+                GLES30.glDeleteTextures(2,new int[]{hdBvhTexture,hdTriangleTexture},0);
+                hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
+                android.util.Log.w("ZAMER_PT","HD furniture unavailable",e);
+            }
             report("GLB: "+triangleCount+" треуг. · "+nodeCount+" BVH");
         }
         private int uploadData(ByteBuffer source,int rows){
@@ -414,7 +427,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(hybridProgram);
             GLES30.glUniform1f(loc(hybridProgram,"yaw"),yaw);GLES30.glUniform1f(loc(hybridProgram,"pitch"),pitch);
             GLES30.glUniform1f(loc(hybridProgram,"aspect"),(float)width/height);
-            preview.draw(meshMode);GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            drawGameGeometry();GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             fullReady=GLES30.glGetError()==0;return fullReady;
         }
         private void deleteCache(){
@@ -461,10 +474,11 @@ public final class MainActivity extends Activity {
             cacheWidth=width;cacheHeight=height;return true;
         }
         private void sceneUniforms(int p){
-            bindUnit(p,"bvhData",bvhTexture,1);
-            bindUnit(p,"triangleData",triangleTexture,2);
-            GLES30.glUniform1i(loc(p,"nodeCount"),nodeCount);
-            GLES30.glUniform1i(loc(p,"meshMode"),meshMode?1:0);
+            boolean hd=useHd();
+            bindUnit(p,"bvhData",hd?hdBvhTexture:bvhTexture,1);
+            bindUnit(p,"triangleData",hd?hdTriangleTexture:triangleTexture,2);
+            GLES30.glUniform1i(loc(p,"nodeCount"),hd?hdNodeCount:nodeCount);
+            GLES30.glUniform1i(loc(p,"meshMode"),hd?2:meshMode?1:0);
             GLES30.glUniform2f(loc(p,"resolution"),width,height);
             GLES30.glUniform1f(loc(p,"yaw"),yaw);GLES30.glUniform1f(loc(p,"pitch"),pitch);
         }
@@ -479,7 +493,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1f(loc(hybridProgram,"yaw"),yaw);
                 GLES30.glUniform1f(loc(hybridProgram,"pitch"),pitch);
                 GLES30.glUniform1f(loc(hybridProgram,"aspect"),(float)width/height);
-                preview.draw(meshMode);
+                drawGameGeometry();
                 GLES30.glDisable(GLES30.GL_DEPTH_TEST);
                 if(GLES30.glGetError()==GLES30.GL_NO_ERROR){cacheY=height;cacheReady=true;hybridReady=true;return;}
                 hybridProgram=0;
@@ -528,8 +542,8 @@ public final class MainActivity extends Activity {
         void fail(Exception e){
             failed=true;report("Ошибка GPU: "+e.getMessage());android.util.Log.e("ZAMER_PT","Renderer failed",e);
         }
-        // The new geometry is realtime-only until a matching BVH is validated.
-        private boolean useHd(){return mode==1&&meshMode&&hdFurniture&&preview.hdVao!=0;}
+        // Select the same mesh for preview, guides, primary rays and secondary rays.
+        private boolean useHd(){return meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private void drawGameGeometry(){if(useHd())preview.drawHd();else preview.draw(meshMode);}
         private boolean aoDepth(){
             if(aoProgram==0)return false;
@@ -726,7 +740,7 @@ public final class MainActivity extends Activity {
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),meshMode?triangleCount+" tri":"BOX",cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
