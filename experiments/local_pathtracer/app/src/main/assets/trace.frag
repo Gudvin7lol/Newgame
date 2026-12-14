@@ -74,14 +74,17 @@ bool triangleIntersection(vec3 o,vec3 d,int index,inout float best,inout vec2 uv
     vec3 e2=readData(triangleData,base+2).xyz;
     vec3 p=cross(d,e2);float det=dot(e1,p);
     if(abs(det)<1e-8)return false;
-    float invDet=1./det;
-    vec3 s=o-a;float u=dot(s,p)*invDet;
-    if(u<0.||u>1.)return false;
-    vec3 q=cross(s,e1);float v=dot(d,q)*invDet;
-    if(v<0.||u+v>1.)return false;
-    float t=dot(e2,q)*invDet;
-    if(t<=.001||t>=best)return false;
-    best=t;uv=vec2(u,v);return true;
+    // Test signed barycentric numerators before the reciprocal.
+    float orientation=det<0.?-1.:1.;
+    float denominator=abs(det);
+    vec3 s=o-a;float u=dot(s,p)*orientation;
+    if(u<0.||u>denominator)return false;
+    vec3 q=cross(s,e1);float v=dot(d,q)*orientation;
+    if(v<0.||u+v>denominator)return false;
+    float t=dot(e2,q)*orientation;
+    if(t<=.001*denominator||t>=best*denominator)return false;
+    float invDet=1./denominator;
+    best=t*invDet;uv=vec2(u,v)*invDet;return true;
 }
 Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     int base=index*7;
