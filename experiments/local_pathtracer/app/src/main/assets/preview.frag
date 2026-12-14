@@ -11,6 +11,8 @@ uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
 uniform int atlasReady;
+uniform highp sampler3D giVolume;
+uniform int giScene;
 uniform int mapsReady;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn;
@@ -185,6 +187,21 @@ float screenAO(vec3 p,vec3 n){
     }
     return clamp(1.-2.4*occ/max(count,1.),.38,1.);
 }
+// Trilinear interpolation in a coefficient-separated 3D texture.
+// The half-texel inset prevents interpolation into neighboring coefficient blocks.
+vec4 probe(vec3 p,int coeff){
+    vec3 q=clamp((p-vec3(-2.30,.18,-1.78))/vec3(4.60,2.34,3.56),0.,1.);
+    vec3 uv=(q*vec3(8,4,6)+.5)/vec3(9,5,7);
+    uv.x=(uv.x+float(giScene*8+coeff))/16.;
+    return texture(giVolume,uv);
+}
+vec3 probeGroup(vec3 p,vec3 n,int g,out float confidence){
+    int k=g*4;
+    vec4 c=probe(p,k);
+    vec3 irradiance=c.rgb+n.x*probe(p,k+1).rgb+n.y*probe(p,k+2).rgb+n.z*probe(p,k+3).rgb;
+    confidence=c.a;
+    return max(irradiance/max(c.a,.001),vec3(0));
+}
 void main(){
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
@@ -315,12 +332,14 @@ void main(){
     // Analytic ambient approximation, not traced GI.
     float ao=mix(.58,1.,smoothstep(0.,.32,min(p.y,2.7-p.y)));
     vec3 indirect=vec3(0.);
+    if(giScene<0){
     indirect+=bouncePatch(p,n,vec3(0,.02,-.65),vec3(0,1,0),vec3(.40,.23,.11),4.);
     indirect+=bouncePatch(p,n,vec3(0,.02,1.15),vec3(0,1,0),vec3(.40,.23,.11),4.);
     indirect+=bouncePatch(p,n,vec3(-2.49,1.35,0),vec3(1,0,0),vec3(.75,.68,.58),5.);
     indirect+=bouncePatch(p,n,vec3(2.49,1.35,0),vec3(-1,0,0),vec3(.75,.68,.58),5.);
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
+    }
     float ambientOcclusion=ao*screenAO(p,geometricNormal)*sourceAO;
     vec3 ambient=vec3(.055,.055,.06);
     if(gameMaterials>=2){
@@ -328,7 +347,16 @@ void main(){
         // Still analytic, deliberately not represented as measured GI.
         ambient+=mix(vec3(.12,.085,.055),vec3(.045,.055,.07),clamp(n.y*.5+.5,0.,1.));
     }
-    lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
+    if(giScene>=0){
+        float confidence,extra;
+        vec3 q=p+geometricNormal*.16;
+        vec3 gi=probeGroup(q,geometricNormal,0,confidence);
+        if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+        // Embedded probes have zero weight; near uncertain cells blend into
+        // a low ambient floor. Contact AO remains a conservative correction.
+        vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
+        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,.45);
+    }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
     if(gameMaterials!=0){
         // Approximate rough window reflection; not SSR or traced reflection.
         vec3 r=reflect(-v,n);

@@ -44,6 +44,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zamer-ref"
           gh release download furniture-lab21-sofa-cabinet-cc0 --repo "${{ github.repository }}" --pattern '*_mobile_1k.glb' --dir "$RUNNER_TEMP/zamer-ref"
           python experiments/local_pathtracer/prepare_reference.py "$RUNNER_TEMP/zamer-ref"
+      - name: Bake directional diffuse GI from HD and REF meshes
+        run: |
+          python -m pip install embreex==2.17.7.post6 scipy==1.15.3
+          python experiments/local_pathtracer/bake_probes.py
       - name: Test progressive denoise policy
         run: |
           mkdir -p "$RUNNER_TEMP/denoise-test"
@@ -82,7 +86,7 @@ jobs:
           gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Verify APK contains mesh
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json')); assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
+          python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json','gi_probes.rgba16f','gi_probes_qa.json')); assert z.getinfo('assets/gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
       - uses: actions/upload-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1
