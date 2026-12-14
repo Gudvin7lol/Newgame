@@ -100,6 +100,8 @@ public final class MainActivity extends Activity {
         }));
         Button hybridButton=button(bar,"Hybrid ✓",()->{});
         hybridButton.setOnClickListener(v->submit(()->{renderer.hybrid=!renderer.hybrid;boolean enabled=renderer.hybrid;runOnUiThread(()->hybridButton.setText(enabled?"Hybrid ✓":"Hybrid −"));renderer.reset();}));
+        Button scale=button(bar,"RT 100%",()->{});
+        scale.setOnClickListener(v->submit(()->{renderer.rtScale=(renderer.rtScale+1)%3;int value=renderer.rtScale;runOnUiThread(()->scale.setText(new String[]{"RT 100%","RT 50%","RT 25%"}[value]));renderer.resize();}));
         Button adapt=button(bar,"Адапт ✓",()->{});
         adapt.setOnClickListener(v->submit(()->{
             renderer.adaptive=!renderer.adaptive;
@@ -150,6 +152,7 @@ public final class MainActivity extends Activity {
 
     private final class TraceRenderer implements GLSurfaceView.Renderer {
         int trace,display,screenW,screenH,width,height,requestedWidth=640,index=0,current=0,precision=0,requestedSamples=128;
+        int rtScale=0;
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
@@ -248,6 +251,7 @@ public final class MainActivity extends Activity {
             float aspect=(float)screenW/screenH;
             int pixelCap=(int)Math.sqrt(8294400.0*aspect);
             width=Math.max(1,Math.min(requestedWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
+            width=Math.max(1,width/(1<<rtScale));
             height=Math.max(1,Math.round(width/aspect));
             deleteBuffers();
             deleteCache();cacheUnavailable=false;
