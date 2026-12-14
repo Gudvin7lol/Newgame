@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform sampler2D image,history;
+uniform highp sampler2D image,history;
 uniform float weight;
 uniform int linearHDR;
 out vec4 color;

@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform sampler2D image;
+uniform highp sampler2D image;
 uniform vec2 outputSize;
 uniform int spatialAA,linearHDR;
 uniform float exposure;

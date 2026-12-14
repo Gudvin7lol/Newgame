@@ -7,7 +7,8 @@ public final class AdaptivePreviewTest {
         AdaptivePreview a=new AdaptivePreview();
         eq(85,a.percent());
         feed(a,33.3,300);eq(85,a.percent());
-        feed(a,45,24);eq(70,a.percent());
+        // A partially filled neutral window may finish before the two slow windows.
+        feed(a,45,40);eq(70,a.percent());
         feed(a,45,100);eq(70,a.percent());
         feed(a,16,600);eq(100,a.percent());
         feed(a,16,600);eq(100,a.percent());
