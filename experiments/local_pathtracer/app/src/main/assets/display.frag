@@ -33,5 +33,18 @@ void main(){
         }
         c=mix(center,sum/weight,.85);
     }
+    // Conservative contrast-adaptive sharpening for converged upscaled images.
+    // Experimental baseline, not AMD FSR.
+    if(denoise==1 && samples>=32 && size.x>float(textureSize(image,0).x)*1.2){
+        vec2 s=1./vec2(textureSize(image,0));
+        vec3 a=mapped(texture(image,uv+vec2(s.x,0.)).rgb);
+        vec3 b=mapped(texture(image,uv-vec2(s.x,0.)).rgb);
+        vec3 d=mapped(texture(image,uv+vec2(0.,s.y)).rgb);
+        vec3 e=mapped(texture(image,uv-vec2(0.,s.y)).rgb);
+        vec3 lo=min(center,min(min(a,b),min(d,e)));
+        vec3 hi=max(center,max(max(a,b),max(d,e)));
+        vec3 detail=center-(a+b+d+e)*.25;
+        c=clamp(c+detail*.18,lo,hi);
+    }
     color=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);
 }
