@@ -43,6 +43,18 @@ jobs:
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/display.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/hybrid_gbuffer.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/hybrid_upscale.frag
+          python - <<'PY'
+          from pathlib import Path
+          root = Path('experiments/local_pathtracer/app/src/main/assets')
+          for name in ('fsr_easu.frag', 'fsr_rcas.frag'):
+              source = (root / name).read_text()
+              for header in ('ffx_a.h', 'ffx_fsr1.h'):
+                  source = source.replace('#include "' + header + '"', (root / header).read_text())
+              (Path('/tmp') / name).write_text(source)
+          PY
+          glslangValidator -S frag /tmp/fsr_easu.frag
+          glslangValidator -S frag /tmp/fsr_rcas.frag
       - name: Build native Android APK
         working-directory: experiments/local_pathtracer
         run: |
