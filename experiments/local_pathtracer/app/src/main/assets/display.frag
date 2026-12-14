@@ -29,6 +29,27 @@ void main(){
     vec2 uv=gl_FragCoord.xy/size;
     vec3 center=mapped(texture(image,uv).rgb);
     vec3 c=center;
+    // Reject isolated bright outliers only on matching surfaces.
+    if(denoise>=2 && guided==1 && samples>=4){
+        vec2 s=1./vec2(textureSize(image,0));
+        vec3 mean=vec3(0.);float wsum=0.,m2=0.;
+        const vec3 lum=vec3(.2126,.7152,.0722);
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            if(x==0&&y==0)continue;
+            vec2 p=clamp(uv+vec2(float(x),float(y))*s,s*.5,1.-s*.5);
+            float w=geometryWeight(uv,p);
+            vec3 v=mapped(texture(image,p).rgb);float l=dot(v,lum);
+            mean+=w*v;m2+=w*l*l;wsum+=w;
+        }
+        if(wsum>3.){
+            mean/=wsum;float l=dot(mean,lum);
+            float sigma=sqrt(max(0.,m2/wsum-l*l));
+            float excess=dot(center,lum)-l;
+            float threshold=max(.035,3.*sigma);
+            center=mix(center,mean,smoothstep(threshold,threshold*2.,excess));
+            c=center;
+        }
+    }
     if(denoise>0 && samples>=4){
         vec2 stepUV=1./vec2(textureSize(image,0));
         float strength=clamp(sqrt(128./float(samples)),.35,1.5);
