@@ -67,7 +67,7 @@ bool intersectsBounds(vec3 o,vec3 inv,vec3 lo,vec3 hi,float maxT){
     vec3 mn=min(a,b),mx=max(a,b);
     return min(min(min(mx.x,mx.y),mx.z),maxT)>=max(max(max(mn.x,mn.y),mn.z),.001);
 }
-bool triangleIntersection(vec3 o,vec3 d,int index,inout float best,inout vec2 uv){
+bool triangleIntersection(vec3 o,vec3 d,int index,bool anyHit,inout float best,inout vec2 uv){
     int base=index*7;
     vec3 a=readData(triangleData,base).xyz;
     vec3 e1=readData(triangleData,base+1).xyz;
@@ -83,6 +83,7 @@ bool triangleIntersection(vec3 o,vec3 d,int index,inout float best,inout vec2 uv
     if(v<0.||u+v>denominator)return false;
     float t=dot(e2,q)*orientation;
     if(t<=.001*denominator||t>=best*denominator)return false;
+    if(anyHit)return true;
     float invDet=1./denominator;
     best=t*invDet;uv=vec2(u,v)*invDet;return true;
 }
@@ -112,7 +113,7 @@ bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
         int first=meta>>3,count=meta&7;
         for(int j=0;j<4;j++){
             if(j>=count)break;
-            if(triangleIntersection(o,d,first+j,best,uv)){
+            if(triangleIntersection(o,d,first+j,anyHit,best,uv)){
                 if(anyHit)return true;
                 closest=first+j;
             }
