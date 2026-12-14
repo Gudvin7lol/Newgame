@@ -98,6 +98,8 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->fast.setText(enabled?"Кэш ✓":"Точный"));
             renderer.reset();
         }));
+        Button hybridButton=button(bar,"Hybrid ✓",()->{});
+        hybridButton.setOnClickListener(v->submit(()->{renderer.hybrid=!renderer.hybrid;boolean enabled=renderer.hybrid;runOnUiThread(()->hybridButton.setText(enabled?"Hybrid ✓":"Hybrid −"));renderer.reset();}));
         Button adapt=button(bar,"Адапт ✓",()->{});
         adapt.setOnClickListener(v->submit(()->{
             renderer.adaptive=!renderer.adaptive;
@@ -149,7 +151,8 @@ public final class MainActivity extends Activity {
     private final class TraceRenderer implements GLSurfaceView.Renderer {
         int trace,display,screenW,screenH,width,height,requestedWidth=640,index=0,current=0,precision=0,requestedSamples=128;
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
-        int previewProgram,primaryProgram,convergeProgram,mode=0;
+        int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
+        boolean hybrid=true,hybridReady=false;
         int query=0;
         boolean adaptive=true,queryPending=false,earlyDone=false;
         int cacheFbo=0,cacheY=0;
@@ -170,7 +173,7 @@ public final class MainActivity extends Activity {
         long start;
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
-            cacheFbo=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
+            cacheFbo=0;cacheDepthBuffer=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
             query=0;queryPending=false;earlyDone=false;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
@@ -188,6 +191,7 @@ public final class MainActivity extends Activity {
                     convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
                 }
                 previewProgram=program(asset("preview.vert"),asset("preview.frag"));
+                try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
                 report("GPU: "+gpu+" · загрузка BVH");
                 loadMesh();
                 initialized=true;
@@ -255,6 +259,8 @@ public final class MainActivity extends Activity {
             reset();
         }
         private void deleteCache(){
+            if(cacheDepthBuffer!=0)GLES30.glDeleteRenderbuffers(1,new int[]{cacheDepthBuffer},0);
+            cacheDepthBuffer=0;hybridReady=false;
             if(cacheFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{cacheFbo},0);
             GLES30.glDeleteTextures(4,cacheTextures,0);
             cacheFbo=0;cacheTextures=new int[4];cacheReady=false;cacheY=0;
@@ -281,6 +287,10 @@ public final class MainActivity extends Activity {
                 GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,attachments[i],GLES30.GL_TEXTURE_2D,cacheTextures[i],0);
             }
             GLES30.glDrawBuffers(4,attachments,0);
+            GLES30.glGenRenderbuffers(1,ids,0);cacheDepthBuffer=ids[0];
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,cacheDepthBuffer);
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT24,width,height);
+            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,cacheDepthBuffer);
             boolean ok=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)==GLES30.GL_FRAMEBUFFER_COMPLETE;
             int err=GLES30.glGetError();
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
@@ -302,6 +312,19 @@ public final class MainActivity extends Activity {
         private void buildCacheStripe(){
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,cacheFbo);
             GLES30.glViewport(0,0,width,height);
+            if(hybrid&&hybridProgram!=0){
+                GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClearColor(0,0,0,0);GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+                GLES30.glUseProgram(hybridProgram);
+                GLES30.glUniform1f(loc(hybridProgram,"yaw"),yaw);
+                GLES30.glUniform1f(loc(hybridProgram,"pitch"),pitch);
+                GLES30.glUniform1f(loc(hybridProgram,"aspect"),(float)width/height);
+                preview.draw(meshMode);
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+                if(GLES30.glGetError()==GLES30.GL_NO_ERROR){cacheY=height;cacheReady=true;hybridReady=true;return;}
+                hybridProgram=0;
+            }
             GLES30.glUseProgram(primaryProgram);sceneUniforms(primaryProgram);
             int rows=Math.min(height-cacheY,Math.max(1,320000/width));
             GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
@@ -339,7 +362,7 @@ public final class MainActivity extends Activity {
         void reset(){
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
             queryPending=false;earlyDone=false;
-            index=0;current=0;tileY=0;cacheReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
+            index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
             report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
             surface.requestRender();
         }
@@ -469,7 +492,7 @@ public final class MainActivity extends Activity {
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),meshMode?triangleCount+" tri":"BOX",cached?" · CACHE":" · EXACT",adapt?" · ADAPT":" · FIXED",earlyDone?" · готово":(paused?" · пауза":"")));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),meshMode?triangleCount+" tri":"BOX",cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",earlyDone?" · готово":(paused?" · пауза":"")));
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
