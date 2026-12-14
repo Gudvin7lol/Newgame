@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
         mode.setOnClickListener(v->{
             viewMode=(viewMode+1)%3;int value=viewMode;
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
-            submit(()->{renderer.mode=value;renderer.reset();});
+            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.reset();});
         });
         Button material=button(bar,"PBR P17",()->{});
         material.setOnClickListener(v->submit(()->{
@@ -101,7 +101,7 @@ public final class MainActivity extends Activity {
         Button aa=button(bar,"AA OFF",()->{});
         aa.setOnClickListener(v->submit(()->{
             renderer.previewQuality=(renderer.previewQuality+1)%5;
-            renderer.adaptivePreview.reset();
+            renderer.adaptivePreview.reset();renderer.lastGameFrame=0;
             renderer.aaSamples=0;renderer.aaPhase=0;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             int value=renderer.previewQuality;
@@ -475,7 +475,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,name),unit);
         }
         @Override public void onSurfaceChanged(GL10 unused,int w,int h){
-            screenW=w;screenH=h;deletePreviewTargets();
+            screenW=w;screenH=h;deletePreviewTargets();aoKey=-1;lastGameFrame=0;adaptivePreview.resetWindow();
             try{resize();}catch(Exception e){fail(e);}
         }
         void resize(){
@@ -698,7 +698,7 @@ public final class MainActivity extends Activity {
         }
         void reset(){
             aaSamples=aaPhase=0;
-            lastGameFrame=0;adaptivePreview.resetWindow();
+            // Camera input invalidates AA but must not interrupt the AUTO frame-time window.
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
             queryPending=false;earlyDone=false;
             fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
