@@ -133,6 +133,8 @@ Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     if(boxHit(o,d,inv,vec3(-2.6,0,-2.1),vec3(-2.5,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(2.5,0,-2.1),vec3(2.6,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(-2.5,0,2),vec3(2.5,2.7,2.1),wall,2,anyHit,h)&&anyHit)return h;
+    // Conservative bounds for all rear wall pieces and window mullions.
+    if(intersectsBounds(o,inv,vec3(-2.5,0,-2.1),vec3(2.5,2.7,-1.98),h.t)){
     // Rear wall, actual 1.8 x 1.4 m opening.
     if(boxHit(o,d,inv,vec3(-2.5,0,-2.1),vec3(-.9,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(.9,0,-2.1),vec3(2.5,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
@@ -140,6 +142,7 @@ Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     if(boxHit(o,d,inv,vec3(-.9,2.25,-2.1),vec3(.9,2.7,-2),wall,2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(-.025,.85,-2.07),vec3(.025,2.25,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(-.9,1.52,-2.07),vec3(.9,1.57,-1.98),vec3(.12),2,anyHit,h)&&anyHit)return h;
+    }
     if(boxHit(o,d,inv,vec3(-1.95,.002,-.82),vec3(.65,.015,1.03),vec3(.53,.49,.42),4,anyHit,h)&&anyHit)return h;
     if(meshMode==1){
         if(meshHit(o,d,inv,anyHit,h)&&anyHit)h.id=6;
