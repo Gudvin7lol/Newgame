@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
     private float lastX,lastY;
     private boolean walkUi=false;
     private android.widget.FrameLayout viewport;
-    private LinearLayout walkPad;
+    private WalkControls walkPad;
     private Button walkButton;
     private int viewMode=1;
     private String fullStatus="";
@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P58 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P58").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P59 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P59").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -64,14 +64,19 @@ public final class MainActivity extends Activity {
         viewport=new android.widget.FrameLayout(this);
         viewport.addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
         root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
-        walkPad=new LinearLayout(this);walkPad.setOrientation(LinearLayout.VERTICAL);
-        walkPad.setGravity(Gravity.CENTER);
-        LinearLayout forwardRow=new LinearLayout(this);forwardRow.setGravity(Gravity.CENTER);
-        walkPad.addView(forwardRow);walkKey(forwardRow,"▲",1,0);
-        LinearLayout lowerRow=new LinearLayout(this);lowerRow.setGravity(Gravity.CENTER);
-        walkPad.addView(lowerRow);walkKey(lowerRow,"◀",0,-1);walkKey(lowerRow,"▼",-1,0);walkKey(lowerRow,"▶",0,1);
-        android.widget.FrameLayout.LayoutParams padParams=new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT);
-        padParams.setMargins(dp(10),0,0,dp(10));viewport.addView(walkPad,padParams);
+        walkPad=new WalkControls(this,new WalkControls.Listener(){
+            @Override public void move(float forward,float side){
+                submit(()->{renderer.walkForward=forward;renderer.walkSide=side;});
+            }
+            @Override public void look(float dx,float dy){
+                submit(()->{
+                    renderer.yaw=(float)Math.IEEEremainder(renderer.yaw+dx,2*Math.PI);
+                    renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy));
+                    renderer.aaSamples=renderer.aaPhase=0;
+                });
+            }
+        });
+        viewport.addView(walkPad,new android.widget.FrameLayout.LayoutParams(-1,-1));
         walkPad.setVisibility(android.view.View.GONE);
         LinearLayout bar=new LinearLayout(this);
         bar.setGravity(Gravity.CENTER);
@@ -400,28 +405,10 @@ public final class MainActivity extends Activity {
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void setWalkUi(boolean enabled){
+        walkPad.cancelInput();
         walkUi=enabled;walkPad.setVisibility(enabled?android.view.View.VISIBLE:android.view.View.GONE);
         if(walkButton!=null)walkButton.setText(enabled?"Стоп":"Прогулка");
-        submit(()->{renderer.walkEnabled=enabled;renderer.walkForward=renderer.walkSide=0;renderer.walkTime=0;});
-    }
-    private void walkKey(LinearLayout parent,String label,int forward,int side){
-        Button b=button(parent,label,()->{});
-        b.setTextSize(20);b.setAlpha(.83f);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(54),dp(48)));
-        b.setContentDescription(forward>0?"Вперёд":forward<0?"Назад":side>0?"Вправо":"Влево");
-        b.setOnTouchListener((v,e)->{
-            int action=e.getActionMasked();
-            if(action==MotionEvent.ACTION_DOWN){
-                submit(()->{renderer.walkForward=forward;renderer.walkSide=side;renderer.walkTime=0;});
-                return true;
-            }
-            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
-                submit(()->{renderer.walkForward=renderer.walkSide=0;renderer.walkTime=0;});
-                if(action==MotionEvent.ACTION_UP)v.performClick();
-                return true;
-            }
-            return true;
-        });
+        submit(()->{renderer.walkEnabled=enabled;renderer.stopWalk();});
     }
     private Button button(LinearLayout bar,String label,Runnable action){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(10,0,10,0);bar.addView(b);return b;
@@ -434,13 +421,13 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P58 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P59 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
     }
     private void report(String text){runOnUiThread(()->{fullStatus=text;showStatus();});}
-    @Override protected void onPause(){uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.walkForward=renderer.walkSide=0;renderer.walkTime=0;renderer.reset();});super.onPause();surface.onPause();}
+    @Override protected void onPause(){if(walkPad!=null)walkPad.cancelInput();uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.stopWalk();renderer.reset();});super.onPause();surface.onPause();}
     @Override protected void onResume(){super.onResume();surface.onResume();surface.requestRender();}
     private String asset(String name)throws Exception{
         try(InputStream s=getAssets().open(name)){return new String(s.readAllBytes(),StandardCharsets.UTF_8);}
@@ -537,26 +524,33 @@ public final class MainActivity extends Activity {
         float yaw=-.18f,pitch=-.12f;
         final WalkCamera walk=new WalkCamera();
         boolean walkEnabled=false;
-        int walkForward,walkSide;
+        float walkForward,walkSide;
         long walkTime;
+        float walkVelocityForward,walkVelocitySide;
         float taaEyeX=.65f,taaEyeZ=1.77f,giEyeX=.65f,giEyeZ=1.77f;
         private void eyeUniform(int program){
             GLES30.glUniform3f(loc(program,"cameraEye"),walk.x,WalkCamera.HEIGHT,walk.z);
         }
         void homeCamera(){
-            walk.home();yaw=-.18f;pitch=-.12f;walkForward=walkSide=0;walkTime=0;
-            cameraTranslated();reset();
+            walk.home();yaw=-.18f;pitch=-.12f;stopWalk();
+            taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }
         private void cameraTranslated(){
             aoKey=-1;volumeKey=-1;fullReady=false;cacheReady=false;hybridReady=false;cacheY=0;
             aaSamples=aaPhase=0;
         }
+        private void stopWalk(){
+            walkForward=walkSide=walkVelocityForward=walkVelocitySide=0;walkTime=0;
+        }
         private void tickWalk(){
-            if(!walkEnabled||mode!=1||(walkForward==0&&walkSide==0)){walkTime=0;return;}
+            if(!walkEnabled||mode!=1){stopWalk();return;}
             long now=System.nanoTime();
             float dt=walkTime==0?1f/60f:Math.min(.10f,(now-walkTime)*1e-9f);
             walkTime=now;
-            if(walk.move(yaw,walkForward,walkSide,dt))cameraTranslated();
+            // Frame-rate independent acceleration/deceleration.
+            walkVelocityForward=WalkCamera.approach(walkVelocityForward,walkForward,dt);
+            walkVelocitySide=WalkCamera.approach(walkVelocitySide,walkSide,dt);
+            if(walk.move(yaw,walkVelocityForward,walkVelocitySide,dt))cameraTranslated();
         }
         String gpu="";
         long start;

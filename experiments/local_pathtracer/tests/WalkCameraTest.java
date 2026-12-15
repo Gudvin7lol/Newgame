@@ -11,6 +11,16 @@ public final class WalkCameraTest {
         check(!WalkCamera.clear(1.86f,-1.64f));
         c.home();c.move((float)Math.PI/2,1,0,.1f);check(c.x>.65f);
         c.home();check(!c.move(0,0,0,.1f));check(!c.move(0,1,0,Float.NaN));
+        check(WalkCamera.axisScale(.10f)==0);
+        check(Math.abs(WalkCamera.axisScale(1)-1)<1e-6);
+        check(Math.abs(WalkCamera.axisScale(2)*2-1)<1e-6);
+        c.home();c.move(0,.5f,0,.1f);check(Math.abs(c.z-(1.77f-.5f*WalkCamera.SPEED*.1f))<1e-5);
+        c.home();c.move(0,1,1,.1f);check(Math.abs(Math.hypot(c.x-.65f,c.z-1.77f)-WalkCamera.SPEED*.1f)<1e-5);
+        float a=WalkCamera.approach(0,1,.1f),b=0;
+        for(int i=0;i<10;i++)b=WalkCamera.approach(b,1,.01f);
+        check(Math.abs(a-b)<1e-5);
+        for(int i=0;i<60;i++)b=WalkCamera.approach(b,0,1f/60f);
+        check(b==0);
         System.out.println("WALK_CAMERA_OK");
     }
 }

@@ -22,8 +22,18 @@ final class WalkCamera {
         }
         return true;
     }
+    // Radial dead zone preserves diagonal direction and analog speed.
+    static float axisScale(float length){
+        if(!Float.isFinite(length)||length<=.12f)return 0;
+        return Math.min(1f,(length-.12f)/.88f)/length;
+    }
+    static float approach(float current,float target,float dt){
+        if(!Float.isFinite(current)||!Float.isFinite(target)||!Float.isFinite(dt)||dt<=0)return 0;
+        float value=target+(current-target)*(float)Math.exp(-Math.min(dt,.1f)*(target==0?22:14));
+        return Math.abs(value)<.002f&&target==0?0:value;
+    }
     boolean move(float yaw,float forward,float side,float dt){
-        if(!Float.isFinite(yaw)||!Float.isFinite(dt)||dt<=0)return false;
+        if(!Float.isFinite(yaw)||!Float.isFinite(dt)||!Float.isFinite(forward)||!Float.isFinite(side)||dt<=0)return false;
         float norm=Math.max(1f,(float)Math.hypot(forward,side));
         float distance=SPEED*Math.min(dt,.10f)/norm;
         float dx=(float)(Math.sin(yaw)*forward+Math.cos(yaw)*side)*distance;
