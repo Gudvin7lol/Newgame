@@ -8,6 +8,9 @@ import '../services/doorway_floor_service.dart';
 import '../services/geometry_service.dart';
 import '../services/herringbone_layout.dart';
 import '../services/material_catalog.dart';
+import '../services/layout_service.dart';
+import '../services/floor_finish.dart';
+import '../renderer3d/floor_grout_geometry.dart';
 import '../services/plan_visibility_service.dart';
 import '../services/room_interior_dimensions_service.dart';
 import '../services/space_check_service.dart';
@@ -213,7 +216,7 @@ class CadPlanPainterV2 extends CustomPainter {
       canvas.save();
       canvas.clipPath(path);
       canvas.drawPath(path, Paint()..color = base);
-      _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset);
+      _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset, face);
       canvas.restore();
     }
   }
@@ -223,22 +226,42 @@ class CadPlanPainterV2 extends CustomPainter {
     Rect bounds,
     RoomMaterialSettings settings,
     VisualMaterialPreset preset,
+    RoomFace face,
   ) {
-    final center = bounds.center;
-    final direction = settings.floorDirectionDeg * math.pi / 180;
-
+    final mode = FloorFinish.mode(settings);
+    if (mode == 'none') return;
+    final pattern = mode == 'tile' ? 'tile' : preset.pattern;
+    final anchor = LayoutService.floorPatternAnchor(floor, face);
+    final center = _q(anchor);
+    final directionDeg = pattern == 'tile'
+        ? LayoutService.tileDirection(settings) : settings.floorDirectionDeg;
+    final direction = directionDeg * math.pi / 180;
+    // Rotate the bounds back into material axes, not around the viewport.
+    // The clipping path remains in world coordinates, including door patches.
+    Offset local(Offset p) {
+      final d = p - center;
+      return center + Offset(d.dx * math.cos(direction) + d.dy * math.sin(direction),
+          -d.dx * math.sin(direction) + d.dy * math.cos(direction));
+    }
+    final corners = [bounds.topLeft, bounds.topRight, bounds.bottomLeft, bounds.bottomRight]
+        .map(local).toList();
+    final localBounds = Rect.fromLTRB(
+      corners.map((p) => p.dx).reduce(math.min),
+      corners.map((p) => p.dy).reduce(math.min),
+      corners.map((p) => p.dx).reduce(math.max),
+      corners.map((p) => p.dy).reduce(math.max),
+    );
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(direction);
     canvas.translate(-center.dx, -center.dy);
 
-    final pattern = settings.floorMode == 'tile' ? 'tile' : preset.pattern;
     if (settings.laminatePattern == 'herringbone' && pattern == 'wood') {
-      _herringbone(canvas, bounds, settings, preset.color);
+      _herringbone(canvas, localBounds, settings, preset.color, center);
     } else if (pattern == 'wood') {
-      _wood(canvas, bounds, settings, preset.color);
+      _wood(canvas, localBounds, settings, preset.color, center);
     } else if (pattern == 'tile') {
-      _tile(canvas, bounds, settings, preset);
+      _tile(canvas, localBounds, settings, preset, center);
     } else if (pattern == 'brick') {
       _brick(canvas, bounds, preset.color);
     } else if (pattern == 'concrete') {
@@ -247,6 +270,37 @@ class CadPlanPainterV2 extends CustomPainter {
       _surfaceNoise(canvas, bounds, preset.color, density: .45);
     }
     canvas.restore();
+    // The same engine-neutral millimetre seam quads used by the GPU.
+    // The padded polygon permits the existing doorway clipping to show the
+    // continuous pattern; the caller clips to the exact visible room/door.
+    if (pattern == 'tile' || (pattern == 'wood' &&
+        settings.laminatePattern != 'herringbone')) {
+      final polygon = [bounds.topLeft, bounds.topRight, bounds.bottomRight, bounds.bottomLeft]
+          .map((p) => math.Point<double>((p.dx-origin.dx)/mmToPx,
+              (p.dy-origin.dy)/mmToPx)).toList();
+      final tile = pattern == 'tile';
+      final quads = buildFloorTileGroutQuads(
+        polygonMm: polygon, anchorXMm: anchor.x, anchorYMm: anchor.y,
+        directionDeg: directionDeg,
+        tileWidthMm: tile ? settings.tileWidthMm : settings.laminatePlankLengthMm,
+        tileHeightMm: tile ? settings.tileHeightMm : settings.laminatePlankWidthMm,
+        offsetXMm: tile ? settings.tileOffsetXMm : settings.laminateOffsetXMm,
+        offsetYMm: tile ? settings.tileOffsetYMm : settings.laminateOffsetYMm,
+        groutMm: tile ? settings.floorTileGroutMm : 1.2,
+        pattern: tile ? settings.tilePattern : settings.laminateOffsetMode,
+      );
+      final paint = Paint()..color = (tile ? const Color(0xFF777B7C)
+          : Color.lerp(preset.color, Colors.black, .56)!).withValues(alpha: .64);
+      final path = Path();
+      for (final quad in quads) {
+        final points = quad.pointsMm.map(_q).toList();
+        if (points.length != 4) continue;
+        path.moveTo(points.first.dx, points.first.dy);
+        for (final p in points.skip(1)) { path.lineTo(p.dx, p.dy); }
+        path.close();
+      }
+      canvas.drawPath(path, paint);
+    }
   }
 
   void _wood(
@@ -254,21 +308,17 @@ class CadPlanPainterV2 extends CustomPainter {
     Rect bounds,
     RoomMaterialSettings settings,
     Color base,
+    Offset anchor,
   ) {
-    final plankW = math.max(8.0, settings.laminatePlankWidthMm * mmToPx);
-    final plankL = math.max(28.0, settings.laminatePlankLengthMm * mmToPx);
+    final plankW = math.max(1.0, settings.laminatePlankWidthMm * mmToPx);
+    final plankL = math.max(1.0, settings.laminatePlankLengthMm * mmToPx);
     // Tiles and board COLOR must use one persistent world grid. Previously
     // the first row was bounds.top, so changing the painter's clipping/fitted
     // viewport shifted the random shades even while the joints stayed put.
     // Projects with a picked start point use its exact world coordinate,
     // including older files where the saved phase was room-relative.
-    final startX = origin.dx +
-        (settings.floorLayoutStartXMm ?? settings.laminateOffsetXMm) * mmToPx;
-    final startY = origin.dy +
-        (settings.floorLayoutStartYMm ?? settings.laminateOffsetYMm) * mmToPx;
-    final joint = Paint()
-      ..color = Color.lerp(base, Colors.black, .56)!.withValues(alpha: .42)
-      ..strokeWidth = math.max(.07, .45 * mmToPx);
+    final startX = anchor.dx + settings.laminateOffsetXMm * mmToPx;
+    final startY = anchor.dy + settings.laminateOffsetYMm * mmToPx;
     final grain = Paint()
       ..color = Color.lerp(base, Colors.white, .42)!.withValues(alpha: .13)
       ..strokeWidth = math.max(.07, .3 * mmToPx);
@@ -277,13 +327,15 @@ class CadPlanPainterV2 extends CustomPainter {
     final maxRow = ((bounds.bottom - startY) / plankW).ceil() + 1;
     for (var row = minRow; row <= maxRow; row++) {
       final y = startY + row * plankW;
-      final halfShift = settings.laminateOffsetMode == 'half' && row.isOdd
-          ? plankL / 2 : 0.0;
+      final halfShift = switch (settings.laminateOffsetMode) {
+        'half' => row.isOdd ? plankL / 2 : 0.0,
+        'third' => (row % 3) * plankL / 3,
+        _ => 0.0,
+      };
       final xAnchor = startX + halfShift;
       final minColumn = ((bounds.left - xAnchor) / plankL).floor() - 1;
       final maxColumn = ((bounds.right - xAnchor) / plankL).ceil() + 1;
-      canvas.drawLine(Offset(bounds.left, y),
-          Offset(bounds.right, y), joint);
+
       for (var column = minColumn; column <= maxColumn; column++) {
         final x = xAnchor + column * plankL;
         // Stable board identity from integer floor-world row/column indices,
@@ -296,7 +348,7 @@ class CadPlanPainterV2 extends CustomPainter {
               ? Colors.white.withValues(alpha: .035)
               : Colors.black.withValues(alpha: .024),
         );
-        canvas.drawLine(Offset(x, y), Offset(x, y + plankW), joint);
+
         final seed = (hash % 5) / 5;
         final gy = y + plankW * (.28 + seed * .42);
         canvas.drawLine(
@@ -312,15 +364,10 @@ class CadPlanPainterV2 extends CustomPainter {
     Rect bounds,
     RoomMaterialSettings settings,
     Color base,
+    Offset anchor,
   ) {
-    final plankLength = math.max(
-      28.0,
-      settings.laminatePlankLengthMm * mmToPx,
-    );
-    final plankWidth = math.max(
-      7.0,
-      settings.laminatePlankWidthMm * mmToPx,
-    );
+    final plankLength = math.max(1.0, settings.laminatePlankLengthMm * mmToPx);
+    final plankWidth = math.max(1.0, settings.laminatePlankWidthMm * mmToPx);
     final padding = plankLength + plankWidth * 2;
     final boards = buildHerringboneBoards(
       minX: bounds.left - padding,
@@ -329,10 +376,8 @@ class CadPlanPainterV2 extends CustomPainter {
       maxY: bounds.bottom + padding,
       plankLength: plankLength,
       plankWidth: plankWidth,
-      offsetX: origin.dx +
-          (settings.floorLayoutStartXMm ?? settings.laminateOffsetXMm) * mmToPx,
-      offsetY: origin.dy +
-          (settings.floorLayoutStartYMm ?? settings.laminateOffsetYMm) * mmToPx,
+      offsetX: anchor.dx + settings.laminateOffsetXMm * mmToPx,
+      offsetY: anchor.dy + settings.laminateOffsetYMm * mmToPx,
     );
     final joint = Paint()
       ..color = Color.lerp(base, Colors.black, .60)!.withValues(alpha: .44)
@@ -350,10 +395,8 @@ class CadPlanPainterV2 extends CustomPainter {
     final r = plankLength / math.sqrt2;
     final q = plankWidth / math.sqrt2;
     final stepX = 2 * r, stepY = 2 * q;
-    final phaseX = origin.dx +
-        (settings.floorLayoutStartXMm ?? settings.laminateOffsetXMm) * mmToPx;
-    final phaseY = origin.dy +
-        (settings.floorLayoutStartYMm ?? settings.laminateOffsetYMm) * mmToPx;
+    final phaseX = anchor.dx + settings.laminateOffsetXMm * mmToPx;
+    final phaseY = anchor.dy + settings.laminateOffsetYMm * mmToPx;
     for (final board in boards) {
       if (board.points.length != 4) continue;
       final path = Path()
@@ -379,42 +422,33 @@ class CadPlanPainterV2 extends CustomPainter {
     Rect bounds,
     RoomMaterialSettings settings,
     VisualMaterialPreset preset,
+    Offset anchor,
   ) {
-    final tileW = math.max(16.0, settings.tileWidthMm * mmToPx);
-    final tileH = math.max(16.0, settings.tileHeightMm * mmToPx);
-    final startX = origin.dx +
-        (settings.floorLayoutStartXMm ?? settings.tileOffsetXMm) * mmToPx;
-    final startY = origin.dy +
-        (settings.floorLayoutStartYMm ?? settings.tileOffsetYMm) * mmToPx;
-    final grout = math.max(.07, settings.floorTileGroutMm * mmToPx);
-    final line = Paint()
-      ..color = const Color(0xFF777B7C).withValues(alpha: .54)
-      ..strokeWidth = grout;
-
-    final minCol = ((bounds.left - startX) / tileW).floor() - 1;
-    final maxCol = ((bounds.right - startX) / tileW).ceil() + 1;
+    final tileW = math.max(1.0, settings.tileWidthMm * mmToPx);
+    final tileH = math.max(1.0, settings.tileHeightMm * mmToPx);
+    final startX = anchor.dx + settings.tileOffsetXMm * mmToPx;
+    final startY = anchor.dy + settings.tileOffsetYMm * mmToPx;
     final minRow = ((bounds.top - startY) / tileH).floor() - 1;
     final maxRow = ((bounds.bottom - startY) / tileH).ceil() + 1;
-    for (var column = minCol; column <= maxCol; column++) {
-      final x = startX + column * tileW;
-      for (var row = minRow; row <= maxRow; row++) {
-        final y = startY + row * tileH;
-        final variant = (((column * 73856093) ^ (row * 19349663))
-            & 0x7fffffff) % 5;
-        canvas.drawRect(
-          Rect.fromLTWH(x, y, tileW, tileH),
-          Paint()..color = variant.isEven
-              ? Colors.white.withValues(alpha: .029)
-              : Colors.black.withValues(alpha: .018),
-        );
-      }
-      canvas.drawLine(Offset(x, bounds.top),
-          Offset(x, bounds.bottom), line);
-    }
     for (var row = minRow; row <= maxRow; row++) {
       final y = startY + row * tileH;
-      canvas.drawLine(Offset(bounds.left, y),
-          Offset(bounds.right, y), line);
+      final shift = switch (settings.tilePattern) {
+        'half' => row.isOdd ? tileW / 2 : 0.0,
+        'third' => (row % 3) * tileW / 3,
+        _ => 0.0,
+      };
+      final xAnchor = startX + shift;
+      final minCol = ((bounds.left - xAnchor) / tileW).floor() - 1;
+      final maxCol = ((bounds.right - xAnchor) / tileW).ceil() + 1;
+      for (var column = minCol; column <= maxCol; column++) {
+        final x = xAnchor + column * tileW;
+        final variant = (((column * 73856093) ^ (row * 19349663))
+            & 0x7fffffff) % 5;
+        canvas.drawRect(Rect.fromLTWH(x, y, tileW, tileH),
+          Paint()..color = variant.isEven
+            ? Colors.white.withValues(alpha: .029)
+            : Colors.black.withValues(alpha: .018));
+      }
     }
     if (preset.id.contains('marble')) {
       _marbleVeins(canvas, bounds, preset.color);
@@ -704,7 +738,7 @@ class CadPlanPainterV2 extends CustomPainter {
       // A flat rectangle here looked like a broken board at every opening.
       final settings = _metaFor(face)?.materials ?? RoomMaterialSettings();
       final preset = MaterialCatalog.byId(settings.floorMaterialId);
-      _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset);
+      _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset, face);
     }
     canvas.restore();
   }

@@ -60,6 +60,7 @@ class ZamerSceneFingerprint {
         meta.faceKey,
         meta.ceilingHeightMm,
         m.floorMode,
+        m.floorTile,
         m.floorMaterialId,
         m.floorTintArgb,
         m.ceilingMaterialId,

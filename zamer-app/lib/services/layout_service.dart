@@ -37,6 +37,31 @@ class BalancedTileOffset {
 }
 
 class LayoutService {
+  /// One world-space reference for CAD, the floor editor and the GPU scene.
+  /// A connected finish group shares its installation grid across doorways.
+  static math.Point<double> floorPatternAnchor(FloorPlan floor, RoomFace face) {
+    final meta = floor.roomMetaByKey(face.key);
+    if (meta != null && floor.carpetRoomIds.length > 1 &&
+        floor.carpetRoomIds.contains(meta.id)) {
+      return math.Point<double>(floor.carpetAnchorX, floor.carpetAnchorY);
+    }
+    return face.centroid;
+  }
+
+  /// Convert an installer-picked world point to offsets along the actual
+  /// rotated material axes. Keep the unwrapped value so staggered rows retain
+  /// their parity and herringbone motifs do not jump.
+  static math.Point<double> patternLocalPoint(
+    math.Point<double> world, math.Point<double> anchor, double directionDeg,
+  ) {
+    final angle = directionDeg * math.pi / 180;
+    final dx = world.x - anchor.x, dy = world.y - anchor.y;
+    return math.Point<double>(
+      dx * math.cos(angle) + dy * math.sin(angle),
+      -dx * math.sin(angle) + dy * math.cos(angle),
+    );
+  }
+
   /// A herringbone layout repeats on a different pitch from straight planks.
   /// Preview, drag normalization and exact numeric input must use the same
   /// period, otherwise the pattern suddenly jumps after each gesture.

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../models/models.dart';
 import '../services/geometry_service.dart';
 import '../services/layout_service.dart';
+import '../services/floor_finish.dart';
 import 'rotated_footprint_bounds.dart';
 
 /// Engine-neutral 3D representation of one measured floor.
@@ -53,12 +54,13 @@ class ZamerSceneGeometry {
           meta != null &&
           floor.carpetRoomIds.length > 1 &&
           floor.carpetRoomIds.contains(meta.id);
+      final anchor = LayoutService.floorPatternAnchor(floor, face);
       floorSurfaces.add(
         ZamerFloorSurface(
           roomKey: face.key,
           sharedFloorGroup: sharedFloorAnchor,
           polygonMm: polygon,
-          materialMode: settings.floorMode,
+          materialMode: FloorFinish.mode(settings),
           materialId: settings.floorMaterialId,
           tintArgb: settings.floorTintArgb,
           ceilingMaterialId: settings.ceilingMaterialId,
@@ -76,8 +78,8 @@ class ZamerSceneGeometry {
           tileOffsetXMm: settings.tileOffsetXMm,
           tileOffsetYMm: settings.tileOffsetYMm,
           groutMm: settings.floorTileGroutMm,
-          anchorXMm: sharedFloorAnchor ? floor.carpetAnchorX : face.centroid.x,
-          anchorYMm: sharedFloorAnchor ? floor.carpetAnchorY : face.centroid.y,
+          anchorXMm: anchor.x,
+          anchorYMm: anchor.y,
           ceilingHeightMm: meta?.ceilingHeightMm ?? floor.defaultHeightMm,
         ),
       );

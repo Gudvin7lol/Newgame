@@ -9,6 +9,7 @@ import '../services/work_floor_surface_service.dart';
 import '../services/material_service.dart';
 import '../widgets/floor_layout_painter.dart';
 import '../services/floor_finish.dart';
+import '../services/layout_service.dart';
 import '../services/material_catalog.dart';
 import '../widgets/material_finish_swatch.dart';
 import '../services/geometry_service.dart';
@@ -185,11 +186,6 @@ class _MeasureFloorPlanLayerScreenState
     return inside;
   }
 
-  double _phase(double v, double step) {
-    final unit = math.max(1.0, step);
-    return (v % unit + unit) % unit;
-  }
-
   Future<void> _selectAt(Offset canvasPoint) async {
     final mm = _toMm(canvasPoint);
     for (final face in _faces) {
@@ -197,17 +193,27 @@ class _MeasureFloorPlanLayerScreenState
       if (_placingLayoutStart) {
         final settings = widget.floor.roomMetaByKey(face.key)?.materials;
         if (settings != null) {
-          // A room-local minimum changes when the plan geometry is edited.
-          // Save the phase against world zero so the same board/tile remains
-          // under the user's chosen start marker in every screen.
-          settings.laminateOffsetXMm =
-              _phase(mm.x, settings.laminatePlankLengthMm);
-          settings.laminateOffsetYMm =
-              _phase(mm.y, settings.laminatePlankWidthMm);
-          settings.tileOffsetXMm =
-              _phase(mm.x, settings.tileWidthMm);
-          settings.tileOffsetYMm =
-              _phase(mm.y, settings.tileHeightMm);
+          final anchor = LayoutService.floorPatternAnchor(widget.floor, face);
+          final wood = LayoutService.patternLocalPoint(mm, anchor, settings.floorDirectionDeg);
+          final tile = LayoutService.patternLocalPoint(mm, anchor, LayoutService.tileDirection(settings));
+          settings.laminateOffsetXMm = wood.x;
+          settings.laminateOffsetYMm = wood.y;
+          settings.tileOffsetXMm = tile.x;
+          settings.tileOffsetYMm = tile.y;
+          final meta = widget.floor.roomMetaByKey(face.key);
+          if (meta != null && widget.floor.carpetRoomIds.length > 1 &&
+              widget.floor.carpetRoomIds.contains(meta.id)) {
+            for (final other in widget.floor.roomMetas) {
+              if (other.id == meta.id || !widget.floor.carpetRoomIds.contains(other.id)) continue;
+              other.materials
+                ..laminateOffsetXMm = wood.x
+                ..laminateOffsetYMm = wood.y
+                ..tileOffsetXMm = tile.x
+                ..tileOffsetYMm = tile.y
+                ..floorLayoutStartXMm = mm.x
+                ..floorLayoutStartYMm = mm.y;
+            }
+          }
           // Persist the actual chosen point, not just the repeated
           // grid phase. Reopening the project must restore the marker.
           settings.floorLayoutStartXMm = mm.x;

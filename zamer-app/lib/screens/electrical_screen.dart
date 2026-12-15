@@ -2691,7 +2691,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
-    return ColoredBox(
+    return Material(
       color: ZamerColors.background,
       child: Column(
       children: [
