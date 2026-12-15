@@ -156,6 +156,33 @@ float softPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     }
     return result/12.;
 }
+// P37: compare stored depths directly against the encoded receiver bias.
+// The reciprocal is needed only for actual blocker samples. Precomputed disk
+// retains the P26 pattern; uniform tiny kernels can stop after four taps.
+float fastPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
+    float slope=1.-clamp(dot(n,lightDir),0.,1.);
+    float bias=.008+.012*slope;
+    float threshold=1.002004-.01002004/max(receiver-bias,1e-6);
+    vec2 patchExtent=vec2(.45,.35)/vec2(6.,4.);
+    vec2 search=clamp(patchExtent*.25/max(receiver,.12),vec2(2./1024.),vec2(22./1024.));
+    const vec2 taps[8]=vec2[8](vec2(-.61,-.35),vec2(.28,-.73),vec2(.77,.18),vec2(-.19,.67),vec2(-.87,.38),vec2(.05,.05),vec2(.42,.82),vec2(.83,-.55));
+    float sum=0.,count=0.;
+    for(int i=0;i<8;i++){
+        float raw=atlasDepth(uv+taps[i]*search,tile);
+        if(raw<threshold){sum+=windowLinearDepth(raw);count+=1.;}
+    }
+    float blocker=sum/max(count,1.);
+    float penumbra=count>0.?max(receiver-blocker,0.)/max(receiver*blocker,.025):0.;
+    vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
+    const vec2 disk[12]=vec2[12](vec2(0.204124145,0.000000000),vec2(0.328594540,0.428593391),vec2(-0.191063596,0.710747050),vec2(-0.822442487,0.339492301),vec2(-0.260699267,0.238821884),vec2(0.039904202,-0.454687792),vec2(-0.603011395,-0.106664226),vec2(0.571225035,-0.363366609),vec2(-0.364378996,-0.701589586),vec2(0.790556672,0.288710031),vec2(0.396471627,-0.847236832),vec2(0.292982443,0.934074206));
+    float result=0.;
+    for(int i=0;i<4;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
+    // Heuristic limited to small kernels. Keep P26 as a reference for thin
+    // occluders that may not be seen by the first four taps.
+    if(max(radius.x,radius.y)<=3./1024.&&(result==0.||result==4.))return result*.25;
+    for(int i=4;i<12;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
+    return result/12.;
+}
 // Four separately cached visibility maps, each matching its quadrature light.
 float windowShadow(vec3 p,vec3 n,vec3 light,int index){
     vec3 d=p+n*.009-light;
@@ -165,6 +192,7 @@ float windowShadow(vec3 p,vec3 n,vec3 light,int index){
     float depth=(1.004008-.02004008/d.z)*.5+.5;
     float bias=max(.00010,.00025/max(d.z,.5));
     vec2 tile=vec2(float(index%2),float(index/2));
+    if(softWindow==2)return fastPatchShadow(uv,tile,d.z,n,normalize(light-p));
     if(softWindow==1)return softPatchShadow(uv,tile,d.z,n,normalize(light-p));
     float result=0.;
     // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
@@ -537,8 +565,11 @@ void main(){
         vec3 light=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11);
         vec3 delta=light-p;
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
+        // No daylight contribution on a back-facing material normal or
+        // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
+        if(softWindow==2&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
         float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
-        vec3 directTerm=brdf(n,v,l,a,rough,metal);
+        vec3 directTerm;
         if(reflectionScene>=0){
             // Daylight sky is already included in the reflection probes.
             // Keep only the diffuse window contribution to avoid double specular.
@@ -546,7 +577,7 @@ void main(){
             vec3 f0=mix(vec3(.04),a,metal);
             vec3 f=f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.);
             directTerm=(1.-f)*a*(1.-metal)*max(dot(n,l),0.)/PI;
-        }
+        }else directTerm=brdf(n,v,l,a,rough,metal);
         lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
     }
     vec3 delta=vec3(0,2.68,0)-p;

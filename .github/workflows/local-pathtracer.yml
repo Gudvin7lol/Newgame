@@ -42,6 +42,7 @@ jobs:
           python experiments/local_pathtracer/test_camera.py
           python experiments/local_pathtracer/test_horizon_ao.py
           python experiments/local_pathtracer/test_penumbra.py
+          python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
           python experiments/local_pathtracer/test_volume.py
           python experiments/local_pathtracer/test_glass.py
