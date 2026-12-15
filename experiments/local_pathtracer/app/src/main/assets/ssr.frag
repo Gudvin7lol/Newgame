@@ -4,7 +4,7 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
 uniform highp sampler2DArray reflectionMap;
-uniform int reflectionScene,lampOn,deltaOnly;
+uniform int reflectionScene,lampOn,deltaOnly,motionBudget;
 uniform float dayScale;
 uniform vec2 resolveSize;
 uniform float yaw,pitch,aspect;
@@ -78,8 +78,12 @@ void main(){
     vec3 origin=p+nc*.025;
     float prev=.035;
     bool front=false;
+    // Same maximum distance, fewer coarse samples during motion.
+    int steps=motionBudget==1?12:24;
     for(int i=0;i<24;i++){
-        float t=.055+.035*float(i)+.0045*float(i*i);
+        if(i>=steps)break;
+        float s=float(i)*23./float(steps-1);
+        float t=.055+.035*s+.0045*s*s;
         vec3 q=origin+d*t;
         if(q.z<.035)break;
         vec2 hit=project(q);
@@ -91,6 +95,7 @@ void main(){
         if(!front){prev=t;continue;}
         float lo=prev,hi=t;
         for(int k=0;k<5;k++){
+            if(motionBudget==1&&k>=3)break;
             float mid=(lo+hi)*.5;
             vec3 m=origin+d*mid;
             float depth=linearDepth(texture(depthMap,project(m)).r);

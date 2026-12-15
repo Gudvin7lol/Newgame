@@ -2,7 +2,7 @@
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,guide,history,historyMeta;
-uniform int samples,tracking,phase;
+uniform int samples,tracking,phase,motionBudget;
 uniform vec2 size,angles,jitter,previousAngles;
 uniform vec3 cameraEye,previousEye;
 uniform float aspect;
@@ -68,8 +68,11 @@ void main(){
     const float radius=1.05;
     // Local form-factor approximation, 16 samples in two screen-space rings.
     for(int i=0;i<16;i++){
-        float angle=(float(i%8)+.5*float(i/8)+float(phase)*.125)*PI*.25;
-        float metres=i<8?.23:.68;
+        if(motionBudget==1&&i>=8)break;
+        // Four azimuths in each ring, alternate the omitted directions.
+        int tap=motionBudget==1?(i/4)*8+(i%4)*2+phase%2:i;
+        float angle=(float(tap%8)+.5*float(tap/8)+float(phase)*.125)*PI*.25;
+        float metres=tap<8?.23:.68;
         vec2 st=uv+vec2(cos(angle),sin(angle))*metres/(max(z,.12)*vec2(1.26*aspect,1.26));
         if(!inside(st))continue;
         ivec2 q=clamp(ivec2(st*vec2(dims)),ivec2(0),dims-1);
@@ -96,6 +99,7 @@ void main(){
         if(blocked)continue;
         float w=min(.18,cosines*.055/max(d2,.035))*(1.-smoothstep(.65,radius,sqrt(d2)));
         vec3 radiance=clamp(texture(image,source).rgb,vec3(0),vec3(4));
+        if(motionBudget==1)w*=2.;
         sum+=radiance*w;total+=w;
     }
     // Accumulate confidence-premultiplied radiance over up to eight
