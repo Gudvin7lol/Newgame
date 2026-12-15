@@ -192,7 +192,7 @@ public final class MainActivity extends Activity {
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
             boolean enabled=renderer.screenGiRequested;
             runOnUiThread(()->{
-                gi.setText(enabled?"GI P41":"GI BAKED");
+                gi.setText(enabled?"GI P42":"GI BAKED");
                 if(enabled)ao.setText("AO P39");
                 profile.setText("QUALITY CUSTOM");
             });
@@ -370,6 +370,9 @@ public final class MainActivity extends Activity {
         int screenGiGatherProgram,screenGiCompositeProgram,screenGiGuide,screenGiGatherTex,screenGiGatherFbo,screenGiColor,screenGiColorFbo;
         int screenGiW,screenGiH,screenGiHistoryTex,screenGiHistoryFbo,screenGiSamples,screenGiKey,screenGiGeneration;
         long screenGiTime;
+        int screenGiMeta,screenGiHistoryMeta,screenGiPhase;
+        float screenGiYaw,screenGiPitch;
+        boolean screenGiTracking;
         int volumeProgram,volumeTex,volumeFbo,volumeW,volumeH,volumeKey=-1;
         float volumeYaw,volumePitch;
         boolean volumeActive=false,volumeUnavailable=false;
@@ -472,7 +475,7 @@ public final class MainActivity extends Activity {
                 try{ssrCompositeProgram=program(vertex,asset("ssr_composite.frag"));}
                 catch(Exception e){ssrHalfUnavailable=true;android.util.Log.w("ZAMER_PT","Half SSR unavailable",e);}
                 screenGiGatherProgram=screenGiCompositeProgram=screenGiGuide=screenGiGatherTex=screenGiGatherFbo=screenGiColor=screenGiColorFbo=screenGiW=screenGiH=0;
-                screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=0;screenGiTime=0;
+                screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=screenGiMeta=screenGiHistoryMeta=screenGiPhase=0;screenGiTime=0;screenGiTracking=false;
                 screenGiActive=screenGiUnavailable=false;
                 try{screenGiGatherProgram=program(vertex,asset("ssgi_gather.frag"));screenGiCompositeProgram=program(vertex,asset("ssgi_composite.frag"));}
                 catch(Exception e){screenGiUnavailable=true;android.util.Log.w("ZAMER_PT","SSGI unavailable",e);}
@@ -1282,9 +1285,9 @@ public final class MainActivity extends Activity {
                 GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT3,GLES30.GL_TEXTURE_2D,0,0);
                 GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
             }
-            GLES30.glDeleteTextures(4,new int[]{screenGiGuide,screenGiGatherTex,screenGiColor,screenGiHistoryTex},0);
+            GLES30.glDeleteTextures(6,new int[]{screenGiGuide,screenGiGatherTex,screenGiColor,screenGiHistoryTex,screenGiMeta,screenGiHistoryMeta},0);
             GLES30.glDeleteFramebuffers(3,new int[]{screenGiGatherFbo,screenGiColorFbo,screenGiHistoryFbo},0);
-            screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=0;screenGiTime=0;
+            screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=screenGiMeta=screenGiHistoryMeta=screenGiPhase=0;screenGiTime=0;screenGiTracking=false;
             screenGiGuide=screenGiGatherTex=screenGiGatherFbo=screenGiColor=screenGiColorFbo=screenGiW=screenGiH=0;
             screenGiActive=false;
         }
@@ -1292,6 +1295,22 @@ public final class MainActivity extends Activity {
             if(screenGiActive)GLES30.glDrawBuffers(4,new int[]{GLES30.GL_COLOR_ATTACHMENT0,ssrActive?GLES30.GL_COLOR_ATTACHMENT1:GLES30.GL_NONE,ssrActive?GLES30.GL_COLOR_ATTACHMENT2:GLES30.GL_NONE,GLES30.GL_COLOR_ATTACHMENT3},0);
             else if(ssrActive)GLES30.glDrawBuffers(3,new int[]{GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_COLOR_ATTACHMENT2},0);
             else if(aaActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+        }
+        private int attachGiMeta(int fbo){
+            int[] meta=colorTarget(screenGiW,screenGiH,true);
+            if(meta==null)throw new IllegalStateException("GI geometry history");
+            GLES30.glDeleteFramebuffers(1,new int[]{meta[1]},0);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,meta[0],0);
+            GLES30.glDrawBuffers(2,new int[]{GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_COLOR_ATTACHMENT1},0);
+            int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+            if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0){
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,0,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+                GLES30.glDeleteTextures(1,new int[]{meta[0]},0);
+                throw new IllegalStateException("GI geometry framebuffer "+err);
+            }
+            return meta[0];
         }
         private boolean ensureScreenGi(){
             boolean allowed=screenGiRequested&&!screenGiUnavailable&&screenGiGatherProgram!=0&&screenGiCompositeProgram!=0
@@ -1310,7 +1329,9 @@ public final class MainActivity extends Activity {
                 int[] history=colorTarget(screenGiW,screenGiH,true);
                 if(history==null)throw new IllegalStateException("GI history");
                 screenGiHistoryTex=history[0];screenGiHistoryFbo=history[1];
-                screenGiSamples=0;
+                screenGiMeta=attachGiMeta(screenGiGatherFbo);
+                screenGiHistoryMeta=attachGiMeta(screenGiHistoryFbo);
+                screenGiSamples=screenGiPhase=0;
                 int[] out=colorTarget(aaW,aaH,true);
                 if(out==null)throw new IllegalStateException("GI composite");
                 screenGiColor=out[0];screenGiColorFbo=out[1];
@@ -1331,8 +1352,15 @@ public final class MainActivity extends Activity {
         private int resolveScreenGi(int src,float jx,float jy){
             int key=taaSceneKey();
             long now=System.nanoTime();
-            if(key!=screenGiKey||aoGeneration!=screenGiGeneration||now-screenGiTime>500000000L)screenGiSamples=0;
-            boolean update=screenGiSamples<8;
+            boolean moved=yaw!=screenGiYaw||pitch!=screenGiPitch;
+            boolean sameScene=key==screenGiKey&&now-screenGiTime<=500000000L;
+            boolean history=screenGiSamples>0&&sameScene&&
+                Math.abs(yaw-screenGiYaw)<.20f&&Math.abs(pitch-screenGiPitch)<.20f&&
+                (moved||aoGeneration==screenGiGeneration);
+            if(!history){screenGiSamples=screenGiPhase=0;}
+            int prior=screenGiSamples;
+            screenGiTracking=history&&moved;
+            boolean update=moved||screenGiSamples<8;
             if(update){
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,screenGiGatherFbo);
             GLES30.glViewport(0,0,screenGiW,screenGiH);
@@ -1342,7 +1370,11 @@ public final class MainActivity extends Activity {
             bindUnit(screenGiGatherProgram,"normalMap",aoGeometryTex,2);
             bindUnit(screenGiGatherProgram,"guide",screenGiGuide,3);
             bindUnit(screenGiGatherProgram,"history",screenGiHistoryTex,4);
-            GLES30.glUniform1i(loc(screenGiGatherProgram,"samples"),screenGiSamples);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"samples"),history?prior:0);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"tracking"),screenGiTracking?1:0);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"phase"),screenGiPhase);
+            GLES30.glUniform2f(loc(screenGiGatherProgram,"previousAngles"),screenGiYaw,screenGiPitch);
+            bindUnit(screenGiGatherProgram,"historyMeta",screenGiHistoryMeta,5);
             GLES30.glUniform2f(loc(screenGiGatherProgram,"size"),screenGiW,screenGiH);
             GLES30.glUniform2f(loc(screenGiGatherProgram,"angles"),yaw,pitch);
             GLES30.glUniform1f(loc(screenGiGatherProgram,"aspect"),(float)screenW/screenH);
@@ -1364,9 +1396,12 @@ public final class MainActivity extends Activity {
             if(update){
                 int t=screenGiHistoryTex;screenGiHistoryTex=screenGiGatherTex;screenGiGatherTex=t;
                 t=screenGiHistoryFbo;screenGiHistoryFbo=screenGiGatherFbo;screenGiGatherFbo=t;
-                screenGiSamples++;
+                t=screenGiHistoryMeta;screenGiHistoryMeta=screenGiMeta;screenGiMeta=t;
+                screenGiSamples=moved?1:Math.min(8,screenGiSamples+1);
+                screenGiPhase=(screenGiPhase+1)%8;
             }
             screenGiKey=key;screenGiGeneration=aoGeneration;screenGiTime=now;
+            screenGiYaw=yaw;screenGiPitch=pitch;
             return screenGiColor;
         }
         private void deleteHalfSsr(){
@@ -1716,7 +1751,7 @@ public final class MainActivity extends Activity {
             long bytes=GameProfile.previewBytes(aaW,aaH,aaHdr,aaTargetCount,aaDepth!=0,
                 ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
                 +GameUpscale.bytes(gameUpInput!=0,gameUpOutput!=0,aaW,aaH,screenW,screenH)+(aoCachedFbo!=0?(long)aoW*aoH*8:0)
-                +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*16:0);
+                +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*32:0);
             return String.format(java.util.Locale.US," · BUF ~%.1f MiB",bytes/1048576.0);
         }
         private void drawPreview(){
@@ -1904,7 +1939,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?(fastShadow?" · SHADOW P37":" · SHADOW P26"):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?" · GI P41 "+screenGiSamples+"/8":screenGiRequested?" · GI BAKED FALLBACK":"")+previewMemoryLabel()+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?(fastShadow?" · SHADOW P37":" · SHADOW P26"):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?" · GI BAKED FALLBACK":"")+previewMemoryLabel()+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

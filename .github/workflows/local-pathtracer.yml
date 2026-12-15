@@ -44,6 +44,7 @@ jobs:
           python experiments/local_pathtracer/test_ao_cached.py
           python experiments/local_pathtracer/test_ssgi.py
           python experiments/local_pathtracer/test_ssgi_history.py
+          python experiments/local_pathtracer/test_ssgi_reprojection.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
