@@ -6,15 +6,16 @@ uniform vec2 jitter;
 out vec4 color;
 float linearZ(float d){return .02002002/max(1.002002-(d*2.-1.),1e-6);}
 vec3 decodeDiffuse(float v){
-    float q=max(0.,floor(v+.5)-1.);
-    return vec3(floor(q/128.)/7.,floor(mod(q,128.)/8.)/15.,mod(q,8.)/7.);
+    float q=floor(v*255.+.5);
+    return vec3(floor(q/32.)/7.,floor(mod(q,32.)/4.)/7.,mod(q,4.)/3.);
 }
 void main(){
     ivec2 pixel=ivec2(gl_FragCoord.xy),full=textureSize(image,0);
     vec3 base=texelFetch(image,pixel,0).rgb;
     vec4 g=texelFetch(guide,pixel,0);
     color=vec4(base,1);
-    if(g.a<.5)return;
+    if(g.a<.5/255.)return;
+    vec3 baked=g.rgb*g.rgb*4.;
     vec2 uv=gl_FragCoord.xy/vec2(full)-jitter*.5;
     if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(1))))return;
     ivec2 ds=textureSize(depthMap,0);
@@ -46,6 +47,6 @@ void main(){
     vec3 local=decodeDiffuse(g.a)*sum.rgb/max(sum.a,.001);
     // Replace part of the existing baked diffuse term, not add another
     // full bounce. Limit corrections where screen coverage is uncertain.
-    local=min(local,g.rgb*2.+vec3(.12));
-    color=vec4(max(base+confidence*(local-g.rgb),vec3(0)),1);
+    local=min(local,baked*2.+vec3(.12));
+    color=vec4(max(base+confidence*(local-baked),vec3(0)),1);
 }

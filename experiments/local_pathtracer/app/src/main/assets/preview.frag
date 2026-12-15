@@ -642,11 +642,12 @@ void main(){
         vec3 diffuse=a*(1.-metal);
         vec3 baked=diffuse*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
         lit+=baked;
-        if(giOutput==1){
-            // Exact baked contribution plus a 10-bit diffuse RGB guide.
-            // Integers 1..1024 are exactly representable in half precision.
-            vec3 q=floor(clamp(diffuse,0.,1.)*vec3(7,15,7)+.5);
-            giGuide=vec4(baked,1.+q.x*128.+q.y*8.+q.z);
+        if(giOutput==1&&all(lessThanEqual(baked,vec3(4.)))){
+            // P41 compact linear guide: sqrt-encoded baked RGB in [0,4],
+            // RGB332 diffuse in alpha; zero means preserve baked lighting.
+            vec3 q=floor(clamp(diffuse,0.,1.)*vec3(7,7,3)+.5);
+            float packedDiffuse=q.x*32.+q.y*4.+q.z;
+            giGuide=vec4(sqrt(clamp(baked*.25,0.,1.)),packedDiffuse/255.);
         }
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
     if(reflectionScene>=0){
