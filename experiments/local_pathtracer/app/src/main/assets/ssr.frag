@@ -11,23 +11,35 @@ uniform vec2 jitterNdc;
 out vec4 color;
 const float PI=3.14159265;
 const vec3 EYE=vec3(.65,1.55,1.77);
-vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
-    vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+// P51: a single box projection per reflection ray. Day/lamp layers
+// share the exact same projected direction and texture coordinates.
+vec3 probeBoxHit(vec3 p,vec3 r){
+    const vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 origin=clamp(p,lo+.001,hi-.001);
     vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
     vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
-    vec3 distance=(wall-clamp(p,lo+.001,hi-.001))/safe;
+    vec3 distance=(wall-origin)/safe;
     float t=min(distance.x,min(distance.y,distance.z));
-    vec3 d=normalize(p+r*max(t,.001)-vec3(float(i)*1.5-1.5,1.3,.4));
+    return clamp(origin+r*max(t,.001),lo,hi);
+}
+vec3 reflectProbeAt(vec3 hit,float lod,int i){
+    vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
-    return textureLod(reflectionMap,vec3(uv,float(reflectionScene*6+group*3+i)),rough*4.).rgb;
+    float layer=float(reflectionScene*6+i);
+    vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
+    return result;
 }
 vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
-    if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
-    return result;
+    vec3 hit=probeBoxHit(p,r);
+    float lod=clamp(rough,0.,1.)*4.;
+    // Exactly zero-weight probes need no texture lookup.
+    if(blend<=0.)return reflectProbeAt(hit,lod,i);
+    if(blend>=1.)return reflectProbeAt(hit,lod,i+1);
+    return mix(reflectProbeAt(hit,lod,i),reflectProbeAt(hit,lod,i+1),blend);
 }
 
 vec3 octDecode(vec2 v){

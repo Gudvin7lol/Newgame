@@ -158,12 +158,37 @@ float ceilingShadow(vec3 p,vec3 n){
     if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
     float depth=1.002004-.01002004/z;
     float bias=max(.00020,.00045/max(z,.4));
-    float sum=0.;
-    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-        float sampled=texture(shadowMap,uv+vec2(float(x),float(y))*2./1024.).r;
-        sum+=step(depth-bias,sampled);
+    if(softWindow==0){
+        float sum=0.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            float sampled=texture(shadowMap,uv+vec2(float(x),float(y))*2./1024.).r;
+            sum+=step(depth-bias,sampled);
+        }
+        return sum/9.;
     }
-    return sum/9.;
+    // Approximate PCSS: search four nearby blocker depths and expand
+    // the filter according to the emitter size and blocker distance.
+    float blocker=0.,count=0.;
+    vec2 search=clamp(vec2(.4,.3)/(6.*max(z,.12))*1024.*.35,vec2(2),vec2(20))/1024.;
+    for(int i=0;i<4;i++){
+        vec2 signOffset=vec2(i%2==0?-1.:1.,i<2?-1.:1.);
+        float raw=texture(shadowMap,clamp(uv+search*signOffset,vec2(.0005),vec2(.9995))).r;
+        if(raw<depth-bias){blocker+=.01002004/max(1.002004-raw,.0001);count+=1.;}
+    }
+    float center=texture(shadowMap,uv).r;
+    if(center<depth-bias){blocker+=.01002004/max(1.002004-center,.0001);count+=1.;}
+    if(count==0.)return 1.;
+    float avg=blocker/count;
+    float ratio=max(z-avg,0.)/max(avg,.08);
+    vec2 radius=clamp(vec2(.4,.3)*ratio/(6.*z)*1024.,vec2(1.5),vec2(32))/1024.;
+    float sum=0.;
+    for(int i=0;i<8;i++){
+        float angle=float(i)*2.39996323;
+        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/8.)*radius;
+        float raw=texture(shadowMap,clamp(uv+offset,vec2(.0005),vec2(.9995))).r;
+        sum+=step(depth-bias,raw);
+    }
+    return sum*.125;
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
@@ -515,23 +540,35 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
 }
 // Box-projected static reflection probes. Blend neighboring x positions.
 // Projection corrects the room envelope, not individual furniture surfaces.
-vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
-    vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+// P51: a single box projection per reflection ray. Day/lamp layers
+// share the exact same projected direction and texture coordinates.
+vec3 probeBoxHit(vec3 p,vec3 r){
+    const vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 origin=clamp(p,lo+.001,hi-.001);
     vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
     vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
-    vec3 distance=(wall-clamp(p,lo+.001,hi-.001))/safe;
+    vec3 distance=(wall-origin)/safe;
     float t=min(distance.x,min(distance.y,distance.z));
-    vec3 d=normalize(p+r*max(t,.001)-vec3(float(i)*1.5-1.5,1.3,.4));
+    return clamp(origin+r*max(t,.001),lo,hi);
+}
+vec3 reflectProbeAt(vec3 hit,float lod,int i){
+    vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
-    return textureLod(reflectionMap,vec3(uv,float(reflectionScene*6+group*3+i)),rough*4.).rgb;
+    float layer=float(reflectionScene*6+i);
+    vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
+    return result;
 }
 vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
-    if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
-    return result;
+    vec3 hit=probeBoxHit(p,r);
+    float lod=clamp(rough,0.,1.)*4.;
+    // Exactly zero-weight probes need no texture lookup.
+    if(blend<=0.)return reflectProbeAt(hit,lod,i);
+    if(blend>=1.)return reflectProbeAt(hit,lod,i+1);
+    return mix(reflectProbeAt(hit,lod,i),reflectProbeAt(hit,lod,i+1),blend);
 }
 // Analytic approximation to split-sum GGX integration (not an exact BRDF LUT).
 vec2 envBRDF(float rough,float nv){
@@ -796,9 +833,9 @@ void main(){
         }
         lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
     }
-    if(lampOn==1){
+    if(lampOn==1&&p.y<2.60){
         float vis=ceilingShadow(p,geometricNormal);
-        for(int i=0;i<4;i++){
+        if(vis>0.)for(int i=0;i<4;i++){
             vec3 delta=vec3(i%2==0?-.20:.20,2.60,i<2?-.15:.15)-p;
             float d2=max(dot(delta,delta),.05);
             vec3 l=delta*inversesqrt(d2);

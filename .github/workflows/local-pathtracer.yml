@@ -42,6 +42,7 @@ jobs:
           python experiments/local_pathtracer/test_camera.py
           python experiments/local_pathtracer/test_photographic_camera.py
           python experiments/local_pathtracer/test_lighting_p50.py
+          python experiments/local_pathtracer/test_reflection_p51.py
           python experiments/local_pathtracer/test_horizon_ao.py
           python experiments/local_pathtracer/test_ao_cached.py
           python experiments/local_pathtracer/test_ssgi.py

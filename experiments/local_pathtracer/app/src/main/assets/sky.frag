@@ -14,23 +14,35 @@ float noise(vec2 p){
     vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
 }
-vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
-    vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+// P51: a single box projection per reflection ray. Day/lamp layers
+// share the exact same projected direction and texture coordinates.
+vec3 probeBoxHit(vec3 p,vec3 r){
+    const vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 origin=clamp(p,lo+.001,hi-.001);
     vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
     vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
-    vec3 distance=(wall-clamp(p,lo+.001,hi-.001))/safe;
+    vec3 distance=(wall-origin)/safe;
     float t=min(distance.x,min(distance.y,distance.z));
-    vec3 d=normalize(p+r*max(t,.001)-vec3(float(i)*1.5-1.5,1.3,.4));
+    return clamp(origin+r*max(t,.001),lo,hi);
+}
+vec3 reflectProbeAt(vec3 hit,float lod,int i){
+    vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
-    return textureLod(reflectionMap,vec3(uv,float(reflectionScene*6+group*3+i)),rough*4.).rgb;
+    float layer=float(reflectionScene*6+i);
+    vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
+    return result;
 }
 vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
-    if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
-    return result;
+    vec3 hit=probeBoxHit(p,r);
+    float lod=clamp(rough,0.,1.)*4.;
+    // Exactly zero-weight probes need no texture lookup.
+    if(blend<=0.)return reflectProbeAt(hit,lod,i);
+    if(blend>=1.)return reflectProbeAt(hit,lod,i+1);
+    return mix(reflectProbeAt(hit,lod,i),reflectProbeAt(hit,lod,i+1),blend);
 }
 
 // Exact unpolarized dielectric Fresnel for air/glass, then sum the
@@ -50,13 +62,20 @@ vec3 glassRadiance(vec3 outsideLight,vec3 ray){
     if(abs(p.x)>.89||p.y<.85||p.y>2.25)return outsideLight;
     float c=clamp(-ray.z,0.,1.);
     float F=interfaceFresnel(c,1.52);
-    float R=2.*F/(1.+F);
-    if(glassMode==2)R=2.*R/(1.+R);
     float cosT=sqrt(max(1.-(1.-c*c)/(1.52*1.52),.001));
-    float thickness=glassMode==2?.008:.004;
-    vec3 absorption=exp(-vec3(3.0,.8,1.5)*thickness/cosT);
+    vec3 A=exp(-vec3(3.0,.8,1.5)*.004/cosT);
+    // Incoherent series for a lossy parallel pane, then for two panes.
+    // R + T <= 1 independently in each color channel.
+    vec3 denom=max(1.-F*F*A*A,vec3(1e-6));
+    vec3 T=(1.-F)*(1.-F)*A/denom;
+    vec3 R=vec3(F)+(1.-F)*(1.-F)*F*A*A/denom;
+    if(glassMode==2){
+        vec3 gap=max(1.-R*R,vec3(1e-6));
+        vec3 nextR=R+T*T*R/gap;
+        T=T*T/gap;R=nextR;
+    }
     vec3 insideLight=reflectionRadiance(p,reflect(ray,vec3(0,0,1)),.035);
-    return max(outsideLight*(1.-R)*absorption+insideLight*R,vec3(0));
+    return max(outsideLight*T+insideLight*R,vec3(0));
 }
 void main(){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
