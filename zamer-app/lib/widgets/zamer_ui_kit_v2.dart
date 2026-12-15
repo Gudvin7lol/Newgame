@@ -99,18 +99,18 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     final foreground = !command.enabled
         ? ZamerKitColors.muted.withValues(alpha: .48)
         : active ? ZamerKitColors.peach : ZamerKitColors.text;
-    final w = outer ? 96.0 : 86.0;
+    final w = outer ? 64.0 : 50.0;
     return Positioned(
       left: pos.dx - w / 2,
-      top: pos.dy - (outer ? 32 : 30),
+      top: pos.dy - 30,
       child: IgnorePointer(
         child: SizedBox(
           width: w,
-          height: 64,
+          height: 60,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(command.icon, size: outer ? 18 : 22, color: foreground),
+              Icon(command.icon, size: outer ? 18 : 17, color: foreground),
               const SizedBox(height: 2),
               Text(command.label,
                 maxLines: 2,
@@ -118,7 +118,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: foreground,
-                  fontSize: outer ? 10.5 : 11.5,
+                  fontSize: outer ? 9.5 : 8.5,
                   height: 1.08,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 ),
@@ -154,7 +154,6 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     final p = _leftHanded ? Offset(_size - raw.dx, raw.dy) : raw;
     final v = p - _center;
     final r = v.distance;
-    final angle = (math.atan2(v.dy, v.dx) * 180 / math.pi + 360) % 360;
 
     if (r <= 31) {
       setState(() => _expanded = !_expanded);
@@ -164,32 +163,19 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
       _ringWasDragged = false;
       return;
     }
-    if (!_expanded) {
-      if (r >= 30 && r <= 105 && (angle - 180).abs() <= 24) {
-        widget.onCommand(_select.id);
-      }
-      return;
-    }
-    if (r >= 34 && r <= 110) {
-      final candidates = <(double, ZamerKitCommand)>[
-        (180, _select), (225, widget.first), (270, widget.second),
-      ];
-      for (final entry in candidates) {
-        if ((angle - entry.$1).abs() <= 23 && entry.$2.enabled) {
-          widget.onCommand(entry.$2.id);
-          return;
-        }
+    if (!_expanded) return;
+    final primary = <ZamerKitCommand>[_select, widget.first, widget.second];
+    for (var i = 0; i < primary.length; i++) {
+      if ((raw - _point(76, [180.0, 225.0, 270.0][i])).distance <= 27 &&
+          primary[i].enabled) {
+        widget.onCommand(primary[i].id);
+        return;
       }
     }
-    if (r >= 124 && r <= 172) {
-      const angles = [180.0, 220.0, 260.0];
-      for (var i = 0; i < 3; i++) {
-        if ((angle - angles[i]).abs() <= 19 &&
-            _ringOffset + i < _visibleRingCommands.length) {
-          final cmd = _visibleRingCommands[_ringOffset + i];
-          if (cmd.enabled) widget.onCommand(cmd.id);
-          return;
-        }
+    for (var i = 0; i < 3 && _ringOffset + i < _visibleRingCommands.length; i++) {
+      if ((raw - _point(146, [180.0, 220.0, 260.0][i])).distance <= 34) {
+        widget.onCommand(_visibleRingCommands[_ringOffset + i].id);
+        return;
       }
     }
   }
@@ -325,7 +311,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
               ? Offset(_size - local.dx, local.dy) : local;
           final distance = (p - _center).distance;
           _draggingOuter = _expanded &&
-              distance >= 124 && distance <= 172;
+              distance >= 112 && distance <= 180;
           _lastOuterAngle = _draggingOuter
               ? _angleFor(local) : null;
           _dragAmount = 0;
@@ -459,75 +445,66 @@ class _FanShellPainter extends CustomPainter {
       188 + radius * math.sin(a));
   }
 
-  Path _slice(double inner, double outer, double first, double last) {
-    final p = Path();
-    for (var a = first; a <= last; a += 2) {
-      final at = _polar(outer, a);
-      if (a == first) { p.moveTo(at.dx, at.dy); }
-      else { p.lineTo(at.dx, at.dy); }
-    }
-    final tip = _polar(outer, last);
-    p.lineTo(tip.dx, tip.dy);
-    for (var a = last; a >= first; a -= 2) {
-      final at = _polar(inner, a);
-      p.lineTo(at.dx, at.dy);
-    }
-    p.close();
-    return p;
-  }
-
-  void _sector(Canvas canvas, double inner, double outer,
-      double a, double b, bool hot) {
-    final path = _slice(inner, outer, a, b);
-    canvas.drawShadow(path, Colors.black.withValues(alpha: .65), 4, false);
+  void _disk(Canvas canvas, Offset center, double radius, bool hot) {
+    final path = Path()..addOval(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawShadow(path, Colors.black54, 4, false);
     canvas.drawPath(path, Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft, end: Alignment.bottomRight,
         colors: hot
-          ? const [Color(0xFFA78B70), Color(0xFF544437),
-              Color(0xFF342C25), Color(0xFFD9B48C)]
-          : const [Color(0xFF65574A), Color(0xFF40362D),
-              Color(0xFF28231F), Color(0xFF211C17)],
-        stops: const [0, .18, .70, 1],
+          ? const [Color(0xFF65513C), Color(0xFF362C23)]
+          : const [Color(0xFF44392F), Color(0xFF28231F)],
       ).createShader(path.getBounds()));
     canvas.drawPath(path, Paint()
       ..color = hot ? ZamerKitColors.peach : ZamerKitColors.line
       ..style = PaintingStyle.stroke
-      ..strokeWidth = hot ? 1.3 : .85);
+      ..strokeWidth = hot ? 1.4 : .7);
+  }
+
+  void _arc(Canvas canvas, double radius, double start, double end) {
+    final path = Path();
+    for (var a = start; a <= end; a += 2) {
+      final p = _polar(radius, a);
+      if (a == start) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    canvas.drawPath(path, Paint()
+      ..color = ZamerKitColors.peach.withValues(alpha: .24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .9);
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The SELECT sector has one permanent hit area whether open or closed.
-    _sector(canvas, 34, 110, 155, 202, selected == 'select');
     if (showMain) {
-      _sector(canvas, 34, 110, 204, 247, selected == firstId);
-      _sector(canvas, 34, 110, 249, 293, selected == secondId);
+      _arc(canvas, 76, 180, 270);
+      if (showOuter > 1) _arc(canvas, 146, 180, 180 + 40.0 * (showOuter - 1));
     }
-    final angles = <(double, double)>[
-      (158, 199), (201, 240), (242, 282),
-    ];
+    _disk(canvas, _polar(76, 180), 27, selected == 'select');
+    if (showMain) {
+      _disk(canvas, _polar(76, 225), 27, selected == firstId);
+      _disk(canvas, _polar(76, 270), 27, selected == secondId);
+    }
     for (var i = 0; i < showOuter; i++) {
-      _sector(canvas, 124, 172, angles[i].$1, angles[i].$2, false);
+      _disk(canvas, _polar(146, 180 + i * 40.0), 34, false);
     }
   }
 
   @override
   bool? hitTest(Offset position) {
-    // A transparent section of the dial must never block a CAD wall tap.
-    final p = leftHanded
-        ? Offset(244 - position.dx, position.dy) : position;
-    final d = p - const Offset(188, 188);
-    final r = d.distance;
-    final a = (math.atan2(d.dy, d.dx) * 180 / math.pi + 360) % 360;
-    if (r < 34) return true;
-    if (r <= 110) return a >= 155 && a <= (showMain ? 293 : 202);
-    if (!showMain || r < 124 || r > 172) return false;
-    const wedges = <(double, double)>[
-      (137, 174), (187, 224), (237, 274)
-    ];
-    return wedges.take(showOuter).any(
-      (w) => a >= w.$1 && a <= w.$2);
+    if ((position - _polar(0, 0)).distance <= 31) return true;
+    if ((position - _polar(76, 180)).distance <= 27) return true;
+    if (!showMain) return false;
+    for (final angle in [225.0, 270.0]) {
+      if ((position - _polar(76, angle)).distance <= 27) return true;
+    }
+    for (var i = 0; i < showOuter; i++) {
+      if ((position - _polar(146, 180 + i * 40.0)).distance <= 34) return true;
+    }
+    return false;
   }
 
   @override
@@ -540,7 +517,7 @@ class _FanShellPainter extends CustomPainter {
     secondId != old.secondId;
 }
 
-/// The graphite and warm-peach surface system from UI Kit 1.2. Native
+/// The warm Cashmere surface system. Native
 /// gradients, not raster screenshots, so taps remain accessible.
 class ZamerKitSegment extends StatelessWidget {
   const ZamerKitSegment({
