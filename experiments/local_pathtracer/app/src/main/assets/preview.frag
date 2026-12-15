@@ -20,8 +20,8 @@ uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
 uniform vec3 daylight;
-uniform int aoEnabled,aoMode;
-uniform highp sampler2D aoDepthMap;
+uniform int aoEnabled,aoMode,cachedAoReady;
+uniform highp sampler2D aoDepthMap,cachedAoMap;
 uniform vec2 viewportSize,jitterNdc;
 uniform float yaw,pitch,aspect;
 uniform int shadowEnabled;
@@ -342,6 +342,35 @@ float horizonAO(vec3 p,vec3 n){
     }
     return clamp(visible/max(full,.0001),.18,1.);
 }
+// P39: reconstruct a cached horizon integral on the receiving geometry.
+// Use both normal and depth to avoid borrowing occlusion across silhouettes.
+float cachedHorizonAO(vec3 p,vec3 n){
+    if(cachedAoReady==0)return horizonAO(p,n);
+    ivec2 sz=textureSize(cachedAoMap,0);
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
+    vec2 texel=uv*vec2(sz)-.5,fraction=fract(texel);
+    ivec2 base=ivec2(floor(texel));
+    vec3 forward=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
+    float z=dot(p-vec3(.65,1.55,1.77),forward);
+    float sum=0.,total=0.;
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),sz-1);
+        float raw=texelFetch(aoDepthMap,q,0).r;
+        if(raw>=.999999)continue;
+        float qz=.02002002/max(1.002002-(raw*2.-1.),.000001);
+        float dz=abs(qz-z);
+        if(dz>max(.04,.04*z))continue;
+        vec4 packedAo=texelFetch(cachedAoMap,q,0);
+        float nd=max(dot(n,normalize(packedAo.rgb*2.-1.)),0.);
+        if(nd<.80)continue;
+        float spatial=(x==0?1.-fraction.x:fraction.x)*(y==0?1.-fraction.y:fraction.y);
+        float w=spatial*exp(-dz/max(.025,.025*z))*pow(nd,12.);
+        sum+=w*packedAo.a;total+=w;
+    }
+    // When no representative texel belongs to this surface, fall back
+    // to the original per-fragment integral instead of losing thin contacts.
+    return total>.10?clamp(sum/total,.18,1.):horizonAO(p,n);
+}
 // Trilinear interpolation in a coefficient-separated 3D texture.
 // The half-texel inset prevents interpolation into neighboring coefficient blocks.
 vec4 probe(vec3 p,int coeff){
@@ -593,7 +622,7 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
     }
-    float visibilityAO=aoMode==2?1.:aoMode==1?horizonAO(p,geometricNormal):ao*screenAO(p,geometricNormal);
+    float visibilityAO=aoMode==2?1.:aoMode==3?cachedHorizonAO(p,geometricNormal):aoMode==1?horizonAO(p,geometricNormal):ao*screenAO(p,geometricNormal);
     float ambientOcclusion=visibilityAO*sourceAO;
     vec3 ambient=vec3(.055,.055,.06);
     if(gameMaterials>=2){
@@ -609,7 +638,7 @@ void main(){
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
-        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,aoMode==1?.68:.45);
+        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
     if(reflectionScene>=0){
         vec3 r=reflect(-v,n);
