@@ -75,7 +75,8 @@ vec3 anisotropicBase(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal,vec3 t,
     float alpha=rough*rough,aspect=sqrt(1.-.9*anisotropy);
     float ax=max(.025,alpha/aspect),ay=max(.025,alpha*aspect);
     float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
-    float denom=pow(dot(t,h)/ax,2.)+pow(dot(b,h)/ay,2.)+nh*nh;
+    float th=dot(t,h)/ax,bh=dot(b,h)/ay;
+    float denom=th*th+bh*bh+nh*nh;
     float d=1./max(PI*ax*ay*denom*denom,1e-7);
     float lv=length(vec3(ax*dot(t,v),ay*dot(b,v),nv));
     float ll=length(vec3(ax*dot(t,l),ay*dot(b,l),nl));
