@@ -47,8 +47,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P51 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P51").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P52 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P52").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -380,7 +380,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P51 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P52 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -900,14 +900,25 @@ public final class MainActivity extends Activity {
             width=Math.max(1,Math.min(requestedWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
             width=Math.max(1,width/(1<<rtScale));
             height=Math.max(1,Math.round(width/aspect));
-            deleteBuffers();
-            deleteFsr();deleteGuide();deleteCache();cacheUnavailable=false;
+            releasePhotoTargets();
+            if(mode!=1)ensurePhotoTargets();
+            reset();
+        }
+        // Photo accumulation has no consumers during continuous REALTIME.
+        // Allocate on demand only when the photo branch will actually draw.
+        private void releasePhotoTargets(){
+            deleteBuffers();deleteFsr();deleteGuide();deleteCache();
+            cacheUnavailable=false;precision=0;
+        }
+        private void ensurePhotoTargets(){
+            if(textures[0]!=0&&textures[1]!=0)return;
             precision=0;
             if(!allocate(GLES30.GL_RGBA16F,GLES30.GL_HALF_FLOAT)){
                 deleteBuffers();precision=1;
-                if(!allocate(GLES30.GL_RGBA8,GLES30.GL_UNSIGNED_BYTE))throw new IllegalStateException("Нет подходящего framebuffer");
+                if(!allocate(GLES30.GL_RGBA8,GLES30.GL_UNSIGNED_BYTE)){
+                    deleteBuffers();throw new IllegalStateException("Нет подходящего framebuffer");
+                }
             }
-            reset();
         }
         private String fsrSource(String name)throws Exception{
             return asset(name).replace("#include \"ffx_a.h\"",asset("ffx_a.h")).replace("#include \"ffx_fsr1.h\"",asset("ffx_fsr1.h"));
@@ -1660,9 +1671,11 @@ public final class MainActivity extends Activity {
         }
         private boolean ensureTaaTargets(){
             if(!aaActive||!taaRequested||taaUnavailable||taaProgram==0)return false;
-            if(taaDepthFbo!=0)return true;
             try{
-                taaDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
+                // SSR already owns the current depth attachment. TAA needs
+                // only its previous-frame depth in that configuration.
+                if(!ssrActive&&taaDepth==0)taaDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
+                if(taaDepthFbo!=0)return true;
                 taaPreviousDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
                 int[] id=new int[1];GLES30.glGenFramebuffers(1,id,0);taaDepthFbo=id[0];
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,taaDepthFbo);
@@ -1861,7 +1874,10 @@ public final class MainActivity extends Activity {
                 ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
                 +GameUpscale.bytes(gameUpInput!=0,gameUpOutput!=0,aaW,aaH,screenW,screenH)+(aoCachedFbo!=0?(long)aoW*aoH*8:0)
                 +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*32:0);
-            return String.format(java.util.Locale.US," · BUF ~%.1f MiB",bytes/1048576.0);
+            bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
+            long saved=RenderMemory.photoBytes(width,height,textures[0]==0,8)
+                +RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
+            return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0);
         }
         private void drawPreview(){
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
@@ -1901,6 +1917,8 @@ public final class MainActivity extends Activity {
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
                 if(ssrActive){
                     GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,ssrDepth,0);
+                    // Detach before deleting the private current TAA depth.
+                    if(taaDepth!=0){GLES30.glDeleteTextures(1,new int[]{taaDepth},0);taaDepth=0;}
                 }else if(taaActive){
                     GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,taaDepth,0);
                 }else{
@@ -2053,6 +2071,7 @@ public final class MainActivity extends Activity {
             if(failed||!initialized||width==0)return;
             try{
                 if(moving||touchActive||mode==1){
+                    if(mode==1&&textures[0]!=0)releasePhotoTargets();
                     long frameStart=System.nanoTime();
                     if(mode==1&&lastGameFrame!=0){
                         double frameMs=(frameStart-lastGameFrame)/1e6;
@@ -2085,6 +2104,7 @@ public final class MainActivity extends Activity {
                 lastGameFrame=0;adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
                 if(aaTextures[0]!=0)deletePreviewTargets();
                 if(aoGeometryTex!=0)deleteCachedAo();
+                ensurePhotoTargets();
                 int limit=precision==0?requestedSamples:48;
                 boolean cached=ensureCache();
                 if(cached&&!cacheReady){
