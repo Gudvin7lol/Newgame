@@ -70,6 +70,9 @@ void main() {
       await openWorkspace(tester, width: 360);
       await tap(tester, nav('3D'));
       expect(find.byType(ZMasterPageHeader), findsNothing);
+      expect(find.byType(ZGraphicsModeSelector), findsNothing);
+      await tap(tester, find.byTooltip('Показать режим графики'));
+      expect(find.byType(ZGraphicsModeSelector), findsOneWidget);
       final selector = tester.getRect(find.byType(ZGraphicsModeSelector));
       final reset = tester.getRect(find.byTooltip('Сбросить вид'));
       expect(selector.overlaps(reset), false);

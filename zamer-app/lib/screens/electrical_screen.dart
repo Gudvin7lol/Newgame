@@ -2369,6 +2369,182 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
   }
 
+  /// The Cashmere rack is a visual index of actual project groups.
+  /// Its cells intentionally have no physical DIN width or device rating.
+  Widget _cashmereBoardLayout({
+    required List<({String title, String power, String detail,
+      String phase, VoidCallback? edit})> groups,
+    required VoidCallback openLoads,
+  }) {
+    const accents = <Color>[
+      Color(0xFFA8C5C6), Color(0xFFB6BE8A), Color(0xFFE0BE8B),
+      Color(0xFFD59C80), Color(0xFFBBA695), Color(0xFFDEC879),
+    ];
+    Color tone(int i) => accents[i % accents.length];
+
+    void openGroup(int i) {
+      final group = groups[i];
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (sheet) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('C${i + 1} · ${group.title}', style: ZamerTypography.h3),
+              const SizedBox(height: 8),
+              Text(group.power, style: ZamerTypography.h2),
+              Text(group.detail, style: ZamerTypography.bodySmall),
+              const SizedBox(height: 8),
+              const Text('Тип защиты, номинал и DIN-ширина не определены.',
+                style: ZamerTypography.caption),
+              const SizedBox(height: 14),
+              if (group.edit != null)
+                FilledButton.icon(
+                  onPressed: () { Navigator.pop(sheet); group.edit!(); },
+                  icon: const Icon(Icons.tune_rounded),
+                  label: const Text('Назначение фазы'),
+                ),
+              OutlinedButton(
+                onPressed: () { Navigator.pop(sheet); openLoads(); },
+                child: const Text('Перейти к нагрузкам'),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      key: const ValueKey('cashmere-board-rack'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          Expanded(child: Text('Щит', style: ZamerTypography.h1)),
+          TextButton.icon(
+            onPressed: openLoads,
+            icon: const Icon(Icons.tune_rounded, size: 17),
+            label: const Text('Нагрузки'),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: ZamerColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: ZamerColors.outlineLight),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('${groups.length} групп',
+                style: ZamerTypography.h2.copyWith(color: ZamerColors.accent))),
+              const Flexible(child: Text('DIN не рассчитан',
+                textAlign: TextAlign.end, style: ZamerTypography.caption)),
+            ]),
+            const SizedBox(height: 12),
+            if (groups.isEmpty)
+              const Text('Нет групп. Добавь точки и исходные данные.',
+                style: ZamerTypography.bodySmall)
+            else
+              LayoutBuilder(builder: (context, constraints) {
+                final columns = (constraints.maxWidth / 56).floor().clamp(2, 8).toInt();
+                final width = (constraints.maxWidth - 2 - 4 * (columns - 1)) / columns;
+                return Column(children: [
+                  for (var start = 0; start < groups.length; start += columns)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: BoxDecoration(
+                        color: ZamerColors.surfaceLow,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: ZamerColors.outline),
+                      ),
+                      child: Row(children: [
+                        for (var col = 0; col < columns; col++) ...[
+                          if (col > 0) const SizedBox(width: 4),
+                          SizedBox(
+                            width: width,
+                            height: 62,
+                            child: start + col >= groups.length
+                              ? const SizedBox.shrink()
+                              : Semantics(
+                                button: true,
+                                label: 'Группа C${start + col + 1}: ${groups[start + col].title}',
+                                child: Material(
+                                  color: const Color(0xFFE5D9C9),
+                                  borderRadius: BorderRadius.circular(7),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    key: ValueKey('cashmere-board-group-${start + col}'),
+                                    onTap: () => openGroup(start + col),
+                                    child: Column(children: [
+                                      const Spacer(),
+                                      Text('C${start + col + 1}',
+                                        style: const TextStyle(fontWeight: FontWeight.w800,
+                                          fontSize: 13, color: ZamerColors.accentInk)),
+                                      const SizedBox(height: 3),
+                                      Text(groups[start + col].phase,
+                                        style: const TextStyle(fontSize: 10,
+                                          color: Color(0xFF665A4F))),
+                                      const Spacer(),
+                                      Container(height: 5, color: tone(start + col)),
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                          ),
+                        ],
+                      ]),
+                    ),
+                ]);
+              }),
+            const SizedBox(height: 2),
+            const Text('Логическая компоновка, не схема монтажа',
+              style: ZamerTypography.caption),
+          ]),
+        ),
+        const SizedBox(height: 18),
+        Text('Группы · ${groups.length}', style: ZamerTypography.h3),
+        const SizedBox(height: 6),
+        for (final (i, group) in groups.indexed) ...[
+          const Divider(height: 1, color: ZamerColors.divider),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 0, vertical: 2),
+            leading: Container(
+              width: 38, height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tone(i).withValues(alpha: .13),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text('C${i + 1}', style: TextStyle(color: tone(i),
+                fontWeight: FontWeight.w700)),
+            ),
+            title: Text(group.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: ZamerTypography.body),
+            subtitle: Text(group.detail, maxLines: 2,
+              overflow: TextOverflow.ellipsis, style: ZamerTypography.caption),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(width: 65, child: Text(group.power, textAlign: TextAlign.end,
+                maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: ZamerTypography.bodySmall)),
+              const Icon(Icons.chevron_right_rounded, size: 18),
+            ]),
+            onTap: () => openGroup(i),
+          ),
+        ],
+        const SizedBox(height: 8),
+        const Text('Эскиз компоновки · Защита и оборудование не выбраны. '
+          'По этому эскизу нельзя собирать щит.',
+          textAlign: TextAlign.center, style: ZamerTypography.caption),
+      ],
+    );
+  }
+
   Widget _boardWorkspace() {
     final draft = ElectricalBoardDraftService.create(widget.floor);
     final design = widget.floor.electricalDesignDraft;
@@ -2415,81 +2591,31 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             key: const ValueKey('electrical-board-workspace'),
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
             children: [
-              if (_boardView == ElectricalBoardView.layout) ...[
-                Text('Щит • предварительная компоновка',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                const Text('Эскиз групп. Защита и DIN-места не рассчитаны. По этому эскизу нельзя собирать щит.'),
-                const SizedBox(height: 12),
-                if (checks != null) ...[
-                  const Card(
-                    child: ListTile(
-                      leading: Icon(Icons.input_outlined),
-                      title: Text('Ввод и защитные аппараты'),
-                      subtitle: Text('Параметры и компоновка ещё не рассчитаны.'),
-                    ),
-                  ),
-                  if (checks.lines.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text('Логические группы · ${checks.lines.length}',
-                      style: ZamerTypography.h4),
-                    const SizedBox(height: 8),
-                    LayoutBuilder(builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 540 ? 3 : 2;
-                      final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
-                      return Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final (index, line) in checks.lines.indexed)
-                          SizedBox(width: width, child: Material(
-                            color: ZamerColors.surface,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              side: const BorderSide(color: ZamerColors.outline)),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => _selectManualPhase(line),
-                              child: Padding(padding: const EdgeInsets.all(10),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Row(children: [
-                                    Container(
-                                      width: 30, height: 30,
-                                      decoration: BoxDecoration(color: ZamerColors.surfaceHigh,
-                                        borderRadius: BorderRadius.circular(8)),
-                                      child: Center(child: Text('${index + 1}',
-                                        style: const TextStyle(color: ZamerColors.accent))),
-                                    ),
-                                    const Spacer(),
-                                    Text(line.phase.name.toUpperCase(),
-                                      style: ZamerTypography.caption),
-                                    const Icon(Icons.chevron_right_rounded, size: 16),
-                                  ]),
-                                  const SizedBox(height: 7),
-                                  Text(_lineTitle(line), maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ZamerTypography.h5),
-                                  const SizedBox(height: 5),
-                                  Text(line.demandWatts == null ? 'Мощность не задана'
-                                    : '${line.demandWatts!.toStringAsFixed(0)} Вт',
-                                    maxLines: 2, style: ZamerTypography.caption),
-                                  Text('${line.pointIds.length} точек',
-                                    style: ZamerTypography.caption),
-                                ]),
-                              ),
-                            ),
-                          )),
-                      ]);
-                    }),
-                  ],
-                ] else
-                  for (final section in draft.sections)
-                    Card(
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.view_module_outlined),
-                        title: Text(section.label),
-                        subtitle: Text(section.role),
-                      ),
-                    ),
-              ],
+              if (_boardView == ElectricalBoardView.layout)
+                _cashmereBoardLayout(
+                  groups: checks != null
+                    ? [
+                        for (final line in checks.lines)
+                          (title: _lineTitle(line),
+                           power: line.demandWatts == null ? 'Не задана'
+                             : '${line.demandWatts!.toStringAsFixed(0)} Вт',
+                           detail: '${line.pointIds.length} точек · ${line.phase.name.toUpperCase()}',
+                           phase: line.phase.name.toUpperCase(),
+                           edit: () => _selectManualPhase(line)),
+                      ]
+                    : [
+                        for (final circuit in draft.circuits)
+                          (title: circuit.load.name,
+                           power: '${circuit.load.connectedWatts.toStringAsFixed(0)} Вт',
+                           detail: circuit.load.unratedCount > 0
+                             ? 'Есть нагрузки без мощности' : 'Известные нагрузки',
+                           phase: '—', edit: null),
+                      ],
+                  openLoads: () {
+                    setState(() => _workspaceView = ElectricalWorkspaceView.loads);
+                    widget.onWorkspaceViewChanged?.call(ElectricalWorkspaceView.loads);
+                  },
+                ),
               if (_boardView == ElectricalBoardView.wiring) ...[
                 Text('Клеммная ведомость • не сформирована',
                     style: Theme.of(context).textTheme.titleMedium),

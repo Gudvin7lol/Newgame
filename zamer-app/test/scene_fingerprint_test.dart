@@ -63,6 +63,18 @@ void main() {
     });
   });
 
+  test('floor tint and ceiling finish changes invalidate the GPU scene', () {
+    expectMutationChanges((floor) {
+      floor.roomMetas.first.materials.floorTintArgb = 0xFF112233;
+    });
+    expectMutationChanges((floor) {
+      floor.roomMetas.first.materials.ceilingPaintColorArgb = 0xFF334455;
+    });
+    expectMutationChanges((floor) {
+      floor.roomMetas.first.materials.ceilingMaterialId = 'fingerprint-ceiling';
+    });
+  });
+
   test('wall layer and curve metadata invalidate the GPU scene', () {
     expectMutationChanges((floor) {
       floor.walls.first.projectLayer = ProjectLayer.demolition;

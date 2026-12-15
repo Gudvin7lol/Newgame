@@ -23,6 +23,8 @@ void main() {
       expect(find.byType(ZRecoveredWorkspacePrimaryNav), findsOneWidget);
       expect(find.byKey(const ValueKey('electrical-board-workspace')), findsOneWidget);
       expect(find.text('Компоновка'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cashmere-board-rack')), findsOneWidget);
+      expect(find.text('DIN не рассчитан'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 }
