@@ -324,6 +324,36 @@ vec3 bumpNormal(vec3 p,vec3 n,float h){
     vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
     return normalize(max(abs(det),1e-10)*n-grad);
 }
+// P53: decorrelate large-scale repetition without extra texture storage.
+// Both samples use explicit gradients; translations do not influence LOD.
+// Mixing the packed normal XY and roughness uses the same weight as albedo.
+float materialBlend(vec2 uv){
+    return smoothstep(.18,.82,noise2(uv*.37+vec2(13.71,7.19)));
+}
+vec4 variedWood(vec2 uv,vec2 dx,vec2 dy){
+    vec4 a=textureGrad(woodMap,uv,dx,dy);
+    if(gameMaterials<13)return a;
+    // Source grain runs along V. No arbitrary rotation of the grain.
+    const vec2 scale=vec2(.79,.617);
+    float w=materialBlend(uv);
+    if(w<.005)return a;
+    vec4 b=textureGrad(woodMap,uv*scale+vec2(.381,.723),dx*scale,dy*scale);
+    return mix(a,b,w);
+}
+vec4 variedPlaster(vec2 uv,float layer,vec2 dx,vec2 dy){
+    vec4 a=textureGrad(roomMap,vec3(uv,layer),dx,dy);
+    if(gameMaterials<13||layer!=1.)return a;
+    // Rotate secondary isotropic plaster by 90 degrees; transform its
+    // tangent-space normal back to the original surface coordinates.
+    vec2 uv2=vec2(-uv.y,uv.x)*.731+vec2(.293,.817);
+    vec2 dx2=vec2(-dx.y,dx.x)*.731,dy2=vec2(-dy.y,dy.x)*.731;
+    float w=materialBlend(uv*1.7);
+    if(w<.005)return a;
+    vec4 b=textureGrad(roomMap,vec3(uv2,layer),dx2,dy2);
+    vec2 n=b.rg*2.-1.;
+    b.rg=vec2(n.y,-n.x)*.5+.5;
+    return mix(a,b,w);
+}
 // Sample seamless world-space textures with explicit gradients for mip filtering.
 // The three projected normal gradients are blended in world space, then projected
 // onto the surface tangent plane. This avoids dependence on missing GLB UVs.
@@ -342,9 +372,9 @@ vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad
     vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
     vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
     vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
-    vec4 x=textureGrad(woodMap,uvX,dx.zy,dy.zy);
-    vec4 y=textureGrad(woodMap,uvY,dx.zx,dy.zx);
-    vec4 z=textureGrad(woodMap,uvZ,dxZ,dyZ);
+    vec4 x=variedWood(uvX,dx.zy,dy.zy);
+    vec4 y=variedWood(uvY,dx.zx,dy.zx);
+    vec4 z=variedWood(uvZ,dxZ,dyZ);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.y,0.,ny.x)+w.z*(vertical?vec3(nz.x,nz.y,0.):vec3(nz.y,nz.x,0.));
     return w.x*x+w.y*y+w.z*z;
@@ -667,6 +697,7 @@ void main(){
         vec2 uv,dx,dy;
         vec3 t,b;
         float layer;
+        vec2 normalSign=vec2(1.);
         if(kind==1){
             // 1.2m by 190mm staggered planks. Each plank has a stable texture
             // offset, but explicit derivatives do not include the discontinuity.
@@ -676,6 +707,15 @@ void main(){
             float variation=hash21(id);
             uv=p.xz/vec2(.60,.19)+vec2(variation,hash21(id+vec2(19.,7.)));
             dx=dpdx.xz/vec2(.60,.19);dy=dpdy.xz/vec2(.60,.19);
+            if(gameMaterials>=13){
+                // One nonrepeating sample span per plank, stable under
+                // camera movement. Only axial flips, never cross-grain rotation.
+                vec2 scale=vec2(mix(.69,.94,hash21(id+vec2(31.,11.))),mix(.68,.92,hash21(id+vec2(9.,53.))));
+                normalSign=mix(vec2(-1.),vec2(1.),greaterThan(vec2(hash21(id+vec2(3.,41.)),hash21(id+vec2(17.,29.))),vec2(.5)));
+                uv=fract(board)*scale*normalSign+vec2(variation,hash21(id+vec2(19.,7.)));
+                dx=dpdx.xz/vec2(1.2,.19)*scale*normalSign;
+                dy=dpdy.xz/vec2(1.2,.19)*scale*normalSign;
+            }
             t=vec3(1,0,0);b=vec3(0,0,1);layer=0.;
             vec2 dims=vec2(1.2,.19);
             vec2 f=fract(board);
@@ -684,6 +724,11 @@ void main(){
             vec2 bevel=clamp(edge/width,0.,1.);
             vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
             a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            if(gameMaterials>=13){
+                // Subtle plank-to-plank color variation, in linear light.
+                float tint=hash21(id+vec2(23.,71.))-.5;
+                a*=vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+            }
             // 0.45 mm recess, footprint-filtered bevel gradient.
             vec2 slope=.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)));
             n=normalize(n-t*slope.x*smoothEdge.y-b*slope.y*smoothEdge.x);
@@ -705,13 +750,19 @@ void main(){
             float binding=1.-smoothstep(.018-aa,.018+aa,seam);
             a*=mix(1.,.79,binding);
         }
-        vec4 finish=textureGrad(roomMap,vec3(uv,layer),dx,dy);
-        vec2 tangentN=finish.rg*2.-1.;
+        vec4 finish=variedPlaster(uv,layer,dx,dy);
+        vec2 tangentN=(finish.rg*2.-1.)*normalSign;
         float normalZ=sqrt(max(1.-dot(tangentN,tangentN),.01));
         n=normalize(n*normalZ+t*tangentN.x+b*tangentN.y);
         a*=roomScanReady==1&&kind!=4?(.5+finish.b):mix(.65,1.35,finish.b);
         // Normal variance lost in the mips widens the specular lobe.
         rough=clamp(finish.a+.10*(1.-normalZ),.28,.98);
+        if(gameMaterials>=13&&kind==2){
+            // Low-amplitude broad mottling, not a second high-frequency bump.
+            float broad=noise2(uv*.51+vec2(7.7,11.3));
+            a*=mix(.965,1.035,broad);
+            rough=clamp(rough+.025*(broad-.5),.28,.98);
+        }
         metal=0.;
     }
     if(mapped){

@@ -51,6 +51,7 @@ jobs:
           python experiments/local_pathtracer/test_probe_visibility.py
           python experiments/local_pathtracer/test_layered_materials.py
           python experiments/local_pathtracer/test_microrelief.py
+          python experiments/local_pathtracer/test_material_variation.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
