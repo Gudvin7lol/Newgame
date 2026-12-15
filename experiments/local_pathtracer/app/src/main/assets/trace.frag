@@ -10,6 +10,9 @@ uniform float pitch;
 uniform int lampOn;
 uniform float dayScale;
 uniform int lowPrecision,photoPbr;
+uniform int photoMapsReady,photoScanned,photoRoomReady,photoRoomScanned;
+uniform highp sampler2D photoFabric,photoWood;
+uniform highp sampler2DArray photoRoom;
 uniform highp sampler2D bvhData;
 uniform highp sampler2D triangleData;
 uniform int nodeCount;
@@ -201,6 +204,117 @@ void properties(int m,out float rough,out float metal){
     else if(m==7){rough=.32;metal=.85;}
     else if(m==6)rough=.73;
 }
+// P57: same world-space material scale, packing and per-plank seed as
+// the realtime renderer. Explicit LOD is necessary for non-camera rays.
+// Cone footprint is a conservative approximation, not ray differentials.
+float materialHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float materialNoise(vec2 p){
+    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(materialHash(i),materialHash(i+vec2(1,0)),f.x),
+               mix(materialHash(i+vec2(0,1)),materialHash(i+vec2(1,1)),f.x),f.y);
+}
+float materialLod(float footprint,float scale,float size){
+    return clamp(log2(max(footprint*scale*size,1.)),0.,log2(size));
+}
+vec4 photoVeneer(vec2 uv,float lod){
+    vec4 a=textureLod(photoWood,uv,lod);
+    if(photoScanned==0)return a;
+    float w=smoothstep(.18,.82,materialNoise(uv*.37+vec2(13.71,7.19)));
+    if(w<.005)return a;
+    vec4 b=textureLod(photoWood,uv*vec2(.79,.617)+vec2(.381,.723),max(0.,lod-.34));
+    return mix(a,b,w);
+}
+vec3 safeDetailNormal(vec3 base,vec3 geometric,vec3 gradient,vec3 view){
+    vec3 n=normalize(base+gradient);
+    if(dot(n,geometric)<.25||dot(n,view)<=.01)return base;
+    return n;
+}
+void photoMaterial(Hit h,vec3 p,vec3 view,float footprint,inout vec3 a,inout vec3 n,inout float rough,inout float metal){
+    if(photoPbr<3)return;
+    vec3 g=normalize(h.geometric);
+    int m=h.material;
+    bool floorSurface=h.id==1&&abs(g.y)>.8;
+    bool plaster=h.id==2&&dot(h.albedo,vec3(.2126,.7152,.0722))>.25;
+    bool rug=h.id==4&&abs(g.y)>.8;
+    if(photoRoomReady==1&&(floorSurface||plaster||rug)){
+        vec2 uv,signN=vec2(1.);
+        vec3 t,b;
+        float layer,scale;
+        a=h.albedo;
+        vec2 slope=vec2(0);
+        if(floorSurface){
+            float row=floor((p.z+2.)/.19);
+            vec2 board=vec2((p.x+2.5+mod(row,2.)*.6)/1.2,(p.z+2.)/.19);
+            vec2 id=floor(board),f=fract(board);
+            float variation=materialHash(id);
+            vec2 span=vec2(mix(.69,.94,materialHash(id+vec2(31.,11.))),mix(.68,.92,materialHash(id+vec2(9.,53.))));
+            signN=mix(vec2(-1.),vec2(1.),greaterThan(vec2(materialHash(id+vec2(3.,41.)),materialHash(id+vec2(17.,29.))),vec2(.5)));
+            uv=f*span*signN+vec2(variation,materialHash(id+vec2(19.,7.)));
+            t=vec3(1,0,0);b=vec3(0,0,1);layer=0.;scale=max(span.x/1.2,span.y/.19);
+            vec2 edge=min(f,1.-f)*vec2(1.2,.19);
+            float width=clamp(footprint,.0018,.035);
+            vec2 bevel=clamp(edge/width,0.,1.);
+            vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
+            a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            float tint=materialHash(id+vec2(23.,71.))-.5;
+            a*=vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+            slope=-.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)))*smoothEdge.yx;
+        }else if(plaster){
+            if(abs(g.y)>.5){t=vec3(1,0,0);b=vec3(0,0,1);}
+            else if(abs(g.x)>.5){t=vec3(0,0,1);b=vec3(0,1,0);}
+            else{t=vec3(1,0,0);b=vec3(0,1,0);}
+            scale=photoRoomScanned==1?.5:1./.45;
+            uv=vec2(dot(p,t),dot(p,b))*scale;layer=1.;
+        }else{
+            uv=p.xz/.24;t=vec3(1,0,0);b=vec3(0,0,1);scale=1./.24;layer=2.;
+            vec2 edge=min(p.xz-vec2(-1.95,-.82),vec2(.65,1.03)-p.xz);
+            float aa=max(.001,footprint);
+            a*=mix(1.,.79,1.-smoothstep(.018-aa,.018+aa,min(edge.x,edge.y)));
+        }
+        float lod=materialLod(footprint,scale,512.);
+        vec4 finish=textureLod(photoRoom,vec3(uv,layer),lod);
+        if(plaster){
+            float w=smoothstep(.18,.82,materialNoise(uv*1.7*.37+vec2(13.71,7.19)));
+            if(w>=.005){
+                vec4 second=textureLod(photoRoom,vec3(vec2(-uv.y,uv.x)*.731+vec2(.293,.817),layer),max(0.,lod-.45));
+                vec2 q=second.rg*2.-1.;second.rg=vec2(q.y,-q.x)*.5+.5;
+                finish=mix(finish,second,w);
+            }
+            float broad=materialNoise(uv*.51+vec2(7.7,11.3));
+            a*=mix(.965,1.035,broad);
+            rough=clamp(finish.a+.025*(broad-.5),.28,.98);
+        }else rough=clamp(finish.a,.28,.98);
+        vec2 xy=(finish.rg*2.-1.)*signN;
+        float nz=sqrt(max(1.-dot(xy,xy),.01));
+        rough=clamp(rough+.10*(1.-nz),.28,.98);
+        n=safeDetailNormal(n,g,t*(xy.x+slope.x)+b*(xy.y+slope.y),view);
+        a*=photoRoomScanned==1&&!rug?.5+finish.b:mix(.65,1.35,finish.b);
+        metal=0.;a=clamp(a,vec3(.001),vec3(.95));return;
+    }
+    bool cloth=m==3||m==4,wood=m==1||m==5||m==8;
+    if(photoMapsReady==0||(!cloth&&!wood))return;
+    vec3 scale=cloth?vec3(3.125):m==8?vec3(2.857,.833,2.857):vec3(.833,2.857,2.857);
+    vec3 q=p*scale,w=pow(abs(g),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    float lod=materialLod(footprint,max(scale.x,max(scale.y,scale.z)),1024.);
+    vec4 packed=vec4(0);vec3 grad=vec3(0);
+    // Negligible axes can be skipped, with normalized remaining weights.
+    float total=0.;
+    for(int i=0;i<3;i++){
+        float weight=w[i];if(weight<.005)continue;
+        bool scanWood=wood&&photoScanned==1;
+        vec2 uv=i==0?q.zy:i==1?(scanWood?q.zx:q.xz):(scanWood&&m!=8?q.yx:q.xy);
+        vec4 sampleMap=cloth?textureLod(photoFabric,uv,lod):photoVeneer(uv,lod);
+        vec2 xy=sampleMap.rg*2.-1.;
+        vec3 d=i==0?vec3(0,xy.y,xy.x):i==1?(scanWood?vec3(xy.y,0,xy.x):vec3(xy.x,0,xy.y)):(scanWood&&m!=8?vec3(xy.y,xy.x,0):vec3(xy.x,xy.y,0));
+        packed+=weight*sampleMap;grad+=weight*d;total+=weight;
+    }
+    packed/=max(total,.001);grad/=max(total,.001);
+    grad-=g*dot(grad,g);
+    n=safeDetailNormal(n,g,grad*(photoScanned==1?(cloth?.75:.50):(cloth?.45:.30)),view);
+    a*=photoScanned==1?.5+packed.b:mix(.72,1.28,packed.b);
+    rough=photoScanned==1?clamp(packed.a,cloth?.65:.28,.98):clamp(packed.a,.45,.96);
+    a=clamp(a,vec3(.001),vec3(.95));
+}
 vec3 fresnelPbr(vec3 f0,float vh){
     float x=1.-clamp(vh,0.,1.);float x2=x*x;
     return f0+(1.-f0)*x2*x2*x;
@@ -303,6 +417,7 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
 }
 vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
     vec3 radiance=vec3(0), throughput=vec3(1);
+    float coneWidth=0.,coneSpread=1.26/max(resolution.y,1.);
     for(int i=0;i<5;i++){
         if(i>=bounceLimit)break;
         Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
@@ -314,6 +429,11 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}
         float rough,metal;properties(h.material,rough,metal);
         vec3 v=-d;
+        if(photoPbr>=3){
+            coneWidth+=h.t*coneSpread;
+            float footprint=clamp(coneWidth/max(abs(dot(h.geometric,v)),.15),.0001,2.);
+            photoMaterial(h,p,v,footprint,a,n,rough,metal);
+        }
         radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal);
         if(i+1>=bounceLimit)break;
         o=p+h.geometric*.002;
@@ -324,6 +444,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             vec3 f=evalPbr(n,v,d,a,rough,metal,pdf);
             if(pdf<=1e-8)break;
             throughput*=f*(max(dot(n,d),0.)/pdf);
+            if(photoPbr>=3)coneSpread=min(1.,coneSpread+.16*rough*rough);
         }else{
             throughput*=a;d=cosineDir(n);
             if(dot(d,h.geometric)<=0.)break;

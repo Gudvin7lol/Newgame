@@ -56,6 +56,7 @@ jobs:
           python experiments/local_pathtracer/test_taa_p54.py
           python experiments/local_pathtracer/test_photo_pbr.py
           python experiments/local_pathtracer/test_photo_sampling_p56.py
+          python experiments/local_pathtracer/test_photo_materials_p57.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
