@@ -67,10 +67,11 @@ void main() {
   test('floor shades use world-anchored row and column, not pixel bounds', () {
     final src = File('lib/widgets/cad_plan_painter_v2.dart')
         .readAsStringSync();
-    expect(src, contains('settings.floorLayoutStartXMm ?? settings.laminateOffsetXMm'));
-    expect(src, contains('settings.floorLayoutStartYMm ?? settings.laminateOffsetYMm'));
-    expect(src, contains('settings.floorLayoutStartXMm ?? settings.tileOffsetXMm'));
-    expect(src, contains('settings.floorLayoutStartYMm ?? settings.tileOffsetYMm'));
+    expect(src, contains('anchor.dx + settings.laminateOffsetXMm * mmToPx'));
+    expect(src, contains('anchor.dy + settings.laminateOffsetYMm * mmToPx'));
+    expect(src, contains('anchor.dx + settings.tileOffsetXMm * mmToPx'));
+    expect(src, contains('anchor.dy + settings.tileOffsetYMm * mmToPx'));
+    expect(src, contains('LayoutService.floorPatternAnchor(floor, face)'));
     expect(src, contains('column * 73856093'));
     expect(src, contains('row * 19349663'));
     expect(src, isNot(contains('((x * .017 + y * .031)')));
@@ -80,8 +81,12 @@ void main() {
   test('start of floor installation is in world coordinates', () {
     final src = File('lib/screens/measure_floor_plan_layer_screen.dart')
         .readAsStringSync();
-    expect(src, contains('_phase(mm.x, settings.laminatePlankLengthMm)'));
-    expect(src, contains('_phase(mm.y, settings.laminatePlankWidthMm)'));
+    expect(src, contains('LayoutService.patternLocalPoint(mm, anchor, settings.floorDirectionDeg)'));
+    expect(src, contains('LayoutService.patternLocalPoint(mm, anchor, LayoutService.tileDirection(settings))'));
+    expect(src, contains('settings.laminateOffsetXMm = wood.x'));
+    expect(src, contains('settings.laminateOffsetYMm = wood.y'));
+    expect(src, contains('settings.tileOffsetXMm = tile.x'));
+    expect(src, contains('settings.tileOffsetYMm = tile.y'));
     expect(src, contains('settings.floorLayoutStartXMm = mm.x'));
     expect(src, contains('settings.floorLayoutStartYMm = mm.y'));
   });

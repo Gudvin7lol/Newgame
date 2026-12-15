@@ -91,7 +91,12 @@ void main() {
       .readAsStringSync();
     expect(src, contains('showOpeningDimensions'));
     expect(src, contains('final frameHalf'));
-    expect(src, contains('settings.floorTileGroutMm * mmToPx'));
+    expect(src, contains('buildFloorTileGroutQuads('));
+    expect(src, contains('groutMm: tile ? settings.floorTileGroutMm : 1.2'));
+    expect(src, contains('quad.pointsMm.map(_q)'));
+    final gpu = File('lib/renderer3d/zamer_gpu_viewport.dart').readAsStringSync();
+    expect(gpu, contains('buildFloorTileGroutQuads('));
+    expect(gpu, contains('groutMm: surface.groutMm'));
     final editor = File('lib/screens/plan_editor_master_v4_screen.dart')
       .readAsStringSync();
     expect(editor, contains('Size(32000, 32000)'));

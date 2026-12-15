@@ -59,6 +59,39 @@ void main() {
     expect(centers.any((x) => (x - 600).abs() < 0.01), isTrue);
   });
 
+  test('rotated and shifted grout stays on the installation grid in world mm', () {
+    const angle = 37 * math.pi / 180;
+    const ax = 1500.0, ay = 1400.0, ox = 173.0, oy = -82.0;
+    final quads = buildFloorTileGroutQuads(
+      polygonMm: const [math.Point(0, 0), math.Point(4000, 0),
+        math.Point(4000, 3500), math.Point(0, 3500)],
+      anchorXMm: ax, anchorYMm: ay, directionDeg: 37,
+      tileWidthMm: 600, tileHeightMm: 300, offsetXMm: ox,
+      offsetYMm: oy, groutMm: 3, pattern: 'third',
+    );
+    expect(quads, isNotEmpty);
+    math.Point<double> local(math.Point<double> p) {
+      final dx = p.x - ax, dy = p.y - ay;
+      return math.Point(dx * math.cos(angle) + dy * math.sin(angle),
+          -dx * math.sin(angle) + dy * math.cos(angle));
+    }
+    for (final q in quads) {
+      final a = local(q.pointsMm[0]), b = local(q.pointsMm[1]);
+      final d = local(q.pointsMm[3]);
+      final width = math.min(a.distanceTo(b), a.distanceTo(d));
+      // Short clips at the perimeter may be narrower than the 3 mm strip.
+      expect(width, lessThanOrEqualTo(3.00001));
+      if ((a.x - b.x).abs() < 3.00001 &&
+          (a.y - b.y).abs() < 1e-6 &&
+          (a.y - d.y).abs() > 3) {
+        final x = (a.x + b.x) / 2;
+        final row = (((a.y + d.y) / 2 - oy) / 300).floor();
+        final index = (x - ox - (row % 3) * 200) / 600;
+        expect(index, closeTo(index.roundToDouble(), 1e-7));
+      }
+    }
+  });
+
   test('grout overlay keeps a mobile-safe depth separation from floor', () {
     expect(zamerFloorSurfaceYM, greaterThan(0));
     expect(zamerFloorGroutYM, greaterThan(zamerFloorSurfaceYM));
