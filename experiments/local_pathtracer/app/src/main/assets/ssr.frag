@@ -3,7 +3,8 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
 uniform highp sampler2DArray reflectionMap;
-uniform int reflectionScene,lampOn;
+uniform int reflectionScene,lampOn,deltaOnly;
+uniform vec2 resolveSize;
 uniform float yaw,pitch,aspect;
 uniform vec2 jitterNdc;
 out vec4 color;
@@ -40,15 +41,16 @@ vec2 project(vec3 p){
 }
 bool inside(vec2 uv){return all(greaterThan(uv,vec2(.005)))&&all(lessThan(uv,vec2(.995)));}
 void main(){
-    ivec2 pixel=ivec2(gl_FragCoord.xy);
+    ivec2 size=textureSize(image,0);
+    ivec2 pixel=clamp(ivec2(gl_FragCoord.xy/resolveSize*vec2(size)),ivec2(0),size-1);
     vec3 base=texelFetch(image,pixel,0).rgb;
-    color=vec4(base,1);
+    color=deltaOnly==1?vec4(0):vec4(base,1);
     vec4 mat=texelFetch(normalMap,pixel,0);
     if(mat.a<.5)return;
     vec3 response=texelFetch(responseMap,pixel,0).rgb;
     if(max(response.r,max(response.g,response.b))<.007)return;
     float rough=mat.b;
-    vec2 uv=gl_FragCoord.xy/vec2(textureSize(image,0));
+    vec2 uv=(vec2(pixel)+.5)/vec2(size);
     float z=linearDepth(texelFetch(depthMap,pixel,0).r);
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
@@ -96,7 +98,8 @@ void main(){
             float blur=rough*rough*3.;
             vec3 sampleLight=texture(image,hit).rgb*.5;
             sampleLight+=.125*(texture(image,hit+vec2(px.x*blur,0)).rgb+texture(image,hit-vec2(px.x*blur,0)).rgb+texture(image,hit+vec2(0,px.y*blur)).rgb+texture(image,hit-vec2(0,px.y*blur)).rgb);
-            color=vec4(max(base+response*(sampleLight-probe)*confidence,vec3(0)),1);
+            vec3 correction=response*(sampleLight-probe)*confidence;
+            color=deltaOnly==1?vec4(correction,1):vec4(max(base+correction,vec3(0)),1);
         }
         break;
     }

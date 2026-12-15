@@ -45,6 +45,7 @@ jobs:
           python experiments/local_pathtracer/test_taa.py
           python experiments/local_pathtracer/test_volume.py
           python experiments/local_pathtracer/test_glass.py
+          python experiments/local_pathtracer/test_ssr_half.py
       - name: Import scanned furniture PBR maps
         run: python experiments/local_pathtracer/prepare_furniture_materials.py
       - name: Import licensed reference furniture with pinned checksums
@@ -92,6 +93,7 @@ jobs:
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/volume_light.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/preview_present.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ssr.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ssr_composite.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/camera_exposure.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/camera_bloom.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
