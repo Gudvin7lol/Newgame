@@ -25,7 +25,10 @@ uniform vec2 viewportSize,jitterNdc;
 uniform float yaw,pitch,aspect;
 uniform int shadowEnabled;
 uniform highp sampler2D shadowMap;
-out vec4 color;
+layout(location=0) out vec4 color;
+layout(location=1) out vec4 ssrNormal;
+layout(location=2) out vec4 ssrResponse;
+uniform int ssrOutput;
 const float PI=3.14159265;
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
     vec3 h=normalize(v+l);
@@ -231,7 +234,14 @@ vec2 envBRDF(float rough,float nv){
     float a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
     return vec2(-1.04,1.04)*a004+r.zw;
 }
+vec2 octEncode(vec3 n){
+    n/=max(abs(n.x)+abs(n.y)+abs(n.z),1e-6);
+    vec2 v=n.xy;
+    if(n.z<0.)v=(1.-abs(v.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(v,vec2(0)));
+    return v*.5+.5;
+}
 void main(){
+    ssrNormal=vec4(0);ssrResponse=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
     if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
@@ -452,7 +462,12 @@ void main(){
         vec3 f0=mix(vec3(.04),a,metal);
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         vec3 response=max(f0*br.x+br.y,vec3(0));
-        lit+=env*response*mix(ambientOcclusion,1.,.20);
+        response*=mix(ambientOcclusion,1.,.20);
+        lit+=env*response;
+        if(ssrOutput==1&&rough<.65){
+            ssrNormal=vec4(octEncode(n),rough,1.);
+            ssrResponse=vec4(clamp(response,0.,1.),1.);
+        }
     }else if(gameMaterials!=0){
         // Approximate rough window reflection; not SSR or traced reflection.
         vec3 r=reflect(-v,n);

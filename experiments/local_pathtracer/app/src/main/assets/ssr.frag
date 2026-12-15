@@ -1,0 +1,103 @@
+#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D image,depthMap,normalMap,responseMap;
+uniform highp sampler2DArray reflectionMap;
+uniform int reflectionScene,lampOn;
+uniform float yaw,pitch,aspect;
+uniform vec2 jitterNdc;
+out vec4 color;
+const float PI=3.14159265;
+const vec3 EYE=vec3(.65,1.55,1.77);
+vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
+    vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
+    vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
+    vec3 distance=(wall-clamp(p,lo+.001,hi-.001))/safe;
+    float t=min(distance.x,min(distance.y,distance.z));
+    vec3 d=normalize(p+r*max(t,.001)-vec3(float(i)*1.5-1.5,1.3,.4));
+    vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    return textureLod(reflectionMap,vec3(uv,float(reflectionScene*6+group*3+i)),rough*4.).rgb;
+}
+vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
+    float cell=clamp((p.x+1.5)/1.5,0.,2.);
+    int i=min(int(floor(cell)),1);
+    float blend=cell-float(i);
+    vec3 result=mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
+    if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
+    return result;
+}
+
+vec3 octDecode(vec2 v){
+    vec2 f=v*2.-1.;
+    vec3 n=vec3(f,1.-abs(f.x)-abs(f.y));
+    if(n.z<0.)n.xy=(1.-abs(f.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(f,vec2(0)));
+    return normalize(n);
+}
+float linearDepth(float d){return .02002002/max(1.002002-(d*2.-1.),.000001);}
+vec2 project(vec3 p){
+    return (p.xy/(max(p.z,.001)*vec2(.63*aspect,.63))+jitterNdc)*.5+.5;
+}
+bool inside(vec2 uv){return all(greaterThan(uv,vec2(.005)))&&all(lessThan(uv,vec2(.995)));}
+void main(){
+    ivec2 pixel=ivec2(gl_FragCoord.xy);
+    vec3 base=texelFetch(image,pixel,0).rgb;
+    color=vec4(base,1);
+    vec4 mat=texelFetch(normalMap,pixel,0);
+    if(mat.a<.5)return;
+    vec3 response=texelFetch(responseMap,pixel,0).rgb;
+    if(max(response.r,max(response.g,response.b))<.007)return;
+    float rough=mat.b;
+    vec2 uv=gl_FragCoord.xy/vec2(textureSize(image,0));
+    float z=linearDepth(texelFetch(depthMap,pixel,0).r);
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
+    vec2 ndc=uv*2.-1.-jitterNdc;
+    vec3 p=z*vec3(ndc.x*.63*aspect,ndc.y*.63,1.);
+    vec3 world=EYE+right*p.x+up*p.y+f*p.z;
+    vec3 n=octDecode(mat.xy);
+    vec3 nc=vec3(dot(n,right),dot(n,up),dot(n,f));
+    vec3 d=reflect(normalize(p),nc);
+    if(dot(d,nc)<.01)return;
+    vec3 origin=p+nc*.025;
+    float prev=.035;
+    bool front=false;
+    for(int i=0;i<24;i++){
+        float t=.055+.035*float(i)+.0045*float(i*i);
+        vec3 q=origin+d*t;
+        if(q.z<.035)break;
+        vec2 hit=project(q);
+        if(!inside(hit))break;
+        float raw=texture(depthMap,hit).r;
+        if(raw>=.999999){front=true;prev=t;continue;}
+        float diff=q.z-linearDepth(raw);
+        if(diff<0.){front=true;prev=t;continue;}
+        if(!front){prev=t;continue;}
+        float lo=prev,hi=t;
+        for(int k=0;k<5;k++){
+            float mid=(lo+hi)*.5;
+            vec3 m=origin+d*mid;
+            float depth=linearDepth(texture(depthMap,project(m)).r);
+            if(m.z>depth)hi=mid;else lo=mid;
+        }
+        vec3 qh=origin+d*hi;
+        hit=project(qh);
+        float hitDepth=linearDepth(texture(depthMap,hit).r);
+        float error=qh.z-hitDepth;
+        float separation=length((hit-uv)*vec2(textureSize(image,0)));
+        if(error>=-.001&&error<.045+.015*hitDepth&&separation>3.){
+            vec2 edge=min(hit,1.-hit);
+            float confidence=smoothstep(.008,.09,min(edge.x,edge.y))*(1.-smoothstep(.38,.65,rough))*(1.-smoothstep(2.,3.2,hi));
+            vec3 rayWorld=right*d.x+up*d.y+f*d.z;
+            vec3 probe=reflectionRadiance(world,rayWorld,rough);
+            // Existing HDR color includes the probe contribution. Replace only
+            // that contribution when a reliable screen-space intersection exists.
+            vec2 px=1./vec2(textureSize(image,0));
+            float blur=rough*rough*3.;
+            vec3 sampleLight=texture(image,hit).rgb*.5;
+            sampleLight+=.125*(texture(image,hit+vec2(px.x*blur,0)).rgb+texture(image,hit-vec2(px.x*blur,0)).rgb+texture(image,hit+vec2(0,px.y*blur)).rgb+texture(image,hit-vec2(0,px.y*blur)).rgb);
+            color=vec4(max(base+response*(sampleLight-probe)*confidence,vec3(0)),1);
+        }
+        break;
+    }
+}
