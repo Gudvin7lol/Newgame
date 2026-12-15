@@ -296,7 +296,7 @@ void photoMaterial(Hit h,vec3 p,vec3 view,float footprint,inout vec3 a,inout vec
     vec3 scale=cloth?vec3(3.125):m==8?vec3(2.857,.833,2.857):vec3(.833,2.857,2.857);
     vec3 q=p*scale,w=pow(abs(g),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
     float lod=materialLod(footprint,max(scale.x,max(scale.y,scale.z)),1024.);
-    vec4 packed=vec4(0);vec3 grad=vec3(0);
+    vec4 materialSample=vec4(0);vec3 grad=vec3(0);
     // Negligible axes can be skipped, with normalized remaining weights.
     float total=0.;
     for(int i=0;i<3;i++){
@@ -306,13 +306,13 @@ void photoMaterial(Hit h,vec3 p,vec3 view,float footprint,inout vec3 a,inout vec
         vec4 sampleMap=cloth?textureLod(photoFabric,uv,lod):photoVeneer(uv,lod);
         vec2 xy=sampleMap.rg*2.-1.;
         vec3 d=i==0?vec3(0,xy.y,xy.x):i==1?(scanWood?vec3(xy.y,0,xy.x):vec3(xy.x,0,xy.y)):(scanWood&&m!=8?vec3(xy.y,xy.x,0):vec3(xy.x,xy.y,0));
-        packed+=weight*sampleMap;grad+=weight*d;total+=weight;
+        materialSample+=weight*sampleMap;grad+=weight*d;total+=weight;
     }
-    packed/=max(total,.001);grad/=max(total,.001);
+    materialSample/=max(total,.001);grad/=max(total,.001);
     grad-=g*dot(grad,g);
     n=safeDetailNormal(n,g,grad*(photoScanned==1?(cloth?.75:.50):(cloth?.45:.30)),view);
-    a*=photoScanned==1?.5+packed.b:mix(.72,1.28,packed.b);
-    rough=photoScanned==1?clamp(packed.a,cloth?.65:.28,.98):clamp(packed.a,.45,.96);
+    a*=photoScanned==1?.5+materialSample.b:mix(.72,1.28,materialSample.b);
+    rough=photoScanned==1?clamp(materialSample.a,cloth?.65:.28,.98):clamp(materialSample.a,.45,.96);
     a=clamp(a,vec3(.001),vec3(.95));
 }
 vec3 fresnelPbr(vec3 f0,float vh){
