@@ -109,6 +109,8 @@ jobs:
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.TestPresetTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/RenderMemory.java experiments/local_pathtracer/tests/RenderMemoryTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.RenderMemoryTest
+          javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/WalkCamera.java experiments/local_pathtracer/tests/WalkCameraTest.java
+          java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.WalkCameraTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AstcPayload.java experiments/local_pathtracer/tests/AstcPayloadTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.AstcPayloadTest
       - name: Validate GLSL

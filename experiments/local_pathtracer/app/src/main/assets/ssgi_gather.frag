@@ -4,6 +4,7 @@ precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,guide,history,historyMeta;
 uniform int samples,tracking,phase;
 uniform vec2 size,angles,jitter,previousAngles;
+uniform vec3 cameraEye,previousEye;
 uniform float aspect;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 metadata;
@@ -19,7 +20,7 @@ mat3 camera(vec2 a){
 }
 vec4 reprojectHistory(vec3 worldNormal,vec3 point,mat3 currentCamera,out float trust){
     trust=0.;
-    vec3 oldPoint=transpose(camera(previousAngles))*currentCamera*point;
+    vec3 oldPoint=transpose(camera(previousAngles))*(currentCamera*point+cameraEye-previousEye);
     if(oldPoint.z<.04)return vec4(0);
     vec2 uv=project(oldPoint);
     if(!inside(uv))return vec4(0);

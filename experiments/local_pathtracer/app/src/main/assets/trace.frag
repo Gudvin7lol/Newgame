@@ -459,11 +459,11 @@ vec3 cameraRay(vec2 pixel){
     vec2 screen=(uv*2.-1.)*vec2(resolution.x/resolution.y,1.);
     return normalize(f+.63*(r*screen.x+up*screen.y));
 }
-const vec3 cameraOrigin=vec3(.65,1.55,1.77);
+uniform highp vec3 cameraEye;
 void main(){
 #ifdef PRIMARY_PASS
     vec3 d=cameraRay(gl_FragCoord.xy);
-    Hit h=scene(cameraOrigin,d,100.,false);
+    Hit h=scene(cameraEye,d,100.,false);
     // Split depth into exactly representable coarse units and a small residual.
     float coarse=floor(h.t*128.)/128.;
     cachedDepth=vec4(coarse,h.t-coarse,float(h.id),0.);
@@ -502,7 +502,7 @@ void main(){
         rng|=1u;
         vec2 jitter=vec2(random(),random())-.5;
         vec3 d=cached?centerDir:cameraRay(gl_FragCoord.xy+jitter);
-        vec3 v=min(path(cameraOrigin,d,firstHit,cached),vec3(32.));
+        vec3 v=min(path(cameraEye,d,firstHit,cached),vec3(32.));
         if(lowPrecision==1)v=v/(1.+v);
         sum+=v;
         if(adaptiveSampling==1){float l=dot(v,vec3(.2126,.7152,.0722));sumMoment+=l*l;}

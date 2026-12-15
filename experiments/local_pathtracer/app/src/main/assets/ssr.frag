@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
@@ -10,7 +11,7 @@ uniform float yaw,pitch,aspect;
 uniform vec2 jitterNdc;
 out vec4 color;
 const float PI=3.14159265;
-const vec3 EYE=vec3(.65,1.55,1.77);
+
 // P51: a single box projection per reflection ray. Day/lamp layers
 // share the exact same projected direction and texture coordinates.
 vec3 probeBoxHit(vec3 p,vec3 r){
@@ -69,7 +70,7 @@ void main(){
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     vec2 ndc=uv*2.-1.-jitterNdc;
     vec3 p=z*vec3(ndc.x*.63*aspect,ndc.y*.63,1.);
-    vec3 world=EYE+right*p.x+up*p.y+f*p.z;
+    vec3 world=cameraEye+right*p.x+up*p.y+f*p.z;
     vec3 n=octDecode(mat.xy);
     vec3 nc=vec3(dot(n,right),dot(n,up),dot(n,f));
     vec3 d=reflect(normalize(p),nc);

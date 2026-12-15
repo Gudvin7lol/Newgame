@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 in vec3 worldPos;
@@ -11,7 +12,7 @@ layout(location=1) out vec4 cachedNormal;
 layout(location=2) out vec4 cachedGeometric;
 layout(location=3) out vec4 cachedAlbedo;
 void main(){
-    vec3 ray=worldPos-vec3(.65,1.55,1.77);
+    vec3 ray=worldPos-cameraEye;
     float t=length(ray);
     vec3 d=ray/max(t,1e-8);
     vec3 g=normalize(cross(dFdx(worldPos),dFdy(worldPos)));

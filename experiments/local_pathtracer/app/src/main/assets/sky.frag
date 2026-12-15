@@ -1,10 +1,11 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 uniform float yaw,pitch,aspect,dayScale;
 uniform highp sampler2DArray reflectionMap;
 uniform int glassMode,reflectionScene,lampOn;
 const float PI=3.14159265;
-const vec3 EYE=vec3(.65,1.55,1.77);
+
 uniform int linearHDR,photoEnvironment;
 uniform highp sampler2D environmentMap;
 uniform vec2 viewportSize,jitterNdc;
@@ -56,8 +57,8 @@ float interfaceFresnel(float cosI,float eta){
 }
 vec3 glassRadiance(vec3 outsideLight,vec3 ray){
     if(glassMode==0||ray.z>=-.001)return outsideLight;
-    float t=(-2.055-EYE.z)/ray.z;
-    vec3 p=EYE+ray*t;
+    float t=(-2.055-cameraEye.z)/ray.z;
+    vec3 p=cameraEye+ray*t;
     // The existing opaque depth test masks the frame and mullions.
     if(abs(p.x)>.89||p.y<.85||p.y>2.25)return outsideLight;
     float c=clamp(-ray.z,0.,1.);

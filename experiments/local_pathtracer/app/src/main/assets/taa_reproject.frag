@@ -3,6 +3,7 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D image,history,depthNow,depthPrevious;
 uniform vec2 angles,previousAngles,jitter,previousJitter;
+uniform vec3 cameraEye,previousEye;
 uniform float aspect;
 uniform int valid,linearHDR,advanced;
 out vec4 color;
@@ -44,17 +45,20 @@ void main(){
     float raw=texelFetch(depthNow,pixel,0).r;
     vec2 ndc=uv*2.-1.-jitter;
     vec3 ray=vec3(ndc*vec2(.63*aspect,.63),1.);
-    // The test scene is static and the camera rotates about a fixed eye.
-    vec3 oldRay=transpose(camera(previousAngles))*camera(angles)*ray;
-    if(oldRay.z<.02)return;
-    vec2 oldNdc=oldRay.xy/(oldRay.z*vec2(.63*aspect,.63));
+    // Reproject finite geometry through world space; the sky remains at infinity.
+    bool sky=raw>=.999999;
+    mat3 oldCamera=transpose(camera(previousAngles));
+    vec3 worldRay=camera(angles)*ray;
+    vec3 oldRay=oldCamera*worldRay;
+    vec3 oldPoint=sky?oldRay:oldCamera*(worldRay*zLinear(raw)+cameraEye-previousEye);
+    if(oldPoint.z<.02)return;
+    vec2 oldNdc=oldPoint.xy/(oldPoint.z*vec2(.63*aspect,.63));
     vec2 oldDepthUv=(oldNdc+previousJitter)*.5+.5;
     // History is stored on the nominal display grid, excluding jitter
     // from motion. Static views therefore average distinct subpixel samples.
     vec2 oldUv=(oldNdc+jitter)*.5+.5;
     if(!inside(oldUv)||!inside(oldDepthUv))return;
-    bool sky=raw>=.999999;
-    float expected=zLinear(raw)*oldRay.z;
+    float expected=oldPoint.z;
     float tolerance=max(.025,.018*expected);
     float coverage=1.;
     vec3 historyValue;

@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 uniform highp sampler2D aoDepthMap,geometryMap;
@@ -16,7 +17,7 @@ float aoArc(float horizon,float gamma){
     return hi>lo?max(aoPrimitive(hi,gamma)-aoPrimitive(lo,gamma),0.):0.;
 }
 float horizonAO(vec3 p,vec3 n){
-    const vec3 eye=vec3(.65,1.55,1.77);
+    vec3 eye=cameraEye;
     const float radius=.65;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
@@ -84,7 +85,7 @@ void main(){
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     float z=.02002002/max(1.002002-(raw*2.-1.),.000001);
     vec2 ndc=gl_FragCoord.xy/viewportSize*2.-1.;
-    vec3 p=vec3(.65,1.55,1.77)+z*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+    vec3 p=cameraEye+z*(f+.63*(right*ndc.x*aspect+up*ndc.y));
     vec3 n=normalize(enc*2.-1.);
     color=vec4(enc,horizonAO(p,n));
 }

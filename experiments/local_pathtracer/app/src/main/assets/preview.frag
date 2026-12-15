@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 in vec3 worldPos;
@@ -384,7 +385,7 @@ float screenAO(vec3 p,vec3 n){
     if(aoEnabled==0)return 1.;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f);
-    float z=dot(p-vec3(.65,1.55,1.77),f);
+    float z=dot(p-cameraEye,f);
     vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
     float occ=0.,count=0.;
     for(int i=0;i<8;i++){
@@ -397,7 +398,7 @@ float screenAO(vec3 p,vec3 n){
             if(dep>=.999999)continue;
             float qz=.02002002/(1.002002-(dep*2.-1.));
             vec2 ndc=q*2.-1.;
-            vec3 hit=vec3(.65,1.55,1.77)+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
+            vec3 hit=cameraEye+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
             vec3 d=hit-p;float dist=length(d);
             if(dist>.025&&dist<.65)occ+=max(dot(n,d/max(dist,.001))-.12,0.)*(1.-smoothstep(.15,.65,dist));
             count+=1.;
@@ -419,7 +420,7 @@ float aoArc(float horizon,float gamma){
 }
 float horizonAO(vec3 p,vec3 n){
     if(aoEnabled==0)return 1.;
-    const vec3 eye=vec3(.65,1.55,1.77);
+    vec3 eye=cameraEye;
     const float radius=.65;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
@@ -486,7 +487,7 @@ float cachedHorizonAO(vec3 p,vec3 n){
     vec2 texel=uv*vec2(sz)-.5,fraction=fract(texel);
     ivec2 base=ivec2(floor(texel));
     vec3 forward=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
-    float z=dot(p-vec3(.65,1.55,1.77),forward);
+    float z=dot(p-cameraEye,forward);
     float sum=0.,total=0.;
     for(int y=0;y<2;y++)for(int x=0;x<2;x++){
         ivec2 q=clamp(base+ivec2(x,y),ivec2(0),sz-1);
@@ -616,7 +617,7 @@ void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
-    if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
+    if(dot(n,cameraEye-p)<0.)n=-n;
     // The catalog GLBs contain positions but no authored vertex normals.
     // Trimesh's generated smooth normals round off the sides of hard boxes.
     // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
@@ -625,7 +626,7 @@ void main(){
         float len2=dot(face,face);
         if(len2>1e-20){
             face*=inversesqrt(len2);
-            if(dot(face,vec3(.65,1.55,1.77)-p)<0.)face=-face;
+            if(dot(face,cameraEye-p)<0.)face=-face;
             n=face;
         }
     }
@@ -680,7 +681,7 @@ void main(){
         }
     }
     n=bumpNormal(p,geometricNormal,heightField);
-    vec3 v=normalize(vec3(.65,1.55,1.77)-p);
+    vec3 v=normalize(cameraEye-p);
     float rough=clamp((kind==1?.38:kind==3?.88:kind==6?.62:.78)+roughnessOffset,.15,.95);
     float metal=0.;
     if(gameMaterials!=0){
