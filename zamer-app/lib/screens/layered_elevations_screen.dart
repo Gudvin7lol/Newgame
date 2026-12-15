@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../widgets/elevation_scale.dart';
@@ -270,9 +271,34 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.meeting_room_outlined,
-                      color: ZamerColors.accent,
+                    Semantics(
+                      button: true,
+                      label: 'Положение стены ${String.fromCharCode(65 + _wallIndex)} на плане',
+                      child: InkWell(
+                        key: const ValueKey('elevation-wall-locator'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => showModalBottomSheet<void>(
+                          context: context,
+                          showDragHandle: true,
+                          useSafeArea: true,
+                          builder: (sheet) => SafeArea(top: false, child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              Text('${sourceMeta.name} · стена ${String.fromCharCode(65 + _wallIndex)}',
+                                style: ZamerTypography.h3),
+                              const SizedBox(height: 8),
+                              const Text('Выбранная стена выделена золотым. Стрелка показывает направление взгляда.',
+                                style: ZamerTypography.caption, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              SizedBox(height: 260, width: double.infinity, child: CustomPaint(
+                                painter: _WallLocatorPainter(widget.floor, sourceFace, sourceRuns, _wallIndex,
+                                  large: true))),
+                            ]),
+                          )),
+                        ),
+                        child: SizedBox(width: 62, height: 48, child: CustomPaint(
+                          painter: _WallLocatorPainter(widget.floor, sourceFace, sourceRuns, _wallIndex))),
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -538,6 +564,77 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
       ),
     );
   }
+}
+
+class _WallLocatorPainter extends CustomPainter {
+  const _WallLocatorPainter(this.floor, this.face, this.runs, this.selected, {this.large = false});
+  final FloorPlan floor;
+  final RoomFace face;
+  final List<ElevationRun> runs;
+  final int selected;
+  final bool large;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (floor.nodes.isEmpty || size.isEmpty || runs.isEmpty) return;
+    final minX = floor.nodes.map((n) => n.xMm).reduce(math.min);
+    final maxX = floor.nodes.map((n) => n.xMm).reduce(math.max);
+    final minY = floor.nodes.map((n) => n.yMm).reduce(math.min);
+    final maxY = floor.nodes.map((n) => n.yMm).reduce(math.max);
+    final pad = large ? 28.0 : 4.0;
+    final scale = math.min(math.max(1.0, size.width - 2*pad) / math.max(1.0, maxX-minX),
+        math.max(1.0, size.height - 2*pad) / math.max(1.0, maxY-minY));
+    Offset p(double x, double y) => Offset(size.width/2+(x-(minX+maxX)/2)*scale,
+        size.height/2+(y-(minY+maxY)/2)*scale);
+    final polygon = face.innerPolygon;
+    if (polygon.length >= 3) {
+      final path = Path()..moveTo(p(polygon.first.x, polygon.first.y).dx, p(polygon.first.x, polygon.first.y).dy);
+      for (final pt in polygon.skip(1)) { final q = p(pt.x, pt.y); path.lineTo(q.dx, q.dy); }
+      canvas.drawPath(path..close(), Paint()..color = ZamerColors.accent.withValues(alpha: .16));
+    }
+    for (final wall in floor.walls) {
+      final a = floor.nodeById(wall.startNodeId), b = floor.nodeById(wall.endNodeId);
+      if (a == null || b == null) continue;
+      canvas.drawLine(p(a.xMm,a.yMm),p(b.xMm,b.yMm), Paint()
+        ..color = ZamerColors.textMuted..strokeWidth = large ? 2 : 1);
+    }
+    for (var i = 0; i < runs.length; i++) {
+      final active = selected == i;
+      Offset? target;
+      for (final edge in runs[i].edges) {
+        final wall = floor.wallById(edge.wallId);
+        if (wall == null) continue;
+        final a = floor.nodeById(wall.startNodeId), b = floor.nodeById(wall.endNodeId);
+        if (a == null || b == null) continue;
+        final x = p(a.xMm,a.yMm), y = p(b.xMm,b.yMm);
+        target ??= (x+y)/2;
+        if (active) canvas.drawLine(x,y,Paint()..color=ZamerColors.accent..strokeWidth=large?5:3..strokeCap=StrokeCap.round);
+      }
+      if (target == null) continue;
+      final center = p(face.centroid.x, face.centroid.y);
+      final delta = target - center;
+      if (active && delta.distance > 3) {
+        final v = delta / delta.distance;
+        final a = target - v * (large ? 22 : 8);
+        final tip = target - v * (large ? 6 : 2);
+        final normal = Offset(-v.dy, v.dx);
+        final brush = Paint()..color = ZamerColors.accent..strokeWidth = large?2:1;
+        canvas.drawLine(a,tip,brush);
+        canvas.drawLine(tip,tip-v*(large?6:3)+normal*(large?4:2),brush);
+        canvas.drawLine(tip,tip-v*(large?6:3)-normal*(large?4:2),brush);
+      }
+      if (large) {
+        final label = TextPainter(text: TextSpan(text: String.fromCharCode(65+i),
+          style: TextStyle(color: active ? ZamerColors.accent : ZamerColors.textPrimary,
+            fontWeight: FontWeight.w800,fontSize: 13)),textDirection: TextDirection.ltr)..layout();
+        final pos = delta.distance > 0 ? target + delta/delta.distance*12 : target;
+        label.paint(canvas,pos-Offset(label.width/2,label.height/2));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WallLocatorPainter oldDelegate) => true;
 }
 
 class _ElevationMaterialSurface extends StatelessWidget {

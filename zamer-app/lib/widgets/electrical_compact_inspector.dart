@@ -48,7 +48,7 @@ class ElectricalCompactInspector extends StatelessWidget {
       return ElectricalDatumAssignmentService.problem(floor, point) == null
           ? 'От чистовой базы' : 'База устарела';
     }
-    return point.mounting?.datumName ?? 'Привязка';
+    return point.mounting?.datumName ?? 'Привязка не задана';
   }
 
   Widget _field(
@@ -67,7 +67,7 @@ class ElectricalCompactInspector extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+              Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(color: const Color(0xFFB6B8BE))),
               const SizedBox(height: 2),
               Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,

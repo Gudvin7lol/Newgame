@@ -690,13 +690,13 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                         Expanded(child: _CashmereHomeTile(
                           title: 'Электрика',
                           subtitle: '${current.floors.fold<int>(0, (n, f) => n + f.electricalPoints.length)} точек',
-                          icon: Icons.power_outlined,
+                          icon: Icons.power_outlined, artwork: _HomeArtwork.socket,
                           onTap: () => _openHomeElectrical(current, ElectricalWorkspaceView.pointsRoutes),
                         )),
                         const SizedBox(width: 8),
                         Expanded(child: _CashmereHomeTile(
                           title: 'Щит', subtitle: 'Компоновка',
-                          icon: Icons.electrical_services_outlined,
+                          icon: Icons.electrical_services_outlined, artwork: _HomeArtwork.board,
                           onTap: () => _openHomeElectrical(current, ElectricalWorkspaceView.board),
                         )),
                       ]),
@@ -954,7 +954,8 @@ class _ActiveProjectCard extends StatelessWidget {
 
 class _CashmereHomeTile extends StatelessWidget {
   const _CashmereHomeTile({required this.title, required this.subtitle,
-    required this.icon, required this.onTap});
+    required this.icon, required this.onTap, this.artwork});
+  final _HomeArtwork? artwork;
   final String title, subtitle;
   final IconData icon;
   final VoidCallback onTap;
@@ -976,7 +977,9 @@ class _CashmereHomeTile extends StatelessWidget {
                 style: ZamerTypography.caption.copyWith(color: ZamerColors.cream)),
             ])),
           const SizedBox(width: 4),
-          Icon(icon, size: 23, color: ZamerColors.accent),
+          if (artwork != null) SizedBox(width: 54, height: 52,
+            child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))
+          else Icon(icon, size: 23, color: ZamerColors.accent),
         ]),
       )),
     ),
@@ -1004,6 +1007,8 @@ class _CashmereCalendar extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
+            const SizedBox(width: 38, height: 35, child: CustomPaint(painter: _HomeArtworkPainter(_HomeArtwork.calendar))),
+            const SizedBox(width: 8),
             Expanded(child: Text('Календарь работ', style: ZamerTypography.h4)),
             Text('${today.day}.${today.month.toString().padLeft(2, '0')}',
               style: ZamerTypography.bodySmall),
@@ -1046,6 +1051,66 @@ class _CashmereCalendar extends StatelessWidget {
       )),
     );
   }
+}
+
+enum _HomeArtwork { socket, board, calendar }
+
+/// Small relief illustrations, drawn from vectors so they stay crisp on
+/// different Android densities. The board is an icon, not real equipment data.
+class _HomeArtworkPainter extends CustomPainter {
+  const _HomeArtworkPainter(this.kind);
+  final _HomeArtwork kind;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.save();
+    canvas.translate(size.width/2,size.height/2);
+    final scale = size.shortestSide/64;
+    canvas.scale(scale);
+    canvas.rotate(kind == _HomeArtwork.socket ? -.15 : .04);
+    void panel(Rect rect, double radius, Color top, Color bottom) {
+      final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+      canvas.drawRRect(shape.shift(const Offset(2,4)), Paint()..color=const Color(0x70000000));
+      canvas.drawRRect(shape, Paint()..shader=LinearGradient(begin:Alignment.topLeft,
+        end:Alignment.bottomRight,colors:[top,bottom]).createShader(rect));
+      canvas.drawRRect(shape,Paint()..color=const Color(0x99FFF1DC)..style=PaintingStyle.stroke..strokeWidth=1);
+    }
+    final body = Rect.fromLTWH(-26,-26,52,52);
+    panel(body,9,const Color(0xFFF9E8D0),const Color(0xFFB5A08B));
+    if (kind == _HomeArtwork.socket) {
+      panel(const Rect.fromLTWH(-20,-20,40,40),7,const Color(0xFFEADDCB),const Color(0xFFCCB9A5));
+      canvas.drawCircle(Offset.zero,15,Paint()..color=const Color(0xFF857563));
+      canvas.drawCircle(const Offset(0,1),13,Paint()..color=const Color(0xFFE5D7C2));
+      for(final x in [-5.0,5.0]) { canvas.drawCircle(Offset(x,0),2.6,Paint()..color=const Color(0xFF302821)); }
+      canvas.drawRect(const Rect.fromLTWH(-2,-14,4,3),Paint()..color=const Color(0xFF766B60));
+      canvas.drawRect(const Rect.fromLTWH(-2,11,4,3),Paint()..color=const Color(0xFF766B60));
+    } else if (kind == _HomeArtwork.board) {
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-21,-20,42,40),const Radius.circular(4)),
+        Paint()..color=const Color(0xFF76695C));
+      for(var row=0;row<2;row++) {
+        for(var col=0;col<5;col++) {
+          final x=-19.0+col*7.9,y=-17.0+row*18;
+          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,7,15),const Radius.circular(1.4)),
+            Paint()..color=const Color(0xFFECE4D7));
+          canvas.drawRect(Rect.fromLTWH(x+1.5,y+5,4,4),Paint()..color=const Color(0xFF363332));
+          canvas.drawRect(Rect.fromLTWH(x+1,y+11,5,1.3),Paint()..color=const Color(0xFF9A5E48));
+        }
+      }
+    } else {
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-24,-24,48,13),const Radius.circular(5)),
+        Paint()..color=const Color(0xFF9F7857));
+      for(final x in [-12.0,12.0]) { canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x-2,-30,4,11),
+          const Radius.circular(2)),Paint()..color=const Color(0xFF594A3E)); }
+      for(var row=0;row<3;row++) { for(var col=0;col<5;col++) {
+        final active = row==1 && col==2;
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(-19+col*8.0,-6+row*8.0,5.5,5.5),
+          const Radius.circular(1.5)),Paint()..color=active?const Color(0xFF99613D):const Color(0xFFB8A18D));
+      }}
+    }
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant _HomeArtworkPainter oldDelegate) => oldDelegate.kind != kind;
 }
 
 class _Metric extends StatelessWidget {
