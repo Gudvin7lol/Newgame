@@ -26,7 +26,9 @@ import '../widgets/zamer_fan_profiles_v2.dart';
 /// release the canvases without losing the user's place. Never resume an edit
 /// gesture, selection or placement tool on a newly mounted canvas.
 class MeasureBookmark {
-  MeasureBookmark({this.domain = WorkspaceDomain.plan, this.onDomain});
+  MeasureBookmark({this.domain = WorkspaceDomain.plan, this.onDomain,
+    this.electricalView = ElectricalWorkspaceView.pointsRoutes});
+  ElectricalWorkspaceView electricalView;
   WorkspaceDomain domain;
   final ValueChanged<WorkspaceDomain>? onDomain;
   PlanViewportSnapshot? viewport;
@@ -687,6 +689,8 @@ class _RecoveredMeasureWorkspaceScreenState
         viewportActive: _layer == 3,
         requestedMode: _electricalMode,
         requestedType: _electricalType,
+        initialWorkspaceView: widget.bookmark?.electricalView ?? ElectricalWorkspaceView.pointsRoutes,
+        onWorkspaceViewChanged: (view) { widget.bookmark?.electricalView = view; },
       ),
       EngineeringScreen(floor: widget.floor, onChanged: _commitChanged),
       MaterialsScreen(

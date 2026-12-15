@@ -17,6 +17,7 @@ import '../widgets/workspace_mode_context.dart';
 import 'budget_screen.dart';
 import 'estimate_screen.dart';
 import 'floor_3d_screen.dart';
+import 'electrical_screen.dart';
 import 'procurement_screen.dart';
 import 'layered_elevations_screen.dart';
 import 'master_profile_screen.dart';
@@ -37,6 +38,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
     required this.floor,
     required this.onChanged,
     this.initialMode = 0,
+    this.initialElectricalView,
     this.resume,
   });
 
@@ -46,6 +48,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
 
   /// 0 = Measure, 1 = 3D, 2 = Elevations.
   final int initialMode;
+  final ElectricalWorkspaceView? initialElectricalView;
   final WorkspaceResume? resume;
 
   @override
@@ -68,7 +71,9 @@ class _RecoveredProjectWorkspaceScreenState
     final resume = widget.resume;
     final id = widget.floor.id;
     _measureBookmark = MeasureBookmark(
-      domain: resume?.domain(id) ?? WorkspaceDomain.plan,
+      domain: widget.initialElectricalView != null ? WorkspaceDomain.electrical :
+          resume?.domain(id) ?? WorkspaceDomain.plan,
+      electricalView: widget.initialElectricalView ?? ElectricalWorkspaceView.pointsRoutes,
       onDomain: (domain) => unawaited(resume?.remember(id, domain)),
     );
     unawaited(resume?.remember(id, _measureBookmark.domain));

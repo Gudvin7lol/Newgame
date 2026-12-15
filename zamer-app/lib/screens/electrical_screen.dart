@@ -54,6 +54,7 @@ class ElectricalScreen extends StatefulWidget {
     this.requestedMode,
     this.requestedType,
     this.initialWorkspaceView = ElectricalWorkspaceView.pointsRoutes,
+    this.onWorkspaceViewChanged,
     this.embedded = false,
     this.sharedViewport,
     this.viewportActive = true,
@@ -61,6 +62,7 @@ class ElectricalScreen extends StatefulWidget {
   final FloorPlan floor;
   final Future<void> Function() onChanged;
   final ElectricalWorkspaceView initialWorkspaceView;
+  final ValueChanged<ElectricalWorkspaceView>? onWorkspaceViewChanged;
   final ElectricalMode? requestedMode;
   final ElectricalPointType? requestedType;
   final bool embedded;
@@ -900,7 +902,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       builder: (sheet) => SafeArea(child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(title: Text('Фаза • ${line.id}')),
+          ListTile(title: Text('Фаза • ${_lineTitle(line)}')),
           for (final (phase, label) in const [
             (ElectricalPhase.unassigned, 'Автобалансировка'),
             (ElectricalPhase.l1, 'Закрепить L1'),
@@ -2048,7 +2050,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         required double inner, required double outer, required Widget icon,
         required String label, required VoidCallback? onTap,
         bool active = false, bool showLabel = true, ElectricalPointType? draggable}) {
-      final angle = math.pi + (slot + .5) * math.pi / 6;
+      final angle = math.pi + slot * math.pi / 4;
       final position = center + Offset(math.cos(angle), math.sin(angle)) * ((inner + outer) / 2);
       return Positioned.fill(child: ClipPath(
         clipper: _ElectricalFanSectorClipper(center, inner, outer, slot),
@@ -2067,9 +2069,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             child: CustomPaint(painter: _ElectricalFanSectorPainter(
                 center, inner, outer, slot, active),
               child: Stack(children: [Positioned(
-                left: position.dx - 34, top: position.dy - 26,
+                left: position.dx - 28, top: position.dy - 26,
                 child: Opacity(opacity: onTap == null ? .35 : 1,
-                  child: SizedBox(key: ValueKey(key), width: 68, height: 52, child: Column(
+                  child: SizedBox(key: ValueKey(key), width: 56, height: 52, child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [icon, if (showLabel) ...[const SizedBox(height: 3),
                       Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -2189,14 +2191,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                   key: value == ElectricalWorkspaceView.loads
                       ? const ValueKey('electrical-load-inventory')
                       : ValueKey('electrical-view-${value.name}'),
-                  onPressed: () => setState(() {
-                    _workspaceView = value;
-                    _addArcOpen = false;
-                  }),
+                  onPressed: () {
+                    setState(() {
+                      _workspaceView = value;
+                      _addArcOpen = false;
+                    });
+                    widget.onWorkspaceViewChanged?.call(value);
+                  },
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 3, vertical: 9),
-                    minimumSize: const Size(0, 48),
+                    minimumSize: const Size(0, 42),
                     backgroundColor: Colors.transparent,
                     foregroundColor: _workspaceView == value
                         ? const Color(0xFF251C16) : const Color(0xFFF4EDE5),
@@ -2213,6 +2218,19 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         ],
       ),
     );
+  }
+
+  String _lineTitle(ElectricalLineProposal line) {
+    final room = widget.floor.roomMetas.where((r) =>
+        r.id == line.roomId || r.faceKey == line.roomId).firstOrNull;
+    final point = widget.floor.electricalPoints.where((p) =>
+        line.pointIds.contains(p.id)).firstOrNull;
+    final group = line.kind == ElectricalConsumerKind.lighting ? 'Освещение' :
+        line.kind == ElectricalConsumerKind.sockets ? 'Розетки' :
+        line.critical ? 'Неотключаемая линия' : 'Отдельная линия';
+    final location = room?.name ?? (point?.label.trim().isNotEmpty == true
+        ? point!.label : null);
+    return location == null ? group : '$group · $location';
   }
 
   Widget _loadWorkspace() {
@@ -2268,7 +2286,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             )),
           for (final line in result.lines)
             Card(child: ListTile(
-              title: Text(line.id, maxLines: 1,
+              title: Text(_lineTitle(line), maxLines: 1,
                   overflow: TextOverflow.ellipsis),
               subtitle: Text(
                 '${line.pointIds.length} точек • '
@@ -2329,8 +2347,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 4, vertical: 8),
                         backgroundColor: _boardView == view
-                            ? Theme.of(context).colorScheme.primaryContainer
-                            : Theme.of(context).colorScheme.surfaceContainer,
+                            ? ZamerColors.accent : ZamerColors.surface,
+                        foregroundColor: _boardView == view
+                            ? ZamerColors.accentInk : ZamerColors.textPrimary,
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -2351,9 +2370,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 Text('Щит • предварительная компоновка',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                const Text('Пока это схема логических секций. DIN-размеры, '
-                    'номиналы аппаратов, шины N/PE и клеммные подключения '
-                    'не рассчитаны. По этому эскизу нельзя собирать щит.'),
+                const Text('Эскиз групп. Защита и DIN-места не рассчитаны. Не для монтажа.'),
                 const SizedBox(height: 12),
                 if (checks != null) ...[
                   const Card(
@@ -2363,29 +2380,23 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                       subtitle: Text('Параметры и компоновка ещё не рассчитаны.'),
                     ),
                   ),
-                  for (final line in checks.lines)
+                  for (final (index, line) in checks.lines.indexed)
                     Card(
                       child: ListTile(
                         dense: true,
-                        leading: Icon(
-                          line.kind == ElectricalConsumerKind.lighting
-                              ? Icons.lightbulb_outline
-                              : Icons.power_outlined,
+                        leading: CircleAvatar(
+                          backgroundColor: ZamerColors.surfaceHigh,
+                          foregroundColor: ZamerColors.accent,
+                          child: Text('${index + 1}'),
                         ),
-                        title: Text(
-                          line.kind == ElectricalConsumerKind.lighting
-                              ? 'Свет • ${line.roomId}'
-                              : line.kind == ElectricalConsumerKind.sockets
-                                  ? 'Розетки • ${line.roomId}'
-                                  : line.critical
-                                      ? 'Неотключаемая • ${line.pointIds.first}'
-                                      : 'Отдельная • ${line.pointIds.first}',
-                        ),
+                        title: Text(_lineTitle(line)),
                         subtitle: Text(
-                          'Линия ${line.id} · ${line.phase.name.toUpperCase()} · '
-                          '${line.demandWatts == null ? 'мощность неизвестна' :
+                          '${line.phase.name.toUpperCase()} · '
+                          '${line.demandWatts == null ? 'Мощность не задана' :
                             '${line.demandWatts!.toStringAsFixed(0)} Вт'} · '
-                          'номинал и DIN-место не подобраны'),
+                          '${line.pointIds.length} точек'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _selectManualPhase(line),
                       ),
                     ),
                 ] else
@@ -2672,12 +2683,9 @@ class _Tx {
 }
 
 Path _electricalSector(Offset center, double inner, double outer, int slot) {
-  final start = math.pi + slot * math.pi / 6 + .018;
-  final sweep = math.pi / 6 - .036;
-  return Path()
-    ..arcTo(Rect.fromCircle(center: center, radius: outer), start, sweep, true)
-    ..arcTo(Rect.fromCircle(center: center, radius: inner), start + sweep, -sweep, false)
-    ..close();
+  final angle = math.pi + slot * math.pi / 4;
+  final point = center + Offset(math.cos(angle), math.sin(angle)) * ((inner + outer) / 2);
+  return Path()..addOval(Rect.fromCircle(center: point, radius: outer > 150 ? 34 : 27));
 }
 
 class _ElectricalFanSectorClipper extends CustomClipper<Path> {
@@ -2702,7 +2710,7 @@ class _ElectricalFanSectorPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final path = _electricalSector(center, inner, outer, slot);
     canvas.drawPath(path, Paint()..shader = ZamerGlassSurface.surface.createShader(path.getBounds()));
-    canvas.drawPath(path, Paint()..color = active ? ZamerGlassSurface.peach : const Color(0xFF636264)
+    canvas.drawPath(path, Paint()..color = active ? ZamerGlassSurface.peach : ZamerColors.outlineLight
       ..strokeWidth = active ? 2 : 1.3..style = PaintingStyle.stroke);
   }
   @override

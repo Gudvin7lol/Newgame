@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'zamer_tokens.dart';
 
 /// Presentation component. Command ownership stays with the application.
 class ZamerGlassSurface extends StatelessWidget {
@@ -19,29 +20,26 @@ class ZamerGlassSurface extends StatelessWidget {
   final double radius;
   final EdgeInsetsGeometry padding;
 
-  static const peach = Color(0xFFFFC28C);
+  static const peach = ZamerColors.accent;
   static const surface = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF555558), Color(0xFF383A3E), Color(0xFF27292D), Color(0xFF222428), Color(0xFF373536)],
-    stops: [0, .09, .48, .9, 1],
+    colors: [ZamerColors.surfaceHigh, ZamerColors.surface],
   );
   static const accent = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFFFD6A9), Color(0xFFFFC18A), Color(0xFFECA776)],
-    stops: [0, .46, 1],
+    colors: [ZamerColors.cream, ZamerColors.accent],
   );
   static const inset = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF191B20), Color(0xFF292C31)],
+    colors: [ZamerColors.surfaceLow, ZamerColors.surface],
   );
   static const edge = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xA6FFCA9B), Color(0x40B9BDC4), Color(0x33848B96), Color(0x99FFBA80)],
-    stops: [0, .27, .7, 1],
+    colors: [ZamerColors.outlineLight, ZamerColors.outline],
   );
 
   @override

@@ -171,6 +171,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Future<void> _openProject(
     MeasureProject project, {
     int mode = 0,
+    ElectricalWorkspaceView? electricalView,
   }) async {
     if (project.floors.isEmpty) {
       project.floors.add(FloorPlan(id: _id('f'), name: 'Этаж 1'));
@@ -190,6 +191,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
           resume: resume,
           onChanged: _save,
           initialMode: mode.clamp(0, 2),
+          initialElectricalView: electricalView,
         ),
       ),
     );
@@ -203,24 +205,8 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _openHomeElectrical(MeasureProject project, ElectricalWorkspaceView view) async {
-    if (project.floors.isEmpty) {
-      await _openProject(project);
-      return;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    final floor = WorkspaceResume(prefs, project.id).floor(project.floors);
-    if (!mounted) return;
-    await _openHomePage(Scaffold(
-      appBar: AppBar(title: Text(switch (view) {
-        ElectricalWorkspaceView.pointsRoutes => 'Электрика',
-        ElectricalWorkspaceView.loads => 'Нагрузки',
-        ElectricalWorkspaceView.board => 'Щит',
-      })),
-      body: ElectricalScreen(floor: floor, onChanged: _save,
-          embedded: true, initialWorkspaceView: view),
-    ));
-  }
+  Future<void> _openHomeElectrical(MeasureProject project, ElectricalWorkspaceView view) =>
+      _openProject(project, electricalView: view);
 
   Future<void> _openWorkspace(int mode) async {
     var project = _currentProject;
@@ -675,14 +661,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                   children: [
                     _Header(onSettings: _settings),
-                    const SizedBox(height: 18),
-                    _SearchField(
-                      controller: _search,
-                      onFilter: _filters,
-                    ),
-                    const SizedBox(height: 24),
-                    Text('Продолжить работу', style: ZamerTypography.h2),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     if (current == null)
                       ZEmptyState(
                         icon: Icons.home_work_outlined,
@@ -792,6 +771,8 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    _SearchField(controller: _search, onFilter: _filters),
+                    const SizedBox(height: 8),
                     if (visible.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 30),
@@ -847,8 +828,8 @@ class _Header extends StatelessWidget {
             borderRadius: BorderRadius.circular(ZamerRadius.lg),
             child: Image.memory(
               HomeConceptAssets.logo,
-              width: 58,
-              height: 58,
+              width: 38,
+              height: 38,
               fit: BoxFit.cover,
             ),
           ),
@@ -956,9 +937,9 @@ class _ActiveProjectCard extends StatelessWidget {
                   style: ZamerTypography.caption),
             const SizedBox(height: 16),
             Row(children: [
-              Expanded(child: FilledButton.icon(onPressed: onOpen,
+              Expanded(child: Semantics(label: 'Продолжить работу', child: FilledButton.icon(onPressed: onOpen,
                 style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                icon: const Icon(Icons.arrow_forward_rounded), label: const Text('Продолжить'))),
+                icon: const Icon(Icons.arrow_forward_rounded), label: const Text('Продолжить')))),
               const SizedBox(width: 8),
               OutlinedButton.icon(onPressed: on3D,
                 style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
@@ -1105,74 +1086,30 @@ class _QuickGrid extends StatelessWidget {
       (Icons.upload_file_outlined, 'Импорт плана', 'PDF, DWG или фото', onImport),
       (Icons.settings_backup_restore_rounded, 'Восстановить', 'ZIP или JSON копия', onRestore),
     ];
-    return GridView.builder(
-      itemCount: items.length,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 2.65,
-      ),
-      itemBuilder: (_, index) {
-        final item = items[index];
-        return Material(
-          color: index == 0 ? ZamerColors.beige : _surface,
-          borderRadius: BorderRadius.circular(ZamerRadius.lg),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: item.$4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: index == 0 ? ZamerColors.beige : _outline,
-                ),
-                borderRadius: BorderRadius.circular(ZamerRadius.lg),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    item.$1,
-                    color: index == 0 ? _bg : ZamerColors.textPrimary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ZamerTypography.bodySmall.copyWith(
-                            color: index == 0 ? _bg : ZamerColors.textPrimary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.$3,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ZamerTypography.caption.copyWith(
-                            color: index == 0
-                                ? _bg.withValues(alpha: .7)
-                                : _muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
+    const shortLabels = ['Создать', 'Скан', 'Импорт', 'Восстановить'];
+    return Row(children: [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) const SizedBox(width: 6),
+        Expanded(child: Tooltip(
+          message: items[i].$2,
+          child: ZPressEffect(child: Material(
+            color: _surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(onTap: items[i].$4, child: SizedBox(
+              height: 64,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(items[i].$1, color: ZamerColors.cream, size: 23),
+                const SizedBox(height: 5),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: FittedBox(fit: BoxFit.scaleDown,
+                    child: Text(shortLabels[i], style: ZamerTypography.caption))),
+              ]),
+            )),
+          )),
+        )),
+      ],
+    ]);
   }
 }
 
@@ -1305,10 +1242,14 @@ class _PrimaryHomeNav extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        items[i].$1,
-                        size: 21,
-                        color: i == 0 ? ZamerColors.beige : ZamerColors.gray300,
+                      Container(
+                        width: 44, height: 30,
+                        decoration: BoxDecoration(
+                          color: i == 0 ? ZamerColors.accent : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Icon(items[i].$1, size: 21,
+                          color: i == 0 ? ZamerColors.accentInk : ZamerColors.gray300),
                       ),
                       const SizedBox(height: 3),
                       Text(
