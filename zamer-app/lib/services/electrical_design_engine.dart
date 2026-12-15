@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import '../models/electrical_design_draft.dart';
+import 'geometry_service.dart';
+import 'electrical_room_geometry.dart';
 
 /// Every result is a proposal, NEVER a construction approval or wiring map.
 class ElectricalDesignIssue {
@@ -61,7 +63,7 @@ class ElectricalDesignEngine {
   const ElectricalDesignEngine._();
 
   static ElectricalConsumerDraft _consumer(
-      ElectricalPoint point, ElectricalDesignDraft design) {
+      ElectricalPoint point, ElectricalDesignDraft design, String? roomId) {
     final stored = design.consumers[point.id];
     if (stored != null) return stored;
     // Existing P11 projects have no consumer selection; use ONLY actual
@@ -78,6 +80,7 @@ class ElectricalDesignEngine {
     };
     return ElectricalConsumerDraft(
       pointId: point.id,
+      roomId: roomId,
       kind: kind,
       installedWatts: point.powerW > 0 && point.powerW.isFinite
           ? point.powerW : null,
@@ -91,6 +94,7 @@ class ElectricalDesignEngine {
     final issues = <ElectricalDesignIssue>[];
     final consumers = <String, ElectricalConsumerDraft>{};
     final pointIds = <String>{};
+    final rooms = GeometryService.roomFaces(floor);
     for (final point in floor.electricalPoints) {
       if (!pointIds.add(point.id)) {
         issues.add(ElectricalDesignIssue('ERR_DUPLICATE_POINT',
@@ -98,7 +102,8 @@ class ElectricalDesignEngine {
             'Идентификатор электроточки повторяется.', subjectId: point.id));
         continue;
       }
-      final consumer = _consumer(point, design);
+      final consumer = _consumer(point, design,
+          ElectricalRoomGeometry.roomId(floor, point, rooms));
       // Panel, switch, junction and unpowered signal points are not loads.
       if (consumer.kind == ElectricalConsumerKind.unknown) {
         if ({ElectricalPointType.panel, ElectricalPointType.junctionBox,

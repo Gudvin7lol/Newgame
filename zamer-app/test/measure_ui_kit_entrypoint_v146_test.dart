@@ -27,7 +27,7 @@ void main() {
     expect(measure, contains('_kitDomains()'));
     expect(measure, contains('_kitTasks()'));
     expect(measure, contains('ZamerKitFan('));
-    expect(measure, contains('singleFurnitureView: true'));
+    expect(measure, contains('singleFurnitureView: false'));
   });
 
   test('Project list opens the same recovered Measure screen', () {

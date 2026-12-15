@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/electrical_plan_dimension.dart';
+import '../services/electrical_room_geometry.dart';
 import 'electrical_icon_assets.dart';
 import '../services/electrical_route_service.dart';
 import '../services/electrical_crossing_service.dart';
@@ -107,7 +108,34 @@ class ElectricalPlanPainter extends CustomPainter {
         final b = floor.nodeById(wall.endNodeId);
         if (a != null && b != null) angle = math.atan2(b.yMm - a.yMm, b.xMm - a.xMm);
       }
+      final normal = ElectricalRoomGeometry.sideNormal(floor, point);
+      if (normal != null) {
+        final tip = pos + normal * 23;
+        final tangent = Offset(-normal.dy, normal.dx);
+        final color = const Color(0xFFFFC28C);
+        canvas.drawLine(pos+normal*12,tip,Paint()..color=color..strokeWidth=2);
+        final arrow = Path()..moveTo(tip.dx,tip.dy)
+          ..lineTo((tip-normal*6+tangent*4).dx,(tip-normal*6+tangent*4).dy)
+          ..lineTo((tip-normal*6-tangent*4).dx,(tip-normal*6-tangent*4).dy)..close();
+        canvas.drawPath(arrow,Paint()..color=color);
+      }
       _symbol(canvas, pos, point, selected, angle: angle);
+      if (point.id == selectedPointId && point.type == ElectricalPointType.ceilingLight) {
+        for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {
+          final start = p(base.dx,base.dy);
+          final stroke = Paint()..color=const Color(0xFFFFD1A0)..strokeWidth=1.3;
+          canvas.drawLine(start,pos,stroke);
+          canvas.drawCircle(start,2.4,stroke);
+          final value = (Offset(point.xMm,point.yMm)-base).distance.round();
+          final tp=TextPainter(text:TextSpan(text:'$value мм',
+            style:const TextStyle(color:Color(0xFFFFD1A0),fontSize:11,fontWeight:FontWeight.w700)),
+            textDirection:TextDirection.ltr)..layout();
+          final mid=(start+pos)/2;
+          final r=Rect.fromCenter(center:mid,width:tp.width+10,height:tp.height+6);
+          canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(5)),Paint()..color=const Color(0xF0222428));
+          tp.paint(canvas,mid-Offset(tp.width/2,tp.height/2));
+        }
+      }
 
       if (point.label.isNotEmpty && point.id != selectedPointId && !showMountingDimensions) {
         final tp = TextPainter(
@@ -136,6 +164,7 @@ class ElectricalPlanPainter extends CustomPainter {
     for (final point in points) {
       if (point.id != selectedPointId && !showMountingDimensions) continue;
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
+      if (point.type == ElectricalPointType.ceilingLight && point.wallId == null) continue;
       final d = ElectricalPlanDimension.resolve(floor, point);
       final center = p(point.xMm, point.yMm);
       final a = d == null ? center : p(d.base.dx, d.base.dy);

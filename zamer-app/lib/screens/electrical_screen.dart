@@ -730,7 +730,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
 
     final point = _near(mm,
         ElectricalSnapService.captureMm(t.scale, capturePx: 20));
-    if (point == null) return;
+    if (point == null) {
+      if (_mode == ElectricalMode.select) setState(() => _selectedId = null);
+      return;
+    }
     if (_mode == ElectricalMode.select) {
       setState(() {
         _selectedId = point.id;
@@ -1460,6 +1463,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         alignment: WrapAlignment.end, spacing: 2, runSpacing: 0,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          TextButton.icon(
+            key: const ValueKey('electrical-direct-route'),
+            icon: const Icon(Icons.polyline_outlined, size: 19),
+            label: Text(_mode == ElectricalMode.wire ? 'Линия' : 'Трасса'),
+            onPressed: () => setState(() {
+              _wireStartId = null;
+              _addArcOpen = false;
+              _mode = _mode == ElectricalMode.wire ? ElectricalMode.select : ElectricalMode.wire;
+            }),
+          ),
           IconButton(
             key: const ValueKey('electrical-wall-elevation'),
             tooltip: 'Развёртка стены',
@@ -2286,6 +2299,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     final draft = widget.floor.electricalDesignDraft;
     final result = draft == null
         ? null : ElectricalDesignEngine.calculate(widget.floor, draft);
+    final preview = draft == null ? ElectricalDesignEngine.calculate(widget.floor, ElectricalDesignDraft()) : null;
     return ListView(
       key: const ValueKey('electrical-loads-workspace'),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
@@ -2306,14 +2320,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             subtitle: Text('Укажи параметры ввода и назначь приборам '
                 'профили мощности в карточках точек.'),
           )),
-          for (final circuit in ElectricalBoardDraftService.create(
-              widget.floor).circuits)
-            Card(child: ListTile(
-              title: Text(circuit.load.name),
-              subtitle: Text(
-                '${circuit.load.connectedWatts.toStringAsFixed(0)} Вт '
-                '(известные нагрузки) • предварительная группа'),
-            )),
+          if (preview != null) ...[
+            Text('Предложение групп · ${preview.lines.length}', style: ZamerTypography.h3),
+            const Text('По помещениям и типам точек. Фазы и защита не подтверждены.',
+              style: ZamerTypography.caption),
+            for (final line in preview.lines)
+              Card(child: ListTile(title: Text(_lineTitle(line)),
+                subtitle: Text('${line.pointIds.length} точек · '
+                  '${line.installedWatts == null ? "мощность не задана полностью" : "${line.installedWatts!.round()} Вт"}'))),
+          ],
         ],
         if (result != null) ...[
           Card(child: ListTile(
@@ -2717,6 +2732,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
           ),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes)
           _routeControls(),
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _mode == ElectricalMode.wire)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Row(children: [
+              Expanded(child: Text(_wireStartId == null
+                ? 'Черновая линия: выбери первую точку'
+                : 'Выбери следующую точку · черновик',
+                style: ZamerTypography.bodySmall)),
+              TextButton(onPressed: () => setState(() {
+                _wireStartId = null; _mode = ElectricalMode.select;
+              }), child: const Text('Готово')),
+            ])),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes)
         Expanded(
           child: LayoutBuilder(

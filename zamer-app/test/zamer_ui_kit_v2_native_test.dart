@@ -21,7 +21,7 @@ void main() {
       reason: 'Arch is present in the specification but not yet an editor.');
   });
 
-  test('production route uses native kit and disables furniture subcategory bars',
+  test('production route uses native kit and enables grouped catalog with native kit',
       () {
     final app = File('lib/screens/recovered_measure_workspace_screen.dart')
       .readAsStringSync();
@@ -29,7 +29,7 @@ void main() {
       .readAsStringSync();
     expect(app, contains("ZamerKitFan("));
     expect(app, contains("ZamerKitNavigation.categories("));
-    expect(app, contains("singleFurnitureView: true"));
+    expect(app, contains("singleFurnitureView: false"));
     expect(app, contains("planTool: _planTool"));
     expect(app, contains("preferredOpeningType: _preferredOpeningType"));
     expect(catalog, contains("if (!widget.singleFurnitureView) SizedBox("));

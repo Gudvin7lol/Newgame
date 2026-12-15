@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'package:zamer_app/services/electrical_design_engine.dart';
+import 'package:zamer_app/services/electrical_room_geometry.dart';
+import 'package:zamer_app/services/geometry_service.dart';
 
 FloorPlan example() {
   final floor = FloorPlan(id: 'f', name: 'Этаж');
@@ -262,4 +264,27 @@ void main() {
     );
     expect(broken.validate, throwsFormatException);
   });
+  test('unassigned ceiling lights use real room geometry and two wall distances', () {
+    final floor = FloorPlan(id:'room',name:'Этаж',nodes:[
+      PlanNode(id:'a',xMm:0,yMm:0),PlanNode(id:'b',xMm:4000,yMm:0),
+      PlanNode(id:'c',xMm:4000,yMm:3000),PlanNode(id:'d',xMm:0,yMm:3000),
+    ],walls:[
+      PlanWall(id:'ab',startNodeId:'a',endNodeId:'b'),
+      PlanWall(id:'bc',startNodeId:'b',endNodeId:'c'),
+      PlanWall(id:'cd',startNodeId:'c',endNodeId:'d'),
+      PlanWall(id:'da',startNodeId:'d',endNodeId:'a'),
+    ]);
+    GeometryService.syncRoomMetadata(floor);
+    for (final (id,x) in [('one',1000.0),('two',2000.0)]) {
+      floor.electricalPoints.add(ElectricalPoint(id:id,type:ElectricalPointType.ceilingLight,xMm:x,yMm:1000));
+    }
+    final bases=ElectricalRoomGeometry.lightBases(floor,floor.electricalPoints.first);
+    expect(bases,hasLength(2));
+    final result=ElectricalDesignEngine.calculate(floor,ElectricalDesignDraft());
+    expect(result.lines,hasLength(1));
+    expect(result.lines.single.pointIds,hasLength(2));
+    expect(result.demandWatts,isNull);
+    expect(result.approvedForInstallation,isFalse);
+  });
+
 }

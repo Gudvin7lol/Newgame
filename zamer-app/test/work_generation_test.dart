@@ -88,6 +88,13 @@ void main() {
       prior.accepted = prior.quantity;
     }
     expect(WorkStatusService.canStart(project.workBoard, plaster), true);
+    // Preparation is now mandatory even if optional demolition is omitted.
+    expect(WorkStatusService.canStart(project.workBoard, primer), false);
+    for (final id in primer.requiredPredecessorIds) {
+      final task = project.workBoard.tasks.firstWhere((t) => t.id == id);
+      task.done = task.quantity;
+      task.accepted = task.quantity;
+    }
     expect(WorkStatusService.canStart(project.workBoard, primer), true);
   });
 
