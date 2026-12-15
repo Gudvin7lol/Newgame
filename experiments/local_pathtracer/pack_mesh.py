@@ -26,7 +26,7 @@ if '--hd' in sys.argv:
     OUT=OUT.with_name("scene_hd.mesh")
     raw=OUT.with_name("furniture_hd.mesh").read_bytes()
     magic,count=struct.unpack_from("<4sI",raw)
-    assert magic==b"ZHD1" and 0<count<=25000 and len(raw)==8+count*112
+    assert magic==b"ZHD1" and 0<count<=34000 and len(raw)==8+count*112
     source=np.frombuffer(raw,offset=8,dtype="<f4").reshape(count,7,4)
     a=source[:,0,:3]
     triangles=np.stack([a,a+source[:,1,:3],a+source[:,2,:3]],axis=1)
@@ -177,9 +177,9 @@ P[:,3:6,:3]=N[order];P[:,6,:3]=C[order]
 assert len(preview_materials)==len(T)
 P[:,6,3]=np.asarray(preview_materials,dtype=np.float32)[order]
 material_codes=P[:,6,3].astype(np.int32)
-assert np.isin(material_codes//100,[3,5,7,8]).all()
-assert np.isin((material_codes//10)%10,[3,5,7,8]).all()
-assert np.isin(material_codes%10,[3,5,7,8]).all()
+assert np.isin(material_codes//100,[2,3,5,7,8]).all()
+assert np.isin((material_codes//10)%10,[2,3,5,7,8]).all()
+assert np.isin(material_codes%10,[2,3,5,7,8]).all()
 print("Preview material codes:", dict(zip(*np.unique(material_codes,return_counts=True))))
 def padded(a):
     rows=a.reshape(-1,4)

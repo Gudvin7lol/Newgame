@@ -602,6 +602,7 @@ void main(){
         if(m==3||m==4)rough=.91;
         if(m==5||m==8)rough=clamp((m==5?.34:.48)+roughnessOffset,.2,.85);
         if(m==7){metal=.85;rough=.32;}
+        if(kind==9&&m==2)rough=.52;
         if(gameMaterials>=2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
         if(gameMaterials>=3&&(m==5||m==8))rough=clamp(.76+roughnessOffset,.65,.90);
     }

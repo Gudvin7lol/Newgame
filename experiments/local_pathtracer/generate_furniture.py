@@ -14,6 +14,11 @@ MAT={
  'piping':(3,(.43,.34,.25),.94,0.),
  'accent_olive':(3,(.23,.27,.15),.88,0.),
  'accent_sand':(3,(.66,.56,.43),.91,0.),
+ 'curtain':(3,(.63,.56,.45),.92,0.),
+ 'ceramic':(2,(.57,.47,.35),.47,0.),
+ 'paper':(2,(.72,.69,.61),.65,0.),
+ 'book_olive':(2,(.17,.23,.15),.62,0.),
+ 'book_clay':(2,(.40,.19,.12),.62,0.),
  'oak':(5,(.43,.25,.115),.76,0.),
  'darkoak':(5,(.22,.11,.047),.80,0.),
  'cabinet':(8,(.52,.35,.20),.77,0.),
@@ -181,6 +186,66 @@ def throw_pillow(center,size,r,index):
     rot=np.array([[c,-s,0],[s,c,0],[0,0,1]])
     return (verts-center)@rot.T+center,normals@rot.T,faces
 
+def curtain_panel(center,size,index):
+    """Opaque folded linen panel, tessellated in two dimensions.
+    The fold profile varies vertically, avoiding repeated straight cylinders.
+    The open sheet has authored front normals and is double-sided."""
+    w,h,depth=size
+    nu,nv=48,20
+    def surface(u,v):
+        phase=2*np.pi*(3.25*u+.045*np.sin(np.pi*v+index))
+        amp=depth*(.72+.28*np.sin(np.pi*v))
+        x=w*(u-.5)+.011*np.sin(2*np.pi*v+index)*np.sin(np.pi*u)
+        y=h*(v-.5)+.006*np.cos(phase)*(1-v)**8
+        z=amp*np.cos(phase)+.006*np.sin(2*np.pi*v+u*3)
+        return np.array([x,y,z])
+    verts=[];normals=[];faces=[]
+    eps=1e-5
+    for v in np.linspace(0,1,nv+1):
+        for u in np.linspace(0,1,nu+1):
+            p=surface(u,v)
+            du=surface(u+eps,v)-surface(u-eps,v)
+            dv=surface(u,v+eps)-surface(u,v-eps)
+            n=np.cross(du,dv);n/=np.linalg.norm(n)
+            verts.append(p+center);normals.append(n)
+    for y in range(nv):
+        for x in range(nu):
+            a=y*(nu+1)+x;b=a+1;d=a+nu+1;c=d+1
+            faces.extend([(a,b,c),(a,c,d)])
+    return np.asarray(verts),np.asarray(normals),np.asarray(faces)
+
+def ceramic_vase(center,size):
+    """Rotational hollow vessel with a continuous rim and recessed bottom.
+    Profile coordinates are radial metres and height above the base."""
+    radius,height,_=size
+    profile=np.array([
+        [.015,0],[.57,0],[.68,.04],[.82,.14],[.98,.33],
+        [1.,.51],[.83,.69],[.56,.84],[.45,.95],[.45,.99],
+        [.42,1.],[.35,1.],[.32,.985],[.32,.95],[.43,.83],
+        [.69,.68],[.84,.50],[.82,.34],[.65,.16],[.48,.08],[.015,.08]
+    ],dtype=float)*[radius,height]
+    # Closed meridian, smooth normals with central differences.
+    sides=28
+    verts=[];normals=[];faces=[]
+    for i,(r,y) in enumerate(profile):
+        prev=profile[i-1];nxt=profile[(i+1)%len(profile)]
+        tangent=nxt-prev
+        nr,ny=tangent[1],-tangent[0]
+        length=np.hypot(nr,ny);nr/=length;ny/=length
+        for t in np.arange(sides)*2*np.pi/sides:
+            verts.append(center+[r*np.cos(t),y,r*np.sin(t)])
+            normals.append([nr*np.cos(t),ny,nr*np.sin(t)])
+    for i in range(len(profile)):
+        for k in range(sides):
+            a=i*sides+k;b=((i+1)%len(profile))*sides+k
+            c=((i+1)%len(profile))*sides+(k+1)%sides;d=i*sides+(k+1)%sides
+            faces.extend([(a,b,c),(a,c,d)])
+    verts=np.asarray(verts);normals=np.asarray(normals)
+    for i,tri in enumerate(faces):
+        p=verts[list(tri)]
+        if np.dot(np.cross(p[1]-p[0],p[2]-p[0]),normals[list(tri)].mean(axis=0))<0:faces[i]=tri[::-1]
+    return verts,normals,np.asarray(faces)
+
 def build_model(name,origin,parts):
     scene=trimesh.Scene()
     count=0
@@ -189,7 +254,11 @@ def build_model(name,origin,parts):
         center=np.array(center)+origin
         soft=part.startswith(('seat_','back_cushion_'))
         cord=part.startswith(('cord_seat_','cord_back_'))
-        if cord:
+        if part.startswith('drape_'):
+            verts,normals,faces=curtain_panel(center,size,int(part.rsplit('_',1)[1]))
+        elif part=='vase':
+            verts,normals,faces=ceramic_vase(center,size)
+        elif cord:
             verts,normals,faces=piping(center,size,r,part.startswith('cord_seat_'),int(part.rsplit('_',1)[1]))
         elif part.startswith('leg_'):
             local=center-origin
@@ -198,7 +267,7 @@ def build_model(name,origin,parts):
         elif part.startswith('throw_'):
             verts,normals,faces=throw_pillow(center,size,r,int(part.rsplit('_',1)[1]))
         else:
-            verts,normals,faces=rounded_box(center,size,r,dense=soft,compact=part.startswith('apron_'))
+            verts,normals,faces=rounded_box(center,size,r,dense=soft,compact=part.startswith(('apron_','book_','track_')))
             if soft:
                 verts,normals=deform(verts,normals,center,size,part.startswith('seat_'),int(part.rsplit('_',1)[1]))
         t=verts[faces];n=normals[faces]
@@ -210,7 +279,7 @@ def build_model(name,origin,parts):
         p[:,0,:3]=t[:,0];p[:,1,:3]=t[:,1]-t[:,0];p[:,2,:3]=t[:,2]-t[:,0]
         p[:,3:6,:3]=n;p[:,6,:3]=rgb;p[:,6,3]=code*111
         packed.append(p)
-        material=trimesh.visual.material.PBRMaterial(name=key,baseColorFactor=[*rgb,1.],roughnessFactor=rough,metallicFactor=metal)
+        material=trimesh.visual.material.PBRMaterial(name=key,baseColorFactor=[*rgb,1.],roughnessFactor=rough,metallicFactor=metal,doubleSided=part.startswith('drape_'))
         mesh=trimesh.Trimesh(vertices=verts-origin,faces=faces,vertex_normals=normals,process=False)
         mesh.visual=trimesh.visual.TextureVisuals(material=material)
         scene.add_geometry(mesh,node_name=part,geom_name=part)
@@ -272,13 +341,31 @@ for i,x in enumerate((-.247,.247)):
                 (f'handle_mount_a_{i}',(hx,1.025,.310),(.022,.022,.035),.004,'metal'),
                 (f'handle_mount_b_{i}',(hx,1.255,.310),(.022,.022,.035),.004,'metal')]
 
+# Window dressing stays outside the central glazed opening. Lower hem
+# stops above the floor; placement avoids the sofa and wardrobe bounds.
+decor=[
+ ('drape_0',(-1.105,1.365,-1.876),(.40,2.50,.033),.01,'curtain'),
+ ('drape_1',(1.105,1.365,-1.876),(.40,2.50,.033),.01,'curtain'),
+ ('track_top',(0,2.638,-1.876),(2.62,.028,.045),.004,'metal'),
+ # On the table: two books with separate page blocks and covers.
+ ('book_0_pages',(-.81,.517,.20),(.24,.027,.175),.003,'paper'),
+ ('book_0_top',(-.81,.534,.20),(.25,.007,.184),.002,'book_olive'),
+ ('book_0_bottom',(-.81,.500,.20),(.25,.007,.184),.002,'book_olive'),
+ ('book_0_spine',(-.933,.517,.20),(.010,.035,.184),.003,'book_olive'),
+ ('book_1_pages',(-.78,.550,.19),(.20,.022,.15),.003,'paper'),
+ ('book_1_top',(-.78,.564,.19),(.21,.006,.158),.002,'book_clay'),
+ ('book_1_bottom',(-.78,.536,.19),(.21,.006,.158),.002,'book_clay'),
+ ('book_1_spine',(-.883,.550,.19),(.010,.028,.158),.003,'book_clay'),
+ ('vase',(-.28,.499,.29),(.076,.235,.076),.005,'ceramic'),
+]
 total=build_model('hd_sofa',np.array([-.88,0,-1.34]),sofa)
 total+=build_model('hd_table',np.array([-.65,.015,.27]),table)
 total+=build_model('hd_wardrobe',np.array([1.86,0,-1.64]),cabinet)
+total+=build_model('hd_decor',np.zeros(3),decor)
 data=np.concatenate(packed)
-assert len(data)==total and 18000<total<25000
+assert len(data)==total and 25000<total<=34000
 assert np.isfinite(data).all()
-assert set(data[:,6,3].astype(int))=={333,555,777,888}
+assert set(data[:,6,3].astype(int))=={222,333,555,777,888}
 (OUT/'furniture_hd.mesh').write_bytes(struct.pack('<4sI',b'ZHD1',total)+data.tobytes())
-(OUT/'furniture_p47_qa.json').write_text(json.dumps({'models':qa,'triangles':total,'budget':25000,'geometry':['tapered legs','separate aprons','two throw pillows','subdivided welts'],'gpu_tested':False},indent=2))
+(OUT/'furniture_p49_qa.json').write_text(json.dumps({'models':qa,'triangles':total,'budget':34000,'geometry':['tapered legs','separate aprons','two throw pillows','subdivided welts','folded curtains','hollow vase','books'],'gpu_tested':False},indent=2))
 print('HD furniture:',total,'triangles,',len(data.tobytes()),'packed bytes')

@@ -147,18 +147,19 @@ jobs:
       - name: Verify APK contains mesh
         run: |
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json','gi_probes.rgba16f','gi_probes_qa.json','reflection_qa.json','room_finishes.rgba','room_details.csv','fabric_scan.rgba','wood_scan.rgba','furniture_scan_qa.json','room_scan.rgba','environment.rgba16f','environment_day.bin','environment_qa.json','photo_gi_probes.rgba16f','photo_gi_probes_qa.json','photo_reflection_qa.json')); assert z.getinfo('assets/environment.rgba16f').file_size==4194304; assert z.getinfo('assets/environment_day.bin').file_size==12; assert z.getinfo('assets/photo_gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/photo_reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/room_finishes.rgba').file_size==3145728; assert z.getinfo('assets/room_scan.rgba').file_size==3145728; assert all(z.getinfo('assets/reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba','fabric_scan.rgba','wood_scan.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
-      - name: Verify P47 furniture package
+      - name: Verify P49 furniture and decor package
         run: |
           python - <<'PY'
           import json,struct,zipfile
           with zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk') as z:
-              qa=json.loads(z.read('assets/furniture_p47_qa.json'))
+              qa=json.loads(z.read('assets/furniture_p49_qa.json'))
               raw=z.read('assets/furniture_hd.mesh')
               magic,count=struct.unpack_from('<4sI',raw)
-              assert magic==b'ZHD1' and count==qa['triangles']<=25000
+              assert magic==b'ZHD1' and count==qa['triangles']<=34000
               assert len(raw)==8+count*112
               assert sum(m['triangles'] for m in qa['models'])==count
-              assert len(qa['models'])==3
+              assert len(qa['models'])==4
+              assert z.getinfo('assets/hd_decor.glb').file_size>1000
           PY
       - name: Verify directional GI visibility
         run: |

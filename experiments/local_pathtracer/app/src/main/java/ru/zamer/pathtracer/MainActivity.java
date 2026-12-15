@@ -46,8 +46,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P48 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P48").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P49 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P49").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -375,7 +375,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P48 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P49 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -636,7 +636,7 @@ public final class MainActivity extends Activity {
                 ByteBuffer hd=ByteBuffer.wrap(s.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
                 if(hd.remaining()<16||hd.getInt()!=0x3354505a||hd.getInt()!=dataWidth)throw new IllegalStateException("HD magic");
                 int nodes=hd.getInt(),tris=hd.getInt();
-                if(nodes<1||nodes>50000||tris<1||tris>25000)throw new IllegalStateException("HD count");
+                if(nodes<1||nodes>50000||tris<1||tris>34000)throw new IllegalStateException("HD count");
                 int bRows=(nodes*2+dataWidth-1)/dataWidth,tRows=(tris*7+dataWidth-1)/dataWidth;
                 if(bRows>cap[0]||tRows>cap[0]||hd.remaining()!=(bRows+tRows)*dataWidth*16)throw new IllegalStateException("HD size");
                 hdBvhTexture=uploadData(hd,bRows);
