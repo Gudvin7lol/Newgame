@@ -19,10 +19,10 @@ import 'master_profile_screen.dart';
 import 'projects_screen.dart';
 import 'scan_plan_screen.dart';
 
-const _bg = Color(0xFF050B10);
-const _surface = Color(0xFF0D171D);
-const _outline = Color(0xFF26343B);
-const _muted = Color(0xFF9EA8AE);
+const _bg = ZamerColors.background;
+const _surface = ZamerColors.surface;
+const _outline = ZamerColors.outline;
+const _muted = ZamerColors.textMuted;
 const _lastOpenedProjectKey = 'zamer.last_opened_project_id';
 const _rememberLastProjectKey = 'zamer.home.remember_last_project';
 const _showDemoProjectKey = 'zamer.home.show_demo_project';
@@ -751,7 +751,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(ZamerRadius.lg),
             child: Image.memory(
               HomeConceptAssets.logo,
               width: 58,
@@ -802,11 +802,11 @@ class _SearchField extends StatelessWidget {
           filled: true,
           fillColor: _surface,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(ZamerRadius.lg),
             borderSide: const BorderSide(color: _outline),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(ZamerRadius.lg),
             borderSide: const BorderSide(color: _outline),
           ),
         ),
@@ -993,7 +993,7 @@ class _QuickGrid extends StatelessWidget {
         final item = items[index];
         return Material(
           color: index == 0 ? ZamerColors.beige : _surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(ZamerRadius.lg),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: item.$4,
@@ -1003,7 +1003,7 @@ class _QuickGrid extends StatelessWidget {
                 border: Border.all(
                   color: index == 0 ? ZamerColors.beige : _outline,
                 ),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(ZamerRadius.lg),
               ),
               child: Row(
                 children: [
@@ -1066,7 +1066,7 @@ class _ProjectRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: _surface,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(ZamerRadius.lg),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onOpen,
@@ -1074,7 +1074,7 @@ class _ProjectRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
             decoration: BoxDecoration(
               border: Border.all(color: _outline),
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(ZamerRadius.lg),
             ),
             child: Row(
               children: [

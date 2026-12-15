@@ -10,7 +10,7 @@ class ZMasterPanel extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(12),
-    this.radius = 12,
+    this.radius = ZamerRadius.lg,
   });
 
   final Widget child;
@@ -109,7 +109,7 @@ class ZMasterSegmentedControl extends StatelessWidget {
         height: height,
         decoration: BoxDecoration(
           color: ZamerColors.surfaceLow,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(ZamerRadius.lg),
           border: Border.all(color: ZamerColors.outline),
         ),
         child: Row(
@@ -122,9 +122,9 @@ class ZMasterSegmentedControl extends StatelessWidget {
                     color: i == selectedIndex
                         ? ZamerColors.accent
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(ZamerRadius.md),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(ZamerRadius.md),
                       onTap: () => onSelected(i),
                       child: Center(
                         child: Text(
@@ -239,7 +239,7 @@ class ZMasterVerticalToolButton extends StatelessWidget {
         backgroundColor: selected
             ? ZamerColors.accent.withValues(alpha: .08)
             : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ZamerRadius.md)),
       ),
     );
     return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
@@ -263,10 +263,10 @@ class ZMasterCategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: selected ? ZamerColors.accent : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(ZamerRadius.md),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(ZamerRadius.md),
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

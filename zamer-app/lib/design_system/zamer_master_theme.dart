@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'zamer_tokens.dart';
 
-/// Theme used by the dedicated MASTER UI review build.
-/// It intentionally does not inherit the production bottom-sheet/dialog chrome
-/// because the approved boards use dark graphite surfaces everywhere.
+/// Shared Cashmere theme used by the full production app.
 abstract final class ZamerMasterTheme {
   static ThemeData get dark {
     final scheme = const ColorScheme.dark(
@@ -21,10 +19,10 @@ abstract final class ZamerMasterTheme {
     );
 
     final rounded8 = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(ZamerRadius.lg),
     );
     final rounded10 = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(ZamerRadius.lg),
     );
 
     return ThemeData(
@@ -66,15 +64,15 @@ abstract final class ZamerMasterTheme {
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(ZamerRadius.md),
           borderSide: const BorderSide(color: ZamerColors.outline),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(ZamerRadius.md),
           borderSide: const BorderSide(color: ZamerColors.outline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(ZamerRadius.md),
           borderSide: const BorderSide(color: ZamerColors.accent, width: 1.4),
         ),
         prefixIconColor: ZamerColors.textSecondary,
@@ -157,7 +155,7 @@ abstract final class ZamerMasterTheme {
         dragHandleColor: ZamerColors.textFaint,
         showDragHandle: true,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(ZamerRadius.xxl)),
           side: BorderSide(color: ZamerColors.outline),
         ),
       ),

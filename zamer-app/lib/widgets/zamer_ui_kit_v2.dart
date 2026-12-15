@@ -1,21 +1,23 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../design_system/zamer_tokens.dart';
+
 /// Native translation of ZAMER UI Kit 1.2: contextual radial dial v2.
 /// The CAD model and all editing operations remain in the production screens.
 /// This widget is presentation plus a typed command dispatcher, not a fake
 /// second drawing surface.
 abstract final class ZamerKitColors {
-  static const canvas = Color(0xFF171C20);
-  static const bg = Color(0xFF101519);
-  static const panel = Color(0xFF20252A);
-  static const raised = Color(0xFF2B3238);
-  static const line = Color(0xFF414B53);
-  static const text = Color(0xFFF2F0EB);
-  static const muted = Color(0xFFACB4BB);
-  static const peach = Color(0xFFFFCEA0);
-  static const peachDim = Color(0xFFC4956A);
-  static const ink = Color(0xFF261D15);
+  static const canvas = ZamerColors.surfaceLow;
+  static const bg = ZamerColors.background;
+  static const panel = ZamerColors.surface;
+  static const raised = ZamerColors.surfaceHighest;
+  static const line = ZamerColors.outlineLight;
+  static const text = ZamerColors.textPrimary;
+  static const muted = ZamerColors.textMuted;
+  static const peach = ZamerColors.accent;
+  static const peachDim = Color(0xFFB58F68);
+  static const ink = ZamerColors.accentInk;
 }
 
 class ZamerKitCommand {
@@ -390,10 +392,10 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                   shape: BoxShape.circle,
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    colors: [Color(0xFFFFE4BB), Color(0xFFFFD0A1),
-                      Color(0xFFF4B784)],
+                    colors: [Color(0xFFF7D8B0), Color(0xFFE3C5A2),
+                      Color(0xFFD9B48C)],
                   ),
-                  border: Border.all(color: const Color(0xFFFFE8C4)),
+                  border: Border.all(color: const Color(0xFFFBE4CA)),
                   boxShadow: [
                     BoxShadow(color: ZamerKitColors.peach.withValues(alpha:.36),
                       blurRadius: 24, spreadRadius: 1),
@@ -482,10 +484,10 @@ class _FanShellPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft, end: Alignment.bottomRight,
         colors: hot
-          ? const [Color(0xFFAD805C), Color(0xFF594838),
-              Color(0xFF303133), Color(0xFFD39B6B)]
-          : const [Color(0xFF69696D), Color(0xFF353B42),
-              Color(0xFF20272D), Color(0xFF1D2429)],
+          ? const [Color(0xFFA78B70), Color(0xFF544437),
+              Color(0xFF342C25), Color(0xFFD9B48C)]
+          : const [Color(0xFF65574A), Color(0xFF40362D),
+              Color(0xFF28231F), Color(0xFF211C17)],
         stops: const [0, .18, .70, 1],
       ).createShader(path.getBounds()));
     canvas.drawPath(path, Paint()
@@ -577,10 +579,10 @@ class ZamerKitSegment extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft, end: Alignment.bottomRight,
                 colors: selected
-                  ? const [Color(0xFFFFE4BB), Color(0xFFFFD7AB),
-                      Color(0xFFFFD0A1), Color(0xFFF4B784)]
-                  : const [Color(0xFF69696D), Color(0xFF353B42),
-                      Color(0xFF20272D), Color(0xFF5C4A3B)],
+                  ? const [Color(0xFFF7D8B0), Color(0xFFEDCEAA),
+                      Color(0xFFE3C5A2), Color(0xFFD9B48C)]
+                  : const [Color(0xFF65574A), Color(0xFF40362D),
+                      Color(0xFF28231F), Color(0xFF44392F)],
                 stops: const [0, .18, .75, 1],
               ),
               border: Border.all(color: selected
