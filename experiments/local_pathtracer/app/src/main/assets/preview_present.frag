@@ -4,14 +4,42 @@ uniform highp sampler2D image,autoExposure,bloomImage,volumeImage,volumeDepth;
 uniform int volumeEnabled;
 uniform int autoEnabled,bloomEnabled;
 uniform vec2 outputSize;
-uniform int spatialAA,linearHDR;
+uniform int spatialAA,linearHDR,photographic;
 uniform float exposure;
 out vec4 color;
 float luma(vec3 x){return dot(x,vec3(.299,.587,.114));}
+// P48: a smooth neutral photographic display curve, with explicit
+// toe and asymptotic shoulder. No per-channel highlight clipping.
+float photographicCurve(float l){
+    l=max(l,0.);
+    if(l<.08){
+        float t=l/.08;
+        return l*(.65+.35*t*t*(3.-2.*t));
+    }
+    const float knee=.50;
+    if(l<=knee)return l;
+    float d=l-knee;
+    return knee+.5*d/(d+.5);
+}
+vec3 photographicColor(vec3 x){
+    const vec3 w=vec3(.2126,.7152,.0722);
+    float l=dot(x,w);
+    if(l<=1e-7)return vec3(0);
+    float mapped=photographicCurve(l);
+    vec3 hue=x*(mapped/l);
+    float hi=max(hue.r,max(hue.g,hue.b));
+    // Preserve luminance while bringing bright colors into display gamut.
+    float sat=hi>1.?clamp((1.-mapped)/max(hi-mapped,1e-6),0.,1.):1.;
+    return clamp(mix(vec3(mapped),hue,sat),0.,1.);
+}
 // Luminance-based filmic shoulder preserves relative hue in bright materials.
 vec3 cameraColor(vec3 rgb,float ev){
     if(linearHDR==0)return rgb;
     vec3 x=max(rgb*ev,vec3(0));
+    if(photographic==1){
+        vec3 display=photographicColor(x);
+        return mix(12.92*display,1.055*pow(display,vec3(1./2.4))-.055,greaterThan(display,vec3(.0031308)));
+    }
     float l=dot(x,vec3(.2126,.7152,.0722));
     float mapped=clamp(l*(2.51*l+.03)/(l*(2.43*l+.59)+.14),0.,1.);
     vec3 hue=x*(mapped/max(l,1e-6));
@@ -43,7 +71,7 @@ vec3 sampleColor(vec2 uv){
     vec3 rgb=texture(image,uv).rgb;
     float ev=exposure*(autoEnabled==1?texelFetch(autoExposure,ivec2(0),0).r:1.);
     if(volumeEnabled==1){vec4 fog=filteredVolume(uv);rgb=rgb*fog.a+fog.rgb;}
-    if(bloomEnabled==1)rgb+=texture(bloomImage,uv).rgb*.065;
+    if(bloomEnabled==1)rgb+=texture(bloomImage,uv).rgb*(photographic==1?.035:.065);
     return cameraColor(rgb,ev);
 }
 void main(){
