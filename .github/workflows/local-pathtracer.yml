@@ -47,6 +47,7 @@ jobs:
           python experiments/local_pathtracer/test_ssgi_reprojection.py
           python experiments/local_pathtracer/test_probe_visibility.py
           python experiments/local_pathtracer/test_layered_materials.py
+          python experiments/local_pathtracer/test_microrelief.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
@@ -95,6 +96,8 @@ jobs:
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.GameUpscaleTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AdaptiveEffects.java experiments/local_pathtracer/tests/AdaptiveEffectsTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.AdaptiveEffectsTest
+          javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/TestPreset.java experiments/local_pathtracer/tests/TestPresetTest.java
+          java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.TestPresetTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AstcPayload.java experiments/local_pathtracer/tests/AstcPayloadTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.AstcPayloadTest
       - name: Validate GLSL

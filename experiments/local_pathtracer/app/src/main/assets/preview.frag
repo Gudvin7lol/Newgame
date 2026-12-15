@@ -44,6 +44,14 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
     vec3 f=f0+(1.-f0)*pow(1.-vh,5.);
     return ((1.-f)*a*(1.-metal)/PI+d*g*f/max(4.*nv*nl,.001))*nl;
 }
+// P46: analytic fine relief with explicit screen-footprint filtering.
+// Height derivatives in metres; no extra texture reads or displacement.
+vec2 microWave(vec2 uv,vec2 dx,vec2 dy,vec2 frequency,float height,float phase){
+    vec2 k=frequency*6.28318530718;
+    float footprint=max(abs(dot(dx,k)),abs(dot(dy,k)));
+    float fade=1.-smoothstep(.7,3.14159265,footprint);
+    return height*k*cos(dot(uv,k)+phase)*fade;
+}
 // P45: dielectric coat and fibre response. All inputs are linear.
 float coatFresnel(float c){
     float f=1.-clamp(c,0.,1.);float f2=f*f;
@@ -686,6 +694,36 @@ void main(){
                 vec3 tn=textureGrad(referenceNormal,vec3(refUV,layer),ux,uy).xyz*2.-1.;
                 n=normalize(mat3(t,bt,geometricNormal)*tn);
             }
+        }
+    }
+    if(gameMaterials>=12&&kind<10){
+        bool textile=(m==3||m==4||kind==4);
+        bool wood=(kind==1||m==5||m==8)&&!textile;
+        bool plaster=kind==2&&dot(albedo,vec3(.2126,.7152,.0722))>.25&&!wood&&!textile;
+        if(textile||wood||plaster){
+            vec3 t=woodTangent(geometricNormal,wood&&m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+            vec3 b=normalize(cross(geometricNormal,t));
+            vec2 uv=vec2(dot(p,t),dot(p,b));
+            vec2 dx=vec2(dot(dpdx,t),dot(dpdx,b)),dy=vec2(dot(dpdy,t),dot(dpdy,b));
+            vec2 slope=vec2(0);
+            if(textile){
+                float phase=3.*noise2(uv*37.);
+                slope+=microWave(uv,dx,dy,vec2(920.,0.),.000011,phase);
+                slope+=microWave(uv,dx,dy,vec2(0.,780.),.000014,phase*.63);
+            }else if(wood){
+                float phase=5.*noise2(uv*vec2(7.,23.));
+                slope+=microWave(uv,dx,dy,vec2(3.1,310.),.000022,phase);
+                slope+=microWave(uv,dx,dy,vec2(8.7,580.),.000008,phase*.71);
+            }else{
+                float phase=6.*noise2(uv*42.);
+                slope+=microWave(uv,dx,dy,vec2(137.,93.),.000035,phase);
+                slope+=microWave(uv,dx,dy,vec2(-261.,177.),.000012,phase*.57);
+            }
+            n=normalize(n-t*slope.x-b*slope.y);
+            // Approximate normal variance compensation at a distance.
+            float footprint=max(length(dx),length(dy));
+            float lost=smoothstep(.00045,.003,footprint);
+            rough=clamp(sqrt(rough*rough+lost*(textile?.012:wood?.008:.015)),.08,1.);
         }
     }
     // Authored catalog materials only. Reference GLB PBR channels stay intact.
