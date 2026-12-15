@@ -47,8 +47,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P54 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P54").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P55 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P55").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -114,6 +114,11 @@ public final class MainActivity extends Activity {
             mode.setText(value==2?"3D":"Фото");
             submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
         });
+        Button photoMaterial=button(bar,"PHOTO P55",()->{});
+        photoMaterial.setOnClickListener(v->submit(()->{
+            renderer.photoPbr=!renderer.photoPbr;renderer.reset();boolean enabled=renderer.photoPbr;
+            runOnUiThread(()->photoMaterial.setText(enabled?"PHOTO P55":"PHOTO A"));
+        }));
         Button legacyMode=button(bar,"Авто RT/Фото",()->{viewMode=0;mode.setText("Фото");submit(()->{renderer.mode=0;renderer.lastGameFrame=0;renderer.reset();});});
         Button material=button(bar,"PBR P53",()->{});
         material.setOnClickListener(v->submit(()->{
@@ -380,7 +385,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P54 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P55 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -393,6 +398,7 @@ public final class MainActivity extends Activity {
     }
 
     private final class TraceRenderer implements GLSurfaceView.Renderer {
+        boolean photoPbr=true;
         int trace,display,screenW,screenH,width,height,requestedWidth=1920,index=0,current=0,precision=0,requestedSamples=128;
         int rtScale=0;
         int fsrEasu,fsrRcas,fsrInput,fsrInputFbo,fsrOutput,fsrOutputFbo; boolean fsr=false;
@@ -2139,6 +2145,7 @@ public final class MainActivity extends Activity {
                     }
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
                     GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
+                    GLES30.glUniform1i(loc(trace,"photoPbr"),photoPbr?1:0);
                     GLES30.glUniform1i(loc(trace,"lampOn"),lamp?1:0);
                 GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);

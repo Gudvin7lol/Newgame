@@ -5,6 +5,7 @@ in vec3 worldPos;
 in vec3 worldNormal;
 in vec3 albedo;
 flat in int kind;
+flat in int materialKind;
 layout(location=0) out vec4 cachedDepth;
 layout(location=1) out vec4 cachedNormal;
 layout(location=2) out vec4 cachedGeometric;
@@ -19,8 +20,10 @@ void main(){
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
     float coarse=floor(t*128.)/128.;
-    cachedDepth=vec4(coarse,t-coarse,float(kind),0.);
+    int m=materialKind>0?materialKind%10:kind;
+    int id=kind==9&&m==6?11:kind;
+    cachedDepth=vec4(coarse,t-coarse,float(id),0.);
     cachedNormal=vec4(n,0.);
     cachedGeometric=vec4(g,0.);
-    cachedAlbedo=vec4(albedo,0.);
+    cachedAlbedo=vec4(albedo,float(m));
 }

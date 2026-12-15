@@ -9,7 +9,7 @@ uniform float yaw;
 uniform float pitch;
 uniform int lampOn;
 uniform float dayScale;
-uniform int lowPrecision;
+uniform int lowPrecision,photoPbr;
 uniform highp sampler2D bvhData;
 uniform highp sampler2D triangleData;
 uniform int nodeCount;
@@ -36,7 +36,7 @@ float random() {
     rng ^= rng << 13u; rng ^= rng >> 17u; rng ^= rng << 5u;
     return float(rng >> 8u) / 16777216.0;
 }
-struct Hit { float t; vec3 n; vec3 albedo; int id; vec3 geometric; };
+struct Hit { float t; vec3 n; vec3 albedo; int id; vec3 geometric; int material; };
 vec3 inverseDirection(vec3 d){
     vec3 eps=mix(vec3(-1e-8),vec3(1e-8),greaterThanEqual(d,vec3(0.)));
     return 1./mix(eps,d,greaterThan(abs(d),vec3(1e-8)));
@@ -57,7 +57,7 @@ bool boxHit(vec3 ro, vec3 rd, vec3 inv, vec3 lo, vec3 hi, vec3 c, int id, bool a
     else if(q.y==t)n=vec3(0.,signY,0.);
     else n=vec3(0.,0.,signZ);
     if(entry)n=-n;
-    h=Hit(t,n,c,id,n);
+    h=Hit(t,n,c,id,n,id);
     return true;
 }
 vec4 readData(highp sampler2D tex,int index){
@@ -100,7 +100,8 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
     vec4 material=readData(triangleData,base+6);
-    return Hit(t,n,material.xyz,meshMode==2?(int(material.w+.5)==666?11:9):6,g);
+    int m=int(material.w+.5)%10;
+    return Hit(t,n,material.xyz,meshMode==2?(m==6?11:9):6,g,m);
 }
 bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
     int i=0,closest=-1;
@@ -127,7 +128,7 @@ bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
     return true;
 }
 Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
-    Hit h=Hit(maxT,vec3(0),vec3(0),0,vec3(0));
+    Hit h=Hit(maxT,vec3(0),vec3(0),0,vec3(0),0);
     vec3 inv=inverseDirection(d);
     vec3 wall=vec3(.75,.68,.58), fabric=vec3(.48,.35,.23), oak=vec3(.40,.23,.11);
     if(boxHit(o,d,inv,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,anyHit,h)&&anyHit)return h;
@@ -188,7 +189,59 @@ vec3 cosineDir(vec3 n){
     vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
     return normalize(t*(r*cos(a))+cross(n,t)*(r*sin(a))+n*sqrt(1.-u));
 }
-vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
+// P55: single-scattering GGX + Fresnel-reduced Lambertian base.
+const float PI=3.14159265359;
+void properties(int m,out float rough,out float metal){
+    rough=.78;metal=0.;
+    if(m==1)rough=.46;
+    else if(m==2)rough=.82;
+    else if(m==3||m==4)rough=.88;
+    else if(m==5)rough=.42;
+    else if(m==8)rough=.55;
+    else if(m==7){rough=.32;metal=.85;}
+    else if(m==6)rough=.73;
+}
+vec3 fresnelPbr(vec3 f0,float vh){
+    float x=1.-clamp(vh,0.,1.);float x2=x*x;
+    return f0+(1.-f0)*x2*x2*x;
+}
+float ggxD(float nh,float a2){
+    float k=nh*nh*(a2-1.)+1.;
+    return a2/max(PI*k*k,1e-8);
+}
+float specProbability(vec3 a,float metal){
+    vec3 f0=mix(vec3(.04),a,metal);
+    return clamp(dot(f0,vec3(.2126,.7152,.0722))+.12,.15,.85);
+}
+vec3 evalPbr(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal,out float pdf){
+    float nv=max(dot(n,v),0.),nl=max(dot(n,l),0.);
+    pdf=0.;
+    if(nv<=0.||nl<=0.)return vec3(0);
+    vec3 hv=v+l;
+    if(dot(hv,hv)<1e-8)return vec3(0);
+    vec3 h=normalize(hv);
+    float nh=max(dot(n,h),0.),vh=max(dot(v,h),1e-6);
+    float alpha=rough*rough,a2=alpha*alpha;
+    float D=ggxD(nh,a2);
+    // Correlated Smith visibility, already divided by 4*NoL*NoV.
+    float vis=.5/max(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2),1e-6);
+    vec3 F=fresnelPbr(mix(vec3(.04),a,metal),vh);
+    float ps=specProbability(a,metal);
+    pdf=mix(nl/PI,D*nh/(4.*vh),ps);
+    return (1.-F)*a*(1.-metal)/PI+D*vis*F;
+}
+vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
+    if(random()>=specProbability(a,metal))return cosineDir(n);
+    float u=random(),phi=2.*PI*random();
+    float alpha=rough*rough,a2=alpha*alpha;
+    float ct=sqrt((1.-u)/max(1.+(a2-1.)*u,1e-8));
+    float st=sqrt(max(1.-ct*ct,0.));
+    vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
+    vec3 h=normalize(t*(st*cos(phi))+cross(n,t)*(st*sin(phi))+n*ct);
+    if(dot(v,h)<=0.)return vec3(0);
+    return reflect(-v,h);
+}
+vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
     // Next-event estimation: one uniformly sampled rectangular emitter.
     bool ceiling=lampOn==1&&random()<.5;
     float invPdf=lampOn==1?2.:1.;
@@ -205,6 +258,11 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
     if(cs*cl<=0.||dot(g,l)<=0.)return vec3(0);
     Hit shadow=scene(p+g*.002,l,dist-.004,true);
     if(shadow.id!=0)return vec3(0);
+    if(photoPbr==1){
+        float pdf;
+        vec3 f=evalPbr(n,v,l,albedo,rough,metal,pdf);
+        return f*le*(area*invPdf*cs*cl/max(dist2,.001));
+    }
     return albedo*le*(area*invPdf*cs*cl/(3.14159265*max(dist2,.001)));
 }
 vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
@@ -218,11 +276,22 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
         if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}
-        radiance+=throughput*directLight(p,n,h.geometric,a);
-        throughput*=a;
+        float rough,metal;properties(h.material,rough,metal);
+        vec3 v=-d;
+        radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal);
         if(i+1>=bounceLimit)break;
-        o=p+h.geometric*.002; d=cosineDir(n);
-        if(dot(d,h.geometric)<=0.)break;
+        o=p+h.geometric*.002;
+        if(photoPbr==1){
+            d=samplePbr(n,v,a,rough,metal);
+            if(dot(d,h.geometric)<=0.||dot(n,d)<=0.)break;
+            float pdf;
+            vec3 f=evalPbr(n,v,d,a,rough,metal,pdf);
+            if(pdf<=1e-8)break;
+            throughput*=f*(max(dot(n,d),0.)/pdf);
+        }else{
+            throughput*=a;d=cosineDir(n);
+            if(dot(d,h.geometric)<=0.)break;
+        }
     }
     return max(radiance,vec3(0));
 }
@@ -243,12 +312,12 @@ void main(){
     cachedDepth=vec4(coarse,h.t-coarse,float(h.id),0.);
     cachedNormal=vec4(h.n,0.);
     cachedGeometric=vec4(h.geometric,0.);
-    cachedAlbedo=vec4(h.albedo,0.);
+    cachedAlbedo=vec4(h.albedo,float(h.material));
 #else
     ivec2 pixel=ivec2(gl_FragCoord.xy);
     uvec2 pix=uvec2(pixel);
     bool cached=usePrimaryCache==1;
-    Hit firstHit=Hit(100.,vec3(0),vec3(0),0,vec3(0));
+    Hit firstHit=Hit(100.,vec3(0),vec3(0),0,vec3(0),0);
     vec4 previous=sampleIndex==0?vec4(0.):texelFetch(history,pixel,0);
     // Negative alpha is a persistent convergence flag, with the frozen sample count.
     if(adaptiveSampling==1&&sampleIndex>0&&previous.a<0.){
@@ -263,7 +332,8 @@ void main(){
         if(firstHit.id!=0){
             firstHit.n=normalize(texelFetch(primaryNormal,pixel,0).xyz);
             firstHit.geometric=normalize(texelFetch(primaryGeometric,pixel,0).xyz);
-            firstHit.albedo=texelFetch(primaryAlbedo,pixel,0).xyz;
+            vec4 mat=texelFetch(primaryAlbedo,pixel,0);
+            firstHit.albedo=mat.xyz;firstHit.material=int(mat.w+.5);
         }
     }
     vec3 sum=vec3(0.);
