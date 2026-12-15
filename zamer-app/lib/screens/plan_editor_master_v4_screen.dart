@@ -216,9 +216,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   @override
   void didUpdateWidget(covariant PlanEditorMasterV4Screen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasProjectionTool = oldWidget.planTool == MeasurePlanTool.overview ||
+        oldWidget.planTool == MeasurePlanTool.select;
+    final isProjectionTool = widget.planTool == MeasurePlanTool.overview ||
+        widget.planTool == MeasurePlanTool.select;
     if (oldWidget.viewportActive != widget.viewportActive ||
-        oldWidget.planTool != widget.planTool ||
-        !identical(widget.floor, oldWidget.floor)) {
+        wasProjectionTool != isProjectionTool) {
       _projectionReady = false;
     }
     if (!identical(widget.floor, oldWidget.floor)) {
