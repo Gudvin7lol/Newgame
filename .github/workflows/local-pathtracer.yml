@@ -53,6 +53,7 @@ jobs:
           python experiments/local_pathtracer/test_layered_materials.py
           python experiments/local_pathtracer/test_microrelief.py
           python experiments/local_pathtracer/test_material_variation.py
+          python experiments/local_pathtracer/test_sparse_material_p61.py
           python experiments/local_pathtracer/test_taa_p54.py
           python experiments/local_pathtracer/test_photo_pbr.py
           python experiments/local_pathtracer/test_photo_sampling_p56.py

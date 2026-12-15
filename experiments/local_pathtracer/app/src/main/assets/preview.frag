@@ -358,11 +358,22 @@ vec4 variedPlaster(vec2 uv,float layer,vec2 dx,vec2 dy){
 // Sample seamless world-space textures with explicit gradients for mip filtering.
 // The three projected normal gradients are blended in world space, then projected
 // onto the surface tangent plane. This avoids dependence on missing GLB UVs.
+// P61: omit tiny triplanar weights continuously, then renormalize.
+// Exactly flat faces sample just one axis. Texture derivatives are supplied
+// by the caller, so divergent branches do not use implicit derivatives.
+vec3 sparseWeights(vec3 n){
+    vec3 w=n*n;w=w*w*w;
+    w/=max(dot(w,vec3(1)),.0001);
+    w*=smoothstep(vec3(.002),vec3(.008),w);
+    return w/max(dot(w,vec3(1)),.0001);
+}
 vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 grad){
     vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
-    vec4 x=textureGrad(map,p.zy,dx.zy,dy.zy);
-    vec4 y=textureGrad(map,p.xz,dx.xz,dy.xz);
-    vec4 z=textureGrad(map,p.xy,dx.xy,dy.xy);
+    if(gameMaterials>=14)w=sparseWeights(n);
+    vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
+    if(gameMaterials<14||w.x>0.)x=textureGrad(map,p.zy,dx.zy,dy.zy);
+    if(gameMaterials<14||w.y>0.)y=textureGrad(map,p.xz,dx.xz,dy.xz);
+    if(gameMaterials<14||w.z>0.)z=textureGrad(map,p.xy,dx.xy,dy.xy);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.x,0.,ny.y)+w.z*vec3(nz.x,nz.y,0.);
     return w.x*x+w.y*y+w.z*z;
@@ -371,11 +382,13 @@ vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 g
 // or cabinet height. Explicit derivatives keep mip selection stable.
 vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad){
     vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    if(gameMaterials>=14)w=sparseWeights(n);
     vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
     vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
-    vec4 x=variedWood(uvX,dx.zy,dy.zy);
-    vec4 y=variedWood(uvY,dx.zx,dy.zx);
-    vec4 z=variedWood(uvZ,dxZ,dyZ);
+    vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
+    if(gameMaterials<14||w.x>0.)x=variedWood(uvX,dx.zy,dy.zy);
+    if(gameMaterials<14||w.y>0.)y=variedWood(uvY,dx.zx,dy.zx);
+    if(gameMaterials<14||w.z>0.)z=variedWood(uvZ,dxZ,dyZ);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.y,0.,ny.x)+w.z*(vertical?vec3(nz.x,nz.y,0.):vec3(nz.y,nz.x,0.));
     return w.x*x+w.y*y+w.z*z;
@@ -867,7 +880,9 @@ void main(){
         // No daylight contribution on a back-facing material normal or
         // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
         if(softWindow==2&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
+        if(gameMaterials>=14&&l.z>=0.)continue;
         float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
+        if(gameMaterials>=14&&vis<=0.)continue;
         vec3 directTerm;
         if(reflectionScene>=0){
             // Daylight sky is already included in the reflection probes.
