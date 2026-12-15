@@ -1,11 +1,12 @@
 """Install and exercise the just-built field APK on a clean emulator."""
 from pathlib import Path
+import os
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PKG = "ru.zamer.zamer_app.preview.p182"
+PKG = os.environ.get("ZAMER_TEST_PACKAGE", "ru.zamer.zamer_app.preview.p182")
 ACTIVITY = PKG + "/ru.zamer.zamer_app.MainActivity"
 OUT = Path("android-proof")
 OUT.mkdir(exist_ok=True)
@@ -67,7 +68,7 @@ def tap(nodes, caption):
 
 def home():
     print(adb("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=60).decode())
-    return screen("home", "Продолжить работу", "Новый проект", "Недавние проекты")
+    return screen("home", "Продолжить", "Новый проект", "Недавние проекты", "Рабочие инструменты")
 
 
 adb("shell", "input", "keyevent", "82")
@@ -76,8 +77,23 @@ adb("shell", "wm", "density", "440")
 print(adb("install", "--no-streaming", "--abi", "x86_64", "apk/app-release.apk",
           timeout=170).decode())
 adb("logcat", "-c")
-tap(home(), "Продолжить")
-plan = screen("plan", "Стены", "Проёмы", "Перегородки")
+first_home = home()
+if PKG.endswith(".cashmere"):
+    tap(first_home, "Щит")
+    board = screen("cashmere-board-direct", "предварительная компоновка", "нельзя собирать щит")
+    labels = [label for label, _ in board]
+    assert any("Компоновка" in label for label in labels)
+    assert any("Главная" in label for label in labels)
+    tap(board, "Главная")
+    first_home = screen("cashmere-home-return", "Продолжить", "Рабочие инструменты")
+    tap(first_home, "Электрика")
+    electrical = screen("cashmere-electrical-direct", "Точки и трассы", "Нагрузки")
+    assert any("Главная" in label for label, _ in electrical)
+    tap(electrical, "План")
+    plan = screen("plan", "Стены", "Проёмы", "Перегородки")
+else:
+    tap(first_home, "Продолжить")
+    plan = screen("plan", "Стены", "Проёмы", "Перегородки")
 tap(plan, "Пол")
 floor = screen("floor", "Подложка", "Плинтус")
 tap(floor, "Плинтус")

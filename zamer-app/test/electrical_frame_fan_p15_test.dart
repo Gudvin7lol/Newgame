@@ -127,8 +127,12 @@ void main() {
     expect(find.byKey(const ValueKey('electrical-two-ring-fan')),
         findsOneWidget);
     for (var i = 0; i < 10 && find.byKey(const ValueKey('electrical-add-frame')).evaluate().isEmpty; i++) {
-      final fan = tester.getRect(find.byKey(const ValueKey('electrical-two-ring-fan')));
-      final gesture = await tester.startGesture(fan.topLeft + const Offset(67, 192));
+      final visibleTools = find.byWidgetPredicate((widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('electrical-add-'))
+          .hitTestable();
+      expect(visibleTools, findsWidgets);
+      final gesture = await tester.startGesture(tester.getCenter(visibleTools.first));
       await gesture.moveBy(const Offset(0, 20));
       await tester.pump();
       await gesture.moveBy(const Offset(0, 40));

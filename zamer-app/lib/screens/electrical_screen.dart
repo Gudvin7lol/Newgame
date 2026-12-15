@@ -2370,7 +2370,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 Text('Щит • предварительная компоновка',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                const Text('Эскиз групп. Защита и DIN-места не рассчитаны. Не для монтажа.'),
+                const Text('Эскиз групп. Защита и DIN-места не рассчитаны. По этому эскизу нельзя собирать щит.'),
                 const SizedBox(height: 12),
                 if (checks != null) ...[
                   const Card(
@@ -2380,25 +2380,56 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                       subtitle: Text('Параметры и компоновка ещё не рассчитаны.'),
                     ),
                   ),
-                  for (final (index, line) in checks.lines.indexed)
-                    Card(
-                      child: ListTile(
-                        dense: true,
-                        leading: CircleAvatar(
-                          backgroundColor: ZamerColors.surfaceHigh,
-                          foregroundColor: ZamerColors.accent,
-                          child: Text('${index + 1}'),
-                        ),
-                        title: Text(_lineTitle(line)),
-                        subtitle: Text(
-                          '${line.phase.name.toUpperCase()} · '
-                          '${line.demandWatts == null ? 'Мощность не задана' :
-                            '${line.demandWatts!.toStringAsFixed(0)} Вт'} · '
-                          '${line.pointIds.length} точек'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => _selectManualPhase(line),
-                      ),
-                    ),
+                  if (checks.lines.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text('Логические группы · ${checks.lines.length}',
+                      style: ZamerTypography.h4),
+                    const SizedBox(height: 8),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 540 ? 3 : 2;
+                      final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+                      return Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final (index, line) in checks.lines.indexed)
+                          SizedBox(width: width, child: Material(
+                            color: ZamerColors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: ZamerColors.outline)),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => _selectManualPhase(line),
+                              child: Padding(padding: const EdgeInsets.all(10),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Row(children: [
+                                    Container(
+                                      width: 30, height: 30,
+                                      decoration: BoxDecoration(color: ZamerColors.surfaceHigh,
+                                        borderRadius: BorderRadius.circular(8)),
+                                      child: Center(child: Text('${index + 1}',
+                                        style: const TextStyle(color: ZamerColors.accent))),
+                                    ),
+                                    const Spacer(),
+                                    Text(line.phase.name.toUpperCase(),
+                                      style: ZamerTypography.caption),
+                                    const Icon(Icons.chevron_right_rounded, size: 16),
+                                  ]),
+                                  const SizedBox(height: 7),
+                                  Text(_lineTitle(line), maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ZamerTypography.h5),
+                                  const SizedBox(height: 5),
+                                  Text(line.demandWatts == null ? 'Мощность не задана'
+                                    : '${line.demandWatts!.toStringAsFixed(0)} Вт',
+                                    maxLines: 2, style: ZamerTypography.caption),
+                                  Text('${line.pointIds.length} точек',
+                                    style: ZamerTypography.caption),
+                                ]),
+                              ),
+                            ),
+                          )),
+                      ]);
+                    }),
+                  ],
                 ] else
                   for (final section in draft.sections)
                     Card(
