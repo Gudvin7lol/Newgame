@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../models/models.dart';
 import '../services/generated_pbr_finish_catalog.dart';
 import '../services/material_catalog.dart';
+import '../services/plan_viewport_link.dart';
 import '../services/object_catalog.dart';
 import '../services/runtime_material_pack_v4.dart';
 import '../widgets/floor_3d_painter.dart';
@@ -134,6 +135,8 @@ class ZamerGpuViewport extends StatefulWidget {
     this.cameraFovDegrees = 46,
     this.photoCameraOriginXMm,
     this.photoCameraOriginYMm,
+    this.topPlanViewport,
+    this.topPlanHeightPx = 0,
   });
 
   final FloorPlan floor;
@@ -152,6 +155,8 @@ class ZamerGpuViewport extends StatefulWidget {
   final double cameraFovDegrees;
   final double? photoCameraOriginXMm;
   final double? photoCameraOriginYMm;
+  final PlanViewportSnapshot? topPlanViewport;
+  final double topPlanHeightPx;
 
   @override
   State<ZamerGpuViewport> createState() => ZamerGpuViewportState();
@@ -2359,6 +2364,25 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     if (g == null) return PerspectiveCamera();
     final bounds = g.bounds;
 
+    final plan = widget.topPlanViewport;
+    if (!widget.walkMode && !widget.photoPreview &&
+        plan != null && plan.valid && widget.topPlanHeightPx > 0) {
+      // v0.23 has no supported orthographic camera. This overhead camera
+      // matches the CAD plane centre and scale; elevated surfaces retain perspective.
+      const fov = 8 * math.pi / 180;
+      final height = plan.topCameraHeightM(widget.topPlanHeightPx, fov);
+      final x = _mx(plan.centerXMm, bounds);
+      final z = _mz(plan.centerYMm, bounds);
+      return PerspectiveCamera(
+        fovRadiansY: fov,
+        position: vm.Vector3(x, height, z),
+        target: vm.Vector3(x, 0, z),
+        up: vm.Vector3(0, 0, -1),
+        fovNear: math.max(.05, height * .02),
+        fovFar: math.max(120, height * 2),
+      );
+    }
+
     final photoOriginXMm = widget.photoCameraOriginXMm;
     final photoOriginYMm = widget.photoCameraOriginYMm;
     if (widget.photoPreview &&
@@ -2451,7 +2475,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
         photoPreview: widget.photoPreview,
       );
     }
-    if (!widget.cutaway || widget.walkMode || widget.tilt >= 1.32) {
+    if (!widget.cutaway || widget.walkMode || widget.topPlanViewport != null || widget.tilt >= 1.32) {
       for (final wall in _wallVisuals) {
         wall.node.visible = true;
       }

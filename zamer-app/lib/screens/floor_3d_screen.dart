@@ -10,13 +10,18 @@ import '../design_system/zamer_master_page_header.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
+import '../renderer3d/zamer_scene_geometry.dart';
+import '../services/plan_viewport_link.dart';
 import '../services/camera_gesture_policy.dart';
 import '../services/walk_input_service.dart';
 import '../services/walk_navigation_service.dart';
 import 'photo_studio_screen.dart';
 
 class Floor3DScreen extends StatefulWidget {
-  const Floor3DScreen({super.key, required this.floor, this.embedded = false});
+  const Floor3DScreen({super.key, required this.floor, this.embedded = false,
+    this.initialPlanViewport, this.onPlanViewportChanged});
+  final PlanViewportSnapshot? initialPlanViewport;
+  final ValueChanged<PlanViewportSnapshot>? onPlanViewportChanged;
   final bool embedded;
   final FloorPlan floor;
 
@@ -44,12 +49,54 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
   Offset _gestureFocal = Offset.zero;
   int _gesturePointers = 0;
   ZGraphicsMode _graphicsMode = ZGraphicsMode.quality;
-  bool _showSceneInfo = true;
+  bool _showSceneInfo = false;
+  PlanViewportSnapshot? _topPlan, _overviewTopPlan;
+  double _lastTopScale = 1;
   bool _cameraControlsExpanded = false;
   final GlobalKey<ZamerGpuViewportState> _gpuKey =
       GlobalKey<ZamerGpuViewportState>();
 
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialPlanViewport;
+    if (initial != null && initial.valid) {
+      _topPlan = initial;
+      _rotation = 0;
+      _tilt = 1.42;
+    }
+  }
+
+  PlanViewportSnapshot _fitTopPlan() {
+    final b = ZamerSceneBounds.fromFloor(widget.floor);
+    final size = _gpuKey.currentContext?.size ?? const Size(350, 480);
+    final scale = math.min(
+      math.max(1.0, size.width - 44) / b.widthMm,
+      math.max(1.0, size.height - 44) / b.depthMm,
+    ).clamp(.028, .60).toDouble();
+    return PlanViewportSnapshot(centerXMm: b.centerX,
+      centerYMm: b.centerY, pixelsPerMm: scale);
+  }
+
+  void _publishTopPlan() {
+    final plan = _topPlan;
+    if (plan != null) widget.onPlanViewportChanged?.call(plan);
+  }
+
   Future<void> _openRenderLab() async {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('P51 · тест рендера'),
+        content: const Text('Это отдельная демонстрационная сцена. Она ещё не '
+            'использует стены, покрытия и мебель твоего проекта.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Открыть тест')),
+        ],
+      ),
+    );
+    if (open != true || !mounted) return;
     try {
       await const MethodChannel('ru.zamer/render_lab').invokeMethod<void>('openP51');
     } on PlatformException catch (error) {
@@ -66,6 +113,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
   }
 
   void _reset() => setState(() {
+    _topPlan = null;
     if (_walkMode) _centerWalk();
     _rotation = _walkMode
         ? WalkNavigationService.startingRotation(
@@ -78,13 +126,17 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
     _pan = Offset.zero;
   });
 
-  void _topView() => setState(() {
-    _walkMode = false;
-    _rotation = 0;
-    _tilt = 1.42;
-    _zoom = 0.9;
-    _pan = Offset.zero;
-  });
+  void _topView() {
+    setState(() {
+      _walkMode = false;
+      _rotation = 0;
+      _tilt = 1.42;
+      _zoom = 0.9;
+      _pan = Offset.zero;
+      _topPlan ??= widget.initialPlanViewport ?? _fitTopPlan();
+    });
+    _publishTopPlan();
+  }
 
   void _centerWalk() {
     final start = WalkNavigationService.startingPoint(widget.floor);
@@ -98,6 +150,8 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
       _overviewTilt = _tilt;
       _overviewZoom = _zoom;
       _overviewPan = _pan;
+      _overviewTopPlan = _topPlan;
+      _topPlan = null;
       _centerWalk();
       _rotation = WalkNavigationService.startingRotation(
         widget.floor,
@@ -111,6 +165,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
       _tilt = _overviewTilt;
       _zoom = _overviewZoom;
       _pan = _overviewPan;
+      _topPlan = _overviewTopPlan;
     }
     _walkMode = !_walkMode;
   });
@@ -137,10 +192,30 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
     _gesturePan = _pan;
     _gestureFocal = d.focalPoint;
     _gesturePointers = d.pointerCount;
+    _lastTopScale = 1;
     _walkLookDelta = Offset.zero;
   }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
+    final plan = _topPlan;
+    if (plan != null && !_walkMode) {
+      if (d.pointerCount != _gesturePointers) {
+        _gesturePointers = d.pointerCount;
+        _lastTopScale = d.scale;
+        return;
+      }
+      final size = _gpuKey.currentContext?.size;
+      if (size == null || size.isEmpty) return;
+      final center = Offset(size.width / 2, size.height / 2);
+      final focal = d.localFocalPoint - center;
+      final ratio = d.pointerCount >= 2 ? d.scale / math.max(.001, _lastTopScale) : 1.0;
+      _lastTopScale = d.scale;
+      setState(() => _topPlan = plan.transformGesture(
+        focalBefore: focal - d.focalPointDelta, focalAfter: focal, scaleFactor: ratio,
+      ));
+      _publishTopPlan();
+      return;
+    }
     if (d.pointerCount != _gesturePointers) {
       _gesturePointers = d.pointerCount;
       _gestureZoom = _zoom / math.max(.001, d.scale);
@@ -285,7 +360,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ZamerGpuViewport(
+                LayoutBuilder(builder: (context, constraints) => ZamerGpuViewport(
                   key: _gpuKey,
                   floor: widget.floor,
                   rotation: _rotation,
@@ -298,7 +373,9 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
                   walkY: _walkY,
                   performanceMode: _graphicsMode == ZGraphicsMode.performance,
                   cameraFovDegrees: 58,
-                ),
+                  topPlanViewport: _topPlan,
+                  topPlanHeightPx: constraints.maxHeight,
+                )),
                 if (_walkMode)
                   const IgnorePointer(
                     child: Center(
@@ -509,7 +586,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
                           child: ZToolAction(
                             icon: Icons.threed_rotation_rounded,
                             label: 'Орбита',
-                            selected: true,
+                            selected: _topPlan == null,
                             onTap: _reset,
                           ),
                         ),
@@ -532,6 +609,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
                           child: ZToolAction(
                             icon: Icons.grid_view_rounded,
                             label: 'Сверху',
+                            selected: _topPlan != null,
                             onTap: _topView,
                           ),
                         ),

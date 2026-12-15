@@ -65,6 +65,28 @@ class PlanViewportSnapshot {
       ..scale(scale);
   }
 
+  /// Move and zoom the shared camera around the finger centroid. Both
+  /// coordinates are relative to the centre of the actual drawing viewport.
+  PlanViewportSnapshot transformGesture({
+    required Offset focalBefore,
+    required Offset focalAfter,
+    required double scaleFactor,
+  }) {
+    if (!valid || !scaleFactor.isFinite || scaleFactor <= 0 ||
+        !focalBefore.isFinite || !focalAfter.isFinite) return this;
+    final next = (pixelsPerMm * scaleFactor).clamp(.028, .60).toDouble();
+    return PlanViewportSnapshot(
+      centerXMm: centerXMm + focalBefore.dx / pixelsPerMm - focalAfter.dx / next,
+      centerYMm: centerYMm + focalBefore.dy / pixelsPerMm - focalAfter.dy / next,
+      pixelsPerMm: next,
+    );
+  }
+
+  /// Perspective fallback for flutter_scene 0.23: exact scale at floor Y=0,
+  /// but not at the top of elevated geometry. Do not call this orthographic.
+  double topCameraHeightM(double viewportHeightPx, double fovRadians) =>
+      viewportHeightPx / (2000 * pixelsPerMm * math.tan(fovRadians / 2));
+
   bool nearlyEquals(PlanViewportSnapshot other) =>
       (centerXMm - other.centerXMm).abs() < 1 &&
       (centerYMm - other.centerYMm).abs() < 1 &&
