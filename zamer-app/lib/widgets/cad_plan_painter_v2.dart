@@ -45,6 +45,7 @@ class CadPlanPainterV2 extends CustomPainter {
     this.zoom = 1.0,
     this.showOpeningDimensions = false,
     this.showDepth = true,
+    this.projectionOverlay = false,
     this.drawTopView,
     Set<ProjectLayer>? visibleLayers,
     Set<PlanDisplayLayer>? visibleCategories,
@@ -63,6 +64,7 @@ class CadPlanPainterV2 extends CustomPainter {
   final double zoom;
   final bool showOpeningDimensions;
   final bool showDepth;
+  final bool projectionOverlay;
   final ObjectTopViewPainter? drawTopView;
   final Set<ProjectLayer> visibleLayers;
   final Set<PlanDisplayLayer> visibleCategories;
@@ -73,21 +75,21 @@ class CadPlanPainterV2 extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _background(canvas, size);
+    if (!projectionOverlay) _background(canvas, size);
     final faces = GeometryService.roomFaces(floor);
-    final wallBodies = visibleCategories.contains(PlanDisplayLayer.walls)
+    final wallBodies = !projectionOverlay && visibleCategories.contains(PlanDisplayLayer.walls)
         ? CadWallJoinGeometry.bodies(
             floor: floor, mmToPx: mmToPx, origin: origin,
             visibleLayers: visibleLayers,
           )
         : null;
-    if (visibleCategories.contains(PlanDisplayLayer.floorFinishes)) {
+    if (!projectionOverlay && visibleCategories.contains(PlanDisplayLayer.floorFinishes)) {
       _rooms(canvas, faces);
     }
     if (showDepth && wallBodies != null) {
       _wallContacts(canvas, faces, wallBodies);
     }
-    _objects(canvas);
+    if (!projectionOverlay) _objects(canvas);
     // Keep walls and opening symbols legible above intersecting furniture.
     // Collision overlays still paint last, above the solid wall body.
     if (wallBodies != null) _walls(canvas, faces, wallBodies);

@@ -20,6 +20,7 @@ class CadPlanPainterV3 extends CustomPainter {
     this.zoom = 1.0,
     this.showOpeningDimensions = false,
     this.showDepth = true,
+    this.projectionOverlay = false,
     Set<ProjectLayer>? visibleLayers,
     Set<PlanDisplayLayer>? visibleCategories,
     Set<PlanCollisionKind>? collisionKinds,
@@ -40,6 +41,7 @@ class CadPlanPainterV3 extends CustomPainter {
   final double zoom;
   final bool showOpeningDimensions;
   final bool showDepth;
+  final bool projectionOverlay;
   final Set<ProjectLayer> visibleLayers;
   final Set<PlanDisplayLayer> visibleCategories;
   final Set<PlanCollisionKind> collisionKinds;
@@ -56,6 +58,7 @@ class CadPlanPainterV3 extends CustomPainter {
       zoom: zoom,
       showOpeningDimensions: showOpeningDimensions,
       showDepth: showDepth,
+      projectionOverlay: projectionOverlay,
       visibleLayers: visibleLayers,
       visibleCategories: visibleCategories,
       collisionKinds: collisionKinds,

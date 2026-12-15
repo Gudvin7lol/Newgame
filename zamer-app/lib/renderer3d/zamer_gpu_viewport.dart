@@ -137,6 +137,8 @@ class ZamerGpuViewport extends StatefulWidget {
     this.photoCameraOriginYMm,
     this.topPlanViewport,
     this.topPlanHeightPx = 0,
+    this.onProjectionReady,
+    this.planBackdrop = false,
   });
 
   final FloorPlan floor;
@@ -157,6 +159,8 @@ class ZamerGpuViewport extends StatefulWidget {
   final double? photoCameraOriginYMm;
   final PlanViewportSnapshot? topPlanViewport;
   final double topPlanHeightPx;
+  final ValueChanged<bool>? onProjectionReady;
+  final bool planBackdrop;
 
   @override
   State<ZamerGpuViewport> createState() => ZamerGpuViewportState();
@@ -176,6 +180,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   ZamerSceneGeometry? _geometry;
   Object? _loadError;
   bool _ready = false;
+  bool? _reportedProjectionReady;
   int _buildGeneration = 0;
   bool _initializing = false;
   int _retryAttempt = 0;
@@ -2369,7 +2374,9 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
         plan != null && plan.valid && widget.topPlanHeightPx > 0) {
       // v0.23 has no supported orthographic camera. This overhead camera
       // matches the CAD plane centre and scale; elevated surfaces retain perspective.
-      const fov = 8 * math.pi / 180;
+      // A long-lens top view minimizes elevation parallax until the scene
+      // package supports a true orthographic camera.
+      const fov = 1 * math.pi / 180;
       final height = plan.topCameraHeightM(widget.topPlanHeightPx, fov);
       final x = _mx(plan.centerXMm, bounds);
       final z = _mz(plan.centerYMm, bounds);
@@ -2738,6 +2745,16 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   Widget build(BuildContext context) {
+    final usable = _ready && _loadError == null && _scene != null;
+    if (widget.onProjectionReady != null && _reportedProjectionReady != usable) {
+      _reportedProjectionReady = usable;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _reportedProjectionReady == usable) {
+          widget.onProjectionReady?.call(usable);
+        }
+      });
+    }
+    if (widget.planBackdrop && !usable) return const SizedBox.expand();
     if (_loadError != null) return _fallbackViewport(context);
     if (!_ready) {
       return const ColoredBox(
@@ -2762,6 +2779,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     final previewProfile = widget.photoPreview
         ? zamerPhotoLightingProfile(widget.photoTime)
         : null;
+    if (widget.planBackdrop) {
+      return ColoredBox(color: const Color(0xFF181512),
+        child: SceneView(scene, camera: camera, warmUp: true));
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

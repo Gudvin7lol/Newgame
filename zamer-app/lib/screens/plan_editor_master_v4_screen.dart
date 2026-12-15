@@ -24,6 +24,7 @@ import '../services/wall_topology_diagnostics.dart';
 import '../services/wall_topology_repair_service.dart';
 import '../services/wall_drag_touch_policy.dart';
 import '../widgets/cad_plan_painter.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
 import '../widgets/wall_draft_guide_painter.dart';
 import '../widgets/wall_topology_gap_painter.dart';
 
@@ -154,6 +155,20 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   String _materialCategory = 'Пол';
   bool _materialPickMode = true;
   bool _grid = true;
+  bool _liveProjection = false;
+  bool _projectionReady = false;
+
+  void _projectionStatus(bool ready) {
+    if (!mounted || !_liveProjection || _projectionReady == ready) return;
+    setState(() => _projectionReady = ready);
+  }
+
+  void _toggleProjection() {
+    setState(() {
+      _liveProjection = !_liveProjection;
+      _projectionReady = false;
+    });
+  }
   bool _snapping = true;
   bool _centered = false;
   Size _viewport = Size.zero;
@@ -201,6 +216,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   @override
   void didUpdateWidget(covariant PlanEditorMasterV4Screen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewportActive != widget.viewportActive ||
+        oldWidget.planTool != widget.planTool ||
+        !identical(widget.floor, oldWidget.floor)) {
+      _projectionReady = false;
+    }
     if (!identical(widget.floor, oldWidget.floor)) {
       _topologyGaps = WallTopologyDiagnostics.findGaps(floor);
     }
@@ -3355,8 +3375,35 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
               (widget.planTool == MeasurePlanTool.overview ||
                widget.planTool == MeasurePlanTool.select) &&
               _selectedRoomFace != null && _selectedRoomMeta != null;
+          final canProject = widget.nativeKitV2 && widget.viewportActive &&
+              floor.walls.isNotEmpty &&
+              (widget.planTool == MeasurePlanTool.overview ||
+               widget.planTool == MeasurePlanTool.select) &&
+              _visibleLayers.length == ProjectLayer.values.length &&
+              const [PlanDisplayLayer.walls, PlanDisplayLayer.openings,
+                PlanDisplayLayer.floorFinishes, PlanDisplayLayer.furniture,
+                PlanDisplayLayer.sanitary].every(_visibleCategories.contains);
+          final live = _liveProjection && canProject;
           return Stack(
             children: [
+              if (live)
+                Positioned.fill(child: IgnorePointer(child: AnimatedBuilder(
+                  animation: _transform,
+                  builder: (context, _) {
+                    final camera = PlanViewportSnapshot.capture(
+                      viewport: _viewport, origin: _origin, mmToPx: _mmToPx,
+                      transform: _transform.value);
+                    if (camera == null) return const SizedBox.expand();
+                    return ZamerGpuViewport(
+                      key: const ValueKey('cashmere-live-plan-scene'),
+                      floor: floor, rotation: 0, tilt: 1.42, zoom: 1,
+                      cutaway: false, pan: Offset.zero, walkMode: false,
+                      walkX: 0, walkY: 0, performanceMode: true,
+                      topPlanViewport: camera, topPlanHeightPx: _viewport.height,
+                      planBackdrop: true, onProjectionReady: _projectionStatus,
+                    );
+                  },
+                ))),
               Positioned.fill(
                 child: InteractiveViewer(
                   transformationController: _transform,
@@ -3415,6 +3462,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             origin: _origin,
                             selectedWallId: _selectedWallId,
                             showGrid: _grid,
+                            projectionOverlay: live && _projectionReady && _dragWallId == null,
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{
@@ -3674,6 +3722,17 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       ),
                       const SizedBox(width: 5),
                     ],
+                    if (widget.nativeKitV2 && canProject) ...[
+                      ZMeasureCanvasAction(
+                        key: const ValueKey('cashmere-live-plan-toggle'),
+                        compact: true, subtleActive: true,
+                        icon: _liveProjection ? Icons.view_in_ar : Icons.view_in_ar_outlined,
+                        tooltip: _liveProjection ? 'Технический план' : 'Живая 3D-проекция',
+                        active: _liveProjection,
+                        onPressed: _toggleProjection,
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     ZMeasureCanvasAction(
                       compact: widget.nativeKitV2,
                       subtleActive: widget.nativeKitV2,
@@ -3682,7 +3741,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       tooltip: 'Слои и коллизии',
                       active: _collisionKinds.isNotEmpty ||
                         _visibleCategories.length != PlanDisplayLayer.values.length,
-                      onPressed: _layersSheet,
+                      onPressed: () {
+                        if (_liveProjection) setState(() { _liveProjection = false; _projectionReady = false; });
+                        _layersSheet();
+                      },
                     ),
                     const SizedBox(width: 5),
                     ZMeasureCanvasAction(
@@ -3705,6 +3767,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   ],
                 ),
               ),
+              if (live && !_projectionReady)
+                Positioned(left: 8, top: 8,
+                  child: IgnorePointer(child: DecoratedBox(
+                    decoration: BoxDecoration(color: ZamerColors.surface,
+                      borderRadius: BorderRadius.circular(10)),
+                    child: const Padding(padding: EdgeInsets.all(7),
+                      child: Text('CAD · GPU не готов', style: ZamerTypography.caption)),
+                  ))),
               if (roomSummaryVisible)
                 if (_selectedRoomFace case final face?)
                   if (_selectedRoomMeta case final meta?)

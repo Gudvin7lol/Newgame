@@ -81,4 +81,18 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Cashmere live plan keeps the CAD editor and can return to technical mode',
+      (tester) async {
+    await openWorkspace(tester, width: 360);
+    final toggle = find.byKey(const ValueKey('cashmere-live-plan-toggle'));
+    expect(toggle, findsOneWidget);
+    await tap(tester, toggle);
+    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsOneWidget);
+    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    await tap(tester, toggle);
+    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsNothing);
+    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }

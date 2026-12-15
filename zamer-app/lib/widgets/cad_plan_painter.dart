@@ -18,6 +18,7 @@ class CadPlanPainter extends CadPlanPainterV3 {
     super.showDimensions = true,
     super.zoom = 1.0,
     super.showOpeningDimensions = false,
+    super.projectionOverlay = false,
     Set<ProjectLayer>? visibleLayers,
     Set<PlanDisplayLayer>? visibleCategories,
     Set<PlanCollisionKind>? collisionKinds,
