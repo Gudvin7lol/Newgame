@@ -23,6 +23,7 @@ import '../services/geometry_service.dart';
 import '../widgets/electrical_plan_painter.dart';
 import '../widgets/electrical_icon_assets.dart';
 import '../design_system/zamer_electric_glass.dart';
+import '../design_system/zamer_tokens.dart';
 import '../widgets/electrical_cable_journal_sheet.dart';
 import '../widgets/electrical_crossing_sheet.dart';
 import '../widgets/electrical_wall_elevation_screen.dart';
@@ -52,12 +53,14 @@ class ElectricalScreen extends StatefulWidget {
     required this.onChanged,
     this.requestedMode,
     this.requestedType,
+    this.initialWorkspaceView = ElectricalWorkspaceView.pointsRoutes,
     this.embedded = false,
     this.sharedViewport,
     this.viewportActive = true,
   });
   final FloorPlan floor;
   final Future<void> Function() onChanged;
+  final ElectricalWorkspaceView initialWorkspaceView;
   final ElectricalMode? requestedMode;
   final ElectricalPointType? requestedType;
   final bool embedded;
@@ -129,6 +132,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   void initState() {
     super.initState();
     _loadIcons();
+    _workspaceView = widget.initialWorkspaceView;
     _mode = widget.requestedMode ?? _mode;
     _type = widget.requestedType ?? _type;
     if (widget.embedded && widget.viewportActive) _camera = widget.sharedViewport?.value;
@@ -2471,7 +2475,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
     return ColoredBox(
-      color: const Color(0xFF1D1F23),
+      color: ZamerColors.background,
       child: Column(
       children: [
         _workspaceTabs(),
