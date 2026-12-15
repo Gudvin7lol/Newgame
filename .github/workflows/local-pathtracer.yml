@@ -49,6 +49,11 @@ jobs:
           python experiments/local_pathtracer/test_ssr_half.py
       - name: Import scanned furniture PBR maps
         run: python experiments/local_pathtracer/prepare_furniture_materials.py
+      - name: Encode and validate ASTC material mip chains
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y astcenc
+          python experiments/local_pathtracer/compress_materials.py
       - name: Import licensed reference furniture with pinned checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,6 +87,8 @@ jobs:
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.GameProfileTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/GameUpscale.java experiments/local_pathtracer/tests/GameUpscaleTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.GameUpscaleTest
+          javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AstcPayload.java experiments/local_pathtracer/tests/AstcPayloadTest.java
+          java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.AstcPayloadTest
       - name: Validate GLSL
         run: |
           sudo apt-get update -qq
@@ -124,6 +131,20 @@ jobs:
       - name: Verify APK contains mesh
         run: |
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json','gi_probes.rgba16f','gi_probes_qa.json','reflection_qa.json','room_finishes.rgba','room_details.csv','fabric_scan.rgba','wood_scan.rgba','furniture_scan_qa.json','room_scan.rgba','environment.rgba16f','environment_day.bin','environment_qa.json','photo_gi_probes.rgba16f','photo_gi_probes_qa.json','photo_reflection_qa.json')); assert z.getinfo('assets/environment.rgba16f').file_size==4194304; assert z.getinfo('assets/environment_day.bin').file_size==12; assert z.getinfo('assets/photo_gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/photo_reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/room_finishes.rgba').file_size==3145728; assert z.getinfo('assets/room_scan.rgba').file_size==3145728; assert all(z.getinfo('assets/reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba','fabric_scan.rgba','wood_scan.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
+      - name: Verify compressed assets in APK
+        run: |
+          python - <<'PY'
+          import zipfile,struct,json
+          with zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk') as z:
+              qa=json.loads(z.read('assets/astc_qa.json'))
+              assert len(qa)==6
+              for item in qa:
+                  raw=z.read('assets/'+item['name']+'.zac')
+                  w,h,layers=item['dimensions']
+                  assert struct.unpack_from('<6I',raw)==(0x3143415a,w,h,layers,item['levels'],4)
+                  assert len(raw)==24+item['astc_mip_bytes']
+                  assert 'assets/'+item['name'] in z.namelist()
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1

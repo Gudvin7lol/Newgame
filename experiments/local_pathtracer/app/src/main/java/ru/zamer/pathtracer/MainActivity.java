@@ -373,6 +373,8 @@ public final class MainActivity extends Activity {
         boolean softWindow=true,fastShadow=true;
         float aoYaw,aoPitch;
         int fabricMap,woodMap,roomMaps,fabricScan,woodScan,roomScan;
+        boolean astcSupported=false;
+        int astcMaps=0;long astcBytes=0,astcSaved=0;
         int refBase,refNormal,refOrm;
         boolean referenceFurniture=false;
         boolean hdFurniture=true;
@@ -409,6 +411,13 @@ public final class MainActivity extends Activity {
             exposureProgram=bloomProgram=exposureIndex=bloomW=bloomH=0;exposureValid=cameraUnavailable=cameraAutoActive=cameraBloomActive=false;cameraTime=0;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
+                astcSupported=false;astcMaps=0;astcBytes=astcSaved=0;
+                int[] extCount=new int[1];
+                GLES30.glGetIntegerv(GLES30.GL_NUM_EXTENSIONS,extCount,0);
+                for(int i=0;i<extCount[0];i++){
+                    String ext=GLES30.glGetStringi(GLES30.GL_EXTENSIONS,i);
+                    if("GL_KHR_texture_compression_astc_ldr".equals(ext)||"GL_KHR_texture_compression_astc_hdr".equals(ext))astcSupported=true;
+                }
                 gpuTimer.init();adaptivePreview.reset();lastGameFrame=0;aoKey=-1;
                 report("GPU: "+gpu+" · компиляция шейдеров");
                 String source=asset("trace.frag");
@@ -564,6 +573,11 @@ public final class MainActivity extends Activity {
             return loadTextureArray(name,layers,format,1024);
         }
         private int loadTextureArray(String name,int layers,int format,int n)throws Exception{
+            // Reference GLB maps remain untouched in P38.
+            if(name.equals("room_finishes.rgba")||name.equals("room_scan.rgba")){
+                int compressed=tryAstc(name,n,layers,true);
+                if(compressed!=0)return compressed;
+            }
             byte[] raw;try(InputStream s=getAssets().open(name)){raw=s.readAllBytes();}
             if(raw.length!=n*n*4*layers)throw new IllegalStateException("REF texture "+name);
             ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
@@ -663,7 +677,46 @@ public final class MainActivity extends Activity {
         }
         private boolean usePhotoEnvironment(){return photoEnvironment&&environmentTex!=0&&photoGi!=0&&photoReflection!=0&&gameMaterials>=7&&(useHd()||useReference());}
         private int activeReflection(){return usePhotoEnvironment()?photoReflection:reflectionTex;}
+        private int tryAstc(String name,int n,int layers,boolean array){
+            if(!astcSupported)return 0;
+            int[] id=new int[1];
+            int target=array?GLES30.GL_TEXTURE_2D_ARRAY:GLES30.GL_TEXTURE_2D;
+            // GL_COMPRESSED_RGBA_ASTC_4x4_KHR: packed PBR data is linear.
+            final int format=0x93B0;
+            try(InputStream in=getAssets().open(name+".zac")){
+                byte[] raw=in.readAllBytes();
+                AstcPayload data=AstcPayload.parse(raw,n,layers);
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(target,id[0]);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_BASE_LEVEL,0);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MAX_LEVEL,data.levels-1);
+                int offset=AstcPayload.HEADER;
+                for(int level=0;level<data.levels;level++){
+                    int dim=Math.max(1,n>>level);
+                    int bytes=AstcPayload.levelBytes(dim,layers);
+                    ByteBuffer payload=ByteBuffer.allocateDirect(bytes);
+                    payload.put(raw,offset,bytes).flip();
+                    if(array)GLES30.glCompressedTexImage3D(target,level,format,dim,dim,layers,0,bytes,payload);
+                    else GLES30.glCompressedTexImage2D(target,level,format,dim,dim,0,bytes,payload);
+                    int err=GLES30.glGetError();
+                    if(err!=0)throw new IllegalStateException("ASTC level "+level+" GL "+err);
+                    offset+=bytes;
+                }
+                astcMaps++;astcBytes+=data.payloadBytes;
+                astcSaved+=AstcPayload.rawBytes(n,layers)-data.payloadBytes;
+                return id[0];
+            }catch(Exception e){
+                if(id[0]!=0)GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","ASTC fallback "+name,e);
+                return 0;
+            }
+        }
         private int loadMaterialMap(String name)throws Exception{
+            int compressed=tryAstc(name,1024,1,false);
+            if(compressed!=0)return compressed;
             byte[] raw;
             try(InputStream in=getAssets().open(name)){raw=in.readAllBytes();}
             int n=1024;
@@ -1655,7 +1708,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?(fastShadow?" · SHADOW P37":" · SHADOW P26"):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+previewMemoryLabel()+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?(fastShadow?" · SHADOW P37":" · SHADOW P26"):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+previewMemoryLabel()+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
