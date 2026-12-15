@@ -32,7 +32,7 @@ class MasterEquipmentScreen extends StatefulWidget {
 
 class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   final TextEditingController _search = TextEditingController();
-  String _category = 'Мягкая мебель';
+  String _category = 'Все';
   String _filter = 'Все';
   final Set<String> _favorites = <String>{};
   bool _favoritesOnly = false;
@@ -81,6 +81,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   }
 
   bool _matchesCategory(ObjectCatalogItem item) {
+    if (_category == 'Все') return true;
     if (_category == 'Разное') {
       return !_categories.take(_categories.length - 1).any(
             (entry) => item.group == entry.$1 || item.group.contains(entry.$1),
@@ -105,13 +106,9 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
           item.name.toLowerCase().contains(query) ||
           item.group.toLowerCase().contains(query);
     }).toList();
-    if (items.isNotEmpty || query.isNotEmpty || _favoritesOnly) return items;
-
-    return ObjectCatalog.items.where((item) {
-      if (!widget.singleFurnitureView && !_matchesTopFilter(item)) return false;
-      return query.isEmpty || item.name.toLowerCase().contains(query);
-    }).take(12).toList();
+    return items;
   }
+
 
   void _add(ObjectCatalogItem item) {
     final callback = widget.onAdd;
@@ -150,7 +147,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                         selected: _filter == label,
                         label: Text(label),
                         onSelected: (_) {
-                          setState(() => _filter = label);
+                          setState(() { _filter = label; _category = 'Все'; });
                           setSheetState(() {});
                         },
                       ),
@@ -171,6 +168,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                   onPressed: () {
                     setState(() {
                       _filter = 'Все';
+                      _category = 'Все';
                       _favoritesOnly = false;
                       _search.clear();
                     });
@@ -257,33 +255,31 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                 return ChoiceChip(
                   selected: label == _filter,
                   label: Text(label),
-                  onSelected: (_) => setState(() => _filter = label),
+                  onSelected: (_) => setState(() { _filter = label; _category = 'Все'; }),
                 );
               },
             ),
           ),
           const SizedBox(height: 8),
+          if (!widget.singleFurnitureView) SizedBox(
+            height: 38,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final label in ['Все', ..._categories.map((entry) => entry.$1)])
+                  Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(
+                    label: Text(label), selected: _category == label,
+                    onSelected: (_) => setState(() { _category = label; _filter = 'Все'; }),
+                  )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!widget.singleFurnitureView) SizedBox(
-                  width: 126,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(10, 0, 6, 12),
-                    itemCount: _categories.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 3),
-                    itemBuilder: (_, index) {
-                      final entry = _categories[index];
-                      return ZMasterCategoryTile(
-                        icon: entry.$2,
-                        label: entry.$1,
-                        selected: _category == entry.$1,
-                        onTap: () => setState(() => _category = entry.$1),
-                      );
-                    },
-                  ),
-                ),
                 Expanded(
                   child: items.isEmpty
                       ? const Center(

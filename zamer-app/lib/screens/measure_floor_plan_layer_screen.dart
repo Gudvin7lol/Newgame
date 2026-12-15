@@ -10,6 +10,7 @@ import '../services/material_service.dart';
 import '../widgets/floor_layout_painter.dart';
 import '../services/floor_finish.dart';
 import '../services/layout_service.dart';
+import '../services/plan_direct_interaction.dart';
 import '../services/material_catalog.dart';
 import '../widgets/material_finish_swatch.dart';
 import '../services/geometry_service.dart';
@@ -53,6 +54,9 @@ class _MeasureFloorPlanLayerScreenState
   final TransformationController _transform = TransformationController();
   String? _selectedFaceKey;
   bool _placingLayoutStart = false;
+  bool _shiftLayout = false;
+  RoomMeta? _dragRoom;
+  bool _dragDirty = false;
   bool _centered = false;
   Size _viewport = Size.zero;
 
@@ -108,13 +112,54 @@ class _MeasureFloorPlanLayerScreenState
     super.dispose();
   }
 
+  void _toggleShift() {
+    if (_selectedMeta == null) return;
+    _setStartMode(false);
+    setState(() => _shiftLayout = !_shiftLayout);
+  }
+
+  void _shiftStart(DragStartDetails details) {
+    final face = _selectedFace;
+    _dragRoom = face != null && _pointInPolygon(_toMm(details.localPosition), face.innerPolygon)
+        ? _selectedMeta : null;
+    _dragDirty = false;
+  }
+
+  void _shiftUpdate(DragUpdateDetails details) {
+    final room = _dragRoom;
+    if (room == null) return;
+    final s = room.materials;
+    setState(() {
+      PlanDirectInteraction.shiftFloorLayout(s, worldDxMm: details.delta.dx / _mmToPx,
+          worldDyMm: details.delta.dy / _mmToPx);
+      if (widget.floor.carpetRoomIds.contains(room.id)) {
+        for (final other in widget.floor.roomMetas) {
+          if (other.id == room.id || !widget.floor.carpetRoomIds.contains(other.id)) continue;
+          other.materials
+            ..laminateOffsetXMm = s.laminateOffsetXMm
+            ..laminateOffsetYMm = s.laminateOffsetYMm
+            ..tileOffsetXMm = s.tileOffsetXMm
+            ..tileOffsetYMm = s.tileOffsetYMm;
+        }
+      }
+      _dragDirty = true;
+    });
+  }
+
+  Future<void> _shiftEnd() async {
+    _dragRoom = null;
+    if (!_dragDirty) return;
+    _dragDirty = false;
+    await widget.onChanged();
+  }
+
   void _setStartMode(bool active) {
     if (!mounted || active == _placingLayoutStart) return;
     if (active && _faces.isEmpty) {
       _hint('Сначала замкни контур помещения');
       return;
     }
-    setState(() => _placingLayoutStart = active);
+    setState(() { _placingLayoutStart = active; if (active) _shiftLayout = false; });
     widget.onStartModeChanged?.call(active);
   }
 
@@ -483,7 +528,7 @@ class _MeasureFloorPlanLayerScreenState
               children: [
                 Expanded(
                   child: Text(
-                    _placingLayoutStart
+                    _shiftLayout ? 'Двигай раскладку пальцем' : _placingLayoutStart
                         ? 'Укажи старт на плане'
                         : meta == null
                         ? 'Нажми на помещение'
@@ -515,6 +560,12 @@ class _MeasureFloorPlanLayerScreenState
                     size: 19,
                   ),
                 ),
+                IconButton.filledTonal(
+                  key: const ValueKey('floor-shift-layout'),
+                  tooltip: _shiftLayout ? 'Завершить сдвиг раскладки' : 'Сдвинуть раскладку пальцем',
+                  onPressed: meta == null ? null : _toggleShift,
+                  icon: Icon(Icons.open_with_rounded, color: _shiftLayout ? ZamerColors.accent : null, size: 19),
+                ),
                 const SizedBox(width: 6),
                 FilledButton.tonalIcon(
                   onPressed: _openAdvanced,
@@ -542,6 +593,10 @@ class _MeasureFloorPlanLayerScreenState
                   selected: settings != null && FloorFinish.mode(settings) == 'tile',
                   onSelected: meta == null ? null : (_) => _setFloorMode('tile'),
                 ),
+                const SizedBox(width: 6),
+                if (settings != null && FloorFinish.mode(settings) == 'laminate')
+                  ChoiceChip(label: const Text('Ёлочка'), selected: settings.laminatePattern == 'herringbone',
+                    onSelected: (active) => _setPattern(active ? 'herringbone' : 'straight')),
                 const SizedBox(width: 10),
                 OutlinedButton.icon(
                   onPressed: meta == null ? null : () => _rotate(-90),
@@ -563,13 +618,7 @@ class _MeasureFloorPlanLayerScreenState
                       meta == null ? null : (_) => _setPattern('straight'),
                 ),
                 const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('Ёлочка'),
-                  selected: settings != null && FloorFinish.mode(settings) == 'laminate' &&
-                      settings.laminatePattern == 'herringbone',
-                  onSelected:
-                      meta == null ? null : (_) => _setPattern('herringbone'),
-                ),
+
               ],
             ),
           ),
@@ -591,6 +640,8 @@ class _MeasureFloorPlanLayerScreenState
                 return ClipRect(
                   child: InteractiveViewer(
                     transformationController: _transform,
+                    panEnabled: !_shiftLayout,
+                    scaleEnabled: !_shiftLayout,
                     onInteractionEnd: (_) => _publishViewport(),
                     minScale: .22,
                     maxScale: 6,
@@ -599,6 +650,10 @@ class _MeasureFloorPlanLayerScreenState
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTapUp: (details) => _selectAt(details.localPosition),
+                      onPanStart: _shiftLayout ? _shiftStart : null,
+                      onPanUpdate: _shiftLayout ? _shiftUpdate : null,
+                      onPanEnd: _shiftLayout ? (_) => _shiftEnd() : null,
+                      onPanCancel: _shiftLayout ? _shiftEnd : null,
                       child: SizedBox(
                         width: _canvasSize.width,
                         height: _canvasSize.height,

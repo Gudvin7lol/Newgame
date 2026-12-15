@@ -45,9 +45,10 @@ class WorkOperationCatalog {
     WorkOperation('wall_tile', 'Укладка плитки стен', 'Стены', WorkQuantityBasis.wallArea, 1.3, ['wall_plaster', 'wall_waterproof']),
     WorkOperation('warm_floor', 'Монтаж тёплого пола', 'Пол', WorkQuantityBasis.floorArea, .65, ['floor_waterproof'], optional: true),
     WorkOperation('screed', 'Устройство стяжки пола', 'Пол', WorkQuantityBasis.floorArea, .85, ['floor_base', 'warm_floor'], optional: true),
-    WorkOperation('floor_underlay', 'Укладка подложки', 'Пол', WorkQuantityBasis.floorArea, .18, ['floor_base', 'screed']),
+    WorkOperation('qc_screed', 'Контроль стяжки и влажности', 'Контроль и сдача', WorkQuantityBasis.floorArea, .12, ['screed'], optional: true, catalogOnly: true),
+    WorkOperation('floor_underlay', 'Укладка подложки', 'Пол', WorkQuantityBasis.floorArea, .18, ['floor_base', 'screed', 'qc_screed']),
     WorkOperation('floor_laminate', 'Укладка ламината', 'Пол', WorkQuantityBasis.floorArea, .7, ['floor_underlay']),
-    WorkOperation('floor_tile', 'Укладка плитки пола', 'Пол', WorkQuantityBasis.floorArea, 1.15, ['floor_base', 'floor_waterproof', 'screed']),
+    WorkOperation('floor_tile', 'Укладка плитки пола', 'Пол', WorkQuantityBasis.floorArea, 1.15, ['floor_base', 'floor_waterproof', 'screed', 'qc_screed']),
     WorkOperation('ceiling_base', 'Подготовка основания потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .4, ['electrical_rough']),
     WorkOperation('ceiling_gkl', 'Монтаж потолка ГКЛ', 'Потолок', WorkQuantityBasis.ceilingArea, 1.2, ['ceiling_base']),
     WorkOperation('ceiling_stretch', 'Монтаж натяжного потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .75, ['ceiling_base']),
@@ -276,7 +277,6 @@ class WorkOperationCatalog {
     // Контроль и сдача
     WorkOperation('qc_geometry', 'Контроль размеров и геометрии', 'Контроль и сдача', WorkQuantityBasis.package, 2, ['survey'], optional: true, catalogOnly: true),
     WorkOperation('qc_plaster', 'Приёмка штукатурки', 'Контроль и сдача', WorkQuantityBasis.wallArea, .12, ['wall_plaster'], optional: true, catalogOnly: true),
-    WorkOperation('qc_screed', 'Контроль стяжки и влажности', 'Контроль и сдача', WorkQuantityBasis.floorArea, .12, ['screed'], optional: true, catalogOnly: true),
     WorkOperation('qc_waterproof', 'Контроль сплошности гидроизоляции', 'Контроль и сдача', WorkQuantityBasis.floorArea, .14, ['floor_waterproof'], optional: true, catalogOnly: true),
     WorkOperation('qc_wiring', 'Проверка скрытых электрических трасс', 'Контроль и сдача', WorkQuantityBasis.package, 3, ['electrical_rough'], optional: true, catalogOnly: true),
     WorkOperation('qc_plumbing', 'Контроль скрытых сантехнических линий', 'Контроль и сдача', WorkQuantityBasis.package, 3, ['plumbing_rough'], optional: true, catalogOnly: true),
@@ -377,6 +377,10 @@ class WorkGenerationService {
               .map((op) => op.code));
           // Keep one floor finish and one ceiling finish, as configured.
         }
+        if ((tileFloor || laminateFloor) && (desired.contains('screed') ||
+            existing.containsKey('generated:${floor.id}:${room.id}:screed'))) {
+          desired.add('qc_screed');
+        }
 
         final inRoom = <String, WorkTask>{};
         for (final op in WorkOperationCatalog.all) {
@@ -408,8 +412,16 @@ class WorkGenerationService {
           if (!quantity.isFinite || quantity <= 0) continue;
           final prior = <WorkTask>[
             for (final code in op.requiredCodes)
-              if (inRoom[code] != null) inRoom[code]!,
+              if (inRoom[code] != null) inRoom[code]!
+              else if (existing['generated:${floor.id}:${room.id}:$code'] case final WorkTask saved)
+                saved,
           ];
+          // Where an optional earlier operation is absent, do not schedule
+          // construction work before site preparation.
+          final protection = inRoom['protection'];
+          if (prior.isEmpty && op.code != 'survey' && op.code != 'protection' && protection != null) {
+            prior.add(protection);
+          }
           if (op.code == 'cleaning') {
             prior.addAll(inRoom.entries
                 .where((entry) => entry.key != 'survey' &&
@@ -422,9 +434,13 @@ class WorkGenerationService {
           final latest = prior.isEmpty ? null : prior.reduce(
             (a, b) => a.finish.isAfter(b.finish) ? a : b,
           );
+          // Provisional planning allowance, NOT a moisture certification.
+          // The separate QC task must be accepted before floor finishes.
+          // Adjust the lag for the actual screed specification and site.
+          final lag = op.code == 'qc_screed' ? 28 : 0;
           final taskStart = latest == null
               ? started
-              : board.calendar.firstDayAfter(latest.finish, 0);
+              : board.calendar.firstDayAfter(latest.finish, lag);
           final hours = math.max(1.0, quantity * op.hoursPerUnit);
           final days = math.max(1, (hours / 8).ceil());
           final taskFinish = board.calendar.finishForDuration(taskStart, days);
@@ -442,6 +458,7 @@ class WorkGenerationService {
             },
             requiredPredecessorIds: predecessors,
             predecessorId: latest?.id,
+            lagDays: lag,
             surfaceWallIds: WorkSurfaceService.finishCodes.contains(op.code)
               ? WorkSurfaceService.wallIdsForCode(board, floor, face, op.code)
               : null,

@@ -270,4 +270,21 @@ void main() {
     expect(catalog['wall_plaster_gypsum']!.phase, oldPhase);
   });
 
+  test('optional wet screed schedules a drying allowance and acceptance gate', () {
+    final project = MeasureProject(id: 'p', name: 'Ремонт', floors: [rectangle('screed')]);
+    final plan = WorkGenerationService.preview(project, includeOptional: true, begin: DateTime(2026, 12, 15));
+    final screed = plan.tasks.firstWhere((t) => t.operationCode == 'screed');
+    final qc = plan.tasks.firstWhere((t) => t.operationCode == 'qc_screed');
+    final underlay = plan.tasks.firstWhere((t) => t.operationCode == 'floor_underlay');
+    final laminate = plan.tasks.firstWhere((t) => t.operationCode == 'floor_laminate');
+    expect(qc.lagDays, 28);
+    expect(qc.requiredPredecessorIds, contains(screed.id));
+    expect(qc.start, project.workBoard.calendar.firstDayAfter(screed.finish, 28));
+    expect(underlay.requiredPredecessorIds, contains(qc.id));
+    expect(underlay.start.isAfter(qc.finish), isTrue);
+    expect(laminate.start.isAfter(underlay.finish), isTrue);
+    expect(WorkGenerationService.apply(project.workBoard, plan), isNull);
+    expect(WorkStatusService.canStart(project.workBoard, underlay), isFalse);
+  });
+
 }

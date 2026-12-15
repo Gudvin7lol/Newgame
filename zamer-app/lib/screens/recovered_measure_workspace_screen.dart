@@ -350,13 +350,14 @@ class _RecoveredMeasureWorkspaceScreenState
     padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
     child: Row(
       children: [
-        for (final i in const [0, 1, 2, 3, 6]) ...[
+        for (final i in const [0, 1, 2, 3, 4, 6]) ...[
           if (i != 0) const SizedBox(width: 5),
           Expanded(child: KeyedSubtree(
             key: ValueKey('kit-v2-domain-$i'),
             child: ZamerKitSegment(
-              label: _layers[i].$1,
+              label: i == 4 ? 'Инжен.' : _layers[i].$1,
               icon: _layers[i].$2,
+              fitLabel: true,
               stacked: true,
               selected: _layer == i,
               onTap: () => _selectLayer(i),
@@ -575,7 +576,7 @@ class _RecoveredMeasureWorkspaceScreenState
         child: MasterEquipmentScreen(
           projectTitle: widget.project.name,
           embedded: true,
-          singleFurnitureView: true,
+          singleFurnitureView: false,
           onAdd: (item) {
             () async {
               final object = EquipmentPlacementService.addCatalogItem(
