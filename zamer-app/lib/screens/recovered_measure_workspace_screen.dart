@@ -345,7 +345,7 @@ class _RecoveredMeasureWorkspaceScreenState
 
   Widget _kitDomains() => Container(
     color: ZamerKitColors.bg,
-    padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
     child: Row(
       children: [
         for (final i in const [0, 1, 2, 3, 6]) ...[
@@ -370,7 +370,7 @@ class _RecoveredMeasureWorkspaceScreenState
     final categories = ZamerKitNavigation.categories(current);
     final visibleIndices = _visibleTaskIndices(current);
     return Container(
-      height: 52,
+      height: 46,
       decoration: const BoxDecoration(
         color: ZamerKitColors.bg,
         border: Border(bottom: BorderSide(color: ZamerKitColors.line)),
@@ -434,8 +434,8 @@ class _RecoveredMeasureWorkspaceScreenState
                   // and Flexible label valid on small Android screens.
                   child: SizedBox(
                     width: categories[sourceIndex].length > 10
-                        ? 136 : categories[sourceIndex].length > 7
-                            ? 120 : 104,
+                        ? 112 : categories[sourceIndex].length > 7
+                            ? 96 : 82,
                     child: ZamerKitSegment(
                       label: categories[sourceIndex],
                       icon: icon,
@@ -747,7 +747,7 @@ class _RecoveredMeasureWorkspaceScreenState
                   // Keep the dial thumb-reachable without obscuring the drawing.
                   right: 4, bottom: 8,
                   child: Transform.scale(
-                    scale: .78,
+                    scale: .90,
                     alignment: Alignment.bottomRight,
                     child: ZamerKitFan(
                     key: const ValueKey('zamer-native-v2-fan'),

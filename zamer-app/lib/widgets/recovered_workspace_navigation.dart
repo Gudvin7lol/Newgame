@@ -35,7 +35,7 @@ class ZRecoveredWorkspacePrimaryNav extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Container(
-        height: ZamerSize.bottomNavigation,
+        height: 64,
         decoration: const BoxDecoration(
           color: ZamerColors.surfaceLow,
           border: Border(top: BorderSide(color: ZamerColors.outlineSoft)),
@@ -86,39 +86,32 @@ class _RecoveredNavItem extends StatelessWidget {
       scale: .95,
       child: InkWell(
         onTap: onTap,
-        child: Stack(
-          alignment: Alignment.topCenter,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 160),
-              top: 0,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: selected ? 34 : 0,
-                height: 3,
-                decoration: BoxDecoration(
-                  color: ZamerColors.accent,
-                  borderRadius: BorderRadius.circular(ZamerRadius.pill),
-                ),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: 44,
+              height: 30,
+              decoration: BoxDecoration(
+                color: selected ? ZamerColors.accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(ZamerRadius.pill),
               ),
+              child: Icon(icon, size: 21,
+                color: selected ? ZamerColors.accentInk : foreground),
             ),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 19, color: foreground),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.fade,
-                  softWrap: false,
-                  style: ZamerTypography.caption.copyWith(
-                    color: foreground,
-                    fontSize: 8.2,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: ZamerTypography.caption.copyWith(
+                color: foreground,
+                fontSize: 10,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ],
         ),

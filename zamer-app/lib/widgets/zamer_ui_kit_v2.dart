@@ -549,8 +549,8 @@ class ZamerKitSegment extends StatelessWidget {
             duration: const Duration(milliseconds: 240),
             padding: EdgeInsets.symmetric(
               horizontal: stacked || compact ? 4 : 12,
-              vertical: stacked ? 5 : 9),
-            constraints: const BoxConstraints(minHeight: 48),
+              vertical: stacked ? 4 : 7),
+            constraints: BoxConstraints(minHeight: stacked ? 46 : 40),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               gradient: LinearGradient(

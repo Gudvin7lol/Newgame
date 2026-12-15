@@ -150,6 +150,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool _dragObjectDirty = false;
   bool _layoutDragDirty = false;
   bool _materialsExpanded = false;
+  bool _roomSummaryHidden = false;
   String _materialCategory = 'Пол';
   bool _materialPickMode = true;
   bool _grid = true;
@@ -635,10 +636,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
       _publishViewport();
       return;
     }
-    const left = 70.0;
-    const right = 70.0;
-    const top = 18.0;
-    const bottom = 18.0;
+    final left = widget.nativeKitV2 ? 26.0 : 70.0;
+    final right = widget.nativeKitV2 ? 26.0 : 70.0;
+    final top = widget.nativeKitV2 ? 44.0 : 18.0;
+    final bottom = widget.nativeKitV2 ? 56.0 : 18.0;
     final usableW = math.max(120.0, _viewport.width - left - right);
     final usableH = math.max(160.0, _viewport.height - top - bottom);
     final minX = floor.nodes.map((e) => e.xMm).reduce(math.min);
@@ -844,9 +845,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
           setState(() {
             _selectedWallId = _wallNear(p)?.id;
             _selectedNodeId = _nodeNear(p)?.id;
+            _selectedRoomFaceKey = _selectedWallId == null && _selectedNodeId == null
+                ? _roomAt(p)?.key : null;
+            _roomSummaryHidden = false;
           });
           widget.onSelectionChanged?.call(_selectedWallId != null
-              ? 'wall' : _selectedNodeId != null ? 'node' : null);
+              ? 'wall' : _selectedNodeId != null ? 'node' :
+              _selectedRoomFaceKey != null ? 'room' : null);
         case MeasurePlanTool.nodes:
           setState(() {
             _selectedNodeId = _nodeNear(p)?.id;
@@ -899,7 +904,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
       setState(() {
         _selectedRoomFaceKey = face?.key;
         _selectedWallId = null;
+        _roomSummaryHidden = false;
       });
+      widget.onSelectionChanged?.call(face == null ? null : 'room');
       if (face == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -3248,6 +3255,87 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     },
   );
 
+  Future<void> _showCashmereRoomDetails(RoomFace face, RoomMeta meta) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(meta.name, style: ZamerTypography.h2),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.square_foot_outlined),
+                title: const Text('Площадь'),
+                trailing: Text('${face.areaM2.toStringAsFixed(2)} м²',
+                    style: ZamerTypography.h3),
+              ),
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Материалы и покрытия'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onOpenMaterials();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cashmereRoomSummary(RoomFace face, RoomMeta meta) => Material(
+    color: ZamerColors.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: const BorderSide(color: ZamerColors.outline),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            key: const ValueKey('cashmere-room-details'),
+            onTap: () => _showCashmereRoomDetails(face, meta),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.meeting_room_outlined, color: ZamerColors.accent),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(meta.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: ZamerTypography.h5)),
+                  const SizedBox(width: 8),
+                  Text('${face.areaM2.toStringAsFixed(2)} м²',
+                    style: ZamerTypography.h4.copyWith(color: ZamerColors.accent)),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.tune_rounded, size: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Скрыть карточку помещения',
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+          onPressed: () => setState(() => _roomSummaryHidden = true),
+        ),
+      ],
+    ),
+  );
+
   Widget _canvas() => LayoutBuilder(
         builder: (context, constraints) {
           _viewport = Size(constraints.maxWidth, constraints.maxHeight);
@@ -3612,6 +3700,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   ],
                 ),
               ),
+              if (widget.nativeKitV2 && !_roomSummaryHidden &&
+                  !_materialsExpanded && _selectedWall == null &&
+                  (widget.planTool == MeasurePlanTool.overview ||
+                   widget.planTool == MeasurePlanTool.select))
+                if (_selectedRoomFace case final face?)
+                  if (_selectedRoomMeta case final meta?)
+                    Positioned(
+                      left: 8, right: 8, bottom: 76,
+                      child: _cashmereRoomSummary(face, meta),
+                    ),
               // Keep snap feedback by the exact intended wall endpoint,
               // not pinned in the header where it hides editing controls.
               if (_drawingWall && _wallStartNodeId != null &&
@@ -4011,7 +4109,7 @@ class _CanvasControls extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: const Color(0xFF07171D).withValues(alpha: .96),
+            color: ZamerColors.surface.withValues(alpha: .96),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: ZamerColors.outlineSoft),
           ),
