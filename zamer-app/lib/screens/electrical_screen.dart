@@ -2134,6 +2134,55 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 icon: Icon(expanded ? Icons.keyboard_arrow_down : selected != null ? Icons.more_horiz : Icons.keyboard_arrow_up,
                   color: const Color(0xFF251C16), size: 30),
               )))),
+        if (expanded) Positioned(
+          top: 8, left: 8,
+          child: Material(
+            color: ZamerColors.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: ZamerColors.outline)),
+            child: TextButton.icon(
+              key: const ValueKey('electrical-all-point-types'),
+              icon: const Icon(Icons.apps_rounded, size: 17),
+              label: const Text('Все точки'),
+              onPressed: () async {
+                final type = await showModalBottomSheet<ElectricalPointType>(
+                  context: context,
+                  showDragHandle: true,
+                  useSafeArea: true,
+                  isScrollControlled: true,
+                  builder: (sheet) => SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const ListTile(title: Text('Тип электроточки'),
+                          subtitle: Text('Выбери инструмент, затем место на плане.')),
+                        for (final (kind, label) in categories)
+                          ListTile(
+                            key: ValueKey('electrical-type-list-${kind.name}'),
+                            leading: kind == ElectricalPointType.frame
+                              ? const Icon(Icons.view_module_outlined)
+                              : ZamerElectricIcon(kind: electricIconKind(kind),
+                                  state: ZamerElectricIconState.fan, size: 30),
+                            title: Text(kind.label),
+                            trailing: kind == _type ? const Icon(Icons.check_rounded,
+                              color: ZamerColors.accent) : null,
+                            onTap: () => Navigator.pop(sheet, kind),
+                          ),
+                      ],
+                    )),
+                  ),
+                );
+                if (!mounted || type == null) return;
+                setState(() {
+                  _type = type;
+                  _mode = ElectricalMode.add;
+                  _addArcOpen = false;
+                });
+              },
+            ),
+          ),
+        ),
       ]));
   }
 

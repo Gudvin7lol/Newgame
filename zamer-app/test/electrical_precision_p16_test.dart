@@ -142,8 +142,11 @@ void main() {
     expect(find.byKey(const ValueKey('electrical-add-wallLight')),
         findsNothing);
     for (var i = 0; i < 10 && find.byKey(const ValueKey('electrical-add-wallLight')).evaluate().isEmpty; i++) {
-      final fan = tester.getRect(find.byKey(const ValueKey('electrical-two-ring-fan')));
-      final gesture = await tester.startGesture(fan.topLeft + const Offset(67, 192));
+      // Hit a visible circular tool, not the empty space between old sectors.
+      final tools = find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith('electrical-add-'));
+      final gesture = await tester.startGesture(tester.getCenter(tools.first));
       await gesture.moveBy(const Offset(0, 20));
       await tester.pump();
       await gesture.moveBy(const Offset(0, 40));
@@ -156,5 +159,27 @@ void main() {
     expect(floor.electricalPoints, isEmpty);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('all point types are discoverable without placing a point', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final floor = fixture();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ElectricalScreen(floor: floor, onChanged: () async {}),
+    )));
+    await tester.tap(find.byKey(const ValueKey('electrical-fan-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('electrical-all-point-types')));
+    await tester.pumpAndSettle();
+    final wallLight = find.byKey(const ValueKey('electrical-type-list-wallLight'));
+    await tester.ensureVisible(wallLight);
+    await tester.tap(wallLight);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('electrical-two-ring-fan')), findsNothing);
+    expect(floor.electricalPoints, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
 }
 
