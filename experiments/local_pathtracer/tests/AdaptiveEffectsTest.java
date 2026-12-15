@@ -11,7 +11,7 @@ public final class AdaptiveEffectsTest {
         feed(a,45,72,true);eq(3,a.stage());
         feed(a,33.3,300,true);eq(3,a.stage());
         feed(a,16,1200,true);eq(0,a.stage());
-        a.reset();feed(a,50,5,true);a.observe(500);feed(a,50,5,true);eq(0,a.stage());
+        a.reset();feed(a,50,5,true);a.observe(500,true);feed(a,50,5,true);eq(0,a.stage());
         check(AdaptiveEffects.gi(0)&&!AdaptiveEffects.gi(1));
         check(AdaptiveEffects.ssr(1)&&!AdaptiveEffects.ssr(2));
         check(AdaptiveEffects.volume(1)&&!AdaptiveEffects.volume(2));

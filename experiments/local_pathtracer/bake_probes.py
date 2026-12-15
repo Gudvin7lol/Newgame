@@ -142,10 +142,36 @@ grid=np.array([[x,y,z] for z in np.linspace(LO[2],HI[2],NZ) for y in np.linspace
 o=np.repeat(grid,SAMPLES,axis=0);d=np.tile(dirs,(len(grid),1))
 vol=np.zeros((NZ,NY,NX*16,4),dtype='<f2')
 report=[]
+# P44: directional visibility moments, shared by both light environments.
+# Each 8x8 octahedral tile describes the distance field around one probe.
+# Layout x = probe.x*8+u; y = (scene*35+z*5+y)*8+v.
+VIS_SIZE=8
+uv=(np.arange(VIS_SIZE)+.5)/VIS_SIZE*2-1
+ox,oy=np.meshgrid(uv,uv)
+oz=1-np.abs(ox)-np.abs(oy)
+fold=oz<0
+vx=np.where(fold,(1-np.abs(oy))*np.where(ox>=0,1,-1),ox)
+vy=np.where(fold,(1-np.abs(ox))*np.where(oy>=0,1,-1),oy)
+oct_dirs=np.stack([vx,vy,oz],axis=-1).reshape(-1,3)
+oct_dirs/=np.linalg.norm(oct_dirs,axis=1,keepdims=True)
+kernel=np.maximum(dirs@oct_dirs.T,0)**24
+kernel/=np.maximum(kernel.sum(axis=0,keepdims=True),1e-12)
+visibility_atlas=np.zeros((2*NZ*NY*VIS_SIZE,NX*VIS_SIZE,2),dtype='<f2')
 for scene_id,name in enumerate(('HD','REF')):
     ray,normals,albedo,triangles=read_scene(name)
     p,ids,face=hit(ray,o,d)
     assert len(ids)>len(o)*.70
+    if not PHOTO:
+        distances=np.full(len(o),6.,dtype=float)
+        distances[ids]=np.clip(np.linalg.norm(p-o[ids],axis=1),0,6)
+        distances=distances.reshape(len(grid),SAMPLES)
+        mean=distances@kernel
+        second=(distances**2)@kernel
+        assert np.isfinite(mean).all() and np.isfinite(second).all()
+        assert np.min(second-mean**2)>-1e-9
+        moments=np.stack([mean,second],axis=-1).reshape(NZ,NY,NX,VIS_SIZE,VIS_SIZE,2)
+        atlas=moments.transpose(0,1,3,2,4,5).reshape(NZ*NY*VIS_SIZE,NX*VIS_SIZE,2)
+        visibility_atlas[scene_id*NZ*NY*VIS_SIZE:(scene_id+1)*NZ*NY*VIS_SIZE]=atlas
     n=normals[face].copy()
     exiting=np.einsum('ij,ij->i',n,d[ids])>0
     exit_counts=np.bincount(ids[exiting]//SAMPLES,minlength=len(grid))
@@ -173,6 +199,14 @@ for scene_id,name in enumerate(('HD','REF')):
             dst[:,:,:,3]=valid.reshape(NZ,NY,NX)
     report.append({'scene':name,'triangles':triangles,'valid_probes':int(valid.sum()),'probes':len(grid),'rays_per_probe':SAMPLES,'mean_day':float(coeff[valid,0,0].mean()),'mean_lamp':float(coeff[valid,1,0].mean())})
     print('GI_PROBES_OK',report[-1],flush=True)
+if not PHOTO:
+    assert np.isfinite(visibility_atlas).all()
+    assert visibility_atlas[...,0].max()>1.
+    assert visibility_atlas[...,0].min()<.5
+    (ROOT/'gi_visibility.rg16f').write_bytes(visibility_atlas.tobytes())
+    assert (ROOT/'gi_visibility.rg16f').stat().st_size==72*560*4
+    (ROOT/'gi_visibility_qa.json').write_text(json.dumps({'grid':[NX,NY,NZ],'tile':[8,8],'atlas':[72,560],'scenes':['HD','REF'],'rays_per_probe':SAMPLES,'distance_cap_m':6,'angular_kernel_exponent':24,'gpu_tested':False},indent=2))
+    print('GI_VISIBILITY_OK',visibility_atlas.shape,flush=True)
 assert np.isfinite(vol).all()
 (ROOT/(PREFIX+'gi_probes.rgba16f')).write_bytes(vol.tobytes())
 (ROOT/(PREFIX+'gi_probes_qa.json')).write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))

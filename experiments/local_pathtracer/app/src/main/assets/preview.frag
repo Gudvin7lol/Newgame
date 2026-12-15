@@ -12,7 +12,8 @@ uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
 uniform int atlasReady,softWindow;
 uniform highp sampler3D giVolume;
-uniform int giScene;
+uniform int giScene,giVisibilityEnabled;
+uniform highp sampler2D giVisibilityMap;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
 uniform int mapsReady,roomMapsReady,scanMaterials,roomScanReady;
@@ -387,6 +388,53 @@ vec3 probeGroup(vec3 p,vec3 n,int g,out float confidence){
     confidence=c.a;
     return max(irradiance/max(c.a,.001),vec3(0));
 }
+// P44: probe-distance moments, visibility-weighted trilinear interpolation.
+// Use a narrow directional kernel baked from the same scene geometry.
+vec2 probeOct(vec3 d){
+    d/=max(abs(d.x)+abs(d.y)+abs(d.z),1e-6);
+    vec2 uv=d.xy;
+    if(d.z<0.)uv=(1.-abs(uv.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(uv,vec2(0)));
+    return uv*.5+.5;
+}
+vec4 probeAt(ivec3 cell,int k){
+    return texelFetch(giVolume,ivec3(cell.x+(giScene*8+k)*9,cell.y,cell.z),0);
+}
+float probeVisibility(ivec3 cell,vec3 delta){
+    float distance=length(delta);
+    if(distance<.04)return 1.;
+    vec2 oct=probeOct(delta/distance);
+    vec2 tile=vec2(float(cell.x),float(giScene*35+cell.z*5+cell.y))*8.;
+    // Inset the tile to avoid interpolating into the next probe.
+    vec2 uv=(tile+clamp(oct*8.,vec2(.5),vec2(7.5)))/vec2(72.,560.);
+    vec2 moments=texture(giVisibilityMap,uv).rg;
+    float variance=max(moments.y-moments.x*moments.x,.0025);
+    float excess=max(distance-moments.x-.08,0.);
+    float probability=variance/(variance+excess*excess);
+    return probability*probability*probability;
+}
+vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
+    const vec3 lo=vec3(-2.30,.18,-1.78),span=vec3(4.60,2.34,3.56),steps=vec3(8,4,6);
+    vec3 q=clamp((p-lo)/span,0.,1.)*steps;
+    ivec3 base=min(ivec3(floor(q)),ivec3(7,3,5));
+    vec3 f=q-vec3(base);
+    vec3 sum=vec3(0);float total=0.;
+    for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec3 cell=base+ivec3(x,y,z);
+        float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
+        if(w<.001)continue;
+        vec4 c=probeAt(cell,0);
+        if(c.a<.5)continue;
+        vec3 center=lo+vec3(cell)/steps*span;
+        vec3 delta=p-center;
+        w*=probeVisibility(cell,delta);
+        if(w<.001)continue;
+        vec3 value=c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb;
+        if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        sum+=w*max(value,vec3(0));total+=w;
+    }
+    confidence=total;
+    return sum/max(total,.001);
+}
 // Box-projected static reflection probes. Blend neighboring x positions.
 // Projection corrects the room envelope, not individual furniture surfaces.
 vec3 reflectProbe(vec3 p,vec3 r,float rough,int i,int group){
@@ -634,8 +682,12 @@ void main(){
     if(giScene>=0){
         float confidence,extra;
         vec3 q=p+geometricNormal*.16;
-        vec3 gi=probeGroup(q,geometricNormal,0,confidence);
-        if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+        vec3 gi;
+        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,geometricNormal,confidence);
+        else{
+            gi=probeGroup(q,geometricNormal,0,confidence);
+            if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+        }
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
