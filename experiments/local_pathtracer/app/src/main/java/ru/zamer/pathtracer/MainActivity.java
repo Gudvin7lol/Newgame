@@ -92,11 +92,11 @@ public final class MainActivity extends Activity {
             mode.setText(new String[]{"Авто","REALTIME","Фото"}[value]);
             submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.reset();});
         });
-        Button material=button(bar,"PBR P17",()->{});
+        Button material=button(bar,"PBR P21",()->{});
         material.setOnClickListener(v->submit(()->{
-            renderer.gameMaterials=(renderer.gameMaterials+1)%8;
+            renderer.gameMaterials=(renderer.gameMaterials+1)%9;
             int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;renderer.aaSamples=0;renderer.aaPhase=0;
-            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16","PBR P17"}[m]));
+            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16","PBR P17","PBR P21"}[m]));
         }));
         Button aa=button(bar,"AA OFF",()->{});
         aa.setOnClickListener(v->submit(()->{
@@ -207,7 +207,7 @@ public final class MainActivity extends Activity {
         int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
-        int gameMaterials=7;
+        int gameMaterials=8;
         int giVolume,reflectionTex;
         int previewQuality=0,aaW,aaH,aaDepth,aaCurrent,aaSamples,aaPhase;
         int aaResolveProgram,aaPresentProgram;
@@ -220,7 +220,7 @@ public final class MainActivity extends Activity {
         long lastGameFrame=0;
         int aoKey=-1;
         float aoYaw,aoPitch;
-        int fabricMap,woodMap;
+        int fabricMap,woodMap,roomMaps;
         int refBase,refNormal,refOrm;
         boolean referenceFurniture=false;
         boolean hdFurniture=true;
@@ -285,6 +285,9 @@ public final class MainActivity extends Activity {
                     fabricMap=woodMap=0;
                     android.util.Log.w("ZAMER_PT","P12 maps unavailable; P9 fallback",e);
                 }
+                roomMaps=0;
+                try{roomMaps=loadTextureArray("room_finishes.rgba",3,GLES30.GL_RGBA8,512);}
+                catch(Exception e){android.util.Log.w("ZAMER_PT","Room finishes unavailable; P17 fallback",e);}
                 aoProgram=aoFbo=aoTex=aoW=aoH=0;
                 try{aoProgram=program(asset("preview.vert"),"#version 300 es\nprecision highp float; void main(){}");}catch(Exception e){aoProgram=0;}
                 shadowProgram=shadowFbo=shadowTex=0;shadowMesh=-1;
@@ -371,8 +374,10 @@ public final class MainActivity extends Activity {
             }
         }
         private int loadReferenceMap(String name,int layers,int format)throws Exception{
+            return loadTextureArray(name,layers,format,1024);
+        }
+        private int loadTextureArray(String name,int layers,int format,int n)throws Exception{
             byte[] raw;try(InputStream s=getAssets().open(name)){raw=s.readAllBytes();}
-            int n=1024;
             if(raw.length!=n*n*4*layers)throw new IllegalStateException("REF texture "+name);
             ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
             int[] id=new int[1];GLES30.glGenTextures(1,id,0);
@@ -921,8 +926,10 @@ public final class MainActivity extends Activity {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE12);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,giVolume);
             GLES30.glUniform1i(loc(previewProgram,"giVolume"),12);
-            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials==7&&reflectionTex!=0?giScene:-1);
+            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials>=7&&reflectionTex!=0?giScene:-1);
             bindReferenceMap(previewProgram,"reflectionMap",reflectionTex,13);
+            GLES30.glUniform1i(loc(previewProgram,"roomMapsReady"),roomMaps!=0?1:0);
+            bindReferenceMap(previewProgram,"roomMap",roomMaps,14);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),drawW,drawH);
             bindUnit(previewProgram,"aoDepthMap",aoTex,6);
@@ -991,7 +998,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

@@ -15,7 +15,8 @@ uniform highp sampler3D giVolume;
 uniform int giScene;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
-uniform int mapsReady;
+uniform int mapsReady,roomMapsReady;
+uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
 uniform int aoEnabled;
@@ -248,7 +249,8 @@ void main(){
     }
     vec3 geometricNormal=n;
     float heightField=0.,roughnessOffset=0.;
-    if(kind==1){
+    bool newFinish=gameMaterials>=8&&roomMapsReady==1&&((kind==1&&abs(n.y)>.8)||(kind==2&&dot(albedo,vec3(.2126,.7152,.0722))>.25)||(kind==4&&abs(n.y)>.8));
+    if(kind==1&&!newFinish){
         float row=floor((p.z+2.0)/.19);
         vec2 uv=vec2((p.x+2.5+mod(row,2.0)*.6)/1.2,(p.z+2.0)/.19);
         float seam=min(min(fract(uv.x),1.-fract(uv.x)),min(fract(uv.y),1.-fract(uv.y)));
@@ -261,7 +263,7 @@ void main(){
         roughnessOffset=.12*(broad-.5);
     }
     // Subtle plaster grain on vertical room surfaces; world-space projection.
-    if(kind==2){
+    if(kind==2&&!newFinish){
         vec2 uv=abs(n.x)>.5?p.zy:p.xy;
         float detail=noise2(uv*180.);
         float fade=1.-smoothstep(.3,1.2,max(length(dFdx(uv*180.)),length(dFdy(uv*180.))));
@@ -278,8 +280,8 @@ void main(){
             m=materialKind>=10?(gameMaterials>=2?materialKind%10:materialKind/10):materialKind;
         }
     }
-    bool mapped=gameMaterials>=4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
-    if(gameMaterials!=0&&!mapped){
+    bool mapped=!newFinish&&gameMaterials>=4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
+    if(gameMaterials!=0&&!mapped&&!newFinish){
         if(m==3||m==4){
             vec3 w=abs(geometricNormal);w*=w;w/=max(dot(w,vec3(1.)),.001);
             float weave=dot(w,vec3(filteredWave(p.y*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.y*1600.)));
@@ -308,6 +310,56 @@ void main(){
     }
     // Derivatives evaluated outside material-dependent control flow.
     vec3 dpdx=dFdx(p),dpdy=dFdy(p);
+    if(newFinish){
+        vec2 uv,dx,dy;
+        vec3 t,b;
+        float layer;
+        if(kind==1){
+            // 1.2m by 190mm staggered planks. Each plank has a stable texture
+            // offset, but explicit derivatives do not include the discontinuity.
+            float row=floor((p.z+2.)/.19);
+            vec2 board=vec2((p.x+2.5+mod(row,2.)*.6)/1.2,(p.z+2.)/.19);
+            vec2 id=floor(board);
+            float variation=hash21(id);
+            uv=p.xz/vec2(.60,.19)+vec2(variation,hash21(id+vec2(19.,7.)));
+            dx=dpdx.xz/vec2(.60,.19);dy=dpdy.xz/vec2(.60,.19);
+            t=vec3(1,0,0);b=vec3(0,0,1);layer=0.;
+            vec2 dims=vec2(1.2,.19);
+            vec2 f=fract(board);
+            vec2 edge=min(f,1.-f)*dims;
+            vec2 width=clamp(abs(dpdx.xz)+abs(dpdy.xz),vec2(.0018),vec2(.035));
+            vec2 bevel=clamp(edge/width,0.,1.);
+            vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
+            a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            // 0.45 mm recess, footprint-filtered bevel gradient.
+            vec2 slope=.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)));
+            n=normalize(n-t*slope.x*smoothEdge.y-b*slope.y*smoothEdge.x);
+        }else if(kind==2){
+            // Axis-aligned plaster/ceiling; dark window frame is excluded.
+            if(abs(geometricNormal.y)>.5){t=vec3(1,0,0);b=vec3(0,0,1);}
+            else if(abs(geometricNormal.x)>.5){t=vec3(0,0,1);b=vec3(0,1,0);}
+            else{t=vec3(1,0,0);b=vec3(0,1,0);}
+            uv=vec2(dot(p,t),dot(p,b))/.45;
+            dx=vec2(dot(dpdx,t),dot(dpdx,b))/.45;
+            dy=vec2(dot(dpdy,t),dot(dpdy,b))/.45;layer=1.;
+        }else{
+            uv=p.xz/.24;dx=dpdx.xz/.24;dy=dpdy.xz/.24;
+            t=vec3(1,0,0);b=vec3(0,0,1);layer=2.;
+            vec2 edge=min(p.xz-vec2(-1.95,-.82),vec2(.65,1.03)-p.xz);
+            float seam=min(edge.x,edge.y);
+            float aa=max(.001,max(length(dpdx.xz),length(dpdy.xz)));
+            float binding=1.-smoothstep(.018-aa,.018+aa,seam);
+            a*=mix(1.,.79,binding);
+        }
+        vec4 finish=textureGrad(roomMap,vec3(uv,layer),dx,dy);
+        vec2 tangentN=finish.rg*2.-1.;
+        float normalZ=sqrt(max(1.-dot(tangentN,tangentN),.01));
+        n=normalize(n*normalZ+t*tangentN.x+b*tangentN.y);
+        a*=mix(.65,1.35,finish.b);
+        // Normal variance lost in the mips widens the specular lobe.
+        rough=clamp(finish.a+.10*(1.-normalZ),.28,.98);
+        metal=0.;
+    }
     if(mapped){
         vec3 grad;vec4 packedMap;
         bool cloth=m==3||m==4;
