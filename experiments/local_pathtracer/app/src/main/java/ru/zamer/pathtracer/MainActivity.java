@@ -115,6 +115,14 @@ public final class MainActivity extends Activity {
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             runOnUiThread(()->hdr.setText(new String[]{"HDR OFF","HDR 0 EV","HDR +1 EV","HDR -1 EV"}[value]));
         }));
+        Button camera=button(bar,"CAM OFF",()->{});
+        camera.setOnClickListener(v->submit(()->{
+            renderer.cameraMode=(renderer.cameraMode+1)%4;
+            renderer.exposureValid=false;renderer.cameraTime=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.cameraMode;
+            runOnUiThread(()->camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[value]));
+        }));
         Button ssr=button(bar,"SSR OFF",()->{});
         ssr.setOnClickListener(v->submit(()->{
             renderer.ssrRequested=!renderer.ssrRequested;
@@ -231,7 +239,11 @@ public final class MainActivity extends Activity {
         int aaResolveProgram,aaPresentProgram;
         int[] aaTextures=new int[3],aaFbos=new int[3];
         boolean aaUnavailable=false,aaActive=false;
-        int hdrMode=0;
+        int hdrMode=0,cameraMode=0;
+        int exposureProgram,bloomProgram,exposureIndex,bloomW,bloomH;
+        int[] exposureTex=new int[2],exposureFbo=new int[2],bloomTex=new int[2],bloomFbo=new int[2];
+        boolean exposureValid=false,cameraUnavailable=false,cameraAutoActive=false,cameraBloomActive=false;
+        long cameraTime=0;
         boolean aaHdr=false,hdrUnavailable=false;
         int ssrProgram,ssrDepth,ssrNormal,ssrResponse,ssrColor,ssrFbo;
         boolean ssrRequested=false,ssrActive=false,ssrUnavailable=false;
@@ -271,6 +283,8 @@ public final class MainActivity extends Activity {
             query=0;queryPending=false;earlyDone=false;
             aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=0;aaTextures=new int[3];aaFbos=new int[3];aaUnavailable=aaActive=false;aaHdr=hdrUnavailable=false;
             ssrDepth=ssrNormal=ssrResponse=ssrColor=ssrFbo=ssrProgram=0;ssrActive=ssrUnavailable=false;
+            exposureTex=new int[2];exposureFbo=new int[2];bloomTex=new int[2];bloomFbo=new int[2];
+            exposureProgram=bloomProgram=exposureIndex=bloomW=bloomH=0;exposureValid=cameraUnavailable=cameraAutoActive=cameraBloomActive=false;cameraTime=0;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
                 gpuTimer.init();adaptivePreview.reset();lastGameFrame=0;aoKey=-1;
@@ -292,6 +306,10 @@ public final class MainActivity extends Activity {
                 previewProgram=program(asset("preview.vert"),asset("preview.frag"));
                 try{ssrProgram=program(vertex,asset("ssr.frag"));}
                 catch(Exception e){ssrUnavailable=true;android.util.Log.w("ZAMER_PT","SSR shader fallback",e);}
+                try{
+                    exposureProgram=program(vertex,asset("camera_exposure.frag"));
+                    bloomProgram=program(vertex,asset("camera_bloom.frag"));
+                }catch(Exception e){cameraUnavailable=true;android.util.Log.w("ZAMER_PT","Camera effects unavailable",e);}
                 aaResolveProgram=aaPresentProgram=0;
                 try{
                     aaResolveProgram=program(vertex,asset("temporal_resolve.frag"));
@@ -858,7 +876,7 @@ public final class MainActivity extends Activity {
             }
         }
         private void deletePreviewTargets(){
-            deleteSsrTargets();
+            deleteSsrTargets();deleteBloomTargets();
             GLES30.glDeleteTextures(3,aaTextures,0);
             GLES30.glDeleteFramebuffers(3,aaFbos,0);
             if(aaDepth!=0)GLES30.glDeleteRenderbuffers(1,new int[]{aaDepth},0);
@@ -867,7 +885,7 @@ public final class MainActivity extends Activity {
             aaActive=false;aaHdr=false;
         }
         private boolean ensurePreviewTargets(){
-            boolean hdr=(hdrMode!=0||ssrRequested&&!ssrUnavailable)&&!hdrUnavailable;
+            boolean hdr=(hdrMode!=0||ssrRequested&&!ssrUnavailable||cameraMode!=0&&!cameraUnavailable)&&!hdrUnavailable;
             if(mode!=1||(previewQuality==0&&!hdr)||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0)return false;
             int tier=previewQuality==4?adaptivePreview.tier():previewQuality;
             int w=PreviewQuality.dimension(screenW,tier),h=PreviewQuality.dimension(screenH,tier);
@@ -975,6 +993,87 @@ public final class MainActivity extends Activity {
             if(err!=0){ssrUnavailable=true;ssrActive=false;aaSamples=aaPhase=0;return aaTextures[0];}
             return ssrColor;
         }
+        private void deleteBloomTargets(){
+            GLES30.glDeleteTextures(2,bloomTex,0);GLES30.glDeleteFramebuffers(2,bloomFbo,0);
+            bloomTex=new int[2];bloomFbo=new int[2];bloomW=bloomH=0;cameraBloomActive=false;
+        }
+        private void deleteExposureTargets(){
+            GLES30.glDeleteTextures(2,exposureTex,0);GLES30.glDeleteFramebuffers(2,exposureFbo,0);
+            exposureTex=new int[2];exposureFbo=new int[2];exposureIndex=0;exposureValid=false;
+        }
+        private boolean ensureExposureTargets(){
+            if(exposureTex[0]!=0&&exposureTex[1]!=0)return true;
+            deleteExposureTargets();
+            for(int i=0;i<2;i++){
+                int[] t=colorTarget(1,1,true);
+                if(t==null){deleteExposureTargets();return false;}
+                exposureTex[i]=t[0];exposureFbo[i]=t[1];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,exposureFbo[i]);
+                GLES30.glClearBufferfv(GLES30.GL_COLOR,0,new float[]{1,0,0,1},0);
+            }
+            return true;
+        }
+        private boolean ensureBloomTargets(){
+            int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
+            if(bloomTex[0]!=0&&bloomTex[1]!=0&&bloomW==w&&bloomH==h)return true;
+            deleteBloomTargets();
+            for(int i=0;i<2;i++){
+                int[] t=colorTarget(w,h,true);
+                if(t==null){deleteBloomTargets();return false;}
+                bloomTex[i]=t[0];bloomFbo[i]=t[1];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,bloomTex[i]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            }
+            bloomW=w;bloomH=h;
+            return true;
+        }
+        private void cameraEffects(int src){
+            cameraAutoActive=cameraBloomActive=false;
+            if(!aaHdr||cameraMode==0||cameraUnavailable)return;
+            boolean auto=cameraMode==1||cameraMode==3;
+            boolean bloom=cameraMode==2||cameraMode==3;
+            long now=System.nanoTime();
+            float dt=cameraTime==0?1f/30f:Math.max(.001f,Math.min(.1f,(now-cameraTime)/1e9f));
+            cameraTime=now;
+            try{
+                if(auto){
+                    if(!ensureExposureTargets())throw new IllegalStateException("Exposure framebuffer");
+                    int dst=1-exposureIndex;
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,exposureFbo[dst]);GLES30.glViewport(0,0,1,1);
+                    GLES30.glUseProgram(exposureProgram);
+                    bind(exposureProgram,"image",src);
+                    bindUnit(exposureProgram,"previous",exposureTex[exposureIndex],1);
+                    GLES30.glUniform1f(loc(exposureProgram,"dt"),dt);
+                    GLES30.glUniform1i(loc(exposureProgram,"valid"),exposureValid?1:0);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                    exposureIndex=dst;exposureValid=true;cameraAutoActive=true;
+                }else{exposureValid=false;}
+                if(bloom){
+                    if(!ensureBloomTargets())throw new IllegalStateException("Bloom framebuffer");
+                    for(int pass=0;pass<3;pass++){
+                        int dst=pass%2;
+                        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFbo[dst]);
+                        GLES30.glViewport(0,0,bloomW,bloomH);
+                        GLES30.glUseProgram(bloomProgram);
+                        bind(bloomProgram,"image",pass==0?src:bloomTex[1-dst]);
+                        bindUnit(bloomProgram,"autoExposure",cameraAutoActive?exposureTex[exposureIndex]:0,1);
+                        GLES30.glUniform2f(loc(bloomProgram,"size"),bloomW,bloomH);
+                        GLES30.glUniform1i(loc(bloomProgram,"passIndex"),pass);
+                        GLES30.glUniform1i(loc(bloomProgram,"autoEnabled"),cameraAutoActive?1:0);
+                        GLES30.glUniform1f(loc(bloomProgram,"evBias"),hdrMode==2?2f:hdrMode==3?.5f:1f);
+                        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                    }
+                    cameraBloomActive=true;
+                }
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Camera GL "+err);
+            }catch(Exception e){
+                cameraUnavailable=true;cameraAutoActive=cameraBloomActive=false;
+                deleteBloomTargets();deleteExposureTargets();
+                android.util.Log.w("ZAMER_PT","Camera effects fallback",e);
+            }
+        }
         private void presentPreview(boolean temporal,int src){
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             if(temporal){
@@ -990,6 +1089,7 @@ public final class MainActivity extends Activity {
                 aaCurrent=dst;aaSamples=Math.min(8,aaSamples+1);aaPhase=(aaPhase+1)%8;
                 src=aaTextures[aaCurrent];
             }else{aaSamples=aaPhase=0;}
+            cameraEffects(src);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
             GLES30.glViewport(0,0,screenW,screenH);
             GLES30.glUseProgram(aaPresentProgram);bind(aaPresentProgram,"image",src);
@@ -997,6 +1097,10 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(aaPresentProgram,"spatialAA"),!temporal&&previewQuality!=0?1:0);
             GLES30.glUniform1i(loc(aaPresentProgram,"linearHDR"),aaHdr?1:0);
             GLES30.glUniform1f(loc(aaPresentProgram,"exposure"),hdrMode==2?2f:hdrMode==3?.5f:1f);
+            GLES30.glUniform1i(loc(aaPresentProgram,"autoEnabled"),cameraAutoActive?1:0);
+            GLES30.glUniform1i(loc(aaPresentProgram,"bloomEnabled"),cameraBloomActive?1:0);
+            bindUnit(aaPresentProgram,"autoExposure",cameraAutoActive?exposureTex[exposureIndex]:0,1);
+            bindUnit(aaPresentProgram,"bloomImage",cameraBloomActive?bloomTex[0]:0,2);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
         }
         private void drawPreview(){
@@ -1089,7 +1193,7 @@ public final class MainActivity extends Activity {
                 int src=ssrActive?resolveSsr(jx,jy,giScene):aaTextures[0];
                 presentPreview(temporal,src);
             }
-            else{aaSamples=aaPhase=0;}
+            else{aaSamples=aaPhase=0;cameraAutoActive=cameraBloomActive=false;}
         }
         private void pollConvergence(){
             if(!queryPending)return;
@@ -1137,7 +1241,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

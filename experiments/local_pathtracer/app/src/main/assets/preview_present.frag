@@ -1,15 +1,16 @@
 #version 300 es
 precision highp float;
-uniform highp sampler2D image;
+uniform highp sampler2D image,autoExposure,bloomImage;
+uniform int autoEnabled,bloomEnabled;
 uniform vec2 outputSize;
 uniform int spatialAA,linearHDR;
 uniform float exposure;
 out vec4 color;
 float luma(vec3 x){return dot(x,vec3(.299,.587,.114));}
 // Luminance-based filmic shoulder preserves relative hue in bright materials.
-vec3 cameraColor(vec3 rgb){
+vec3 cameraColor(vec3 rgb,float ev){
     if(linearHDR==0)return rgb;
-    vec3 x=max(rgb*exposure,vec3(0));
+    vec3 x=max(rgb*ev,vec3(0));
     float l=dot(x,vec3(.2126,.7152,.0722));
     float mapped=clamp(l*(2.51*l+.03)/(l*(2.43*l+.59)+.14),0.,1.);
     vec3 hue=x*(mapped/max(l,1e-6));
@@ -19,7 +20,12 @@ vec3 cameraColor(vec3 rgb){
     vec3 display=clamp(mix(vec3(mapped),hue,sat),0.,1.);
     return mix(12.92*display,1.055*pow(display,vec3(1./2.4))-.055,greaterThan(display,vec3(.0031308)));
 }
-vec3 sampleColor(vec2 uv){return cameraColor(texture(image,uv).rgb);}
+vec3 sampleColor(vec2 uv){
+    vec3 rgb=texture(image,uv).rgb;
+    float ev=exposure*(autoEnabled==1?texelFetch(autoExposure,ivec2(0),0).r:1.);
+    if(bloomEnabled==1)rgb+=texture(bloomImage,uv).rgb*.065;
+    return cameraColor(rgb,ev);
+}
 void main(){
     vec2 uv=gl_FragCoord.xy/outputSize;
     vec2 px=1./vec2(textureSize(image,0));

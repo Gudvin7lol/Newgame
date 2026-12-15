@@ -39,6 +39,7 @@ jobs:
           python experiments/local_pathtracer/test_shadow_atlas.py
           python experiments/local_pathtracer/test_hdr.py
           python experiments/local_pathtracer/test_ssr_projection.py
+          python experiments/local_pathtracer/test_camera.py
       - name: Import licensed reference furniture with pinned checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,6 +81,8 @@ jobs:
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/temporal_resolve.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/preview_present.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ssr.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/camera_exposure.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/camera_bloom.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/sky.vert experiments/local_pathtracer/app/src/main/assets/sky.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/hybrid_gbuffer.frag
