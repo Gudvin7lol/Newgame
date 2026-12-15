@@ -15,7 +15,7 @@ uniform highp sampler3D giVolume;
 uniform int giScene;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
-uniform int mapsReady,roomMapsReady;
+uniform int mapsReady,roomMapsReady,scanMaterials;
 uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
@@ -201,6 +201,19 @@ vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 g
     vec4 z=textureGrad(map,p.xy,dx.xy,dy.xy);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.x,0.,ny.y)+w.z*vec3(nz.x,nz.y,0.);
+    return w.x*x+w.y*y+w.z*z;
+}
+// Scanned veneer grain runs along source V; align it with table length
+// or cabinet height. Explicit derivatives keep mip selection stable.
+vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad){
+    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
+    vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
+    vec4 x=textureGrad(woodMap,uvX,dx.zy,dy.zy);
+    vec4 y=textureGrad(woodMap,uvY,dx.zx,dy.zx);
+    vec4 z=textureGrad(woodMap,uvZ,dxZ,dyZ);
+    vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
+    grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.y,0.,ny.x)+w.z*(vertical?vec3(nz.x,nz.y,0.):vec3(nz.y,nz.x,0.));
     return w.x*x+w.y*y+w.z*z;
 }
 // Screen-space hemisphere occlusion using reconstructed camera-space positions.
@@ -486,11 +499,12 @@ void main(){
         vec3 scale=cloth?vec3(3.125):vec3(.833,2.857,2.857);
         if(m==8)scale=vec3(2.857,.833,2.857);
         if(cloth)packedMap=sampleMaterial(fabricMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
+        else if(scanMaterials==1)packedMap=sampleScannedWood(p*scale,geometricNormal,dpdx*scale,dpdy*scale,m==8,grad);
         else packedMap=sampleMaterial(woodMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
         grad-=geometricNormal*dot(grad,geometricNormal);
-        n=normalize(n+grad*(cloth?.45:.30));
-        a*=mix(.72,1.28,packedMap.b);
-        rough=clamp(packedMap.a,.45,.96);
+        n=normalize(n+grad*(scanMaterials==1?(cloth?.75:.50):(cloth?.45:.30)));
+        a*=scanMaterials==1?(.5+packedMap.b):mix(.72,1.28,packedMap.b);
+        rough=scanMaterials==1?clamp(packedMap.a,cloth?.65:.28,.98):clamp(packedMap.a,.45,.96);
     }
     // Reference GLB: preserve source UVs and independent PBR texture channels.
     // Compute a tangent frame from position/UV gradients, including mirrored UVs.
