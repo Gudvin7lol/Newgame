@@ -1,6 +1,7 @@
 #version 300 es
 precision highp float;
-uniform highp sampler2D image,autoExposure,bloomImage;
+uniform highp sampler2D image,autoExposure,bloomImage,volumeImage,volumeDepth;
+uniform int volumeEnabled;
 uniform int autoEnabled,bloomEnabled;
 uniform vec2 outputSize;
 uniform int spatialAA,linearHDR;
@@ -20,9 +21,28 @@ vec3 cameraColor(vec3 rgb,float ev){
     vec3 display=clamp(mix(vec3(mapped),hue,sat),0.,1.);
     return mix(12.92*display,1.055*pow(display,vec3(1./2.4))-.055,greaterThan(display,vec3(.0031308)));
 }
+float volumeZ(float d){return .02002002/max(1.002002-(2.*d-1.),1e-6);}
+vec4 filteredVolume(vec2 uv){
+    ivec2 size=textureSize(volumeImage,0);
+    vec2 p=uv*vec2(size)-.5,f=fract(p);
+    ivec2 base=ivec2(floor(p));
+    float z=volumeZ(texture(volumeDepth,uv).r);
+    vec4 sum=vec4(0);float total=0.;
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),size-1);
+        vec2 st=(vec2(q)+.5)/vec2(size);
+        float qz=volumeZ(texture(volumeDepth,st).r);
+        float spatial=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);
+        float w=spatial*exp(-abs(qz-z)/max(.06,.035*z));
+        sum+=w*texelFetch(volumeImage,q,0);total+=w;
+    }
+    // Reject across a depth discontinuity rather than bleeding bright shafts.
+    return total>.001?sum/total:vec4(0,0,0,1);
+}
 vec3 sampleColor(vec2 uv){
     vec3 rgb=texture(image,uv).rgb;
     float ev=exposure*(autoEnabled==1?texelFetch(autoExposure,ivec2(0),0).r:1.);
+    if(volumeEnabled==1){vec4 fog=filteredVolume(uv);rgb=rgb*fog.a+fog.rgb;}
     if(bloomEnabled==1)rgb+=texture(bloomImage,uv).rgb*.065;
     return cameraColor(rgb,ev);
 }

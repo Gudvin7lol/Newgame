@@ -132,6 +132,14 @@ public final class MainActivity extends Activity {
             int value=renderer.cameraMode;
             runOnUiThread(()->camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[value]));
         }));
+        Button volume=button(bar,"VOL OFF",()->{});
+        volume.setOnClickListener(v->submit(()->{
+            renderer.volumeMode=(renderer.volumeMode+1)%3;
+            renderer.volumeKey=-1;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.volumeMode;
+            runOnUiThread(()->volume.setText(new String[]{"VOL OFF","VOL LOW","VOL HIGH"}[value]));
+        }));
         Button soft=button(bar,"SHADOW SOFT",()->{});
         soft.setOnClickListener(v->submit(()->{
             renderer.softWindow=!renderer.softWindow;
@@ -268,7 +276,10 @@ public final class MainActivity extends Activity {
         boolean taaRequested=false,taaActive=false,taaValid=false,taaUnavailable=false;
         float taaYaw,taaPitch,taaJx,taaJy;
         long taaLastFrame;
-        int hdrMode=0,cameraMode=0;
+        int hdrMode=0,cameraMode=0,volumeMode=0;
+        int volumeProgram,volumeTex,volumeFbo,volumeW,volumeH,volumeKey=-1;
+        float volumeYaw,volumePitch;
+        boolean volumeActive=false,volumeUnavailable=false;
         int exposureProgram,bloomProgram,exposureIndex,bloomW,bloomH;
         int[] exposureTex=new int[2],exposureFbo=new int[2],bloomTex=new int[2],bloomFbo=new int[2];
         boolean exposureValid=false,cameraUnavailable=false,cameraAutoActive=false,cameraBloomActive=false;
@@ -345,6 +356,10 @@ public final class MainActivity extends Activity {
                 taaValid=taaActive=taaUnavailable=false;taaLastFrame=0;
                 try{taaProgram=program(vertex,asset("taa_reproject.frag"));}
                 catch(Exception e){taaUnavailable=true;android.util.Log.w("ZAMER_PT","TAA unavailable",e);}
+                volumeProgram=volumeTex=volumeFbo=volumeW=volumeH=0;volumeKey=-1;
+                volumeActive=volumeUnavailable=false;
+                try{volumeProgram=program(vertex,asset("volume_light.frag"));}
+                catch(Exception e){volumeUnavailable=true;android.util.Log.w("ZAMER_PT","Volume unavailable",e);}
                 aaResolveProgram=aaPresentProgram=0;
                 try{
                     aaResolveProgram=program(vertex,asset("temporal_resolve.frag"));
@@ -926,7 +941,7 @@ public final class MainActivity extends Activity {
             }
         }
         private void deletePreviewTargets(){
-            deleteSsrTargets();deleteBloomTargets();deleteTaaTargets();
+            deleteSsrTargets();deleteBloomTargets();deleteTaaTargets();deleteVolumeTarget();
             GLES30.glDeleteTextures(3,aaTextures,0);
             GLES30.glDeleteFramebuffers(3,aaFbos,0);
             if(aaDepth!=0)GLES30.glDeleteRenderbuffers(1,new int[]{aaDepth},0);
@@ -935,7 +950,7 @@ public final class MainActivity extends Activity {
             aaActive=false;aaHdr=false;
         }
         private boolean ensurePreviewTargets(){
-            boolean hdr=(hdrMode!=0||ssrRequested&&!ssrUnavailable||cameraMode!=0&&!cameraUnavailable)&&!hdrUnavailable;
+            boolean hdr=(hdrMode!=0||ssrRequested&&!ssrUnavailable||cameraMode!=0&&!cameraUnavailable||volumeMode!=0&&!volumeUnavailable)&&!hdrUnavailable;
             if(mode!=1||(previewQuality==0&&!hdr&&(!taaRequested||taaUnavailable))||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0)return false;
             int tier=previewQuality==4?adaptivePreview.tier():previewQuality;
             int w=PreviewQuality.dimension(screenW,tier),h=PreviewQuality.dimension(screenH,tier);
@@ -1195,6 +1210,47 @@ public final class MainActivity extends Activity {
             taaPhase=(taaPhase+1)%8;
             return aaTextures[dst];
         }
+        private void deleteVolumeTarget(){
+            GLES30.glDeleteTextures(1,new int[]{volumeTex},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{volumeFbo},0);
+            volumeTex=volumeFbo=volumeW=volumeH=0;volumeKey=-1;volumeActive=false;
+        }
+        private void updateVolume(boolean depthReady,boolean atlasReady,int shadowKey){
+            volumeActive=false;
+            if(!aaActive||!aaHdr||volumeMode==0||volumeUnavailable||volumeProgram==0||!depthReady||!atlasReady)return;
+            int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
+            boolean photo=usePhotoEnvironment();
+            int key=(shadowKey*2+(photo?1:0))*3+volumeMode;
+            if(volumeTex!=0&&volumeW==w&&volumeH==h&&volumeKey==key&&volumeYaw==yaw&&volumePitch==pitch){
+                volumeActive=true;return;
+            }
+            try{
+                if(volumeTex==0||volumeW!=w||volumeH!=h){
+                    deleteVolumeTarget();
+                    int[] target=colorTarget(w,h,true);
+                    if(target==null)throw new IllegalStateException("Volume framebuffer");
+                    volumeTex=target[0];volumeFbo=target[1];volumeW=w;volumeH=h;
+                }
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,volumeFbo);
+                GLES30.glViewport(0,0,w,h);
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+                GLES30.glUseProgram(volumeProgram);
+                bind(volumeProgram,"depthMap",aoTex);
+                bindUnit(volumeProgram,"shadowAtlas",shadowAtlasTex,1);
+                GLES30.glUniform2f(loc(volumeProgram,"size"),w,h);
+                GLES30.glUniform2f(loc(volumeProgram,"angles"),yaw,pitch);
+                GLES30.glUniform1f(loc(volumeProgram,"aspect"),(float)screenW/screenH);
+                GLES30.glUniform1i(loc(volumeProgram,"quality"),volumeMode);
+                GLES30.glUniform3f(loc(volumeProgram,"daylight"),photo?environmentDay[0]:6f,photo?environmentDay[1]:7f,photo?environmentDay[2]:8f);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Volume GL "+err);
+                volumeKey=key;volumeYaw=yaw;volumePitch=pitch;volumeActive=true;
+            }catch(Exception e){
+                deleteVolumeTarget();volumeUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Volume fallback",e);
+            }
+        }
         private void presentPreview(boolean temporal,int src,float jx,float jy){
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             if(taaActive){
@@ -1225,6 +1281,9 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(aaPresentProgram,"bloomEnabled"),cameraBloomActive?1:0);
             bindUnit(aaPresentProgram,"autoExposure",cameraAutoActive?exposureTex[exposureIndex]:0,1);
             bindUnit(aaPresentProgram,"bloomImage",cameraBloomActive?bloomTex[0]:0,2);
+            GLES30.glUniform1i(loc(aaPresentProgram,"volumeEnabled"),volumeActive?1:0);
+            bindUnit(aaPresentProgram,"volumeImage",volumeActive?volumeTex:0,3);
+            bindUnit(aaPresentProgram,"volumeDepth",volumeActive?aoTex:0,4);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
         }
         private void drawPreview(){
@@ -1242,7 +1301,8 @@ public final class MainActivity extends Activity {
                 drawPreviewGeometry();
                 shadowMesh=shadowKey;
             }
-            boolean aoReady=aoMode!=2&&aoDepth();
+            boolean depthReady=(aoMode!=2||volumeMode!=0)&&aoDepth();
+            boolean aoReady=aoMode!=2&&depthReady;
             horizonActive=aoReady&&aoMode==1;
             aaActive=ensurePreviewTargets();
             ssrActive=ensureSsrTargets();
@@ -1344,9 +1404,10 @@ public final class MainActivity extends Activity {
                 int src=ssrActive?resolveSsr(jx,jy,giScene):aaTextures[0];
                 // SSR failure changes the source and makes its depth unreliable for TAA.
                 if(taaActive&&ssrUnavailable&&ssrRequested){taaActive=taaValid=false;}
+                updateVolume(depthReady,atlasReady,shadowKey);
                 presentPreview(temporal,src,jx,jy);
             }
-            else{aaSamples=aaPhase=0;taaActive=taaValid=false;cameraAutoActive=cameraBloomActive=false;}
+            else{aaSamples=aaPhase=0;taaActive=taaValid=false;cameraAutoActive=cameraBloomActive=volumeActive=false;}
         }
         private void pollConvergence(){
             if(!queryPending)return;
@@ -1394,7 +1455,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
