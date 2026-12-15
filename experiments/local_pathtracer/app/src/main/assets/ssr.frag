@@ -4,6 +4,7 @@ precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene,lampOn,deltaOnly;
+uniform float dayScale;
 uniform vec2 resolveSize;
 uniform float yaw,pitch,aspect;
 uniform vec2 jitterNdc;
@@ -24,7 +25,7 @@ vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
+    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
     if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
     return result;
 }

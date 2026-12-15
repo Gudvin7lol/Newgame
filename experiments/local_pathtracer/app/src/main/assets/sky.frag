@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform float yaw,pitch,aspect;
+uniform float yaw,pitch,aspect,dayScale;
 uniform highp sampler2DArray reflectionMap;
 uniform int glassMode,reflectionScene,lampOn;
 const float PI=3.14159265;
@@ -28,7 +28,7 @@ vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
+    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
     if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
     return result;
 }
@@ -65,7 +65,7 @@ void main(){
     vec3 d=normalize(f+.63*(r*q.x+up*q.y));
     if(photoEnvironment==1){
         vec2 uv=vec2(atan(d.x,d.z)/(2.*3.14159265)+.5,acos(clamp(d.y,-1.,1.))/3.14159265);
-        vec3 light=glassRadiance(texture(environmentMap,uv).rgb,d);
+        vec3 light=glassRadiance(texture(environmentMap,uv).rgb*dayScale,d);
         vec3 x=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
         color=linearHDR==1?vec4(light,1.):vec4(pow(clamp(x,0.,1.),vec3(1./2.2)),1.);
         return;
@@ -81,9 +81,9 @@ void main(){
     // Analytic sky is still an approximation, but now has scene-linear
     // headroom instead of being clipped to display RGB before exposure.
     if(glassMode==0){
-        color=linearHDR==1?vec4(3.*pow(clamp(sky,0.,1.),vec3(2.2)),1.):vec4(clamp(sky,0.,1.),1.);
+        color=linearHDR==1?vec4(dayScale*3.*pow(clamp(sky,0.,1.),vec3(2.2)),1.):vec4(clamp(sky*pow(dayScale,1./2.2),0.,1.),1.);
     }else{
-        vec3 light=glassRadiance(3.*pow(clamp(sky,0.,1.),vec3(2.2)),d);
+        vec3 light=glassRadiance(dayScale*3.*pow(clamp(sky,0.,1.),vec3(2.2)),d);
         vec3 x=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
         color=linearHDR==1?vec4(light,1.):vec4(pow(clamp(x,0.,1.),vec3(1./2.2)),1.);
     }

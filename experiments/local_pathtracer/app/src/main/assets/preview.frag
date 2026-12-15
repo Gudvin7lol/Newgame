@@ -19,7 +19,8 @@ uniform int reflectionScene;
 uniform int mapsReady,roomMapsReady,scanMaterials,roomScanReady;
 uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
-uniform int lampOn,linearHDR;
+uniform int lampOn,linearHDR,lampShadowReady;
+uniform float dayScale;
 uniform vec3 daylight;
 uniform int aoEnabled,aoMode,cachedAoReady;
 uniform highp sampler2D aoDepthMap,cachedAoMap;
@@ -142,10 +143,27 @@ vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
     vec3 w=vec3(0,1.55,-2.11)-q;float w2=max(dot(w,w),.05);vec3 wl=w*inversesqrt(w2);
     vec3 e=daylight*2.52*max(dot(qn,wl),0.)*max(-wl.z,0.)/w2*visibility(q,qn,q+w);
     if(lampOn==1){
-        vec3 a=vec3(0,2.68,0)-q;float a2=max(dot(a,a),.05);vec3 al=a*inversesqrt(a2);
+        vec3 a=vec3(0,2.60,0)-q;float a2=max(dot(a,a),.05);vec3 al=a*inversesqrt(a2);
         e+=vec3(15.,10.,6.)*.48*max(dot(qn,al),0.)*max(al.y,0.)/a2*visibility(q,qn,q+a);
     }
     return reflectance*e*(form/PI)*visibility(p,n,q);
+}
+// Center shadow map reused only when the independent window atlas is ready.
+float ceilingShadow(vec3 p,vec3 n){
+    if(lampShadowReady==0)return 1.;
+    vec3 d=p+n*.009-vec3(0,2.60,0);
+    float z=-d.y;
+    if(z<.02)return 1.;
+    vec2 uv=d.xz/(3.*z)*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=1.002004-.01002004/z;
+    float bias=max(.00020,.00045/max(z,.4));
+    float sum=0.;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        float sampled=texture(shadowMap,uv+vec2(float(x),float(y))*2./1024.).r;
+        sum+=step(depth-bias,sampled);
+    }
+    return sum/9.;
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
@@ -488,7 +506,7 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
         vec3 delta=p-center;
         w*=probeVisibility(cell,delta);
         if(w<.001)continue;
-        vec3 value=c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb;
+        vec3 value=dayScale*(c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb);
         if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
         sum+=w*max(value,vec3(0));total+=w;
     }
@@ -511,7 +529,7 @@ vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
-    vec3 result=mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
+    vec3 result=dayScale*mix(reflectProbe(p,r,rough,i,0),reflectProbe(p,r,rough,i+1,0),blend);
     if(lampOn==1)result+=mix(reflectProbe(p,r,rough,i,1),reflectProbe(p,r,rough,i+1,1),blend);
     return result;
 }
@@ -745,6 +763,11 @@ void main(){
         float along=abs(dot(v,grainT));
         iblRough=clamp(rough*(1.+anisotropy*(along-.5)*.45),.08,.98);
     }
+    if(kind==9&&m==6&&lampOn==1&&geometricNormal.y<-.3){
+        vec3 emission=vec3(15.,10.,6.);
+        color=linearHDR==1?vec4(emission,1.):vec4(pow(filmic(emission),vec3(1./2.2)),1.);
+        return;
+    }
     vec3 lit=vec3(0.);
     float shadow=atlasReady==1?1.:meshShadow(p,geometricNormal);
     // Four deterministic samples of the window, not a single point light.
@@ -773,16 +796,21 @@ void main(){
         }
         lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
     }
-    vec3 delta=vec3(0,2.68,0)-p;
     if(lampOn==1){
-        vec3 l=normalize(delta);
-        vec3 term=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
-        if(layered){
-            term*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
-            term+=coatingSpecular(coatN,v,l,coatRough,coat);
-            if(fibre)term+=fibreSheen(n,v,l,a,rough,.16);
+        float vis=ceilingShadow(p,geometricNormal);
+        for(int i=0;i<4;i++){
+            vec3 delta=vec3(i%2==0?-.20:.20,2.60,i<2?-.15:.15)-p;
+            float d2=max(dot(delta,delta),.05);
+            vec3 l=delta*inversesqrt(d2);
+            if(dot(n,l)<=0.||l.y<=0.)continue;
+            vec3 term=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
+            if(layered){
+                term*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
+                term+=coatingSpecular(coatN,v,l,coatRough,coat);
+                if(fibre)term+=fibreSheen(n,v,l,a,rough,.16);
+            }
+            lit+=term*vec3(15.,10.,6.)*(.12*max(l.y,0.)/d2)*vis;
         }
-        lit+=term*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
     }
     // Analytic ambient approximation, not traced GI.
     float ao=mix(.58,1.,smoothstep(0.,.32,min(p.y,2.7-p.y)));
@@ -803,13 +831,15 @@ void main(){
         // Still analytic, deliberately not represented as measured GI.
         ambient+=mix(vec3(.12,.085,.055),vec3(.045,.055,.07),clamp(n.y*.5+.5,0.,1.));
     }
+    ambient*=dayScale;
+    if(lampOn==1)ambient+=vec3(.023,.016,.010);
     if(giScene>=0){
         float confidence,extra;
         vec3 q=p+geometricNormal*.16;
         vec3 gi;
         if(giVisibilityEnabled==1)gi=visibleProbeGI(q,geometricNormal,confidence);
         else{
-            gi=probeGroup(q,geometricNormal,0,confidence);
+            gi=dayScale*probeGroup(q,geometricNormal,0,confidence);
             if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
         }
         // Embedded probes have zero weight; near uncertain cells blend into
@@ -859,7 +889,7 @@ void main(){
         windowMask*=step(.001,t)*step(r.z,-.001);
         vec3 f0=mix(vec3(.04),a,metal);
         vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-max(dot(n,v),0.),5.);
-        vec3 env=vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough);
+        vec3 env=dayScale*(vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough));
         float specWeight=gameMaterials>=2?(m==3||m==4?.12:m==7?1.:.55):1.;
         if(gameMaterials>=3&&(m==5||m==8))specWeight=.25;
         lit+=fresnel*env*ambientOcclusion*specWeight;

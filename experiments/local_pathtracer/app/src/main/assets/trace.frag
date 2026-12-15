@@ -8,6 +8,7 @@ uniform int bounceLimit;
 uniform float yaw;
 uniform float pitch;
 uniform int lampOn;
+uniform float dayScale;
 uniform int lowPrecision;
 uniform highp sampler2D bvhData;
 uniform highp sampler2D triangleData;
@@ -98,7 +99,8 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     n=dot(n,n)>1e-8?normalize(n):g;
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
-    return Hit(t,n,readData(triangleData,base+6).xyz,meshMode==2?9:6,g);
+    vec4 material=readData(triangleData,base+6);
+    return Hit(t,n,material.xyz,meshMode==2?(int(material.w+.5)==666?11:9):6,g);
 }
 bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
     int i=0,closest=-1;
@@ -192,11 +194,11 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo){
     float invPdf=lampOn==1?2.:1.;
     vec3 lp,ln,le;float area;
     if(ceiling){
-        lp=vec3((random()-.5)*.8,2.68,(random()-.5)*.6);
+        lp=vec3((random()-.5)*.8,2.60,(random()-.5)*.6);
         ln=vec3(0,-1,0);le=vec3(15.,10.,6.);area=.48;
     }else{
         lp=vec3((random()-.5)*1.8,.85+random()*1.4,-2.11);
-        ln=vec3(0,0,1);le=vec3(6.,7.,8.);area=2.52;
+        ln=vec3(0,0,1);le=vec3(6.,7.,8.)*dayScale;area=2.52;
     }
     vec3 delta=lp-p;float dist2=dot(delta,delta);float dist=sqrt(dist2);vec3 l=delta/max(dist,.001);
     float cs=max(dot(n,l),0.),cl=max(dot(ln,-l),0.);
@@ -211,10 +213,11 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         if(i>=bounceLimit)break;
         Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
         if(h.id==0){
-            if(i==0)radiance+=throughput*vec3(.8,1.05,1.3);
+            if(i==0)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
             break;
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
+        if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}
         radiance+=throughput*directLight(p,n,h.geometric,a);
         throughput*=a;
         if(i+1>=bounceLimit)break;

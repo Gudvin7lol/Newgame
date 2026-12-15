@@ -16,6 +16,7 @@ MAT={
  'accent_sand':(3,(.66,.56,.43),.91,0.),
  'curtain':(3,(.63,.56,.45),.92,0.),
  'ceramic':(2,(.57,.47,.35),.47,0.),
+ 'diffuser':(6,(.82,.81,.76),.73,0.),
  'paper':(2,(.72,.69,.61),.65,0.),
  'book_olive':(2,(.17,.23,.15),.62,0.),
  'book_clay':(2,(.40,.19,.12),.62,0.),
@@ -344,6 +345,8 @@ for i,x in enumerate((-.247,.247)):
 # Window dressing stays outside the central glazed opening. Lower hem
 # stops above the floor; placement avoids the sofa and wardrobe bounds.
 decor=[
+ ('lamp_housing',(0,2.664,0),(.86,.072,.66),.016,'metal'),
+ ('lamp_diffuser',(0,2.620,0),(.80,.038,.60),.012,'diffuser'),
  ('drape_0',(-1.105,1.365,-1.876),(.40,2.50,.033),.01,'curtain'),
  ('drape_1',(1.105,1.365,-1.876),(.40,2.50,.033),.01,'curtain'),
  ('track_top',(0,2.638,-1.876),(2.62,.028,.045),.004,'metal'),
@@ -365,7 +368,7 @@ total+=build_model('hd_decor',np.zeros(3),decor)
 data=np.concatenate(packed)
 assert len(data)==total and 25000<total<=34000
 assert np.isfinite(data).all()
-assert set(data[:,6,3].astype(int))=={222,333,555,777,888}
+assert set(data[:,6,3].astype(int))=={222,333,555,666,777,888}
 (OUT/'furniture_hd.mesh').write_bytes(struct.pack('<4sI',b'ZHD1',total)+data.tobytes())
-(OUT/'furniture_p49_qa.json').write_text(json.dumps({'models':qa,'triangles':total,'budget':34000,'geometry':['tapered legs','separate aprons','two throw pillows','subdivided welts','folded curtains','hollow vase','books'],'gpu_tested':False},indent=2))
+(OUT/'furniture_p49_qa.json').write_text(json.dumps({'models':qa,'triangles':total,'budget':34000,'geometry':['tapered legs','separate aprons','two throw pillows','subdivided welts','folded curtains','hollow vase','books','ceiling luminaire'],'gpu_tested':False},indent=2))
 print('HD furniture:',total,'triangles,',len(data.tobytes()),'packed bytes')

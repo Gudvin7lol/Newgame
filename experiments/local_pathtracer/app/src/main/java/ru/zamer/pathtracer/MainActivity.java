@@ -31,7 +31,8 @@ public final class MainActivity extends Activity {
     private int quality=4, sampleChoice=4;
     private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
     private static final int[] SAMPLES={8,16,32,64,128,256,512,1024,2048,4096};
-    private boolean lamp=false, paused=false;
+    private boolean paused=false;
+    private int lightingMode=0;
     private final String vertex="#version 300 es\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0,1); }";
 
     @Override public void onCreate(Bundle state) {
@@ -46,8 +47,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P49 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P49").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P50 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P50").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -65,8 +66,12 @@ public final class MainActivity extends Activity {
         LinearLayout simple=new LinearLayout(this);simple.setGravity(Gravity.CENTER);
         root.addView(simple);root.addView(controls);controls.setVisibility(android.view.View.GONE);
         button(bar,"Сброс",()->submit(()->{renderer.yaw=-.18f;renderer.pitch=-.12f;renderer.reset();}));
-        Button light=button(bar,"Свет",()->{});
-        light.setOnClickListener(v->{lamp=!lamp;boolean enabled=lamp;light.setText(enabled?"Свет: вкл":"Свет");submit(()->{renderer.lamp=enabled;renderer.reset();});});
+        Button light=button(bar,"День",()->{});
+        light.setOnClickListener(v->{
+            lightingMode=(lightingMode+1)%3;int value=lightingMode;
+            light.setText(new String[]{"День","Смешанный","Вечер"}[value]);
+            submit(()->{renderer.lightingMode=value;renderer.lamp=value!=0;renderer.taaValid=false;renderer.screenGiSamples=0;renderer.volumeKey=-1;renderer.exposureValid=false;renderer.reset();});
+        });
         Button q=button(bar,"1920 px",()->{});
         q.setOnClickListener(v->{
             String[] labels={"320 px","640 px","960 px","1280 px","1920 px","2560 px","3840 px"};
@@ -375,7 +380,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P49 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P50 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -395,7 +400,9 @@ public final class MainActivity extends Activity {
         int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
         int hdNodeCount,hdBvhTexture,hdTriangleTexture;
         int aoProgram,aoFbo,aoTex,aoW,aoH;
-        int shadowProgram,shadowFbo,shadowTex;
+        int shadowProgram,shadowFbo,shadowTex,lampShadowProgram,lampShadowKey=-1;
+        int lightingMode=0;
+        float dayScale(){return lightingMode==2?.08f:lightingMode==1?.65f:1f;}
         int shadowMesh=-1;
         int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
@@ -583,7 +590,7 @@ public final class MainActivity extends Activity {
                 try{aoGeometryProgram=program(asset("preview.vert"),asset("ao_geometry.frag"));aoCachedProgram=program(vertex,asset("ao_cached.frag"));}
                 catch(Exception e){cachedAoUnavailable=true;android.util.Log.w("ZAMER_PT","Cached AO unavailable",e);}
                 try{aoProgram=program(asset("preview.vert"),"#version 300 es\nprecision highp float; void main(){}");}catch(Exception e){aoProgram=0;}
-                shadowProgram=shadowFbo=shadowTex=0;shadowMesh=-1;
+                shadowProgram=shadowFbo=shadowTex=lampShadowProgram=0;shadowMesh=lampShadowKey=-1;
                 try{
                     shadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; uniform vec3 lightOrigin; void main(){vec3 d=position-lightOrigin;gl_Position=vec4(d.x/3.,d.y/2.,1.004008*d.z-.02004008,d.z);}", "#version 300 es\nprecision highp float; void main(){}");
                     int[] ids=new int[1];GLES30.glGenTextures(1,ids,0);shadowTex=ids[0];
@@ -600,6 +607,9 @@ public final class MainActivity extends Activity {
                     if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE)shadowProgram=0;
                 }catch(Exception e){shadowProgram=0;}
                 finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+                if(shadowProgram!=0)try{
+                    lampShadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; void main(){vec3 d=position-vec3(0,2.60,0);float z=-d.y;gl_Position=vec4(d.x/3.,d.z/3.,1.004008*z-.02004008,z);}", "#version 300 es\nprecision highp float; void main(){}");
+                }catch(Exception e){lampShadowProgram=0;android.util.Log.w("ZAMER_PT","Lamp shadow fallback",e);}
                 shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;skyProgram=0;
                 try{skyProgram=program(asset("sky.vert"),asset("sky.frag"));}catch(Exception e){android.util.Log.w("ZAMER_PT","Sky unavailable",e);}
                 if(shadowProgram!=0)try{initShadowAtlas();}catch(Exception e){android.util.Log.w("ZAMER_PT","Shadow atlas unavailable",e);}
@@ -1530,6 +1540,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform2f(loc(ssrProgram,"jitterNdc"),jx,jy);
             GLES30.glUniform1i(loc(ssrProgram,"reflectionScene"),scene);
             GLES30.glUniform1i(loc(ssrProgram,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(ssrProgram,"dayScale"),dayScale());
             GLES30.glUniform1i(loc(ssrProgram,"deltaOnly"),ssrHalfActive?1:0);
             GLES30.glUniform2f(loc(ssrProgram,"resolveSize"),ssrHalfActive?ssrHalfW:aaW,ssrHalfActive?ssrHalfH:aaH);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
@@ -1668,7 +1679,7 @@ public final class MainActivity extends Activity {
         private int taaSceneKey(){
             int key=gameMaterials;
             key=key*4+(useReference()?3:useHd()?2:meshMode?1:0);
-            key=key*2+(lamp?1:0);
+            key=key*3+lightingMode;
             key=key*2+(usePhotoEnvironment()?1:0);
             key=key*2+(ssrActive?1:0);
             key=key*4+aoMode;key=key*2+(cachedAoActive?1:0);key=key*2+(screenGiActive?1:0);
@@ -1728,7 +1739,7 @@ public final class MainActivity extends Activity {
             }
             int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
             boolean photo=usePhotoEnvironment();
-            int key=(shadowKey*2+(photo?1:0))*3+activeVolume;
+            int key=((shadowKey*2+(photo?1:0))*3+activeVolume)*3+lightingMode;
             if(volumeTex!=0&&volumeW==w&&volumeH==h&&volumeKey==key&&volumeYaw==yaw&&volumePitch==pitch){
                 volumeActive=true;return;
             }
@@ -1749,7 +1760,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform2f(loc(volumeProgram,"angles"),yaw,pitch);
                 GLES30.glUniform1f(loc(volumeProgram,"aspect"),(float)screenW/screenH);
                 GLES30.glUniform1i(loc(volumeProgram,"quality"),activeVolume);
-                GLES30.glUniform3f(loc(volumeProgram,"daylight"),photo?environmentDay[0]:6f,photo?environmentDay[1]:7f,photo?environmentDay[2]:8f);
+                GLES30.glUniform3f(loc(volumeProgram,"daylight"),(photo?environmentDay[0]:6f)*dayScale(),(photo?environmentDay[1]:7f)*dayScale(),(photo?environmentDay[2]:8f)*dayScale());
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 int err=GLES30.glGetError();
                 if(err!=0)throw new IllegalStateException("Volume GL "+err);
@@ -1864,7 +1875,17 @@ public final class MainActivity extends Activity {
                 GLES30.glUseProgram(shadowProgram);
                 GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),gameMaterials>=2?.45f:0f,gameMaterials>=2?1.90f:1.55f,-2.11f);
                 drawPreviewGeometry();
-                shadowMesh=shadowKey;
+                shadowMesh=shadowKey;lampShadowKey=-1;
+            }
+            boolean lampShadowReady=lamp&&atlasReady&&lampShadowProgram!=0&&shadowFbo!=0;
+            if(lampShadowReady&&lampShadowKey!=shadowKey){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                GLES30.glViewport(0,0,1024,1024);GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);GLES30.glUseProgram(lampShadowProgram);
+                drawPreviewGeometry();shadowMesh=-1;
+                if(GLES30.glGetError()==0)lampShadowKey=shadowKey;
+                else{lampShadowProgram=0;lampShadowReady=false;}
             }
             if((aoMode!=3||mode!=1)&&aoGeometryTex!=0)deleteCachedAo();
             boolean depthReady=(aoMode!=2||effectiveVolume()!=0)&&aoDepth();
@@ -1920,6 +1941,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1f(loc(previewProgram,"aspect"),(float)screenW/screenH);
             GLES30.glUniform2f(loc(previewProgram,"jitterNdc"),jx,jy);
             GLES30.glUniform1i(loc(previewProgram,"lampOn"),lamp?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"lampShadowReady"),lampShadowReady?1:0);
+            GLES30.glUniform1f(loc(previewProgram,"dayScale"),dayScale());
             GLES30.glUniform1i(loc(previewProgram,"gameMaterials"),gameMaterials);
             GLES30.glUniform1i(loc(previewProgram,"linearHDR"),aaActive&&aaHdr?1:0);
             boolean scan=gameMaterials>=9&&fabricScan!=0&&woodScan!=0;
@@ -1937,7 +1960,7 @@ public final class MainActivity extends Activity {
             int giScene=useReference()?1:useHd()?0:-1;
             boolean photo=usePhotoEnvironment();
             int activeGi=photo?photoGi:giVolume;
-            GLES30.glUniform3f(loc(previewProgram,"daylight"),photo?environmentDay[0]:6f,photo?environmentDay[1]:7f,photo?environmentDay[2]:8f);
+            GLES30.glUniform3f(loc(previewProgram,"daylight"),(photo?environmentDay[0]:6f)*dayScale(),(photo?environmentDay[1]:7f)*dayScale(),(photo?environmentDay[2]:8f)*dayScale());
             GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials>=6&&activeGi!=0?giScene:-1);
             giVisibilityActive=giVisibilityRequested&&giVisibilityTex!=0&&gameMaterials>=6&&activeGi!=0&&giScene>=0;
             GLES30.glUniform1i(loc(previewProgram,"giVisibilityEnabled"),giVisibilityActive?1:0);
@@ -1977,6 +2000,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1i(loc(skyProgram,"glassMode"),glassActive?glassMode:0);
                 GLES30.glUniform1i(loc(skyProgram,"reflectionScene"),giScene);
                 GLES30.glUniform1i(loc(skyProgram,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(skyProgram,"dayScale"),dayScale());
                 GLES30.glUniform1f(loc(skyProgram,"aspect"),(float)screenW/screenH);
                 bindReferenceMap(skyProgram,"reflectionMap",activeReflection(),1);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
@@ -2051,7 +2075,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?" · SHADOW P37":effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(giVisibilityActive?" · GI VIS P44":giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P48":" · TONE A"):"")+previewMemoryLabel()+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?" · SHADOW P37":effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(giVisibilityActive?" · GI VIS P44":giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P48":" · TONE A"):"")+(lightingMode==2?" · EVENING":lightingMode==1?" · MIXED":" · DAY")+previewMemoryLabel()+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
@@ -2094,6 +2118,7 @@ public final class MainActivity extends Activity {
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
                     GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
                     GLES30.glUniform1i(loc(trace,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
                     GLES30.glUniform1f(loc(trace,"yaw"),yaw);GLES30.glUniform1f(loc(trace,"pitch"),pitch);
                     int rows=Math.max(1,Math.min(height,(mode==2?320000:160000)/Math.max(1,width)));

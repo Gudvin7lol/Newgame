@@ -177,9 +177,9 @@ P[:,3:6,:3]=N[order];P[:,6,:3]=C[order]
 assert len(preview_materials)==len(T)
 P[:,6,3]=np.asarray(preview_materials,dtype=np.float32)[order]
 material_codes=P[:,6,3].astype(np.int32)
-assert np.isin(material_codes//100,[2,3,5,7,8]).all()
-assert np.isin((material_codes//10)%10,[2,3,5,7,8]).all()
-assert np.isin(material_codes%10,[2,3,5,7,8]).all()
+assert np.isin(material_codes//100,[2,3,5,6,7,8]).all()
+assert np.isin((material_codes//10)%10,[2,3,5,6,7,8]).all()
+assert np.isin(material_codes%10,[2,3,5,6,7,8]).all()
 print("Preview material codes:", dict(zip(*np.unique(material_codes,return_counts=True))))
 def padded(a):
     rows=a.reshape(-1,4)

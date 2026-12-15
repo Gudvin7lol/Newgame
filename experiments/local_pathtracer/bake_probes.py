@@ -110,7 +110,7 @@ def direct(ray,p,n):
     result=np.zeros((len(p),2,3))
     o=p+n*.003
     lights=[([x,y,-2.11],DAY,.63,[0,0,1],0) for y in (1.2,1.9) for x in (-.45,.45)]
-    lights.append(([0,2.68,0],[15.,10.,6.],.48,[0,-1,0],1))
+    lights.extend(([x,2.60,z],[15.,10.,6.],.12,[0,-1,0],1) for x in (-.20,.20) for z in (-.15,.15))
     for pos,radiance,area,ln,group in lights:
         delta=np.array(pos)-p;dist=np.linalg.norm(delta,axis=1)
         d=delta/np.maximum(dist[:,None],.001)
