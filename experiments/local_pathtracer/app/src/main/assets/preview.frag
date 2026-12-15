@@ -122,7 +122,7 @@ float meshShadow(vec3 p,vec3 n){
     }
     return sum/25.;
 }
-// P26: each quadrature light represents a finite patch of the window.
+// P26: each quadrature light represents a finite patchExtent of the window.
 // Estimate blocker depth, then scale the penumbra in projected atlas units.
 // Keep the original eight-tap P15 filter as A/B.
 float atlasDepth(vec2 uv,vec2 tile){
@@ -135,8 +135,8 @@ float softPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     // Depth is measured along +Z in the shadow projection, not ray length.
     float slope=1.-clamp(dot(n,lightDir),0.,1.);
     float bias=.008+.012*slope;
-    vec2 patch=vec2(.45,.35)/vec2(6.,4.);
-    vec2 search=clamp(patch*.25/max(receiver,.12),vec2(2./1024.),vec2(22./1024.));
+    vec2 patchExtent=vec2(.45,.35)/vec2(6.,4.);
+    vec2 search=clamp(patchExtent*.25/max(receiver,.12),vec2(2./1024.),vec2(22./1024.));
     float sum=0.,count=0.;
     const vec2 taps[8]=vec2[8](vec2(-.61,-.35),vec2(.28,-.73),vec2(.77,.18),vec2(-.19,.67),vec2(-.87,.38),vec2(.05,.05),vec2(.42,.82),vec2(.83,-.55));
     for(int i=0;i<8;i++){
@@ -145,7 +145,7 @@ float softPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     }
     float blocker=sum/max(count,1.);
     float penumbra=count>0.?max(receiver-blocker,0.)/max(receiver*blocker,.025):0.;
-    vec2 radius=clamp(patch*penumbra,vec2(1.5/1024.),vec2(42./1024.));
+    vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
     // Stable disk pattern to reduce structured banding without temporal noise.
     float result=0.;
     for(int i=0;i<12;i++){

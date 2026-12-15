@@ -37,6 +37,23 @@ ROOM=[
  ([-.9,1.52,-2.07],[.9,1.57,-1.98],[.12]*3),
  ([-1.95,.002,-.82],[.65,.015,1.03],[.53,.49,.42]),
 ]
+# Shared with PreviewMesh.loadRoomDetails: metres, linear RGB, surface ID.
+DETAILS=[]
+names=set()
+for line in (ROOT/'room_details.csv').read_text().splitlines():
+    line=line.strip()
+    if not line or line.startswith('#'):continue
+    values=line.split(',')
+    assert len(values)==11 and values[0] not in names
+    names.add(values[0])
+    v=np.array([float(x) for x in values[1:]],dtype=float)
+    assert np.isfinite(v).all() and (v[:3]<v[3:6]).all()
+    assert (v[6:9]>=0).all() and (v[6:9]<=1).all()
+    assert v[9] in (0,2)
+    DETAILS.append((v[:3],v[3:6],v[6:9]))
+assert len(DETAILS)==25
+ROOM+=DETAILS
+print('ROOM_DETAILS_OK',len(DETAILS),'boxes',len(DETAILS)*12,'triangles',flush=True)
 TABLE=[([-1.35,.445,-.15],[.05,.51,.65],OAK)]
 for x in (-1.27,-.06):
     for z in (-.08,.53):

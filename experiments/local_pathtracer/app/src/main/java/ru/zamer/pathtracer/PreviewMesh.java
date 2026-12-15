@@ -11,6 +11,7 @@ final class PreviewMesh {
     private static final float[] WALL={.75f,.68f,.58f}, OAK={.40f,.23f,.11f}, FABRIC={.48f,.35f,.23f};
     int vao,vbo,count,boxVao,boxVbo,boxCount,hdVao,hdVbo,hdCount,hdTriangles;
     int refVao,refVbo,refCount,refTriangles;
+    int detailVao,detailVbo,detailCount;
     private static final int STRIDE=11;
     private static void vertex(ArrayList<Float> dst,float[] p,float[] n,float[] c,float id){
         for(float x:p)dst.add(x);
@@ -106,6 +107,33 @@ final class PreviewMesh {
         int err=GLES30.glGetError();
         if(err!=0){GLES30.glDeleteVertexArrays(1,va,0);GLES30.glDeleteBuffers(1,vb,0);throw new IllegalStateException("Reference VBO "+err);}
         refVao=va[0];refVbo=vb[0];refCount=size/stride;refTriangles=triangles;
+    }
+    void loadRoomDetails(String source){
+        ArrayList<Float> vertices=new ArrayList<>();
+        int count=0;
+        for(String line:source.split("\\r?\\n")){
+            line=line.trim();
+            if(line.isEmpty()||line.startsWith("#"))continue;
+            String[] v=line.split(",");
+            if(v.length!=11)throw new IllegalArgumentException("Room detail columns");
+            float[] a=new float[10];
+            for(int i=0;i<10;i++){
+                a[i]=Float.parseFloat(v[i+1]);
+                if(!Float.isFinite(a[i]))throw new IllegalArgumentException("Room detail finite");
+            }
+            if(a[0]>=a[3]||a[1]>=a[4]||a[2]>=a[5])throw new IllegalArgumentException("Room detail bounds");
+            box(vertices,a[0],a[1],a[2],a[3],a[4],a[5],col(a[6],a[7],a[8]),a[9]);
+            count++;
+        }
+        if(count==0||count>128)throw new IllegalArgumentException("Room detail count");
+        int[] ids=upload(vertices,null,0,0);
+        detailVao=ids[0];detailVbo=ids[1];detailCount=ids[2];
+    }
+    void drawRoomDetails(){
+        if(detailVao==0)return;
+        GLES30.glBindVertexArray(detailVao);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,detailCount);
+        GLES30.glBindVertexArray(0);
     }
     void drawReference(){
         GLES30.glBindVertexArray(refVao);
