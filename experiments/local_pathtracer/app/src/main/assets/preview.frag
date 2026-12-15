@@ -44,6 +44,57 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
     vec3 f=f0+(1.-f0)*pow(1.-vh,5.);
     return ((1.-f)*a*(1.-metal)/PI+d*g*f/max(4.*nv*nl,.001))*nl;
 }
+// P45: dielectric coat and fibre response. All inputs are linear.
+float coatFresnel(float c){
+    float f=1.-clamp(c,0.,1.);float f2=f*f;
+    return .04+.96*f2*f2*f;
+}
+float coatTransmission(float amount,float nv,float nl){
+    return (1.-amount*coatFresnel(nv))*(1.-amount*coatFresnel(nl));
+}
+vec3 coatingSpecular(vec3 n,vec3 v,vec3 l,float rough,float amount){
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
+    if(nl<=0.||amount<=0.)return vec3(0);
+    vec3 h=normalize(v+l);
+    float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
+    float a=rough*rough,a2=a*a;
+    float d=a2/(PI*pow(nh*nh*(a2-1.)+1.,2.));
+    float k=pow(rough+1.,2.)*.125;
+    float g=nv/(nv*(1.-k)+k)*nl/(nl*(1.-k)+k);
+    return vec3(amount*coatFresnel(vh)*d*g/max(4.*nv,.004));
+}
+vec3 woodTangent(vec3 n,vec3 axis){
+    vec3 t=axis-n*dot(axis,n);
+    if(dot(t,t)<.001)t=cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0));
+    return normalize(t);
+}
+vec3 anisotropicBase(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal,vec3 t,float anisotropy){
+    float nv=max(dot(n,v),.001),nl=max(dot(n,l),0.);
+    if(nl<=0.)return vec3(0);
+    vec3 h=normalize(v+l),b=normalize(cross(n,t));
+    float alpha=rough*rough,aspect=sqrt(1.-.9*anisotropy);
+    float ax=max(.025,alpha/aspect),ay=max(.025,alpha*aspect);
+    float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
+    float denom=pow(dot(t,h)/ax,2.)+pow(dot(b,h)/ay,2.)+nh*nh;
+    float d=1./max(PI*ax*ay*denom*denom,1e-7);
+    float lv=length(vec3(ax*dot(t,v),ay*dot(b,v),nv));
+    float ll=length(vec3(ax*dot(t,l),ay*dot(b,l),nl));
+    float vis=.5/max(nl*lv+nv*ll,.001);
+    vec3 f0=mix(vec3(.04),a,metal);
+    vec3 f=f0+(1.-f0)*pow(1.-vh,5.);
+    return ((1.-f)*a*(1.-metal)/PI+d*vis*f)*nl;
+}
+vec3 fibreSheen(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float amount){
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
+    if(nl<=0.||amount<=0.)return vec3(0);
+    vec3 h=normalize(v+l);
+    float nh=clamp(dot(n,h),0.,1.);
+    float inv=1./max(rough*rough,.12);
+    // Charlie-type distribution, bounded Neubelt visibility for mobile stability.
+    float d=(2.+inv)*pow(max(1.-nh*nh,0.),.5*inv)/(2.*PI);
+    float vis=1./max(4.*(nl+nv-nl*nv),.08);
+    return mix(a,vec3(.8),.22)*min(d*vis*nl*amount,.12);
+}
 vec3 filmic(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
 // Conservative analytic occluders for the current catalog scene.
 // Window opening and mullions are evaluated at the rear wall plane.
@@ -636,6 +687,24 @@ void main(){
             }
         }
     }
+    // Authored catalog materials only. Reference GLB PBR channels stay intact.
+    bool layered=gameMaterials>=11&&kind<10;
+    bool fibre=layered&&(m==3||m==4);
+    bool timber=layered&&(kind==1||m==5||m==8)&&!fibre;
+    float coat=timber?(kind==1?.28:m==5?.48:.35):0.;
+    float coatRough=clamp(.17+.18*rough,.18,.37);
+    float anisotropy=timber?(kind==1?.22:.35):0.;
+    vec3 grainT=woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+    // Broad coat uses the less perturbed geometry normal; it is not a second
+    // normal map. View-dependent IBL lobe width is a mobile approximation.
+    vec3 coatN=normalize(mix(geometricNormal,n,.35));
+    float coatNv=max(dot(coatN,v),.001);
+    float baseTransmission=coatTransmission(coat,coatNv,.5)*(fibre?.94:1.);
+    float iblRough=rough;
+    if(timber){
+        float along=abs(dot(v,grainT));
+        iblRough=clamp(rough*(1.+anisotropy*(along-.5)*.45),.08,.98);
+    }
     vec3 lit=vec3(0.);
     float shadow=atlasReady==1?1.:meshShadow(p,geometricNormal);
     // Four deterministic samples of the window, not a single point light.
@@ -655,11 +724,26 @@ void main(){
             vec3 f0=mix(vec3(.04),a,metal);
             vec3 f=f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.);
             directTerm=(1.-f)*a*(1.-metal)*max(dot(n,l),0.)/PI;
-        }else directTerm=brdf(n,v,l,a,rough,metal);
+        }else directTerm=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
+        if(layered){
+            directTerm*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
+            // With reflection probes, window specular belongs to IBL.
+            if(reflectionScene<0)directTerm+=coatingSpecular(coatN,v,l,coatRough,coat);
+            if(fibre)directTerm+=fibreSheen(n,v,l,a,rough,.16);
+        }
         lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
     }
     vec3 delta=vec3(0,2.68,0)-p;
-    if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough,metal)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
+    if(lampOn==1){
+        vec3 l=normalize(delta);
+        vec3 term=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
+        if(layered){
+            term*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
+            term+=coatingSpecular(coatN,v,l,coatRough,coat);
+            if(fibre)term+=fibreSheen(n,v,l,a,rough,.16);
+        }
+        lit+=term*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);
+    }
     // Analytic ambient approximation, not traced GI.
     float ao=mix(.58,1.,smoothstep(0.,.32,min(p.y,2.7-p.y)));
     vec3 indirect=vec3(0.);
@@ -691,9 +775,13 @@ void main(){
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
-        vec3 diffuse=a*(1.-metal);
+        vec3 diffuse=a*(1.-metal)*baseTransmission;
         vec3 baked=diffuse*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
         lit+=baked;
+        if(fibre){
+            float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
+            lit+=fill*mix(a,vec3(.8),.22)*(.055*grazing)*ambientOcclusion;
+        }
         if(giOutput==1&&all(lessThanEqual(baked,vec3(4.)))){
             // P41 compact linear guide: sqrt-encoded baked RGB in [0,4],
             // RGB332 diffuse in alpha; zero means preserve baked lighting.
@@ -701,17 +789,23 @@ void main(){
             float packedDiffuse=q.x*32.+q.y*4.+q.z;
             giGuide=vec4(sqrt(clamp(baked*.25,0.,1.)),packedDiffuse/255.);
         }
-    }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
+    }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion*baseTransmission;
     if(reflectionScene>=0){
         vec3 r=reflect(-v,n);
-        vec3 env=reflectionRadiance(p,r,rough);
+        vec3 env=reflectionRadiance(p,r,iblRough);
         vec3 f0=mix(vec3(.04),a,metal);
-        vec2 br=envBRDF(rough,max(dot(n,v),.001));
+        vec2 br=envBRDF(iblRough,max(dot(n,v),.001));
         vec3 response=max(f0*br.x+br.y,vec3(0));
-        response*=mix(ambientOcclusion,1.,.20);
+        response*=mix(ambientOcclusion,1.,.20)*baseTransmission;
         lit+=env*response;
-        if(ssrOutput==1&&rough<.65){
-            ssrNormal=vec4(octEncode(n),rough,1.);
+        if(coat>0.){
+            vec2 cb=envBRDF(coatRough,coatNv);
+            float coatResponse=coat*max(.04*cb.x+cb.y,0.);
+            // Coat remains probe-based: SSR replaces only the base lobe.
+            lit+=reflectionRadiance(p,reflect(-v,coatN),coatRough)*coatResponse*mix(ambientOcclusion,1.,.35);
+        }
+        if(ssrOutput==1&&iblRough<.65){
+            ssrNormal=vec4(octEncode(n),iblRough,1.);
             ssrResponse=vec4(clamp(response,0.,1.),1.);
         }
     }else if(gameMaterials!=0){
@@ -730,7 +824,7 @@ void main(){
         if(gameMaterials>=3&&(m==5||m==8))specWeight=.25;
         lit+=fresnel*env*ambientOcclusion*specWeight;
     }
-    if(mapped&&(m==3||m==4)){
+    if(!layered&&mapped&&(m==3||m==4)){
         // Small broad cloth sheen, not a sharp plastic-like specular lobe.
         float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
         lit+=a*grazing*.065*ambientOcclusion;
