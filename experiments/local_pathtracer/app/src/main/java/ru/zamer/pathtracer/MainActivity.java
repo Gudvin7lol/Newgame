@@ -79,8 +79,10 @@ public final class MainActivity extends Activity {
             renderer.denoise=renderer.denoiseMode!=0;
             int mode=renderer.denoiseMode;runOnUiThread(()->dn.setText(new String[]{"DN OFF","DN Basic","DN Multi","DN Live"}[mode]));
         }));
+        Button profile=button(bar,"QUALITY CUSTOM",()->{});
         Button mesh=button(bar,"GLB",()->{});
         mesh.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.meshMode=!renderer.meshMode;
             boolean enabled=renderer.meshMode;
             runOnUiThread(()->mesh.setText(enabled?"GLB":"Боксы"));
@@ -94,12 +96,14 @@ public final class MainActivity extends Activity {
         });
         Button material=button(bar,"PBR P30",()->{});
         material.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.gameMaterials=(renderer.gameMaterials+1)%11;
             int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;renderer.aaSamples=0;renderer.aaPhase=0;
             runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16","PBR P17","PBR P21","PBR P29","PBR P30"}[m]));
         }));
         Button aa=button(bar,"AA OFF",()->{});
         aa.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.previewQuality=(renderer.previewQuality+1)%5;
             renderer.adaptivePreview.reset();renderer.lastGameFrame=0;
             renderer.aaSamples=0;renderer.aaPhase=0;
@@ -109,6 +113,7 @@ public final class MainActivity extends Activity {
         }));
         Button taa=button(bar,"TAA A",()->{});
         taa.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.taaRequested=!renderer.taaRequested;
             renderer.taaValid=false;renderer.taaPhase=0;
             renderer.aaSamples=renderer.aaPhase=0;
@@ -118,6 +123,7 @@ public final class MainActivity extends Activity {
         }));
         Button hdr=button(bar,"HDR OFF",()->{});
         hdr.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.hdrMode=(renderer.hdrMode+1)%4;
             int value=renderer.hdrMode;
             renderer.lastGameFrame=0;
@@ -126,6 +132,7 @@ public final class MainActivity extends Activity {
         }));
         Button camera=button(bar,"CAM OFF",()->{});
         camera.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.cameraMode=(renderer.cameraMode+1)%4;
             renderer.exposureValid=false;renderer.cameraTime=0;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -134,6 +141,7 @@ public final class MainActivity extends Activity {
         }));
         Button glass=button(bar,"GLASS OFF",()->{});
         glass.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.glassMode=(renderer.glassMode+1)%3;
             renderer.aaSamples=renderer.aaPhase=0;renderer.taaValid=false;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -142,6 +150,7 @@ public final class MainActivity extends Activity {
         }));
         Button volume=button(bar,"VOL OFF",()->{});
         volume.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.volumeMode=(renderer.volumeMode+1)%3;
             renderer.volumeKey=-1;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -150,6 +159,7 @@ public final class MainActivity extends Activity {
         }));
         Button soft=button(bar,"SHADOW SOFT",()->{});
         soft.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.softWindow=!renderer.softWindow;
             renderer.aaSamples=renderer.aaPhase=0;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -158,6 +168,7 @@ public final class MainActivity extends Activity {
         }));
         Button ao=button(bar,"AO A",()->{});
         ao.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.aoMode=(renderer.aoMode+1)%3;
             renderer.aaSamples=renderer.aaPhase=0;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -166,6 +177,7 @@ public final class MainActivity extends Activity {
         }));
         Button ssr=button(bar,"SSR OFF",()->{});
         ssr.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.ssrRequested=!renderer.ssrRequested;
             renderer.aaSamples=renderer.aaPhase=0;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -174,6 +186,7 @@ public final class MainActivity extends Activity {
         }));
         Button env=button(bar,"ENV A",()->{});
         env.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.photoEnvironment=!renderer.photoEnvironment;
             renderer.aaSamples=renderer.aaPhase=0;
             renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
@@ -182,6 +195,7 @@ public final class MainActivity extends Activity {
         }));
         Button hd=button(bar,"Мебель HD",()->{});
         hd.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.hdFurniture=!renderer.hdFurniture;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             boolean enabled=renderer.hdFurniture;
@@ -190,12 +204,44 @@ public final class MainActivity extends Activity {
         }));
         Button ref=button(bar,"REF RT −",()->{});
         ref.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("QUALITY CUSTOM"));
             renderer.referenceFurniture=!renderer.referenceFurniture;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             boolean enabled=renderer.referenceFurniture&&renderer.referenceReady();
             runOnUiThread(()->ref.setText(enabled?"REF RT ✓":renderer.referenceReady()?"REF RT −":"REF N/A"));
             renderer.reset();
         }));
+        profile.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("Графика REALTIME")
+            .setItems(new String[]{"Производительность · 70%","Баланс · AUTO","Максимум · 100%"},(dialog,which)->{
+                final GameProfile p=GameProfile.of(which);
+                viewMode=1;mode.setText("REALTIME");mesh.setText("GLB");
+                submit(()->{
+                    renderer.mode=1;renderer.meshMode=true;renderer.hdFurniture=true;renderer.referenceFurniture=false;
+                    renderer.gameMaterials=10;
+                    renderer.previewQuality=p.resolution;
+                    renderer.taaRequested=p.taa;renderer.hdrMode=p.hdr;
+                    renderer.cameraMode=p.camera;renderer.glassMode=p.glass;
+                    renderer.volumeMode=p.volume;renderer.softWindow=p.soft;
+                    renderer.aoMode=p.ao;renderer.ssrRequested=p.ssr;renderer.photoEnvironment=true;
+                    renderer.taaValid=false;renderer.taaPhase=0;
+                    renderer.exposureValid=false;renderer.cameraTime=0;renderer.volumeKey=-1;
+                    renderer.adaptivePreview.reset();renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+                    renderer.reset();
+                    runOnUiThread(()->{
+                        profile.setText(p.label);material.setText("PBR P30");
+                        aa.setText(new String[]{"AA OFF","AA 100%","AA 85%","AA 70%","AA AUTO"}[p.resolution]);
+                        taa.setText(p.taa?"TAA P31":"TAA A");hdr.setText("HDR 0 EV");
+                        camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[p.camera]);
+                        glass.setText(new String[]{"GLASS OFF","GLASS CLEAR","GLASS DOUBLE"}[p.glass]);
+                        volume.setText(new String[]{"VOL OFF","VOL LOW","VOL HIGH"}[p.volume]);
+                        soft.setText(p.soft?"SHADOW SOFT":"SHADOW A");
+                        ao.setText(new String[]{"AO A","AO HORIZON","AO OFF"}[p.ao]);
+                        ssr.setText(p.ssr?"SSR ON":"SSR OFF");env.setText("ENV PHOTO");
+                        hd.setText("Мебель HD");ref.setText("REF RT −");
+                    });
+                });
+            }).setNegativeButton("Отмена",null).show());
         Button fast=button(bar,"Кэш ✓",()->{});
         fast.setOnClickListener(v->submit(()->{
             renderer.fastCache=!renderer.fastCache;
@@ -276,7 +322,7 @@ public final class MainActivity extends Activity {
         int giVolume,reflectionTex,photoGi,photoReflection,environmentTex;
         boolean photoEnvironment=false;
         float[] environmentDay={6f,7f,8f};
-        int previewQuality=0,aaW,aaH,aaDepth,aaCurrent,aaSamples,aaPhase;
+        int previewQuality=0,aaW,aaH,aaDepth,aaCurrent,aaSamples,aaPhase,aaTargetCount;
         int aaResolveProgram,aaPresentProgram;
         int[] aaTextures=new int[3],aaFbos=new int[3];
         boolean aaUnavailable=false,aaActive=false;
@@ -332,7 +378,7 @@ public final class MainActivity extends Activity {
             guideFbo=0;guideZ=0;guideW=0;guideH=0;fullGuide=new int[4];fullReady=false;
             cacheFbo=0;cacheDepthBuffer=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
             query=0;queryPending=false;earlyDone=false;
-            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=0;aaTextures=new int[3];aaFbos=new int[3];aaUnavailable=aaActive=false;aaHdr=hdrUnavailable=false;
+            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=aaTargetCount=0;aaTextures=new int[3];aaFbos=new int[3];aaUnavailable=aaActive=false;aaHdr=hdrUnavailable=false;
             ssrDepth=ssrNormal=ssrResponse=ssrColor=ssrFbo=ssrProgram=0;ssrActive=ssrUnavailable=false;
             exposureTex=new int[2];exposureFbo=new int[2];bloomTex=new int[2];bloomFbo=new int[2];
             exposureProgram=bloomProgram=exposureIndex=bloomW=bloomH=0;exposureValid=cameraUnavailable=cameraAutoActive=cameraBloomActive=false;cameraTime=0;
@@ -950,23 +996,27 @@ public final class MainActivity extends Activity {
             }
         }
         private void deletePreviewTargets(){
-            deleteSsrTargets();deleteBloomTargets();deleteTaaTargets();deleteVolumeTarget();
+            deleteSsrTargets();deleteBloomTargets();deleteTaaTargets();deleteVolumeTarget();deleteExposureTargets();
             GLES30.glDeleteTextures(3,aaTextures,0);
             GLES30.glDeleteFramebuffers(3,aaFbos,0);
             if(aaDepth!=0)GLES30.glDeleteRenderbuffers(1,new int[]{aaDepth},0);
             aaTextures=new int[3];aaFbos=new int[3];
-            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=0;
+            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=aaTargetCount=0;
             aaActive=false;aaHdr=false;
         }
         private boolean ensurePreviewTargets(){
             boolean hdr=(hdrMode!=0||ssrRequested&&!ssrUnavailable||cameraMode!=0&&!cameraUnavailable||volumeMode!=0&&!volumeUnavailable)&&!hdrUnavailable;
-            if(mode!=1||(previewQuality==0&&!hdr&&(!taaRequested||taaUnavailable))||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0)return false;
+            if(mode!=1||(previewQuality==0&&!hdr&&(!taaRequested||taaUnavailable))||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0){
+                if(aaTextures[0]!=0)deletePreviewTargets();
+                return false;
+            }
             int tier=previewQuality==4?adaptivePreview.tier():previewQuality;
             int w=PreviewQuality.dimension(screenW,tier),h=PreviewQuality.dimension(screenH,tier);
-            if(aaTextures[0]!=0&&aaW==w&&aaH==h&&aaHdr==hdr)return true;
+            int count=GameProfile.colorTargets(previewQuality!=0||taaRequested&&!taaUnavailable);
+            if(aaTextures[0]!=0&&aaW==w&&aaH==h&&aaHdr==hdr&&aaTargetCount==count)return true;
             deletePreviewTargets();
             try{
-                for(int i=0;i<3;i++){
+                for(int i=0;i<count;i++){
                     int[] target=colorTarget(w,h,hdr);
                     if(target==null)throw new IllegalStateException("AA target");
                     aaTextures[i]=target[0];aaFbos[i]=target[1];
@@ -983,7 +1033,7 @@ public final class MainActivity extends Activity {
                 int framebufferStatus=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER);
                 int err=GLES30.glGetError();
                 if(framebufferStatus!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("AA depth");
-                aaW=w;aaH=h;aaCurrent=1;aaHdr=hdr;
+                aaW=w;aaH=h;aaCurrent=1;aaHdr=hdr;aaTargetCount=count;
                 return true;
             }catch(Exception e){
                 deletePreviewTargets();
@@ -1022,7 +1072,10 @@ public final class MainActivity extends Activity {
             GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
         }
         private boolean ensureSsrTargets(){
-            if(!aaActive||!aaHdr||!ssrRequested||ssrUnavailable||ssrProgram==0||gameMaterials<7||reflectionTex==0||!(useHd()||useReference()))return false;
+            if(!aaActive||!aaHdr||!ssrRequested||ssrUnavailable||ssrProgram==0||gameMaterials<7||reflectionTex==0||!(useHd()||useReference())){
+                if(ssrFbo!=0){if(aaFbos[0]!=0)restorePreviewDepth();deleteSsrTargets();}
+                return false;
+            }
             if(ssrFbo!=0)return true;
             try{
                 ssrDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
@@ -1104,9 +1157,15 @@ public final class MainActivity extends Activity {
         }
         private void cameraEffects(int src){
             cameraAutoActive=cameraBloomActive=false;
-            if(!aaHdr||cameraMode==0||cameraUnavailable)return;
+            if(!aaHdr||cameraMode==0||cameraUnavailable){
+                if(bloomTex[0]!=0)deleteBloomTargets();
+                if(exposureTex[0]!=0)deleteExposureTargets();
+                return;
+            }
             boolean auto=cameraMode==1||cameraMode==3;
             boolean bloom=cameraMode==2||cameraMode==3;
+            if(!auto&&exposureTex[0]!=0)deleteExposureTargets();
+            if(!bloom&&bloomTex[0]!=0)deleteBloomTargets();
             long now=System.nanoTime();
             float dt=cameraTime==0?1f/30f:Math.max(.001f,Math.min(.1f,(now-cameraTime)/1e9f));
             cameraTime=now;
@@ -1227,7 +1286,10 @@ public final class MainActivity extends Activity {
         }
         private void updateVolume(boolean depthReady,boolean atlasReady,int shadowKey){
             volumeActive=false;
-            if(!aaActive||!aaHdr||volumeMode==0||volumeUnavailable||volumeProgram==0||!depthReady||!atlasReady)return;
+            if(!aaActive||!aaHdr||volumeMode==0||volumeUnavailable||volumeProgram==0||!depthReady||!atlasReady){
+                if(volumeTex!=0)deleteVolumeTarget();
+                return;
+            }
             int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
             boolean photo=usePhotoEnvironment();
             int key=(shadowKey*2+(photo?1:0))*3+volumeMode;
@@ -1296,6 +1358,11 @@ public final class MainActivity extends Activity {
             bindUnit(aaPresentProgram,"volumeDepth",volumeActive?aoTex:0,4);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
         }
+        private String previewMemoryLabel(){
+            long bytes=GameProfile.previewBytes(aaW,aaH,aaHdr,aaTargetCount,aaDepth!=0,
+                ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0);
+            return String.format(java.util.Locale.US," · BUF ~%.1f MiB",bytes/1048576.0);
+        }
         private void drawPreview(){
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
             if(gameMaterials>=5)updateShadowAtlas(shadowKey);
@@ -1335,6 +1402,7 @@ public final class MainActivity extends Activity {
                     }
                 }
             }
+            if(!taaActive&&taaDepthFbo!=0)deleteTaaTargets();
             boolean temporal=aaActive&&previewQuality!=0&&!moving&&!touchActive;
             int drawW=aaActive?aaW:screenW,drawH=aaActive?aaH:screenH;
             int phase=taaActive?taaPhase:aaPhase;
@@ -1472,13 +1540,14 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+previewMemoryLabel()+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
                     return;
                 }
                 lastGameFrame=0;adaptivePreview.resetWindow();
+                if(aaTextures[0]!=0)deletePreviewTargets();
                 int limit=precision==0?requestedSamples:48;
                 boolean cached=ensureCache();
                 if(cached&&!cacheReady){

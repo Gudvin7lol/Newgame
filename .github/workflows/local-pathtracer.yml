@@ -76,6 +76,8 @@ jobs:
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.PreviewQualityTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AdaptivePreview.java experiments/local_pathtracer/tests/AdaptivePreviewTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.AdaptivePreviewTest
+          javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/GameProfile.java experiments/local_pathtracer/tests/GameProfileTest.java
+          java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.GameProfileTest
       - name: Validate GLSL
         run: |
           sudo apt-get update -qq
