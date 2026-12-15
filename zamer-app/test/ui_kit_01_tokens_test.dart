@@ -2,13 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/design_system/zamer_tokens.dart';
 
 void main() {
-  group('MASTER CONCEPT production tokens', () {
-    test('uses the approved graphite and warm sand palette', () {
-      expect(ZamerColors.navy.toARGB32(), 0xFF0B0F12);
-      expect(ZamerColors.graphite.toARGB32(), 0xFF11171B);
-      expect(ZamerColors.darkGray.toARGB32(), 0xFF171D21);
-      expect(ZamerColors.beige.toARGB32(), 0xFFFDD2A3);
-      expect(ZamerColors.cream.toARGB32(), 0xFFFFE0B8);
+  group('Cashmere production tokens', () {
+    test('uses the approved Cashmere palette', () {
+      expect(ZamerColors.navy.toARGB32(), 0xFF181512);
+      expect(ZamerColors.graphite.toARGB32(), 0xFF28231F);
+      expect(ZamerColors.darkGray.toARGB32(), 0xFF362F29);
+      expect(ZamerColors.beige.toARGB32(), 0xFFE3C5A2);
+      expect(ZamerColors.cream.toARGB32(), 0xFFF7D8B0);
       expect(ZamerColors.success.toARGB32(), 0xFF69D79B);
       expect(ZamerColors.warning.toARGB32(), 0xFFFFA629);
       expect(ZamerColors.danger.toARGB32(), 0xFFFF5C5C);
@@ -52,7 +52,7 @@ void main() {
           ZamerRadius.xl,
           ZamerRadius.xxl,
         ],
-        [4, 8, 10, 12, 16, 20],
+        [4, 8, 12, 16, 20, 24],
       );
     });
   });

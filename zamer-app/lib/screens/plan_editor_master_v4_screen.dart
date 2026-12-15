@@ -3350,6 +3350,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
               }
             });
           }
+          final roomSummaryVisible = widget.nativeKitV2 && !_roomSummaryHidden &&
+              !_materialsExpanded && _selectedWall == null &&
+              (widget.planTool == MeasurePlanTool.overview ||
+               widget.planTool == MeasurePlanTool.select) &&
+              _selectedRoomFace != null && _selectedRoomMeta != null;
           return Stack(
             children: [
               Positioned.fill(
@@ -3636,7 +3641,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   ),
                 Positioned(
                   left: 10,
-                  bottom: 10,
+                  bottom: roomSummaryVisible ? 76 : 10,
                   child: ZMeasureCanvasAction(
                     key: const ValueKey('floating-materials-toggle'),
                     icon: _materialsExpanded
@@ -3700,14 +3705,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   ],
                 ),
               ),
-              if (widget.nativeKitV2 && !_roomSummaryHidden &&
-                  !_materialsExpanded && _selectedWall == null &&
-                  (widget.planTool == MeasurePlanTool.overview ||
-                   widget.planTool == MeasurePlanTool.select))
+              if (roomSummaryVisible)
                 if (_selectedRoomFace case final face?)
                   if (_selectedRoomMeta case final meta?)
                     Positioned(
-                      left: 8, right: 8, bottom: 76,
+                      left: 8, right: 8, bottom: 8,
                       child: _cashmereRoomSummary(face, meta),
                     ),
               // Keep snap feedback by the exact intended wall endpoint,
@@ -3846,7 +3848,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                     ? (widget.planTool == MeasurePlanTool.overview ? 56 : 8)
                     : null,
                 right: widget.nativeKitV2 ? null : 8,
-                bottom: !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
+                bottom: roomSummaryVisible ? 76 :
+                    !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
                 child: _CanvasControls(
                   floor: floor,
                   onFit: _fit,

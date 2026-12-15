@@ -32,7 +32,7 @@ void main() {
 
     expect(source.contains('HomeConceptAssets.logo'), isTrue);
     expect(source.contains('HomeConceptAssets.currentProject'), isTrue);
-    expect(source.contains('const _bg = Color(0xFF050B10)'), isTrue);
+    expect(source.contains('const _bg = ZamerColors.background'), isTrue);
     expect(source.contains('FloorsScreen('), isFalse);
     expect(source.contains("'Оснащение'"), isFalse);
   });

@@ -745,7 +745,7 @@ class _RecoveredMeasureWorkspaceScreenState
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
-                  right: 4, bottom: 8,
+                  right: 4, bottom: _layer == 0 && _selectionKind == 'room' ? 76 : 8,
                   child: Transform.scale(
                     scale: .90,
                     alignment: Alignment.bottomRight,
