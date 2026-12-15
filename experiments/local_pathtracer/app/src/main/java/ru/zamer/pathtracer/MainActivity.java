@@ -132,6 +132,14 @@ public final class MainActivity extends Activity {
             int value=renderer.cameraMode;
             runOnUiThread(()->camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[value]));
         }));
+        Button glass=button(bar,"GLASS OFF",()->{});
+        glass.setOnClickListener(v->submit(()->{
+            renderer.glassMode=(renderer.glassMode+1)%3;
+            renderer.aaSamples=renderer.aaPhase=0;renderer.taaValid=false;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.glassMode;
+            runOnUiThread(()->glass.setText(new String[]{"GLASS OFF","GLASS CLEAR","GLASS DOUBLE"}[value]));
+        }));
         Button volume=button(bar,"VOL OFF",()->{});
         volume.setOnClickListener(v->submit(()->{
             renderer.volumeMode=(renderer.volumeMode+1)%3;
@@ -276,7 +284,8 @@ public final class MainActivity extends Activity {
         boolean taaRequested=false,taaActive=false,taaValid=false,taaUnavailable=false;
         float taaYaw,taaPitch,taaJx,taaJy;
         long taaLastFrame;
-        int hdrMode=0,cameraMode=0,volumeMode=0;
+        int hdrMode=0,cameraMode=0,volumeMode=0,glassMode=0;
+        boolean glassActive=false;
         int volumeProgram,volumeTex,volumeFbo,volumeW,volumeH,volumeKey=-1;
         float volumeYaw,volumePitch;
         boolean volumeActive=false,volumeUnavailable=false;
@@ -1171,6 +1180,7 @@ public final class MainActivity extends Activity {
             key=key*2+(ssrActive?1:0);
             key=key*3+aoMode;
             key=key*2+(softWindow?1:0);
+            key=key*3+(glassActive?glassMode:0);
             return key;
         }
         private int resolveTaa(int src,float jx,float jy){
@@ -1385,7 +1395,9 @@ public final class MainActivity extends Activity {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             drawPreviewGeometry();
             if(ssrActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+            glassActive=false;
             if(gameMaterials>=5&&skyProgram!=0){
+                glassActive=glassMode!=0&&gameMaterials>=7&&activeReflection()!=0&&giScene>=0;
                 // Sky at the far plane, so opaque geometry stays in front of it.
                 GLES30.glDepthFunc(GLES30.GL_LEQUAL);GLES30.glDepthMask(false);
                 GLES30.glUseProgram(skyProgram);
@@ -1396,6 +1408,11 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1i(loc(skyProgram,"linearHDR"),aaActive&&aaHdr?1:0);
                 GLES30.glUniform1i(loc(skyProgram,"photoEnvironment"),photo?1:0);
                 bindUnit(skyProgram,"environmentMap",environmentTex,0);
+                GLES30.glUniform1i(loc(skyProgram,"glassMode"),glassActive?glassMode:0);
+                GLES30.glUniform1i(loc(skyProgram,"reflectionScene"),giScene);
+                GLES30.glUniform1i(loc(skyProgram,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(skyProgram,"aspect"),(float)screenW/screenH);
+                bindReferenceMap(skyProgram,"reflectionMap",activeReflection(),1);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
             }
@@ -1455,7 +1472,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(softWindow&&gameMaterials>=5&&shadowAtlasTex!=0?" · SHADOW P26":"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?" · VOL FALLBACK":"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

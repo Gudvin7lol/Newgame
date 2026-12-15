@@ -44,6 +44,7 @@ jobs:
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_taa.py
           python experiments/local_pathtracer/test_volume.py
+          python experiments/local_pathtracer/test_glass.py
       - name: Import scanned furniture PBR maps
         run: python experiments/local_pathtracer/prepare_furniture_materials.py
       - name: Import licensed reference furniture with pinned checksums
