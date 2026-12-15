@@ -15,7 +15,7 @@ uniform highp sampler3D giVolume;
 uniform int giScene;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
-uniform int mapsReady,roomMapsReady,scanMaterials;
+uniform int mapsReady,roomMapsReady,scanMaterials,roomScanReady;
 uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
@@ -470,9 +470,10 @@ void main(){
             if(abs(geometricNormal.y)>.5){t=vec3(1,0,0);b=vec3(0,0,1);}
             else if(abs(geometricNormal.x)>.5){t=vec3(0,0,1);b=vec3(0,1,0);}
             else{t=vec3(1,0,0);b=vec3(0,1,0);}
-            uv=vec2(dot(p,t),dot(p,b))/.45;
-            dx=vec2(dot(dpdx,t),dot(dpdx,b))/.45;
-            dy=vec2(dot(dpdy,t),dot(dpdy,b))/.45;layer=1.;
+            float tileSize=roomScanReady==1?2.:.45;
+            uv=vec2(dot(p,t),dot(p,b))/tileSize;
+            dx=vec2(dot(dpdx,t),dot(dpdx,b))/tileSize;
+            dy=vec2(dot(dpdy,t),dot(dpdy,b))/tileSize;layer=1.;
         }else{
             uv=p.xz/.24;dx=dpdx.xz/.24;dy=dpdy.xz/.24;
             t=vec3(1,0,0);b=vec3(0,0,1);layer=2.;
@@ -486,7 +487,7 @@ void main(){
         vec2 tangentN=finish.rg*2.-1.;
         float normalZ=sqrt(max(1.-dot(tangentN,tangentN),.01));
         n=normalize(n*normalZ+t*tangentN.x+b*tangentN.y);
-        a*=mix(.65,1.35,finish.b);
+        a*=roomScanReady==1&&kind!=4?(.5+finish.b):mix(.65,1.35,finish.b);
         // Normal variance lost in the mips widens the specular lobe.
         rough=clamp(finish.a+.10*(1.-normalZ),.28,.98);
         metal=0.;
