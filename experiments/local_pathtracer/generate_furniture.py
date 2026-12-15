@@ -2,7 +2,7 @@
 Units metres, Y up. Legacy ZPT3/BVH assets are deliberately untouched.
 """
 from pathlib import Path
-import struct
+import struct,json
 import numpy as np
 import trimesh
 
@@ -12,6 +12,8 @@ MAT={
  'linen':(3,(.48,.36,.25),.91,0.),
  'cushion':(3,(.59,.48,.36),.91,0.),
  'piping':(3,(.43,.34,.25),.94,0.),
+ 'accent_olive':(3,(.23,.27,.15),.88,0.),
+ 'accent_sand':(3,(.66,.56,.43),.91,0.),
  'oak':(5,(.43,.25,.115),.76,0.),
  'darkoak':(5,(.22,.11,.047),.80,0.),
  'cabinet':(8,(.52,.35,.20),.77,0.),
@@ -19,7 +21,8 @@ MAT={
  'metal':(7,(.24,.22,.19),.38,.85),
 }
 packed=[]
-def rounded_box(center,size,r,dense=False):
+qa=[]
+def rounded_box(center,size,r,dense=False,compact=False):
     """Project a gridded box onto its rounded Minkowski boundary.
     Analytic normals keep the flat faces planar, the corners smooth."""
     h=np.array(size,dtype=float)*.5
@@ -28,6 +31,7 @@ def rounded_box(center,size,r,dense=False):
     assert r>0
     core=h-r
     grid=[np.array([-k,-k+.293*r,-k+r,*np.linspace(-k+r,k-r,7)[1:-1],k-r,k-.293*r,k]) if dense else np.array([-k,-k+.293*r,-k+r,0,k-r,k-.293*r,k]) for k in h]
+    if compact:grid=[np.array([-k,-k+r,0,k-r,k]) for k in h]
     steps=len(grid[0])
     vs=[]; ns=[]; fs=[]
     for axis in range(3):
@@ -101,7 +105,14 @@ def piping(center,size,r,seat,index):
             pt[u]=su*core[u]+rad*np.cos(angle)
             pt[v]=sv*core[v]+rad*np.sin(angle)
             path.append(pt)
-    path=cushion_shape(np.array(path),size,seat,index)+center
+    # Subdivide long straight sections so the welt follows the same loft
+    # and wrinkles as the cushion instead of bridging across the deformation.
+    points=[]
+    for i,pt in enumerate(path):
+        nxt=path[(i+1)%len(path)]
+        segments=max(1,int(np.ceil(np.linalg.norm(nxt-pt)/.09)))
+        points.extend(pt+(nxt-pt)*(j/segments) for j in range(segments))
+    path=cushion_shape(np.array(points),size,seat,index)+center
     verts=[];normals=[];faces=[]
     axial=np.eye(3)[axis]
     sides=6
@@ -125,6 +136,51 @@ def piping(center,size,r,seat,index):
                 faces.append(tri)
     return verts,normals,np.array(faces)
 
+def turned_leg(center,size,splay):
+    """Tapered round furniture leg, with bevelled ends and separate cap normals.
+    Elliptical sections allow slightly flattened turned timber or steel."""
+    h=np.asarray(size,dtype=float)*.5
+    levels=np.array([-.5,-.46,-.30,.30,.46,.5])
+    radii=np.array([.64,.80,.83,1.,1.,.84])
+    sides=12
+    theta=np.arange(sides)*2*np.pi/sides
+    slope=np.gradient(radii,levels*size[1])
+    shift=np.asarray(splay,dtype=float)
+    verts=[];normals=[];faces=[]
+    for i,(y,radius) in enumerate(zip(levels,radii)):
+        for t in theta:
+            radial=np.array([np.cos(t),0,np.sin(t)])
+            pt=np.array([h[0]*radius*radial[0],y*size[1],h[2]*radius*radial[2]])+shift*(.5-y)
+            around=np.array([-h[0]*radius*np.sin(t),0,h[2]*radius*np.cos(t)])
+            along=np.array([h[0]*slope[i]*np.cos(t),1,h[2]*slope[i]*np.sin(t)])-shift/size[1]
+            n=np.cross(along,around);n/=np.linalg.norm(n)
+            verts.append(pt+center);normals.append(n)
+    for i in range(len(levels)-1):
+        for k in range(sides):
+            a=i*sides+k;b=a+sides;c=(i+1)*sides+(k+1)%sides;d=i*sides+(k+1)%sides
+            faces.extend([(a,b,c),(a,c,d)])
+    for i,sign in ((0,-1),(len(levels)-1,1)):
+        start=len(verts)
+        for k in range(sides):
+            verts.append(np.array(verts[i*sides+k]));normals.append(np.array([0.,sign,0.]))
+        middle=len(verts);verts.append(center+np.array([0.,levels[i]*size[1],0.])+shift*(.5-levels[i]))
+        normals.append(np.array([0.,sign,0.]))
+        faces.extend((middle,start+k,start+(k+1)%sides) for k in range(sides))
+    verts=np.asarray(verts);normals=np.asarray(normals)
+    for i,tri in enumerate(faces):
+        p=verts[list(tri)]
+        if np.dot(np.cross(p[1]-p[0],p[2]-p[0]),normals[list(tri)].mean(axis=0))<0:faces[i]=tri[::-1]
+    return verts,normals,np.asarray(faces)
+
+def throw_pillow(center,size,r,index):
+    """Soft asymmetric cushion with rounded corners, rotated as a whole."""
+    verts,normals,faces=rounded_box(center,size,r,dense=False)
+    verts,normals=deform(verts,normals,center,size,False,index+4)
+    angle=(-1 if index==0 else 1)*.19
+    c,s=np.cos(angle),np.sin(angle)
+    rot=np.array([[c,-s,0],[s,c,0],[0,0,1]])
+    return (verts-center)@rot.T+center,normals@rot.T,faces
+
 def build_model(name,origin,parts):
     scene=trimesh.Scene()
     count=0
@@ -135,8 +191,14 @@ def build_model(name,origin,parts):
         cord=part.startswith(('cord_seat_','cord_back_'))
         if cord:
             verts,normals,faces=piping(center,size,r,part.startswith('cord_seat_'),int(part.rsplit('_',1)[1]))
+        elif part.startswith('leg_'):
+            local=center-origin
+            spread=.032 if name=='hd_table' else .012
+            verts,normals,faces=turned_leg(center,size,[spread*np.sign(local[0]),0,spread*np.sign(local[2])])
+        elif part.startswith('throw_'):
+            verts,normals,faces=throw_pillow(center,size,r,int(part.rsplit('_',1)[1]))
         else:
-            verts,normals,faces=rounded_box(center,size,r,dense=soft)
+            verts,normals,faces=rounded_box(center,size,r,dense=soft,compact=part.startswith('apron_'))
             if soft:
                 verts,normals=deform(verts,normals,center,size,part.startswith('seat_'),int(part.rsplit('_',1)[1]))
         t=verts[faces];n=normals[faces]
@@ -158,6 +220,7 @@ def build_model(name,origin,parts):
     file.write_bytes(glb)
     loaded=trimesh.load(file,force='scene',process=False)
     assert sum(len(m.faces) for m in loaded.geometry.values())==count
+    qa.append({'model':name,'parts':len(parts),'triangles':count,'glb_bytes':len(glb)})
     print(name, count, 'triangles',len(glb),'GLB bytes')
     return count
 
@@ -173,17 +236,23 @@ for i,x in enumerate((-.57,0,.57)):
              (f'back_cushion_{i}',back,(.55,.40,.22),.085,'cushion'),
              (f'cord_seat_{i}',seat,(.55,.20,.63),.075,'piping'),
              (f'cord_back_{i}',back,(.55,.40,.22),.085,'piping')]
+sofa += [('throw_0',(-.69,.625,.055),(.35,.34,.17),.075,'accent_olive'),
+         ('throw_1',(.68,.615,.085),(.34,.32,.16),.070,'accent_sand')]
 for i,x in enumerate((-.88,.88)):
     for k,z in enumerate((-.29,.29)):
         sofa.append((f'leg_{i}_{k}',(x,.055,z),(.075,.11,.075),.009,'darkoak'))
 
 table=[
  ('oak_top',(0,.465,0),(1.4,.065,.80),.022,'oak'),
- ('underframe',(0,.408,0),(1.25,.085,.65),.012,'darkoak'),
+ # Separate apron rails, not a solid underslung block.
+ ('apron_front',(0,.404,.292),(1.22,.057,.032),.006,'darkoak'),
+ ('apron_back',(0,.404,-.292),(1.22,.057,.032),.006,'darkoak'),
+ ('apron_left',(-.59,.404,0),(.032,.057,.55),.006,'darkoak'),
+ ('apron_right',(.59,.404,0),(.032,.057,.55),.006,'darkoak'),
 ]
 for i,x in enumerate((-.57,.57)):
     for k,z in enumerate((-.28,.28)):
-        table.append((f'leg_{i}_{k}',(x,.205,z),(.065,.41,.065),.012,'metal'))
+        table.append((f'leg_{i}_{k}',(x,.205,z),(.067,.41,.067),.012,'metal'))
 
 cabinet=[
  ('body',(0,1.12,-.025),(.99,2.13,.53),.012,'cabinetedge'),
@@ -211,4 +280,5 @@ assert len(data)==total and 18000<total<25000
 assert np.isfinite(data).all()
 assert set(data[:,6,3].astype(int))=={333,555,777,888}
 (OUT/'furniture_hd.mesh').write_bytes(struct.pack('<4sI',b'ZHD1',total)+data.tobytes())
+(OUT/'furniture_p47_qa.json').write_text(json.dumps({'models':qa,'triangles':total,'budget':25000,'geometry':['tapered legs','separate aprons','two throw pillows','subdivided welts'],'gpu_tested':False},indent=2))
 print('HD furniture:',total,'triangles,',len(data.tobytes()),'packed bytes')
