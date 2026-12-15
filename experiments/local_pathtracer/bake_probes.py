@@ -5,12 +5,17 @@ RGBA16F: 4 first-order SH-like RGB coefficients per light group and scene;
 alpha stores a validity mask for interpolating around embedded probes.
 """
 from pathlib import Path
-import json,struct
+import json,struct,sys
 import numpy as np
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 
 ROOT=Path(__file__).resolve().parent/'app/src/main/assets'
+PHOTO='--environment' in sys.argv
+PREFIX='photo_' if PHOTO else ''
+DAY=np.frombuffer((ROOT/'environment_day.bin').read_bytes(),dtype='<f4').astype(float) if PHOTO else np.array([6.,7.,8.])
+ENV=np.frombuffer((ROOT/'environment.rgba16f').read_bytes(),dtype='<f2').reshape(512,1024,4)[:,:,:3].astype(float) if PHOTO else None
+assert DAY.shape==(3,) and np.isfinite(DAY).all()
 NX,NY,NZ=9,5,7
 LO=np.array([-2.30,.18,-1.78])
 HI=np.array([2.30,2.52,1.78])
@@ -87,7 +92,7 @@ def direct(ray,p,n):
     # Same four window quadrature samples as the realtime shader.
     result=np.zeros((len(p),2,3))
     o=p+n*.003
-    lights=[([x,y,-2.11],[6.,7.,8.],.63,[0,0,1],0) for y in (1.2,1.9) for x in (-.45,.45)]
+    lights=[([x,y,-2.11],DAY,.63,[0,0,1],0) for y in (1.2,1.9) for x in (-.45,.45)]
     lights.append(([0,2.68,0],[15.,10.,6.],.48,[0,-1,0],1))
     for pos,radiance,area,ln,group in lights:
         delta=np.array(pos)-p;dist=np.linalg.norm(delta,axis=1)
@@ -152,9 +157,9 @@ for scene_id,name in enumerate(('HD','REF')):
     report.append({'scene':name,'triangles':triangles,'valid_probes':int(valid.sum()),'probes':len(grid),'rays_per_probe':SAMPLES,'mean_day':float(coeff[valid,0,0].mean()),'mean_lamp':float(coeff[valid,1,0].mean())})
     print('GI_PROBES_OK',report[-1],flush=True)
 assert np.isfinite(vol).all()
-(ROOT/'gi_probes.rgba16f').write_bytes(vol.tobytes())
-(ROOT/'gi_probes_qa.json').write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))
-assert (ROOT/'gi_probes.rgba16f').stat().st_size==NX*16*NY*NZ*8
+(ROOT/(PREFIX+'gi_probes.rgba16f')).write_bytes(vol.tobytes())
+(ROOT/(PREFIX+'gi_probes_qa.json')).write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))
+assert (ROOT/(PREFIX+'gi_probes.rgba16f')).stat().st_size==NX*16*NY*NZ*8
 
 
 # P17: three spatial reflection probes per scene. Keep daylight and lamp
@@ -219,7 +224,7 @@ for name in ('HD','REF'):
         full=np.zeros((RW*RH,2,3))
         # Unoccluded rays leave through the window. Exterior radiance is a
         # constant matching the existing direct daylight, not a photo HDRI.
-        full[:,0]=[6,7,8]
+        full[:,0]=lookup(ENV,capture_dirs) if PHOTO else DAY
         full[ids]=np.clip(L,0,16)
         for group in range(2):
             group_layers[group].append(full[:,group].reshape(RH,RW,3))
@@ -232,7 +237,7 @@ for level in range(LEVELS):
         pixels[layer,:,:,:3]=prefilter(img,level)
     assert np.isfinite(pixels).all() and (pixels>=0).all()
     assert pixels[:3,:,:,:3].max()>.1
-    (ROOT/f'reflections_{level}.rgba16f').write_bytes(pixels.tobytes())
-    assert (ROOT/f'reflections_{level}.rgba16f').stat().st_size==12*w*h*8
-(ROOT/'reflection_qa.json').write_text(json.dumps({'centers':CENTERS.tolist(),'size':[RW,RH],'layers':12,'mips':LEVELS,'ggx_samples':64,'static_scenes':['HD','REF'],'gpu_tested':False},indent=2))
+    (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).write_bytes(pixels.tobytes())
+    assert (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).stat().st_size==12*w*h*8
+(ROOT/(PREFIX+'reflection_qa.json')).write_text(json.dumps({'centers':CENTERS.tolist(),'size':[RW,RH],'layers':12,'mips':LEVELS,'ggx_samples':64,'static_scenes':['HD','REF'],'gpu_tested':False},indent=2))
 print('REFLECTION_PROBES_OK',len(reflection_layers),LEVELS,flush=True)

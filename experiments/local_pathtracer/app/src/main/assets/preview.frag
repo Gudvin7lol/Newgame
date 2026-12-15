@@ -19,6 +19,7 @@ uniform int mapsReady,roomMapsReady;
 uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
+uniform vec3 daylight;
 uniform int aoEnabled;
 uniform highp sampler2D aoDepthMap;
 uniform vec2 viewportSize,jitterNdc;
@@ -77,7 +78,7 @@ vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
     float form=max(dot(n,l),0.)*max(dot(qn,-l),0.)*area/(PI*d2+area);
     if(form<=0.)return vec3(0.);
     vec3 w=vec3(0,1.55,-2.11)-q;float w2=max(dot(w,w),.05);vec3 wl=w*inversesqrt(w2);
-    vec3 e=vec3(6.,7.,8.)*2.52*max(dot(qn,wl),0.)*max(-wl.z,0.)/w2*visibility(q,qn,q+w);
+    vec3 e=daylight*2.52*max(dot(qn,wl),0.)*max(-wl.z,0.)/w2*visibility(q,qn,q+w);
     if(lampOn==1){
         vec3 a=vec3(0,2.68,0)-q;float a2=max(dot(a,a),.05);vec3 al=a*inversesqrt(a2);
         e+=vec3(15.,10.,6.)*.48*max(dot(qn,al),0.)*max(al.y,0.)/a2*visibility(q,qn,q+a);
@@ -424,7 +425,7 @@ void main(){
             vec3 f=f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.);
             directTerm=(1.-f)*a*(1.-metal)*max(dot(n,l),0.)/PI;
         }
-        lit+=directTerm*vec3(6.,7.,8.)*(.63*max(-l.z,0.)/d2)*vis;
+        lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
     }
     vec3 delta=vec3(0,2.68,0)-p;
     if(lampOn==1)lit+=brdf(n,v,normalize(delta),a,rough,metal)*vec3(15.,10.,6.)*.48/max(dot(delta,delta),.05)*visibility(p,n,p+delta);

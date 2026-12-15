@@ -123,6 +123,14 @@ public final class MainActivity extends Activity {
             boolean enabled=renderer.ssrRequested;
             runOnUiThread(()->ssr.setText(enabled?"SSR ON":"SSR OFF"));
         }));
+        Button env=button(bar,"ENV A",()->{});
+        env.setOnClickListener(v->submit(()->{
+            renderer.photoEnvironment=!renderer.photoEnvironment;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.photoEnvironment;
+            runOnUiThread(()->env.setText(enabled?"ENV PHOTO":"ENV A"));
+        }));
         Button hd=button(bar,"Мебель HD",()->{});
         hd.setOnClickListener(v->submit(()->{
             renderer.hdFurniture=!renderer.hdFurniture;
@@ -216,7 +224,9 @@ public final class MainActivity extends Activity {
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
         boolean hybrid=true,hybridReady=false;
         int gameMaterials=8;
-        int giVolume,reflectionTex;
+        int giVolume,reflectionTex,photoGi,photoReflection,environmentTex;
+        boolean photoEnvironment=false;
+        float[] environmentDay={6f,7f,8f};
         int previewQuality=0,aaW,aaH,aaDepth,aaCurrent,aaSamples,aaPhase;
         int aaResolveProgram,aaPresentProgram;
         int[] aaTextures=new int[3],aaFbos=new int[3];
@@ -328,8 +338,9 @@ public final class MainActivity extends Activity {
                 report("GPU: "+gpu+" · загрузка BVH");
                 loadMesh();
                 loadReference();
-                loadGiVolume();
-                loadReflectionProbes();
+                giVolume=loadGiVolume("");
+                reflectionTex=loadReflectionProbes("");
+                loadEnvironment();
                 initialized=true;
             }catch(Exception e){fail(e);}
         }
@@ -410,10 +421,9 @@ public final class MainActivity extends Activity {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,tex);
             GLES30.glUniform1i(loc(program,name),unit);
         }
-        private void loadGiVolume(){
-            giVolume=0;
+        private int loadGiVolume(String prefix){
             int[] id=new int[1];
-            try(InputStream s=getAssets().open("gi_probes.rgba16f")){
+            try(InputStream s=getAssets().open(prefix+"gi_probes.rgba16f")){
                 byte[] raw=s.readAllBytes();
                 if(raw.length!=144*5*7*8)throw new IllegalStateException("GI size");
                 ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());
@@ -427,14 +437,13 @@ public final class MainActivity extends Activity {
                 GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D,0,GLES30.GL_RGBA16F,144,5,7,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
                 int err=GLES30.glGetError();
                 if(err!=0)throw new IllegalStateException("GI GL "+err);
-                giVolume=id[0];
+                return id[0];
             }catch(Exception e){
                 GLES30.glDeleteTextures(1,id,0);
-                android.util.Log.w("ZAMER_PT","GI probes unavailable",e);
+                android.util.Log.w("ZAMER_PT","GI probes unavailable",e);return 0;
             }
         }
-        private void loadReflectionProbes(){
-            reflectionTex=0;
+        private int loadReflectionProbes(String prefix){
             int[] id=new int[1];
             try{
                 GLES30.glGenTextures(1,id,0);
@@ -447,19 +456,50 @@ public final class MainActivity extends Activity {
                 for(int level=0;level<5;level++){
                     int w=128>>level,h=64>>level;
                     byte[] raw;
-                    try(InputStream s=getAssets().open("reflections_"+level+".rgba16f")){raw=s.readAllBytes();}
+                    try(InputStream s=getAssets().open(prefix+"reflections_"+level+".rgba16f")){raw=s.readAllBytes();}
                     if(raw.length!=w*h*12*8)throw new IllegalStateException("Reflection size");
                     ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());data.put(raw).flip();
                     GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY,level,GLES30.GL_RGBA16F,w,h,12,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
                 }
                 int err=GLES30.glGetError();
                 if(err!=0)throw new IllegalStateException("Reflection GL "+err);
-                reflectionTex=id[0];
+                return id[0];
             }catch(Exception e){
                 GLES30.glDeleteTextures(1,id,0);
-                android.util.Log.w("ZAMER_PT","Reflection probes unavailable",e);
+                android.util.Log.w("ZAMER_PT","Reflection probes unavailable",e);return 0;
             }
         }
+        private void loadEnvironment(){
+            photoGi=photoReflection=environmentTex=0;
+            int[] id=new int[1];
+            try{
+                byte[] raw;
+                try(InputStream s=getAssets().open("environment_day.bin")){raw=s.readAllBytes();}
+                if(raw.length!=12)throw new IllegalStateException("ENV day");
+                ByteBuffer day=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                for(int i=0;i<3;i++){environmentDay[i]=day.getFloat();if(!Float.isFinite(environmentDay[i])||environmentDay[i]<=0)throw new IllegalStateException("ENV day value");}
+                try(InputStream s=getAssets().open("environment.rgba16f")){raw=s.readAllBytes();}
+                if(raw.length!=1024*512*8)throw new IllegalStateException("ENV size");
+                ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA16F,1024,512,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
+                if(GLES30.glGetError()!=0)throw new IllegalStateException("ENV GL");
+                photoGi=loadGiVolume("photo_");
+                photoReflection=loadReflectionProbes("photo_");
+                if(photoGi==0||photoReflection==0)throw new IllegalStateException("ENV probes");
+                environmentTex=id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(3,new int[]{id[0],photoGi,photoReflection},0);
+                photoGi=photoReflection=environmentTex=0;
+                android.util.Log.w("ZAMER_PT","Photo environment unavailable",e);
+            }
+        }
+        private boolean usePhotoEnvironment(){return photoEnvironment&&environmentTex!=0&&photoGi!=0&&photoReflection!=0&&gameMaterials>=7&&(useHd()||useReference());}
+        private int activeReflection(){return usePhotoEnvironment()?photoReflection:reflectionTex;}
         private int loadMaterialMap(String name)throws Exception{
             byte[] raw;
             try(InputStream in=getAssets().open(name)){raw=in.readAllBytes();}
@@ -923,7 +963,7 @@ public final class MainActivity extends Activity {
             bindUnit(ssrProgram,"depthMap",ssrDepth,1);
             bindUnit(ssrProgram,"normalMap",ssrNormal,2);
             bindUnit(ssrProgram,"responseMap",ssrResponse,3);
-            bindReferenceMap(ssrProgram,"reflectionMap",reflectionTex,4);
+            bindReferenceMap(ssrProgram,"reflectionMap",activeReflection(),4);
             GLES30.glUniform1f(loc(ssrProgram,"yaw"),yaw);
             GLES30.glUniform1f(loc(ssrProgram,"pitch"),pitch);
             GLES30.glUniform1f(loc(ssrProgram,"aspect"),(float)screenW/screenH);
@@ -1012,12 +1052,15 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(previewProgram,"atlasReady"),atlasReady?1:0);
             bindUnit(previewProgram,"shadowAtlas",shadowAtlasTex,11);
             int giScene=useReference()?1:useHd()?0:-1;
-            GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials>=6&&giVolume!=0?giScene:-1);
+            boolean photo=usePhotoEnvironment();
+            int activeGi=photo?photoGi:giVolume;
+            GLES30.glUniform3f(loc(previewProgram,"daylight"),photo?environmentDay[0]:6f,photo?environmentDay[1]:7f,photo?environmentDay[2]:8f);
+            GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials>=6&&activeGi!=0?giScene:-1);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE12);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,giVolume);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,activeGi);
             GLES30.glUniform1i(loc(previewProgram,"giVolume"),12);
-            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials>=7&&reflectionTex!=0?giScene:-1);
-            bindReferenceMap(previewProgram,"reflectionMap",reflectionTex,13);
+            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials>=7&&activeReflection()!=0?giScene:-1);
+            bindReferenceMap(previewProgram,"reflectionMap",activeReflection(),13);
             GLES30.glUniform1i(loc(previewProgram,"roomMapsReady"),roomMaps!=0?1:0);
             bindReferenceMap(previewProgram,"roomMap",roomMaps,14);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
@@ -1036,6 +1079,8 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform2f(loc(skyProgram,"viewportSize"),drawW,drawH);
                 GLES30.glUniform2f(loc(skyProgram,"jitterNdc"),jx,jy);
                 GLES30.glUniform1i(loc(skyProgram,"linearHDR"),aaActive&&aaHdr?1:0);
+                GLES30.glUniform1i(loc(skyProgram,"photoEnvironment"),photo?1:0);
+                bindUnit(skyProgram,"environmentMap",environmentTex,0);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
             }
@@ -1092,7 +1137,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();
