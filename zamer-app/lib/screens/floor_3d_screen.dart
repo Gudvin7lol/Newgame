@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../design_system/zamer_components.dart';
 import '../design_system/zamer_graphics_selector.dart';
@@ -47,6 +48,22 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
   bool _cameraControlsExpanded = false;
   final GlobalKey<ZamerGpuViewportState> _gpuKey =
       GlobalKey<ZamerGpuViewportState>();
+
+  Future<void> _openRenderLab() async {
+    try {
+      await const MethodChannel('ru.zamer/render_lab').invokeMethod<void>('openP51');
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error.message ?? 'Рендер P51 недоступен'),
+      ));
+    } on MissingPluginException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Рендер P51 доступен в Android-сборке Cashmere')),
+      );
+    }
+  }
 
   void _reset() => setState(() {
     if (_walkMode) _centerWalk();
@@ -360,6 +377,12 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
                     onPressed: _reset,
                     icon: const Icon(Icons.my_location_outlined),
                   ),
+                  if (!_walkMode)
+                    IconButton(
+                      tooltip: 'P51 — тестовая сцена рендера',
+                      onPressed: _openRenderLab,
+                      icon: const Icon(Icons.auto_awesome_outlined, color: ZamerColors.accent),
+                    ),
                   if (!_walkMode)
                     IconButton(
                       tooltip: _showSceneInfo

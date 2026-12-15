@@ -1,5 +1,36 @@
 package ru.zamer.zamer_app
 
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openP51") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                if (Build.VERSION.SDK_INT < 26 || am.deviceConfigurationInfo.reqGlEsVersion < 0x30000) {
+                    result.error("UNSUPPORTED", "Для P51 требуется Android 8 и OpenGL ES 3.0", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    assets.open("scene.mesh").use { }
+                    assets.open("reference.mesh").use { }
+                    assets.open("photo_gi_probes.rgba16f").use { }
+                    startActivity(Intent(this, ru.zamer.pathtracer.MainActivity::class.java))
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("RENDER_UNAVAILABLE", "Пакет тестовой сцены P51 недоступен", null)
+                }
+            }
+    }
+}

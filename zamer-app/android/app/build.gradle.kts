@@ -17,6 +17,7 @@ val stableSigning = listOf(
 // An opt-in side-by-side build keeps the original preview and its data
 // available even when CI uses a different temporary signing identity.
 val fieldPreview = !stableSigning && System.getenv("ZAMER_FIELD_PREVIEW") == "true"
+val cashmerePreview = !stableSigning && System.getenv("ZAMER_CASHMERE_PREVIEW") == "true"
 
 android {
     signingConfigs {
@@ -30,6 +31,8 @@ android {
         }
     }
     namespace = "ru.zamer.zamer_app"
+    sourceSets.getByName("main").java.srcDir(rootProject.file("../../experiments/local_pathtracer/app/src/main/java"))
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("../../experiments/local_pathtracer/app/src/main/assets"))
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -45,6 +48,7 @@ android {
         manifestPlaceholders["zamerAppLabel"] =
             when {
                 stableSigning -> "Замер"
+                cashmerePreview -> "Замер • Cashmere"
                 fieldPreview -> "Замер • P18.2"
                 else -> "Замер • тест"
             }
@@ -65,7 +69,11 @@ android {
             if (!stableSigning) {
                 // Keep the main app/data untouched when the runner debug
                 // key changes between CI builds.
-                applicationIdSuffix = if (fieldPreview) ".preview.p182" else ".preview"
+                applicationIdSuffix = when {
+                    cashmerePreview -> ".preview.cashmere"
+                    fieldPreview -> ".preview.p182"
+                    else -> ".preview"
+                }
             }
             // Stable signed APKs support in-place updates when versionCode
             // increases and the same signing key is kept. Ephemeral runner

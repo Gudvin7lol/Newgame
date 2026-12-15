@@ -1,0 +1,940 @@
+#version 300 es
+precision highp float;
+precision highp int;
+in vec3 worldPos;
+in vec3 worldNormal;
+in vec3 albedo;
+flat in int kind;
+flat in int materialKind;
+in vec2 refUV;
+uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
+uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
+uniform highp sampler2D shadowAtlas;
+uniform int atlasReady,softWindow;
+uniform highp sampler3D giVolume;
+uniform int giScene,giVisibilityEnabled;
+uniform highp sampler2D giVisibilityMap;
+uniform highp sampler2DArray reflectionMap;
+uniform int reflectionScene;
+uniform int mapsReady,roomMapsReady,scanMaterials,roomScanReady;
+uniform highp sampler2DArray roomMap;
+uniform highp sampler2D fabricMap,woodMap;
+uniform int lampOn,linearHDR,lampShadowReady;
+uniform float dayScale;
+uniform vec3 daylight;
+uniform int aoEnabled,aoMode,cachedAoReady;
+uniform highp sampler2D aoDepthMap,cachedAoMap;
+uniform vec2 viewportSize,jitterNdc;
+uniform float yaw,pitch,aspect;
+uniform int shadowEnabled;
+uniform highp sampler2D shadowMap;
+layout(location=0) out vec4 color;
+layout(location=1) out vec4 ssrNormal;
+layout(location=2) out vec4 ssrResponse;
+layout(location=3) out vec4 giGuide;
+uniform int ssrOutput,giOutput;
+const float PI=3.14159265;
+vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
+    vec3 h=normalize(v+l);
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001),nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
+    float alpha=rough*rough,a2=alpha*alpha;
+    float d=a2/(PI*pow(nh*nh*(a2-1.)+1.,2.));
+    float k=pow(rough+1.,2.)*.125;
+    float g=nv/(nv*(1.-k)+k)*nl/(nl*(1.-k)+k);
+    vec3 f0=mix(vec3(.04),a,metal);
+    vec3 f=f0+(1.-f0)*pow(1.-vh,5.);
+    return ((1.-f)*a*(1.-metal)/PI+d*g*f/max(4.*nv*nl,.001))*nl;
+}
+// P46: analytic fine relief with explicit screen-footprint filtering.
+// Height derivatives in metres; no extra texture reads or displacement.
+vec2 microWave(vec2 uv,vec2 dx,vec2 dy,vec2 frequency,float height,float phase){
+    vec2 k=frequency*6.28318530718;
+    float footprint=max(abs(dot(dx,k)),abs(dot(dy,k)));
+    float fade=1.-smoothstep(.7,3.14159265,footprint);
+    return height*k*cos(dot(uv,k)+phase)*fade;
+}
+// P45: dielectric coat and fibre response. All inputs are linear.
+float coatFresnel(float c){
+    float f=1.-clamp(c,0.,1.);float f2=f*f;
+    return .04+.96*f2*f2*f;
+}
+float coatTransmission(float amount,float nv,float nl){
+    return (1.-amount*coatFresnel(nv))*(1.-amount*coatFresnel(nl));
+}
+vec3 coatingSpecular(vec3 n,vec3 v,vec3 l,float rough,float amount){
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
+    if(nl<=0.||amount<=0.)return vec3(0);
+    vec3 h=normalize(v+l);
+    float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
+    float a=rough*rough,a2=a*a;
+    float d=a2/(PI*pow(nh*nh*(a2-1.)+1.,2.));
+    float k=pow(rough+1.,2.)*.125;
+    float g=nv/(nv*(1.-k)+k)*nl/(nl*(1.-k)+k);
+    return vec3(amount*coatFresnel(vh)*d*g/max(4.*nv,.004));
+}
+vec3 woodTangent(vec3 n,vec3 axis){
+    vec3 t=axis-n*dot(axis,n);
+    if(dot(t,t)<.001)t=cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0));
+    return normalize(t);
+}
+vec3 anisotropicBase(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal,vec3 t,float anisotropy){
+    float nv=max(dot(n,v),.001),nl=max(dot(n,l),0.);
+    if(nl<=0.)return vec3(0);
+    vec3 h=normalize(v+l),b=normalize(cross(n,t));
+    float alpha=rough*rough,aspect=sqrt(1.-.9*anisotropy);
+    float ax=max(.025,alpha/aspect),ay=max(.025,alpha*aspect);
+    float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.);
+    float th=dot(t,h)/ax,bh=dot(b,h)/ay;
+    float denom=th*th+bh*bh+nh*nh;
+    float d=1./max(PI*ax*ay*denom*denom,1e-7);
+    float lv=length(vec3(ax*dot(t,v),ay*dot(b,v),nv));
+    float ll=length(vec3(ax*dot(t,l),ay*dot(b,l),nl));
+    float vis=.5/max(nl*lv+nv*ll,.001);
+    vec3 f0=mix(vec3(.04),a,metal);
+    vec3 f=f0+(1.-f0)*pow(1.-vh,5.);
+    return ((1.-f)*a*(1.-metal)/PI+d*vis*f)*nl;
+}
+vec3 fibreSheen(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float amount){
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
+    if(nl<=0.||amount<=0.)return vec3(0);
+    vec3 h=normalize(v+l);
+    float nh=clamp(dot(n,h),0.,1.);
+    float inv=1./max(rough*rough,.12);
+    // Charlie-type distribution, bounded Neubelt visibility for mobile stability.
+    float d=(2.+inv)*pow(max(1.-nh*nh,0.),.5*inv)/(2.*PI);
+    float vis=1./max(4.*(nl+nv-nl*nv),.08);
+    return mix(a,vec3(.8),.22)*min(d*vis*nl*amount,.12);
+}
+vec3 filmic(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+// Conservative analytic occluders for the current catalog scene.
+// Window opening and mullions are evaluated at the rear wall plane.
+float blockedBox(vec3 p,vec3 d,vec3 lo,vec3 hi){
+    vec3 inv=1./mix(d,vec3(1e-6),lessThan(abs(d),vec3(1e-6)));
+    vec3 a=(lo-p)*inv,b=(hi-p)*inv;
+    vec3 nearT=min(a,b),farT=max(a,b);
+    float t0=max(max(nearT.x,nearT.y),nearT.z);
+    float t1=min(min(farT.x,farT.y),farT.z);
+    return float(t1>=max(t0,.002)&&t0<.998&&t0>.002);
+}
+float visibility(vec3 p,vec3 n,vec3 target){
+    vec3 o=p+n*.004,d=target-o;
+    if(target.z<-2.1&&d.z<0.){
+        float t=(-2.04-o.z)/d.z;
+        if(t>0.&&t<1.){
+            vec3 q=o+d*t;
+            if(gameMaterials>=2){
+                // Filter aperture boundaries instead of abrupt four-sample transitions.
+                float border=(1.-smoothstep(.85,.95,abs(q.x)))*smoothstep(.80,.90,q.y)*(1.-smoothstep(2.20,2.30,q.y));
+                float frame=smoothstep(.008,.045,abs(q.x))*smoothstep(.008,.045,abs(q.y-1.545));
+                return border*frame;
+            }
+            if(abs(q.x)>.9||q.y<.85||q.y>2.25||abs(q.x)<.025||abs(q.y-1.545)<.025)return 0.;
+        }
+    }
+    // Disable mismatched catalog proxy shadows until mesh shadow maps are available.
+    return 1.;
+}
+// First-bounce diffuse approximation using fixed surface patches.
+// Patch radiance is estimated from the window and optional ceiling lamp.
+vec3 bouncePatch(vec3 p,vec3 n,vec3 q,vec3 qn,vec3 reflectance,float area){
+    vec3 d=q-p;float d2=max(dot(d,d),.09);vec3 l=d*inversesqrt(d2);
+    float form=max(dot(n,l),0.)*max(dot(qn,-l),0.)*area/(PI*d2+area);
+    if(form<=0.)return vec3(0.);
+    vec3 w=vec3(0,1.55,-2.11)-q;float w2=max(dot(w,w),.05);vec3 wl=w*inversesqrt(w2);
+    vec3 e=daylight*2.52*max(dot(qn,wl),0.)*max(-wl.z,0.)/w2*visibility(q,qn,q+w);
+    if(lampOn==1){
+        vec3 a=vec3(0,2.60,0)-q;float a2=max(dot(a,a),.05);vec3 al=a*inversesqrt(a2);
+        e+=vec3(15.,10.,6.)*.48*max(dot(qn,al),0.)*max(al.y,0.)/a2*visibility(q,qn,q+a);
+    }
+    return reflectance*e*(form/PI)*visibility(p,n,q);
+}
+// Center shadow map reused only when the independent window atlas is ready.
+float ceilingShadow(vec3 p,vec3 n){
+    if(lampShadowReady==0)return 1.;
+    vec3 d=p+n*.009-vec3(0,2.60,0);
+    float z=-d.y;
+    if(z<.02)return 1.;
+    vec2 uv=d.xz/(3.*z)*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=1.002004-.01002004/z;
+    float bias=max(.00020,.00045/max(z,.4));
+    if(softWindow==0){
+        float sum=0.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            float sampled=texture(shadowMap,uv+vec2(float(x),float(y))*2./1024.).r;
+            sum+=step(depth-bias,sampled);
+        }
+        return sum/9.;
+    }
+    // Approximate PCSS: search four nearby blocker depths and expand
+    // the filter according to the emitter size and blocker distance.
+    float blocker=0.,count=0.;
+    vec2 search=clamp(vec2(.4,.3)/(6.*max(z,.12))*1024.*.35,vec2(2),vec2(20))/1024.;
+    for(int i=0;i<4;i++){
+        vec2 signOffset=vec2(i%2==0?-1.:1.,i<2?-1.:1.);
+        float raw=texture(shadowMap,clamp(uv+search*signOffset,vec2(.0005),vec2(.9995))).r;
+        if(raw<depth-bias){blocker+=.01002004/max(1.002004-raw,.0001);count+=1.;}
+    }
+    float center=texture(shadowMap,uv).r;
+    if(center<depth-bias){blocker+=.01002004/max(1.002004-center,.0001);count+=1.;}
+    if(count==0.)return 1.;
+    float avg=blocker/count;
+    float ratio=max(z-avg,0.)/max(avg,.08);
+    vec2 radius=clamp(vec2(.4,.3)*ratio/(6.*z)*1024.,vec2(1.5),vec2(32))/1024.;
+    float sum=0.;
+    for(int i=0;i<8;i++){
+        float angle=float(i)*2.39996323;
+        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/8.)*radius;
+        float raw=texture(shadowMap,clamp(uv+offset,vec2(.0005),vec2(.9995))).r;
+        sum+=step(depth-bias,raw);
+    }
+    return sum*.125;
+}
+float meshShadow(vec3 p,vec3 n){
+    if(shadowEnabled==0)return 1.;
+    vec3 origin=gameMaterials>=2?vec3(.45,1.90,-2.11):vec3(0,1.55,-2.11);
+    vec3 d=p+n*.012-origin;
+    if(d.z<=.02)return 1.;
+    vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=(1.004008-.02004008/d.z)*.5+.5;
+    if(gameMaterials>=2){
+        // Blocker-distance-dependent filter. One cached window shadow map.
+        // Approximate penumbra, not a full multi-source area-light solution.
+        float blockers=0.,blockerZ=0.;
+        float bias=max(.00012,.00032/max(d.z,.5));
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            float z=texture(shadowMap,uv+vec2(float(x),float(y))*3./1024.).r;
+            if(z<depth-bias){
+                blockerZ+=.01002004/max(1.002004-z,.0001);
+                blockers+=1.;
+            }
+        }
+        float avg=blockerZ/max(blockers,1.);
+        float radius=blockers>0.?clamp(2.+12.*max(d.z-avg,0.)/max(avg,.15),2.,18.):2.;
+        float result=0.;
+        for(int i=0;i<12;i++){
+            float angle=float(i)*2.39996323;
+            vec2 off=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/12.)*radius/1024.;
+            result+=step(depth-bias,texture(shadowMap,uv+off).r);
+        }
+        return result/12.;
+    }
+    float sum=0.;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+        float z=texture(shadowMap,uv+vec2(float(x),float(y))*1.5/1024.).r;
+        sum+=step(depth-.00035,z);
+    }
+    return sum/25.;
+}
+// P26: each quadrature light represents a finite patchExtent of the window.
+// Estimate blocker depth, then scale the penumbra in projected atlas units.
+// Keep the original eight-tap P15 filter as A/B.
+float atlasDepth(vec2 uv,vec2 tile){
+    return texture(shadowAtlas,(clamp(uv,vec2(.0005),vec2(.9995))+tile)*.5).r;
+}
+float windowLinearDepth(float depth){
+    return .01002004/max(1.002004-depth,1e-6);
+}
+float softPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
+    // Depth is measured along +Z in the shadow projection, not ray length.
+    float slope=1.-clamp(dot(n,lightDir),0.,1.);
+    float bias=.008+.012*slope;
+    vec2 patchExtent=vec2(.45,.35)/vec2(6.,4.);
+    vec2 search=clamp(patchExtent*.25/max(receiver,.12),vec2(2./1024.),vec2(22./1024.));
+    float sum=0.,count=0.;
+    const vec2 taps[8]=vec2[8](vec2(-.61,-.35),vec2(.28,-.73),vec2(.77,.18),vec2(-.19,.67),vec2(-.87,.38),vec2(.05,.05),vec2(.42,.82),vec2(.83,-.55));
+    for(int i=0;i<8;i++){
+        float z=windowLinearDepth(atlasDepth(uv+taps[i]*search,tile));
+        if(z<receiver-bias){sum+=z;count+=1.;}
+    }
+    float blocker=sum/max(count,1.);
+    float penumbra=count>0.?max(receiver-blocker,0.)/max(receiver*blocker,.025):0.;
+    vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
+    // Stable disk pattern to reduce structured banding without temporal noise.
+    float result=0.;
+    for(int i=0;i<12;i++){
+        float angle=float(i)*2.39996323;
+        vec2 disk=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/12.);
+        float z=windowLinearDepth(atlasDepth(uv+disk*radius,tile));
+        result+=step(receiver-bias,z);
+    }
+    return result/12.;
+}
+// P37: compare stored depths directly against the encoded receiver bias.
+// The reciprocal is needed only for actual blocker samples. Precomputed disk
+// retains the P26 pattern; uniform tiny kernels can stop after four taps.
+float fastPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
+    float slope=1.-clamp(dot(n,lightDir),0.,1.);
+    float bias=.008+.012*slope;
+    float threshold=1.002004-.01002004/max(receiver-bias,1e-6);
+    vec2 patchExtent=vec2(.45,.35)/vec2(6.,4.);
+    vec2 search=clamp(patchExtent*.25/max(receiver,.12),vec2(2./1024.),vec2(22./1024.));
+    const vec2 taps[8]=vec2[8](vec2(-.61,-.35),vec2(.28,-.73),vec2(.77,.18),vec2(-.19,.67),vec2(-.87,.38),vec2(.05,.05),vec2(.42,.82),vec2(.83,-.55));
+    float sum=0.,count=0.;
+    for(int i=0;i<8;i++){
+        float raw=atlasDepth(uv+taps[i]*search,tile);
+        if(raw<threshold){sum+=windowLinearDepth(raw);count+=1.;}
+    }
+    float blocker=sum/max(count,1.);
+    float penumbra=count>0.?max(receiver-blocker,0.)/max(receiver*blocker,.025):0.;
+    vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
+    const vec2 disk[12]=vec2[12](vec2(0.204124145,0.000000000),vec2(0.328594540,0.428593391),vec2(-0.191063596,0.710747050),vec2(-0.822442487,0.339492301),vec2(-0.260699267,0.238821884),vec2(0.039904202,-0.454687792),vec2(-0.603011395,-0.106664226),vec2(0.571225035,-0.363366609),vec2(-0.364378996,-0.701589586),vec2(0.790556672,0.288710031),vec2(0.396471627,-0.847236832),vec2(0.292982443,0.934074206));
+    float result=0.;
+    for(int i=0;i<4;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
+    // Heuristic limited to small kernels. Keep P26 as a reference for thin
+    // occluders that may not be seen by the first four taps.
+    if(max(radius.x,radius.y)<=3./1024.&&(result==0.||result==4.))return result*.25;
+    for(int i=4;i<12;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
+    return result/12.;
+}
+// Four separately cached visibility maps, each matching its quadrature light.
+float windowShadow(vec3 p,vec3 n,vec3 light,int index){
+    vec3 d=p+n*.009-light;
+    if(d.z<=.02)return 1.;
+    vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=(1.004008-.02004008/d.z)*.5+.5;
+    float bias=max(.00010,.00025/max(d.z,.5));
+    vec2 tile=vec2(float(index%2),float(index/2));
+    if(softWindow==2)return fastPatchShadow(uv,tile,d.z,n,normalize(light-p));
+    if(softWindow==1)return softPatchShadow(uv,tile,d.z,n,normalize(light-p));
+    float result=0.;
+    // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
+    const vec2 taps[8]=vec2[8](vec2(-.5,-1.5),vec2(1.5,-.5),vec2(.5,1.5),vec2(-1.5,.5),vec2(-2.5,-.5),vec2(.5,-2.5),vec2(2.5,.5),vec2(-.5,2.5));
+    for(int k=0;k<8;k++){
+        vec2 local=clamp(uv+taps[k]*2./1024.,vec2(.0005),vec2(.9995));
+        float z=texture(shadowAtlas,(local+tile)*.5).r;
+        result+=step(depth-bias,z);
+    }
+    return result*.125;
+}
+float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise2(vec2 p){
+    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+}
+float filteredWave(float phase){
+    return sin(phase)*(1.-smoothstep(.6,3.14,fwidth(phase)));
+}
+vec3 bumpNormal(vec3 p,vec3 n,float h){
+    vec3 dx=dFdx(p),dy=dFdy(p);
+    vec3 r1=cross(dy,n),r2=cross(n,dx);
+    float det=dot(dx,r1);
+    vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
+    return normalize(max(abs(det),1e-10)*n-grad);
+}
+// Sample seamless world-space textures with explicit gradients for mip filtering.
+// The three projected normal gradients are blended in world space, then projected
+// onto the surface tangent plane. This avoids dependence on missing GLB UVs.
+vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 grad){
+    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec4 x=textureGrad(map,p.zy,dx.zy,dy.zy);
+    vec4 y=textureGrad(map,p.xz,dx.xz,dy.xz);
+    vec4 z=textureGrad(map,p.xy,dx.xy,dy.xy);
+    vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
+    grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.x,0.,ny.y)+w.z*vec3(nz.x,nz.y,0.);
+    return w.x*x+w.y*y+w.z*z;
+}
+// Scanned veneer grain runs along source V; align it with table length
+// or cabinet height. Explicit derivatives keep mip selection stable.
+vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad){
+    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
+    vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
+    vec4 x=textureGrad(woodMap,uvX,dx.zy,dy.zy);
+    vec4 y=textureGrad(woodMap,uvY,dx.zx,dy.zx);
+    vec4 z=textureGrad(woodMap,uvZ,dxZ,dyZ);
+    vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
+    grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.y,0.,ny.x)+w.z*(vertical?vec3(nz.x,nz.y,0.):vec3(nz.y,nz.x,0.));
+    return w.x*x+w.y*y+w.z*z;
+}
+// Screen-space hemisphere occlusion using reconstructed camera-space positions.
+float screenAO(vec3 p,vec3 n){
+    if(aoEnabled==0)return 1.;
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f);
+    float z=dot(p-vec3(.65,1.55,1.77),f);
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
+    float occ=0.,count=0.;
+    for(int i=0;i<8;i++){
+        float angle=float(i)*.78539816;
+        vec2 dir=vec2(cos(angle),sin(angle));
+        for(int j=1;j<=2;j++){
+            vec2 q=uv+dir*(.18*float(j)/max(z,.1)) / vec2(1.26*aspect,1.26);
+            if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
+            float dep=texture(aoDepthMap,q).r;
+            if(dep>=.999999)continue;
+            float qz=.02002002/(1.002002-(dep*2.-1.));
+            vec2 ndc=q*2.-1.;
+            vec3 hit=vec3(.65,1.55,1.77)+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
+            vec3 d=hit-p;float dist=length(d);
+            if(dist>.025&&dist<.65)occ+=max(dot(n,d/max(dist,.001))-.12,0.)*(1.-smoothstep(.15,.65,dist));
+            count+=1.;
+        }
+    }
+    return clamp(1.-2.4*occ/max(count,1.),.38,1.);
+}
+// Horizon-based AO (GTAO-style angular integration). This is a finite-radius
+// screen-space approximation, not ray-traced ambient occlusion.
+// Integrate cos(theta-gamma)*sin(theta) over a positive angular interval.
+float aoPrimitive(float theta,float gamma){
+    float st=sin(theta);
+    return .5*cos(gamma)*st*st+sin(gamma)*(.5*theta-.25*sin(2.*theta));
+}
+float aoArc(float horizon,float gamma){
+    float lo=max(0.,gamma-PI*.5);
+    float hi=min(horizon,min(PI,gamma+PI*.5));
+    return hi>lo?max(aoPrimitive(hi,gamma)-aoPrimitive(lo,gamma),0.):0.;
+}
+float horizonAO(vec3 p,vec3 n){
+    if(aoEnabled==0)return 1.;
+    const vec3 eye=vec3(.65,1.55,1.77);
+    const float radius=.65;
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
+    vec3 V=normalize(eye-p);
+    float z=dot(p-eye,f);
+    if(z<.04)return 1.;
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
+    ivec2 size=textureSize(aoDepthMap,0);
+    vec2 sizeF=vec2(size);
+    float visible=0.,full=0.;
+    // Four stable azimuths, two sides, three nonuniform metre-scale taps.
+    // Nearest actual depth texel is reconstructed at its own center.
+    for(int i=0;i<4;i++){
+        float angle=(float(i)+.5)*PI*.25;
+        vec2 axis=vec2(cos(angle),sin(angle));
+        vec3 T=right*axis.x+up*axis.y;
+        T-=V*dot(T,V);
+        float t2=dot(T,T);
+        if(t2<1e-8)continue;
+        T*=inversesqrt(t2);
+        float nv=dot(n,V),nt=dot(n,T);
+        float weight=length(vec2(nv,nt));
+        if(weight<.001)continue;
+        float gamma=atan(nt,max(nv,0.00001));
+        float horizons[2];
+        for(int side=0;side<2;side++){
+            float signSide=side==0?-1.:1.;
+            float maxCos=-1.;
+            for(int j=0;j<3;j++){
+                float s=float(j+1)/3.;
+                float stepM=.055+radius*.80*s*s;
+                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
+                if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
+                ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
+                float dep=texelFetch(aoDepthMap,pix,0).r;
+                if(dep>=.999999)continue;
+                float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
+                vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
+                vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+                vec3 delta=hit-p;
+                float dist=length(delta);
+                if(dist<.025||dist>=radius)continue;
+                vec3 d=delta/dist;
+                // Reject samples tangent to or below the receiving surface.
+                float normalWeight=smoothstep(.04,.18,dot(n,d));
+                float fade=(1.-smoothstep(.22,radius,dist))*normalWeight;
+                // A finite-distance occluder only partially raises the horizon.
+                float c=mix(-1.,clamp(dot(V,d),-1.,1.),fade);
+                maxCos=max(maxCos,c);
+            }
+            horizons[side]=acos(clamp(maxCos,-1.,1.));
+        }
+        visible+=weight*(aoArc(horizons[0],-gamma)+aoArc(horizons[1],gamma));
+        full+=weight*(aoArc(PI,-gamma)+aoArc(PI,gamma));
+    }
+    return clamp(visible/max(full,.0001),.18,1.);
+}
+// P39: reconstruct a cached horizon integral on the receiving geometry.
+// Use both normal and depth to avoid borrowing occlusion across silhouettes.
+float cachedHorizonAO(vec3 p,vec3 n){
+    if(cachedAoReady==0)return horizonAO(p,n);
+    ivec2 sz=textureSize(cachedAoMap,0);
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
+    vec2 texel=uv*vec2(sz)-.5,fraction=fract(texel);
+    ivec2 base=ivec2(floor(texel));
+    vec3 forward=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
+    float z=dot(p-vec3(.65,1.55,1.77),forward);
+    float sum=0.,total=0.;
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),sz-1);
+        float raw=texelFetch(aoDepthMap,q,0).r;
+        if(raw>=.999999)continue;
+        float qz=.02002002/max(1.002002-(raw*2.-1.),.000001);
+        float dz=abs(qz-z);
+        if(dz>max(.04,.04*z))continue;
+        vec4 packedAo=texelFetch(cachedAoMap,q,0);
+        float nd=max(dot(n,normalize(packedAo.rgb*2.-1.)),0.);
+        if(nd<.80)continue;
+        float spatial=(x==0?1.-fraction.x:fraction.x)*(y==0?1.-fraction.y:fraction.y);
+        float w=spatial*exp(-dz/max(.025,.025*z))*pow(nd,12.);
+        sum+=w*packedAo.a;total+=w;
+    }
+    // When no representative texel belongs to this surface, fall back
+    // to the original per-fragment integral instead of losing thin contacts.
+    return total>.10?clamp(sum/total,.18,1.):horizonAO(p,n);
+}
+// Trilinear interpolation in a coefficient-separated 3D texture.
+// The half-texel inset prevents interpolation into neighboring coefficient blocks.
+vec4 probe(vec3 p,int coeff){
+    vec3 q=clamp((p-vec3(-2.30,.18,-1.78))/vec3(4.60,2.34,3.56),0.,1.);
+    vec3 uv=(q*vec3(8,4,6)+.5)/vec3(9,5,7);
+    uv.x=(uv.x+float(giScene*8+coeff))/16.;
+    return texture(giVolume,uv);
+}
+vec3 probeGroup(vec3 p,vec3 n,int g,out float confidence){
+    int k=g*4;
+    vec4 c=probe(p,k);
+    vec3 irradiance=c.rgb+n.x*probe(p,k+1).rgb+n.y*probe(p,k+2).rgb+n.z*probe(p,k+3).rgb;
+    confidence=c.a;
+    return max(irradiance/max(c.a,.001),vec3(0));
+}
+// P44: probe-distance moments, visibility-weighted trilinear interpolation.
+// Use a narrow directional kernel baked from the same scene geometry.
+vec2 probeOct(vec3 d){
+    d/=max(abs(d.x)+abs(d.y)+abs(d.z),1e-6);
+    vec2 uv=d.xy;
+    if(d.z<0.)uv=(1.-abs(uv.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(uv,vec2(0)));
+    return uv*.5+.5;
+}
+vec4 probeAt(ivec3 cell,int k){
+    return texelFetch(giVolume,ivec3(cell.x+(giScene*8+k)*9,cell.y,cell.z),0);
+}
+float probeVisibility(ivec3 cell,vec3 delta){
+    float distance=length(delta);
+    if(distance<.04)return 1.;
+    vec2 oct=probeOct(delta/distance);
+    vec2 tile=vec2(float(cell.x),float(giScene*35+cell.z*5+cell.y))*8.;
+    // Inset the tile to avoid interpolating into the next probe.
+    vec2 uv=(tile+clamp(oct*8.,vec2(.5),vec2(7.5)))/vec2(72.,560.);
+    vec2 moments=texture(giVisibilityMap,uv).rg;
+    float variance=max(moments.y-moments.x*moments.x,.0025);
+    float excess=max(distance-moments.x-.08,0.);
+    float probability=variance/(variance+excess*excess);
+    return probability*probability*probability;
+}
+vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
+    const vec3 lo=vec3(-2.30,.18,-1.78),span=vec3(4.60,2.34,3.56),steps=vec3(8,4,6);
+    vec3 q=clamp((p-lo)/span,0.,1.)*steps;
+    ivec3 base=min(ivec3(floor(q)),ivec3(7,3,5));
+    vec3 f=q-vec3(base);
+    vec3 sum=vec3(0);float total=0.;
+    for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec3 cell=base+ivec3(x,y,z);
+        float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
+        if(w<.001)continue;
+        vec4 c=probeAt(cell,0);
+        if(c.a<.5)continue;
+        vec3 center=lo+vec3(cell)/steps*span;
+        vec3 delta=p-center;
+        w*=probeVisibility(cell,delta);
+        if(w<.001)continue;
+        vec3 value=dayScale*(c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb);
+        if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        sum+=w*max(value,vec3(0));total+=w;
+    }
+    confidence=total;
+    return sum/max(total,.001);
+}
+// Box-projected static reflection probes. Blend neighboring x positions.
+// Projection corrects the room envelope, not individual furniture surfaces.
+// P51: a single box projection per reflection ray. Day/lamp layers
+// share the exact same projected direction and texture coordinates.
+vec3 probeBoxHit(vec3 p,vec3 r){
+    const vec3 lo=vec3(-2.5,0.,-2.),hi=vec3(2.5,2.7,2.);
+    vec3 origin=clamp(p,lo+.001,hi-.001);
+    vec3 safe=mix(vec3(-1.),vec3(1.),greaterThanEqual(r,vec3(0.)))*max(abs(r),vec3(.00001));
+    vec3 wall=mix(lo,hi,greaterThanEqual(r,vec3(0.)));
+    vec3 distance=(wall-origin)/safe;
+    float t=min(distance.x,min(distance.y,distance.z));
+    return clamp(origin+r*max(t,.001),lo,hi);
+}
+vec3 reflectProbeAt(vec3 hit,float lod,int i){
+    vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
+    vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    float layer=float(reflectionScene*6+i);
+    vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
+    return result;
+}
+vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
+    float cell=clamp((p.x+1.5)/1.5,0.,2.);
+    int i=min(int(floor(cell)),1);
+    float blend=cell-float(i);
+    vec3 hit=probeBoxHit(p,r);
+    float lod=clamp(rough,0.,1.)*4.;
+    // Exactly zero-weight probes need no texture lookup.
+    if(blend<=0.)return reflectProbeAt(hit,lod,i);
+    if(blend>=1.)return reflectProbeAt(hit,lod,i+1);
+    return mix(reflectProbeAt(hit,lod,i),reflectProbeAt(hit,lod,i+1),blend);
+}
+// Analytic approximation to split-sum GGX integration (not an exact BRDF LUT).
+vec2 envBRDF(float rough,float nv){
+    vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+    float a004=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+    return vec2(-1.04,1.04)*a004+r.zw;
+}
+vec2 octEncode(vec3 n){
+    n/=max(abs(n.x)+abs(n.y)+abs(n.z),1e-6);
+    vec2 v=n.xy;
+    if(n.z<0.)v=(1.-abs(v.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(v,vec2(0)));
+    return v*.5+.5;
+}
+void main(){
+    ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
+    vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
+    if(!gl_FrontFacing)n=-n;
+    if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
+    // The catalog GLBs contain positions but no authored vertex normals.
+    // Trimesh's generated smooth normals round off the sides of hard boxes.
+    // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
+    if(gameMaterials>=3&&kind==6){
+        vec3 face=cross(dFdx(p),dFdy(p));
+        float len2=dot(face,face);
+        if(len2>1e-20){
+            face*=inversesqrt(len2);
+            if(dot(face,vec3(.65,1.55,1.77)-p)<0.)face=-face;
+            n=face;
+        }
+    }
+    vec3 geometricNormal=n;
+    float heightField=0.,roughnessOffset=0.;
+    bool newFinish=gameMaterials>=8&&roomMapsReady==1&&((kind==1&&abs(n.y)>.8)||(kind==2&&dot(albedo,vec3(.2126,.7152,.0722))>.25)||(kind==4&&abs(n.y)>.8));
+    if(kind==1&&!newFinish){
+        float row=floor((p.z+2.0)/.19);
+        vec2 uv=vec2((p.x+2.5+mod(row,2.0)*.6)/1.2,(p.z+2.0)/.19);
+        float seam=min(min(fract(uv.x),1.-fract(uv.x)),min(fract(uv.y),1.-fract(uv.y)));
+        float v=fract(sin(dot(floor(uv),vec2(12.9898,78.233)))*43758.5453);
+        float grainPhase=p.z*420.+8.*noise2(p.xz*vec2(3.,16.))+v*12.;
+        float grain=filteredWave(grainPhase);
+        float broad=noise2(p.xz*vec2(5.,65.));
+        a*= (.8+.35*v)*mix(.52,1.,smoothstep(.004,.016,seam))*(.88+.18*broad+.045*grain);
+        heightField=.00008*grain+.00012*broad-.00045*(1.-smoothstep(.004,.016,seam));
+        roughnessOffset=.12*(broad-.5);
+    }
+    // Subtle plaster grain on vertical room surfaces; world-space projection.
+    if(kind==2&&!newFinish){
+        vec2 uv=abs(n.x)>.5?p.zy:p.xy;
+        float detail=noise2(uv*180.);
+        float fade=1.-smoothstep(.3,1.2,max(length(dFdx(uv*180.)),length(dFdy(uv*180.))));
+        a*=1.+.045*(detail-.5)*fade;
+        heightField=.00012*(detail-.5)*fade;
+        roughnessOffset=.06*(detail-.5)*fade;
+    }
+    // World-space, footprint-filtered detail for catalog materials.
+    int m=kind;
+    if(gameMaterials!=0&&materialKind>0){
+        if(materialKind>=100){
+            m=gameMaterials==1?materialKind/100:gameMaterials==2?(materialKind/10)%10:materialKind%10;
+        }else{
+            m=materialKind>=10?(gameMaterials>=2?materialKind%10:materialKind/10):materialKind;
+        }
+    }
+    bool mapped=!newFinish&&gameMaterials>=4&&mapsReady==1&&(m==1||m==3||m==4||m==5||m==8);
+    if(gameMaterials!=0&&!mapped&&!newFinish){
+        if(m==3||m==4){
+            vec3 w=abs(geometricNormal);w*=w;w/=max(dot(w,vec3(1.)),.001);
+            float weave=dot(w,vec3(filteredWave(p.y*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.z*1600.),filteredWave(p.x*1600.)*filteredWave(p.y*1600.)));
+            float slub=noise2(p.xz*90.);
+            a*=1.+.055*weave+.035*(slub-.5);
+            heightField+=.000035*weave;
+        }else if(m==5||m==8){
+            vec2 uv=abs(geometricNormal.y)>.5?p.xz:abs(geometricNormal.x)>.5?p.zy:p.xy;
+            float grain=filteredWave(uv.y*290.+9.*noise2(uv*vec2(4.,22.)));
+            float broad=noise2(uv*vec2(4.,36.));
+            a*=.94+.12*broad+.035*grain;
+            heightField+=.00005*grain;
+            roughnessOffset+=.08*(broad-.5);
+        }
+    }
+    n=bumpNormal(p,geometricNormal,heightField);
+    vec3 v=normalize(vec3(.65,1.55,1.77)-p);
+    float rough=clamp((kind==1?.38:kind==3?.88:kind==6?.62:.78)+roughnessOffset,.15,.95);
+    float metal=0.;
+    if(gameMaterials!=0){
+        if(m==3||m==4)rough=.91;
+        if(m==5||m==8)rough=clamp((m==5?.34:.48)+roughnessOffset,.2,.85);
+        if(m==7){metal=.85;rough=.32;}
+        if(kind==9&&m==2)rough=.52;
+        if(gameMaterials>=2&&m==5)rough=clamp(.48+roughnessOffset,.35,.85);
+        if(gameMaterials>=3&&(m==5||m==8))rough=clamp(.76+roughnessOffset,.65,.90);
+    }
+    // Derivatives evaluated outside material-dependent control flow.
+    vec3 dpdx=dFdx(p),dpdy=dFdy(p);
+    if(newFinish){
+        vec2 uv,dx,dy;
+        vec3 t,b;
+        float layer;
+        if(kind==1){
+            // 1.2m by 190mm staggered planks. Each plank has a stable texture
+            // offset, but explicit derivatives do not include the discontinuity.
+            float row=floor((p.z+2.)/.19);
+            vec2 board=vec2((p.x+2.5+mod(row,2.)*.6)/1.2,(p.z+2.)/.19);
+            vec2 id=floor(board);
+            float variation=hash21(id);
+            uv=p.xz/vec2(.60,.19)+vec2(variation,hash21(id+vec2(19.,7.)));
+            dx=dpdx.xz/vec2(.60,.19);dy=dpdy.xz/vec2(.60,.19);
+            t=vec3(1,0,0);b=vec3(0,0,1);layer=0.;
+            vec2 dims=vec2(1.2,.19);
+            vec2 f=fract(board);
+            vec2 edge=min(f,1.-f)*dims;
+            vec2 width=clamp(abs(dpdx.xz)+abs(dpdy.xz),vec2(.0018),vec2(.035));
+            vec2 bevel=clamp(edge/width,0.,1.);
+            vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
+            a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            // 0.45 mm recess, footprint-filtered bevel gradient.
+            vec2 slope=.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)));
+            n=normalize(n-t*slope.x*smoothEdge.y-b*slope.y*smoothEdge.x);
+        }else if(kind==2){
+            // Axis-aligned plaster/ceiling; dark window frame is excluded.
+            if(abs(geometricNormal.y)>.5){t=vec3(1,0,0);b=vec3(0,0,1);}
+            else if(abs(geometricNormal.x)>.5){t=vec3(0,0,1);b=vec3(0,1,0);}
+            else{t=vec3(1,0,0);b=vec3(0,1,0);}
+            float tileSize=roomScanReady==1?2.:.45;
+            uv=vec2(dot(p,t),dot(p,b))/tileSize;
+            dx=vec2(dot(dpdx,t),dot(dpdx,b))/tileSize;
+            dy=vec2(dot(dpdy,t),dot(dpdy,b))/tileSize;layer=1.;
+        }else{
+            uv=p.xz/.24;dx=dpdx.xz/.24;dy=dpdy.xz/.24;
+            t=vec3(1,0,0);b=vec3(0,0,1);layer=2.;
+            vec2 edge=min(p.xz-vec2(-1.95,-.82),vec2(.65,1.03)-p.xz);
+            float seam=min(edge.x,edge.y);
+            float aa=max(.001,max(length(dpdx.xz),length(dpdy.xz)));
+            float binding=1.-smoothstep(.018-aa,.018+aa,seam);
+            a*=mix(1.,.79,binding);
+        }
+        vec4 finish=textureGrad(roomMap,vec3(uv,layer),dx,dy);
+        vec2 tangentN=finish.rg*2.-1.;
+        float normalZ=sqrt(max(1.-dot(tangentN,tangentN),.01));
+        n=normalize(n*normalZ+t*tangentN.x+b*tangentN.y);
+        a*=roomScanReady==1&&kind!=4?(.5+finish.b):mix(.65,1.35,finish.b);
+        // Normal variance lost in the mips widens the specular lobe.
+        rough=clamp(finish.a+.10*(1.-normalZ),.28,.98);
+        metal=0.;
+    }
+    if(mapped){
+        vec3 grad;vec4 packedMap;
+        bool cloth=m==3||m==4;
+        // A fabric tile covers ~0.32 m; a wood tile covers 1.2 x 0.35 m.
+        // Stretch the wood's grain along the horizontal boards.
+        vec3 scale=cloth?vec3(3.125):vec3(.833,2.857,2.857);
+        if(m==8)scale=vec3(2.857,.833,2.857);
+        if(cloth)packedMap=sampleMaterial(fabricMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
+        else if(scanMaterials==1)packedMap=sampleScannedWood(p*scale,geometricNormal,dpdx*scale,dpdy*scale,m==8,grad);
+        else packedMap=sampleMaterial(woodMap,p*scale,geometricNormal,dpdx*scale,dpdy*scale,grad);
+        grad-=geometricNormal*dot(grad,geometricNormal);
+        n=normalize(n+grad*(scanMaterials==1?(cloth?.75:.50):(cloth?.45:.30)));
+        a*=scanMaterials==1?(.5+packedMap.b):mix(.72,1.28,packedMap.b);
+        rough=scanMaterials==1?clamp(packedMap.a,cloth?.65:.28,.98):clamp(packedMap.a,.45,.96);
+    }
+    // Reference GLB: preserve source UVs and independent PBR texture channels.
+    // Compute a tangent frame from position/UV gradients, including mirrored UVs.
+    vec2 ux=dFdx(refUV),uy=dFdy(refUV);
+    float sourceAO=1.;
+    if(kind>=10){
+        float layer=float(kind-10);
+        a=textureGrad(referenceBase,vec3(refUV,layer),ux,uy).rgb;
+        vec3 orm=textureGrad(referenceOrm,vec3(refUV,layer),ux,uy).rgb;
+        sourceAO=orm.r;rough=clamp(orm.g,.08,1.);metal=clamp(orm.b,0.,1.);
+        float det=ux.x*uy.y-ux.y*uy.x;
+        if(abs(det)>1e-12){
+            vec3 t=(dpdx*uy.y-dpdy*ux.y)/det;
+            vec3 b=(dpdy*ux.x-dpdx*uy.x)/det;
+            t-=geometricNormal*dot(t,geometricNormal);
+            if(dot(t,t)>1e-12&&dot(b,b)>1e-12){
+                t=normalize(t);
+                vec3 bt=cross(geometricNormal,t);
+                bt*=dot(bt,b)<0.?-1.:1.;
+                vec3 tn=textureGrad(referenceNormal,vec3(refUV,layer),ux,uy).xyz*2.-1.;
+                n=normalize(mat3(t,bt,geometricNormal)*tn);
+            }
+        }
+    }
+    if(gameMaterials>=12&&kind<10){
+        bool textile=(m==3||m==4||kind==4);
+        bool wood=(kind==1||m==5||m==8)&&!textile;
+        bool plaster=kind==2&&dot(albedo,vec3(.2126,.7152,.0722))>.25&&!wood&&!textile;
+        if(textile||wood||plaster){
+            vec3 t=woodTangent(geometricNormal,wood&&m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+            vec3 b=normalize(cross(geometricNormal,t));
+            vec2 uv=vec2(dot(p,t),dot(p,b));
+            vec2 dx=vec2(dot(dpdx,t),dot(dpdx,b)),dy=vec2(dot(dpdy,t),dot(dpdy,b));
+            vec2 slope=vec2(0);
+            if(textile){
+                float phase=3.*noise2(uv*37.);
+                slope+=microWave(uv,dx,dy,vec2(920.,0.),.000011,phase);
+                slope+=microWave(uv,dx,dy,vec2(0.,780.),.000014,phase*.63);
+            }else if(wood){
+                float phase=5.*noise2(uv*vec2(7.,23.));
+                slope+=microWave(uv,dx,dy,vec2(3.1,310.),.000022,phase);
+                slope+=microWave(uv,dx,dy,vec2(8.7,580.),.000008,phase*.71);
+            }else{
+                float phase=6.*noise2(uv*42.);
+                slope+=microWave(uv,dx,dy,vec2(137.,93.),.000035,phase);
+                slope+=microWave(uv,dx,dy,vec2(-261.,177.),.000012,phase*.57);
+            }
+            n=normalize(n-t*slope.x-b*slope.y);
+            // Approximate normal variance compensation at a distance.
+            float footprint=max(length(dx),length(dy));
+            float lost=smoothstep(.00045,.003,footprint);
+            rough=clamp(sqrt(rough*rough+lost*(textile?.012:wood?.008:.015)),.08,1.);
+        }
+    }
+    // Authored catalog materials only. Reference GLB PBR channels stay intact.
+    bool layered=gameMaterials>=11&&kind<10;
+    bool fibre=layered&&(m==3||m==4);
+    bool timber=layered&&(kind==1||m==5||m==8)&&!fibre;
+    float coat=timber?(kind==1?.28:m==5?.48:.35):0.;
+    float coatRough=clamp(.17+.18*rough,.18,.37);
+    float anisotropy=timber?(kind==1?.22:.35):0.;
+    vec3 grainT=woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+    // Broad coat uses the less perturbed geometry normal; it is not a second
+    // normal map. View-dependent IBL lobe width is a mobile approximation.
+    vec3 coatN=normalize(mix(geometricNormal,n,.35));
+    float coatNv=max(dot(coatN,v),.001);
+    float baseTransmission=coatTransmission(coat,coatNv,.5)*(fibre?.94:1.);
+    float iblRough=rough;
+    if(timber){
+        float along=abs(dot(v,grainT));
+        iblRough=clamp(rough*(1.+anisotropy*(along-.5)*.45),.08,.98);
+    }
+    if(kind==9&&m==6&&lampOn==1&&geometricNormal.y<-.3){
+        vec3 emission=vec3(15.,10.,6.);
+        color=linearHDR==1?vec4(emission,1.):vec4(pow(filmic(emission),vec3(1./2.2)),1.);
+        return;
+    }
+    vec3 lit=vec3(0.);
+    float shadow=atlasReady==1?1.:meshShadow(p,geometricNormal);
+    // Four deterministic samples of the window, not a single point light.
+    for(int i=0;i<4;i++){
+        vec3 light=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11);
+        vec3 delta=light-p;
+        float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
+        // No daylight contribution on a back-facing material normal or
+        // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
+        if(softWindow==2&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
+        float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
+        vec3 directTerm;
+        if(reflectionScene>=0){
+            // Daylight sky is already included in the reflection probes.
+            // Keep only the diffuse window contribution to avoid double specular.
+            vec3 h=normalize(v+l);
+            vec3 f0=mix(vec3(.04),a,metal);
+            vec3 f=f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.);
+            directTerm=(1.-f)*a*(1.-metal)*max(dot(n,l),0.)/PI;
+        }else directTerm=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
+        if(layered){
+            directTerm*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
+            // With reflection probes, window specular belongs to IBL.
+            if(reflectionScene<0)directTerm+=coatingSpecular(coatN,v,l,coatRough,coat);
+            if(fibre)directTerm+=fibreSheen(n,v,l,a,rough,.16);
+        }
+        lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
+    }
+    if(lampOn==1&&p.y<2.60){
+        float vis=ceilingShadow(p,geometricNormal);
+        if(vis>0.)for(int i=0;i<4;i++){
+            vec3 delta=vec3(i%2==0?-.20:.20,2.60,i<2?-.15:.15)-p;
+            float d2=max(dot(delta,delta),.05);
+            vec3 l=delta*inversesqrt(d2);
+            if(dot(n,l)<=0.||l.y<=0.)continue;
+            vec3 term=timber?anisotropicBase(n,v,l,a,rough,metal,grainT,anisotropy):brdf(n,v,l,a,rough,metal);
+            if(layered){
+                term*=coatTransmission(coat,coatNv,max(dot(coatN,l),0.))*(fibre?.94:1.);
+                term+=coatingSpecular(coatN,v,l,coatRough,coat);
+                if(fibre)term+=fibreSheen(n,v,l,a,rough,.16);
+            }
+            lit+=term*vec3(15.,10.,6.)*(.12*max(l.y,0.)/d2)*vis;
+        }
+    }
+    // Analytic ambient approximation, not traced GI.
+    float ao=mix(.58,1.,smoothstep(0.,.32,min(p.y,2.7-p.y)));
+    vec3 indirect=vec3(0.);
+    if(giScene<0){
+    indirect+=bouncePatch(p,n,vec3(0,.02,-.65),vec3(0,1,0),vec3(.40,.23,.11),4.);
+    indirect+=bouncePatch(p,n,vec3(0,.02,1.15),vec3(0,1,0),vec3(.40,.23,.11),4.);
+    indirect+=bouncePatch(p,n,vec3(-2.49,1.35,0),vec3(1,0,0),vec3(.75,.68,.58),5.);
+    indirect+=bouncePatch(p,n,vec3(2.49,1.35,0),vec3(-1,0,0),vec3(.75,.68,.58),5.);
+    indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
+    indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
+    }
+    float visibilityAO=aoMode==2?1.:aoMode==3?cachedHorizonAO(p,geometricNormal):aoMode==1?horizonAO(p,geometricNormal):ao*screenAO(p,geometricNormal);
+    float ambientOcclusion=visibilityAO*sourceAO;
+    vec3 ambient=vec3(.055,.055,.06);
+    if(gameMaterials>=2){
+        // Low-frequency room fill, especially for surfaces facing the floor.
+        // Still analytic, deliberately not represented as measured GI.
+        ambient+=mix(vec3(.12,.085,.055),vec3(.045,.055,.07),clamp(n.y*.5+.5,0.,1.));
+    }
+    ambient*=dayScale;
+    if(lampOn==1)ambient+=vec3(.023,.016,.010);
+    if(giScene>=0){
+        float confidence,extra;
+        vec3 q=p+geometricNormal*.16;
+        vec3 gi;
+        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,geometricNormal,confidence);
+        else{
+            gi=dayScale*probeGroup(q,geometricNormal,0,confidence);
+            if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+        }
+        // Embedded probes have zero weight; near uncertain cells blend into
+        // a low ambient floor. Contact AO remains a conservative correction.
+        vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
+        vec3 diffuse=a*(1.-metal)*baseTransmission;
+        vec3 baked=diffuse*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
+        lit+=baked;
+        if(fibre){
+            float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
+            lit+=fill*mix(a,vec3(.8),.22)*(.055*grazing)*ambientOcclusion;
+        }
+        if(giOutput==1&&all(lessThanEqual(baked,vec3(4.)))){
+            // P41 compact linear guide: sqrt-encoded baked RGB in [0,4],
+            // RGB332 diffuse in alpha; zero means preserve baked lighting.
+            vec3 q=floor(clamp(diffuse,0.,1.)*vec3(7,7,3)+.5);
+            float packedDiffuse=q.x*32.+q.y*4.+q.z;
+            giGuide=vec4(sqrt(clamp(baked*.25,0.,1.)),packedDiffuse/255.);
+        }
+    }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion*baseTransmission;
+    if(reflectionScene>=0){
+        vec3 r=reflect(-v,n);
+        vec3 env=reflectionRadiance(p,r,iblRough);
+        vec3 f0=mix(vec3(.04),a,metal);
+        vec2 br=envBRDF(iblRough,max(dot(n,v),.001));
+        vec3 response=max(f0*br.x+br.y,vec3(0));
+        response*=mix(ambientOcclusion,1.,.20)*baseTransmission;
+        lit+=env*response;
+        if(coat>0.){
+            vec2 cb=envBRDF(coatRough,coatNv);
+            float coatResponse=coat*max(.04*cb.x+cb.y,0.);
+            // Coat remains probe-based: SSR replaces only the base lobe.
+            lit+=reflectionRadiance(p,reflect(-v,coatN),coatRough)*coatResponse*mix(ambientOcclusion,1.,.35);
+        }
+        if(ssrOutput==1&&iblRough<.65){
+            ssrNormal=vec4(octEncode(n),iblRough,1.);
+            ssrResponse=vec4(clamp(response,0.,1.),1.);
+        }
+    }else if(gameMaterials!=0){
+        // Approximate rough window reflection; not SSR or traced reflection.
+        vec3 r=reflect(-v,n);
+        float rz=min(r.z,-.0001);
+        float t=(-2.04-p.z)/rz;
+        vec2 q=(p+r*t).xy;
+        float blur=.05+rough*rough*.8;
+        float windowMask=(1.-smoothstep(.9-blur,.9+blur,abs(q.x)))*(1.-smoothstep(.7-blur,.7+blur,abs(q.y-1.55)));
+        windowMask*=step(.001,t)*step(r.z,-.001);
+        vec3 f0=mix(vec3(.04),a,metal);
+        vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-max(dot(n,v),0.),5.);
+        vec3 env=dayScale*(vec3(.12,.13,.15)+vec3(.85,.96,1.08)*windowMask*(1.-.75*rough));
+        float specWeight=gameMaterials>=2?(m==3||m==4?.12:m==7?1.:.55):1.;
+        if(gameMaterials>=3&&(m==5||m==8))specWeight=.25;
+        lit+=fresnel*env*ambientOcclusion*specWeight;
+    }
+    if(!layered&&mapped&&(m==3||m==4)){
+        // Small broad cloth sheen, not a sharp plastic-like specular lobe.
+        float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
+        lit+=a*grazing*.065*ambientOcclusion;
+    }
+    color=linearHDR==1?vec4(clamp(lit,vec3(0),vec3(1000)),1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
+}

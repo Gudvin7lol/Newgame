@@ -745,9 +745,9 @@ class _RecoveredMeasureWorkspaceScreenState
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
-                  right: 4, bottom: _layer == 0 && _selectionKind == 'room' ? 76 : 8,
+                  right: 4, bottom: 8 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
                   child: Transform.scale(
-                    scale: .90,
+                    scale: .78,
                     alignment: Alignment.bottomRight,
                     child: ZamerKitFan(
                     key: const ValueKey('zamer-native-v2-fan'),

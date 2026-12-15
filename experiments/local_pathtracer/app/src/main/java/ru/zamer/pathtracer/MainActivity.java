@@ -1,0 +1,2202 @@
+package ru.zamer.pathtracer;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.opengl.GLES30;
+import android.opengl.GLSurfaceView;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+public final class MainActivity extends Activity {
+    private GLSurfaceView surface;
+    private TextView status;
+    private TraceRenderer renderer;
+    private float lastX,lastY;
+    private int viewMode=1;
+    private String fullStatus="";
+    private boolean engineeringVisible=false;
+    private final android.os.Handler uiHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable settle=()->submit(()->{renderer.moving=false;renderer.reset();});
+    private int quality=4, sampleChoice=4;
+    private static final int[] WIDTHS={320,640,960,1280,1920,2560,3840};
+    private static final int[] SAMPLES={8,16,32,64,128,256,512,1024,2048,4096};
+    private boolean paused=false;
+    private int lightingMode=0;
+    private final String vertex="#version 300 es\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.0-1.0,0,1); }";
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(20,22,25));
+        status=new TextView(this);
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(13);
+        status.setSingleLine(true);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setPadding(16,8,16,8);
+        status.setText("ZAMER P51 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P51").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        root.addView(status);
+        surface=new GLSurfaceView(this);
+        surface.setEGLContextClientVersion(3);
+        surface.setEGLConfigChooser(8,8,8,8,16,0);
+        renderer=new TraceRenderer();
+        renderer.configureTestPreset(TestPreset.of(TestPreset.DEFAULT));
+        surface.setRenderer(renderer);
+        surface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bar=new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER);
+        android.widget.HorizontalScrollView controls=new android.widget.HorizontalScrollView(this);
+        controls.setFillViewport(true);controls.setHorizontalScrollBarEnabled(false);
+        controls.addView(bar);
+        LinearLayout simple=new LinearLayout(this);simple.setGravity(Gravity.CENTER);
+        root.addView(simple);root.addView(controls);controls.setVisibility(android.view.View.GONE);
+        button(bar,"Сброс",()->submit(()->{renderer.yaw=-.18f;renderer.pitch=-.12f;renderer.reset();}));
+        Button light=button(bar,"День",()->{});
+        light.setOnClickListener(v->{
+            lightingMode=(lightingMode+1)%3;int value=lightingMode;
+            light.setText(new String[]{"День","Смешанный","Вечер"}[value]);
+            submit(()->{renderer.lightingMode=value;renderer.lamp=value!=0;renderer.taaValid=false;renderer.screenGiSamples=0;renderer.volumeKey=-1;renderer.exposureValid=false;renderer.reset();});
+        });
+        Button q=button(bar,"1920 px",()->{});
+        q.setOnClickListener(v->{
+            String[] labels={"320 px","640 px","960 px","1280 px","1920 px","2560 px","3840 px"};
+            new android.app.AlertDialog.Builder(this).setTitle("Ширина рендера").setSingleChoiceItems(labels,quality,(dialog,which)->{
+                quality=which;int width=WIDTHS[which];q.setText(labels[which]);
+                submit(()->{renderer.requestedWidth=width;renderer.resize();});dialog.dismiss();
+            }).setNegativeButton("Отмена",null).show();
+        });
+        Button s=button(bar,"128 spp",()->{});
+        s.setOnClickListener(v->{
+            sampleChoice=(sampleChoice+1)%SAMPLES.length;int count=SAMPLES[sampleChoice];s.setText(count+" spp");
+            submit(()->{renderer.requestedSamples=count;renderer.reset();});
+        });
+        Button dn=button(bar,"DN Multi",()->{});
+        dn.setOnClickListener(v->submit(()->{
+            renderer.denoiseMode=(renderer.denoiseMode+1)%4;
+            renderer.denoise=renderer.denoiseMode!=0;
+            int mode=renderer.denoiseMode;runOnUiThread(()->dn.setText(new String[]{"DN OFF","DN Basic","DN Multi","DN Live"}[mode]));
+        }));
+        Button profile=button(bar,"QUALITY CUSTOM",()->{});
+        Button autoFx=button(bar,"AUTO FX OFF",()->{});
+        autoFx.setOnClickListener(v->submit(()->{
+            renderer.autoEffects=!renderer.autoEffects;renderer.adaptiveEffects.reset();
+            renderer.taaValid=false;renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.autoEffects;
+            runOnUiThread(()->{autoFx.setText(enabled?"AUTO FX ON":"AUTO FX OFF");profile.setText("Вручную");});
+        }));
+        Button mesh=button(bar,"GLB",()->{});
+        mesh.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.meshMode=!renderer.meshMode;
+            boolean enabled=renderer.meshMode;
+            runOnUiThread(()->mesh.setText(enabled?"GLB":"Боксы"));
+            renderer.reset();
+        }));
+        Button mode=button(bar,"Фото",()->{});
+        mode.setOnClickListener(v->{
+            viewMode=viewMode==2?1:2;int value=viewMode;
+            mode.setText(value==2?"3D":"Фото");
+            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
+        });
+        Button legacyMode=button(bar,"Авто RT/Фото",()->{viewMode=0;mode.setText("Фото");submit(()->{renderer.mode=0;renderer.lastGameFrame=0;renderer.reset();});});
+        Button material=button(bar,"PBR P46",()->{});
+        material.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.gameMaterials=(renderer.gameMaterials+1)%13;
+            int m=renderer.gameMaterials;renderer.lastPreviewReport=0;renderer.previewFrames=0;renderer.aaSamples=0;renderer.aaPhase=0;
+            runOnUiThread(()->material.setText(new String[]{"PBR A","PBR P7","PBR P8","PBR P9","PBR P12","PBR P15","PBR P16","PBR P17","PBR P21","PBR P29","PBR P30","PBR P45","PBR P46"}[m]));
+        }));
+        Button aa=button(bar,"AA OFF",()->{});
+        aa.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.previewQuality=(renderer.previewQuality+1)%5;
+            renderer.adaptivePreview.reset();renderer.adaptiveEffects.resetWindow();renderer.lastGameFrame=0;
+            renderer.aaSamples=0;renderer.aaPhase=0;
+            renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.previewQuality;
+            runOnUiThread(()->aa.setText(new String[]{"AA OFF","AA 100%","AA 85%","AA 70%","AA AUTO"}[value]));
+        }));
+        Button up=button(bar,"UPSCALE A",()->{});
+        up.setOnClickListener(v->submit(()->{
+            renderer.gameUpscale=(renderer.gameUpscale+1)%3;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.gameUpscale;
+            runOnUiThread(()->{up.setText(new String[]{"UPSCALE A","FSR EASU","FSR EASU+RCAS"}[value]);profile.setText("Вручную");});
+        }));
+        Button taa=button(bar,"TAA A",()->{});
+        taa.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.taaRequested=!renderer.taaRequested;
+            renderer.taaValid=false;renderer.taaPhase=0;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.taaRequested;
+            runOnUiThread(()->taa.setText(enabled?"TAA P31":"TAA A"));
+        }));
+        Button hdr=button(bar,"HDR OFF",()->{});
+        hdr.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.hdrMode=(renderer.hdrMode+1)%4;
+            int value=renderer.hdrMode;
+            renderer.lastGameFrame=0;
+            renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            runOnUiThread(()->hdr.setText(new String[]{"HDR OFF","HDR 0 EV","HDR +1 EV","HDR -1 EV"}[value]));
+        }));
+        Button camera=button(bar,"CAM OFF",()->{});
+        camera.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.cameraMode=(renderer.cameraMode+1)%4;
+            renderer.exposureValid=false;renderer.cameraTime=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.cameraMode;
+            runOnUiThread(()->camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[value]));
+        }));
+        Button tone=button(bar,"TONE P48",()->{});
+        tone.setOnClickListener(v->submit(()->{
+            renderer.photographicTone=!renderer.photographicTone;
+            renderer.exposureValid=false;renderer.cameraTime=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.photographicTone;
+            runOnUiThread(()->{tone.setText(enabled?"TONE P48":"TONE A");profile.setText("Вручную");});
+        }));
+        Button glass=button(bar,"GLASS OFF",()->{});
+        glass.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.glassMode=(renderer.glassMode+1)%3;
+            renderer.aaSamples=renderer.aaPhase=0;renderer.taaValid=false;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.glassMode;
+            runOnUiThread(()->glass.setText(new String[]{"GLASS OFF","GLASS CLEAR","GLASS DOUBLE"}[value]));
+        }));
+        Button volume=button(bar,"VOL OFF",()->{});
+        volume.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.volumeMode=(renderer.volumeMode+1)%3;
+            renderer.volumeKey=-1;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.volumeMode;
+            runOnUiThread(()->volume.setText(new String[]{"VOL OFF","VOL LOW","VOL HIGH"}[value]));
+        }));
+        Button soft=button(bar,"SHADOW P37",()->{});
+        soft.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            if(renderer.softWindow&&renderer.fastShadow){renderer.fastShadow=false;}
+            else if(renderer.softWindow){renderer.softWindow=false;}
+            else{renderer.softWindow=true;renderer.fastShadow=true;}
+            renderer.aaSamples=renderer.aaPhase=0;renderer.taaValid=false;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            String label=renderer.softWindow?(renderer.fastShadow?"SHADOW P37":"SHADOW P26"):"SHADOW A";
+            runOnUiThread(()->soft.setText(label));
+        }));
+        Button ao=button(bar,"AO A",()->{});
+        ao.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.aoMode=(renderer.aoMode+1)%4;renderer.taaValid=false;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.aoMode;
+            runOnUiThread(()->ao.setText(new String[]{"AO A","AO HORIZON","AO OFF","AO P39"}[value]));
+        }));
+        Button giVis=button(bar,"GI VIS OFF",()->{});
+        giVis.setOnClickListener(v->submit(()->{
+            renderer.giVisibilityRequested=!renderer.giVisibilityRequested;
+            renderer.taaValid=false;renderer.aaSamples=renderer.aaPhase=0;renderer.screenGiSamples=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.giVisibilityRequested;
+            runOnUiThread(()->{giVis.setText(enabled?"GI VIS P44":"GI VIS OFF");profile.setText("Вручную");});
+        }));
+        Button gi=button(bar,"GI BAKED",()->{});
+        gi.setOnClickListener(v->submit(()->{
+            renderer.screenGiRequested=!renderer.screenGiRequested;
+            if(renderer.screenGiRequested)renderer.aoMode=3;
+            renderer.aaSamples=renderer.aaPhase=0;renderer.taaValid=false;renderer.screenGiSamples=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.screenGiRequested;
+            runOnUiThread(()->{
+                gi.setText(enabled?"GI P42":"GI BAKED");
+                if(enabled)ao.setText("AO P39");
+                profile.setText("Вручную");
+            });
+        }));
+        Button ssr=button(bar,"SSR OFF",()->{});
+        ssr.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.ssrRequested=!renderer.ssrRequested;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.ssrRequested;
+            runOnUiThread(()->ssr.setText(enabled?"SSR ON":"SSR OFF"));
+        }));
+        Button ssrQuality=button(bar,"SSR HALF",()->{});
+        ssrQuality.setOnClickListener(v->submit(()->{
+            renderer.ssrHalf=!renderer.ssrHalf;
+            renderer.taaValid=false;renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean half=renderer.ssrHalf;
+            runOnUiThread(()->{ssrQuality.setText(half?"SSR HALF":"SSR FULL");profile.setText("Вручную");});
+        }));
+        Button env=button(bar,"ENV A",()->{});
+        env.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.photoEnvironment=!renderer.photoEnvironment;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.photoEnvironment;
+            runOnUiThread(()->env.setText(enabled?"ENV PHOTO":"ENV A"));
+        }));
+        Button hd=button(bar,"Мебель HD",()->{});
+        hd.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.hdFurniture=!renderer.hdFurniture;
+            renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.hdFurniture;
+            runOnUiThread(()->hd.setText(enabled?"Мебель HD":"Мебель A"));
+            renderer.reset();
+        }));
+        Button ref=button(bar,"REF RT −",()->{});
+        ref.setOnClickListener(v->submit(()->{
+            runOnUiThread(()->profile.setText("Вручную"));
+            renderer.referenceFurniture=!renderer.referenceFurniture;
+            renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            boolean enabled=renderer.referenceFurniture&&renderer.referenceReady();
+            runOnUiThread(()->ref.setText(enabled?"REF RT ✓":renderer.referenceReady()?"REF RT −":"REF N/A"));
+            renderer.reset();
+        }));
+        java.util.function.Consumer<TestPreset> syncPreset=p->{
+            profile.setText(p.label);material.setText("PBR P46");
+            aa.setText(new String[]{"AA OFF","AA 100%","AA 85%","AA 70%","AA AUTO"}[p.resolution]);
+            taa.setText("TAA P31");hdr.setText("HDR 0 EV");
+            camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[p.camera]);tone.setText("TONE P48");
+            glass.setText(new String[]{"GLASS OFF","GLASS CLEAR","GLASS DOUBLE"}[p.glass]);
+            volume.setText(new String[]{"VOL OFF","VOL LOW","VOL HIGH"}[p.volume]);
+            soft.setText(p.soft?"SHADOW P37":"SHADOW A");
+            ao.setText(new String[]{"AO A","AO HORIZON","AO OFF","AO P39"}[p.ao]);
+            gi.setText(p.ssgi?"GI P42":"GI BAKED");
+            autoFx.setText(p.auto?"AUTO FX ON":"AUTO FX OFF");
+            giVis.setText(p.visibleGi?"GI VIS P44":"GI VIS OFF");
+            ssr.setText(p.ssr?"SSR ON":"SSR OFF");ssrQuality.setText("SSR HALF");env.setText("ENV PHOTO");
+            up.setText(new String[]{"UPSCALE A","FSR EASU","FSR EASU+RCAS"}[p.upscale]);
+            mesh.setText("GLB");hd.setText("Мебель HD");ref.setText("REF RT −");
+        };
+        syncPreset.accept(TestPreset.of(TestPreset.DEFAULT));
+        profile.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("Качество графики")
+            .setItems(new String[]{"Быстро · 70%","Баланс · адаптивно","Максимум · 100%"},(dialog,which)->{
+                TestPreset p=TestPreset.of(which);
+                viewMode=1;mode.setText("Фото");syncPreset.accept(p);
+                paused=false;
+                submit(()->{renderer.paused=false;renderer.configureTestPreset(p);renderer.reset();});
+            }).setNegativeButton("Отмена",null).show());
+        Button fast=button(bar,"Кэш ✓",()->{});
+        fast.setOnClickListener(v->submit(()->{
+            renderer.fastCache=!renderer.fastCache;
+            boolean enabled=renderer.fastCache;
+            runOnUiThread(()->fast.setText(enabled?"Кэш ✓":"Точный"));
+            renderer.reset();
+        }));
+        Button hybridButton=button(bar,"Hybrid ✓",()->{});
+        hybridButton.setOnClickListener(v->submit(()->{renderer.hybrid=!renderer.hybrid;boolean enabled=renderer.hybrid;runOnUiThread(()->hybridButton.setText(enabled?"Hybrid ✓":"Hybrid −"));renderer.reset();}));
+        Button scale=button(bar,"RT 100%",()->{});
+        scale.setOnClickListener(v->submit(()->{renderer.rtScale=(renderer.rtScale+1)%3;int value=renderer.rtScale;runOnUiThread(()->scale.setText(new String[]{"RT 100%","RT 50%","RT 25%"}[value]));renderer.resize();}));
+        Button rec=button(bar,"Recon ✓",()->{});
+        rec.setOnClickListener(v->submit(()->{renderer.reconstruct=!renderer.reconstruct;boolean b=renderer.reconstruct;runOnUiThread(()->rec.setText(b?"Recon ✓":"Recon −"));}));
+        Button fs=button(bar,"FSR −",()->{});
+        fs.setOnClickListener(v->submit(()->{renderer.fsr=!renderer.fsr;boolean b=renderer.fsr;runOnUiThread(()->fs.setText(b?"FSR ✓":"FSR −"));}));
+        Button adapt=button(bar,"Адапт ✓",()->{});
+        adapt.setOnClickListener(v->submit(()->{
+            renderer.adaptive=!renderer.adaptive;
+            boolean enabled=renderer.adaptive;
+            runOnUiThread(()->adapt.setText(enabled?"Адапт ✓":"Фикс."));
+            renderer.reset();
+        }));
+        Button p=button(bar,"Пауза",()->{});
+        p.setOnClickListener(v->{paused=!paused;boolean value=paused;p.setText(paused?"Продолжить":"Пауза");submit(()->renderer.paused=value);});
+        // Four primary controls. All individual experiments stay accessible
+        // in the collapsible engineer strip without taking viewport space.
+        for(Button b:new Button[]{profile,mode,light}){
+            bar.removeView(b);
+            simple.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        Button engineering=button(simple,"⋯",()->{});
+        engineering.setContentDescription("Инженерные настройки");
+        engineering.setLayoutParams(new LinearLayout.LayoutParams(0,-2,.55f));
+        engineering.setOnClickListener(v->{
+            engineeringVisible=!engineeringVisible;
+            controls.setVisibility(engineeringVisible?android.view.View.VISIBLE:android.view.View.GONE);
+            engineering.setText(engineeringVisible?"×":"⋯");
+            showStatus();
+        });
+        // Reset camera without opening the engineer panel.
+        mode.setOnLongClickListener(v->{submit(()->{renderer.yaw=-.18f;renderer.pitch=-.12f;renderer.reset();});return true;});
+        surface.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
+                uiHandler.removeCallbacks(settle);lastX=e.getX();lastY=e.getY();
+                renderer.touchActive=true;
+                submit(()->{renderer.moving=true;renderer.reset();});return true;
+            }
+            if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
+                float dx=e.getX()-lastX,dy=e.getY()-lastY;lastX=e.getX();lastY=e.getY();
+                submit(()->{renderer.yaw+=dx*.003f;renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy*.003f));renderer.reset();});
+            }else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+                renderer.touchActive=false;
+                uiHandler.removeCallbacks(settle);uiHandler.postDelayed(settle,250);
+            }
+            return true;
+        });
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
+        setContentView(root);
+    }
+    private Button button(LinearLayout bar,String label,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(10,0,10,0);bar.addView(b);return b;
+    }
+    private void submit(Runnable r){
+        surface.queueEvent(()->{try{r.run();}catch(Exception e){renderer.fail(e);}});
+        surface.requestRender();
+    }
+    private void showStatus(){
+        if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
+        int at=fullStatus.indexOf(" · REALTIME · ");
+        String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
+        String shortStatus="P51 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        int fx=fullStatus.indexOf(" · FX AUTO ");
+        if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
+        status.setText(shortStatus+" · детали ↗");
+    }
+    private void report(String text){runOnUiThread(()->{fullStatus=text;showStatus();});}
+    @Override protected void onPause(){uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.reset();});super.onPause();surface.onPause();}
+    @Override protected void onResume(){super.onResume();surface.onResume();surface.requestRender();}
+    private String asset(String name)throws Exception{
+        try(InputStream s=getAssets().open(name)){return new String(s.readAllBytes(),StandardCharsets.UTF_8);}
+    }
+
+    private final class TraceRenderer implements GLSurfaceView.Renderer {
+        int trace,display,screenW,screenH,width,height,requestedWidth=1920,index=0,current=0,precision=0,requestedSamples=128;
+        int rtScale=0;
+        int fsrEasu,fsrRcas,fsrInput,fsrInputFbo,fsrOutput,fsrOutputFbo; boolean fsr=false;
+        int guideFbo,guideZ,guideW,guideH,upscaleProgram; int[] fullGuide=new int[4]; boolean fullReady=false,reconstruct=true;
+        int nodeCount,triangleCount,dataWidth,bvhTexture,triangleTexture;
+        int hdNodeCount,hdBvhTexture,hdTriangleTexture;
+        int aoProgram,aoFbo,aoTex,aoW,aoH;
+        int shadowProgram,shadowFbo,shadowTex,lampShadowProgram,lampShadowKey=-1;
+        int lightingMode=0;
+        float dayScale(){return lightingMode==2?.08f:lightingMode==1?.65f:1f;}
+        int shadowMesh=-1;
+        int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
+        int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
+        boolean hybrid=true,hybridReady=false;
+        int gameMaterials=12;
+        int giVolume,reflectionTex,photoGi,photoReflection,environmentTex,giVisibilityTex;
+        boolean giVisibilityRequested=false,giVisibilityActive=false;
+        boolean photoEnvironment=false;
+        float[] environmentDay={6f,7f,8f};
+        int previewQuality=0,aaW,aaH,aaDepth,aaCurrent,aaSamples,aaPhase,aaTargetCount;
+        int aaResolveProgram,aaPresentProgram;
+        int gameUpscale=0,gameUpInput,gameUpInputFbo,gameUpOutput,gameUpOutputFbo;
+        boolean gameUpActive=false,gameUpUnavailable=false;
+        int[] aaTextures=new int[3],aaFbos=new int[3];
+        boolean aaUnavailable=false,aaActive=false;
+        int taaProgram,taaDepth,taaPreviousDepth,taaDepthFbo,taaPhase,taaKey;
+        boolean taaRequested=false,taaActive=false,taaValid=false,taaUnavailable=false;
+        float taaYaw,taaPitch,taaJx,taaJy;
+        long taaLastFrame;
+        int hdrMode=0,cameraMode=0,volumeMode=0,glassMode=0;
+        boolean photographicTone=true;
+        boolean glassActive=false;
+        boolean screenGiRequested=false,screenGiActive=false,screenGiUnavailable=false;
+        int screenGiGatherProgram,screenGiCompositeProgram,screenGiGuide,screenGiGatherTex,screenGiGatherFbo,screenGiColor,screenGiColorFbo;
+        int screenGiW,screenGiH,screenGiHistoryTex,screenGiHistoryFbo,screenGiSamples,screenGiKey,screenGiGeneration;
+        long screenGiTime;
+        int screenGiMeta,screenGiHistoryMeta,screenGiPhase;
+        float screenGiYaw,screenGiPitch;
+        boolean screenGiTracking;
+        int volumeProgram,volumeTex,volumeFbo,volumeW,volumeH,volumeKey=-1;
+        float volumeYaw,volumePitch;
+        boolean volumeActive=false,volumeUnavailable=false;
+        int exposureProgram,bloomProgram,exposureIndex,bloomW,bloomH;
+        int[] exposureTex=new int[2],exposureFbo=new int[2],bloomTex=new int[2],bloomFbo=new int[2];
+        boolean exposureValid=false,cameraUnavailable=false,cameraAutoActive=false,cameraBloomActive=false;
+        long cameraTime=0;
+        boolean aaHdr=false,hdrUnavailable=false;
+        int ssrProgram,ssrDepth,ssrNormal,ssrResponse,ssrColor,ssrFbo;
+        boolean ssrRequested=false,ssrActive=false,ssrUnavailable=false;
+        boolean ssrHalf=true,ssrHalfActive=false,ssrHalfUnavailable=false;
+        int ssrCompositeProgram,ssrHalfTex,ssrHalfFbo,ssrHalfW,ssrHalfH;
+        final AdaptivePreview adaptivePreview=new AdaptivePreview();
+        final AdaptiveEffects adaptiveEffects=new AdaptiveEffects();
+        boolean autoEffects=false;
+        final GpuFrameTimer gpuTimer=new GpuFrameTimer();
+        long lastGameFrame=0;
+        int aoKey=-1,aoMode=0;
+        boolean horizonActive=false,cachedAoActive=false,cachedAoUnavailable=false;
+        int aoGeometryProgram,aoCachedProgram,aoGeometryTex,aoCachedTex,aoCachedFbo;
+        boolean aoGeometryAttached=false;
+        int aoGeneration=0,aoCachedGeneration=-1;
+        boolean softWindow=true,fastShadow=true;
+        float aoYaw,aoPitch;
+        int fabricMap,woodMap,roomMaps,fabricScan,woodScan,roomScan;
+        boolean astcSupported=false;
+        int astcMaps=0;long astcBytes=0,astcSaved=0;
+        int refBase,refNormal,refOrm;
+        boolean referenceFurniture=false;
+        boolean hdFurniture=true;
+        int query=0;
+        boolean adaptive=true,queryPending=false,earlyDone=false;
+        int cacheFbo=0,cacheY=0;
+        int[] cacheTextures=new int[4];
+        boolean fastCache=true,cacheReady=false,cacheUnavailable=false;
+        int cacheWidth=0,cacheHeight=0;
+        boolean moving=false;
+        volatile boolean touchActive=false;
+        PreviewMesh preview;
+        int tileY=0;
+        long lastPreviewReport=0;
+        int previewFrames=0;
+        double completedSeconds=0;
+        boolean meshMode=true;
+        int[] textures=new int[2],fbos=new int[2];
+        boolean initialized=false,failed=false,paused=false,lamp=false,denoise=true;
+        int denoiseMode=2;
+        float yaw=-.18f,pitch=-.12f;
+        String gpu="";
+        long start;
+        // Pure configuration: safe to apply before the GL context exists.
+        void configureTestPreset(TestPreset p){
+            mode=1;meshMode=true;hdFurniture=true;referenceFurniture=false;
+            gameMaterials=12;previewQuality=p.resolution;taaRequested=true;hdrMode=1;
+            cameraMode=p.camera;glassMode=p.glass;volumeMode=p.volume;photographicTone=true;
+            softWindow=p.soft;fastShadow=true;aoMode=p.ao;
+            screenGiRequested=p.ssgi;ssrRequested=p.ssr;ssrHalf=true;
+            photoEnvironment=true;giVisibilityRequested=p.visibleGi;
+            autoEffects=p.auto;gameUpscale=p.upscale;
+            taaValid=false;taaPhase=0;screenGiSamples=0;
+            exposureValid=false;cameraTime=0;volumeKey=-1;
+            adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
+        }
+        @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
+            failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
+            guideFbo=0;guideZ=0;guideW=0;guideH=0;fullGuide=new int[4];fullReady=false;
+            cacheFbo=0;cacheDepthBuffer=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
+            query=0;queryPending=false;earlyDone=false;
+            gameUpInput=gameUpInputFbo=gameUpOutput=gameUpOutputFbo=0;gameUpActive=gameUpUnavailable=false;
+            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=aaTargetCount=0;aaTextures=new int[3];aaFbos=new int[3];aaUnavailable=aaActive=false;aaHdr=hdrUnavailable=false;
+            ssrDepth=ssrNormal=ssrResponse=ssrColor=ssrFbo=ssrProgram=0;ssrActive=ssrUnavailable=false;
+            ssrCompositeProgram=ssrHalfTex=ssrHalfFbo=ssrHalfW=ssrHalfH=0;ssrHalfActive=ssrHalfUnavailable=false;
+            exposureTex=new int[2];exposureFbo=new int[2];bloomTex=new int[2];bloomFbo=new int[2];
+            exposureProgram=bloomProgram=exposureIndex=bloomW=bloomH=0;exposureValid=cameraUnavailable=cameraAutoActive=cameraBloomActive=false;cameraTime=0;
+            try{
+                gpu=GLES30.glGetString(GLES30.GL_RENDERER);
+                astcSupported=false;astcMaps=0;astcBytes=astcSaved=0;
+                int[] extCount=new int[1];
+                GLES30.glGetIntegerv(GLES30.GL_NUM_EXTENSIONS,extCount,0);
+                for(int i=0;i<extCount[0];i++){
+                    String ext=GLES30.glGetStringi(GLES30.GL_EXTENSIONS,i);
+                    if("GL_KHR_texture_compression_astc_ldr".equals(ext)||"GL_KHR_texture_compression_astc_hdr".equals(ext))astcSupported=true;
+                }
+                gpuTimer.init();adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=0;aoKey=-1;
+                report("GPU: "+gpu+" · компиляция шейдеров");
+                String source=asset("trace.frag");
+                trace=program(vertex,source);display=program(vertex,asset("display.frag"));
+                fsrInput=fsrInputFbo=fsrOutput=fsrOutputFbo=0;
+                try{fsrEasu=program(vertex,fsrSource("fsr_easu.frag"));fsrRcas=program(vertex,fsrSource("fsr_rcas.frag"));}catch(Exception e){fsrEasu=fsrRcas=0;android.util.Log.w("ZAMER_PT","FSR unavailable",e);}
+                try{
+                    primaryProgram=program(vertex,source.replace("#version 300 es\n","#version 300 es\n#define PRIMARY_PASS 1\n"));
+                }catch(Exception e){
+                    primaryProgram=0;android.util.Log.w("ZAMER_PT","Primary cache unavailable",e);
+                }
+                try{
+                    convergeProgram=program(vertex,asset("converge.frag"));
+                }catch(Exception e){
+                    convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
+                }
+                previewProgram=program(asset("preview.vert"),asset("preview.frag"));
+                try{ssrProgram=program(vertex,asset("ssr.frag"));}
+                catch(Exception e){ssrUnavailable=true;android.util.Log.w("ZAMER_PT","SSR shader fallback",e);}
+                try{
+                    exposureProgram=program(vertex,asset("camera_exposure.frag"));
+                    bloomProgram=program(vertex,asset("camera_bloom.frag"));
+                }catch(Exception e){cameraUnavailable=true;android.util.Log.w("ZAMER_PT","Camera effects unavailable",e);}
+                taaProgram=taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+                taaValid=taaActive=taaUnavailable=false;taaLastFrame=0;
+                try{taaProgram=program(vertex,asset("taa_reproject.frag"));}
+                catch(Exception e){taaUnavailable=true;android.util.Log.w("ZAMER_PT","TAA unavailable",e);}
+                volumeProgram=volumeTex=volumeFbo=volumeW=volumeH=0;volumeKey=-1;
+                volumeActive=volumeUnavailable=false;
+                try{volumeProgram=program(vertex,asset("volume_light.frag"));}
+                catch(Exception e){volumeUnavailable=true;android.util.Log.w("ZAMER_PT","Volume unavailable",e);}
+                try{ssrCompositeProgram=program(vertex,asset("ssr_composite.frag"));}
+                catch(Exception e){ssrHalfUnavailable=true;android.util.Log.w("ZAMER_PT","Half SSR unavailable",e);}
+                screenGiGatherProgram=screenGiCompositeProgram=screenGiGuide=screenGiGatherTex=screenGiGatherFbo=screenGiColor=screenGiColorFbo=screenGiW=screenGiH=0;
+                screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=screenGiMeta=screenGiHistoryMeta=screenGiPhase=0;screenGiTime=0;screenGiTracking=false;
+                screenGiActive=screenGiUnavailable=false;
+                try{screenGiGatherProgram=program(vertex,asset("ssgi_gather.frag"));screenGiCompositeProgram=program(vertex,asset("ssgi_composite.frag"));}
+                catch(Exception e){screenGiUnavailable=true;android.util.Log.w("ZAMER_PT","SSGI unavailable",e);}
+                aaResolveProgram=aaPresentProgram=0;
+                try{
+                    aaResolveProgram=program(vertex,asset("temporal_resolve.frag"));
+                    aaPresentProgram=program(vertex,asset("preview_present.frag"));
+                }catch(Exception e){
+                    aaUnavailable=true;android.util.Log.w("ZAMER_PT","Preview AA unavailable",e);
+                }
+                fabricMap=woodMap=0;
+                try{
+                    fabricMap=loadMaterialMap("fabric_pbr.rgba");
+                    woodMap=loadMaterialMap("wood_pbr.rgba");
+                }catch(Exception e){
+                    GLES30.glDeleteTextures(2,new int[]{fabricMap,woodMap},0);
+                    fabricMap=woodMap=0;
+                    android.util.Log.w("ZAMER_PT","P12 maps unavailable; P9 fallback",e);
+                }
+                fabricScan=woodScan=0;
+                try{
+                    fabricScan=loadMaterialMap("fabric_scan.rgba");
+                    woodScan=loadMaterialMap("wood_scan.rgba");
+                }catch(Exception e){
+                    GLES30.glDeleteTextures(2,new int[]{fabricScan,woodScan},0);
+                    fabricScan=woodScan=0;
+                    android.util.Log.w("ZAMER_PT","Scanned materials unavailable",e);
+                }
+                roomMaps=0;
+                try{roomMaps=loadTextureArray("room_finishes.rgba",3,GLES30.GL_RGBA8,512);}
+                catch(Exception e){android.util.Log.w("ZAMER_PT","Room finishes unavailable; P17 fallback",e);}
+                roomScan=0;
+                try{roomScan=loadTextureArray("room_scan.rgba",3,GLES30.GL_RGBA8,512);}
+                catch(Exception e){android.util.Log.w("ZAMER_PT","Scanned room unavailable",e);}
+                aoProgram=aoFbo=aoTex=aoW=aoH=0;
+                aoGeometryProgram=aoCachedProgram=aoGeometryTex=aoCachedTex=aoCachedFbo=0;
+                aoGeometryAttached=cachedAoActive=cachedAoUnavailable=false;aoGeneration=0;aoCachedGeneration=-1;
+                try{aoGeometryProgram=program(asset("preview.vert"),asset("ao_geometry.frag"));aoCachedProgram=program(vertex,asset("ao_cached.frag"));}
+                catch(Exception e){cachedAoUnavailable=true;android.util.Log.w("ZAMER_PT","Cached AO unavailable",e);}
+                try{aoProgram=program(asset("preview.vert"),"#version 300 es\nprecision highp float; void main(){}");}catch(Exception e){aoProgram=0;}
+                shadowProgram=shadowFbo=shadowTex=lampShadowProgram=0;shadowMesh=lampShadowKey=-1;
+                try{
+                    shadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; uniform vec3 lightOrigin; void main(){vec3 d=position-lightOrigin;gl_Position=vec4(d.x/3.,d.y/2.,1.004008*d.z-.02004008,d.z);}", "#version 300 es\nprecision highp float; void main(){}");
+                    int[] ids=new int[1];GLES30.glGenTextures(1,ids,0);shadowTex=ids[0];
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,1024,1024,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glGenFramebuffers(1,ids,0);shadowFbo=ids[0];
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,shadowTex,0);
+                    GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                    if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE)shadowProgram=0;
+                }catch(Exception e){shadowProgram=0;}
+                finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+                if(shadowProgram!=0)try{
+                    lampShadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; void main(){vec3 d=position-vec3(0,2.60,0);float z=-d.y;gl_Position=vec4(d.x/3.,d.z/3.,1.004008*z-.02004008,z);}", "#version 300 es\nprecision highp float; void main(){}");
+                }catch(Exception e){lampShadowProgram=0;android.util.Log.w("ZAMER_PT","Lamp shadow fallback",e);}
+                shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;skyProgram=0;
+                try{skyProgram=program(asset("sky.vert"),asset("sky.frag"));}catch(Exception e){android.util.Log.w("ZAMER_PT","Sky unavailable",e);}
+                if(shadowProgram!=0)try{initShadowAtlas();}catch(Exception e){android.util.Log.w("ZAMER_PT","Shadow atlas unavailable",e);}
+                try{upscaleProgram=program(vertex,asset("hybrid_upscale.frag"));}catch(Exception e){upscaleProgram=0;}
+                try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
+                report("GPU: "+gpu+" · загрузка BVH");
+                loadMesh();
+                loadReference();
+                giVolume=loadGiVolume("");giVisibilityTex=loadGiVisibility();giVisibilityActive=false;
+                reflectionTex=loadReflectionProbes("");
+                loadEnvironment();
+                initialized=true;
+            }catch(Exception e){fail(e);}
+        }
+        private void loadMesh() throws Exception {
+            byte[] raw;
+            try(InputStream s=getAssets().open("scene.mesh")){raw=s.readAllBytes();}
+            ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+            if(b.remaining()<16||b.getInt()!=0x3354505a)throw new IllegalStateException("Неверный формат ZPT3");
+            dataWidth=b.getInt();nodeCount=b.getInt();triangleCount=b.getInt();
+            int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
+            if(dataWidth!=1024||dataWidth>cap[0]||nodeCount<1||nodeCount>200000||triangleCount<1||triangleCount>100000)
+                throw new IllegalStateException("Недопустимый размер BVH");
+            int bh=(nodeCount*2+dataWidth-1)/dataWidth,th=(triangleCount*7+dataWidth-1)/dataWidth;
+            if(bh>cap[0]||th>cap[0]||b.remaining()!=(bh+th)*dataWidth*16)
+                throw new IllegalStateException("Поврежденные данные BVH");
+            bvhTexture=uploadData(b,bh);
+            ByteBuffer rasterData=b.slice().order(ByteOrder.LITTLE_ENDIAN);
+            triangleTexture=uploadData(b,th);
+            preview=new PreviewMesh();preview.load(rasterData,triangleCount);
+            preview.loadRoomDetails(asset("room_details.csv"));
+            hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
+            try(InputStream s=getAssets().open("scene_hd.mesh")){
+                ByteBuffer hd=ByteBuffer.wrap(s.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+                if(hd.remaining()<16||hd.getInt()!=0x3354505a||hd.getInt()!=dataWidth)throw new IllegalStateException("HD magic");
+                int nodes=hd.getInt(),tris=hd.getInt();
+                if(nodes<1||nodes>50000||tris<1||tris>34000)throw new IllegalStateException("HD count");
+                int bRows=(nodes*2+dataWidth-1)/dataWidth,tRows=(tris*7+dataWidth-1)/dataWidth;
+                if(bRows>cap[0]||tRows>cap[0]||hd.remaining()!=(bRows+tRows)*dataWidth*16)throw new IllegalStateException("HD size");
+                hdBvhTexture=uploadData(hd,bRows);
+                ByteBuffer hdRaster=hd.slice().order(ByteOrder.LITTLE_ENDIAN);
+                hdTriangleTexture=uploadData(hd,tRows);
+                preview.loadHd(hdRaster,tris);
+                hdNodeCount=nodes;
+            }catch(Exception e){
+                GLES30.glDeleteTextures(2,new int[]{hdBvhTexture,hdTriangleTexture},0);
+                hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
+                android.util.Log.w("ZAMER_PT","HD furniture unavailable",e);
+            }
+            report("GLB: "+triangleCount+" треуг. · "+nodeCount+" BVH");
+        }
+        private void loadReference(){
+            refBase=refNormal=refOrm=0;
+            try(InputStream s=getAssets().open("reference.mesh")){
+                ByteBuffer b=ByteBuffer.wrap(s.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+                if(b.remaining()<12||b.getInt()!=0x3146525a)throw new IllegalStateException("REF magic");
+                int tris=b.getInt(),layers=b.getInt();
+                if(tris<1||tris>100000||layers<1||layers>8||b.remaining()!=tris*3*13*4)throw new IllegalStateException("REF size");
+                refBase=loadReferenceMap("reference_base.rgba",layers,GLES30.GL_SRGB8_ALPHA8);
+                refNormal=loadReferenceMap("reference_normal.rgba",layers,GLES30.GL_RGBA8);
+                refOrm=loadReferenceMap("reference_orm.rgba",layers,GLES30.GL_RGBA8);
+                preview.loadReference(b.slice().order(ByteOrder.LITTLE_ENDIAN),tris);
+            }catch(Exception e){
+                GLES30.glDeleteTextures(3,new int[]{refBase,refNormal,refOrm},0);
+                refBase=refNormal=refOrm=0;
+                android.util.Log.w("ZAMER_PT","Reference unavailable",e);
+            }
+        }
+        private int loadReferenceMap(String name,int layers,int format)throws Exception{
+            return loadTextureArray(name,layers,format,1024);
+        }
+        private int loadTextureArray(String name,int layers,int format,int n)throws Exception{
+            // Reference GLB maps remain untouched in P38.
+            if(name.equals("room_finishes.rgba")||name.equals("room_scan.rgba")){
+                int compressed=tryAstc(name,n,layers,true);
+                if(compressed!=0)return compressed;
+            }
+            byte[] raw;try(InputStream s=getAssets().open(name)){raw=s.readAllBytes();}
+            if(raw.length!=n*n*4*layers)throw new IllegalStateException("REF texture "+name);
+            ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
+            int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY,0,format,n,n,layers,0,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,data);
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D_ARRAY);
+            int err=GLES30.glGetError();
+            if(err!=0){GLES30.glDeleteTextures(1,id,0);throw new IllegalStateException("REF texture GL "+err);}
+            return id[0];
+        }
+        private void bindReferenceMap(int program,String name,int tex,int unit){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0+unit);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,tex);
+            GLES30.glUniform1i(loc(program,name),unit);
+        }
+        private int loadGiVisibility(){
+            int[] id=new int[1];
+            try(InputStream s=getAssets().open("gi_visibility.rg16f")){
+                byte[] raw=s.readAllBytes();
+                if(raw.length!=72*560*4)throw new IllegalStateException("GI visibility size");
+                ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());
+                data.put(raw).flip();
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RG16F,72,560,0,GLES30.GL_RG,GLES30.GL_HALF_FLOAT,data);
+                if(GLES30.glGetError()!=0)throw new IllegalStateException("GI visibility GL");
+                return id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","GI visibility fallback",e);return 0;
+            }
+        }
+        private int loadGiVolume(String prefix){
+            int[] id=new int[1];
+            try(InputStream s=getAssets().open(prefix+"gi_probes.rgba16f")){
+                byte[] raw=s.readAllBytes();
+                if(raw.length!=144*5*7*8)throw new IllegalStateException("GI size");
+                ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());
+                data.put(raw).flip();
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D,GLES30.GL_TEXTURE_WRAP_R,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D,0,GLES30.GL_RGBA16F,144,5,7,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("GI GL "+err);
+                return id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","GI probes unavailable",e);return 0;
+            }
+        }
+        private int loadReflectionProbes(String prefix){
+            int[] id=new int[1];
+            try{
+                GLES30.glGenTextures(1,id,0);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAX_LEVEL,4);
+                for(int level=0;level<5;level++){
+                    int w=128>>level,h=64>>level;
+                    byte[] raw;
+                    try(InputStream s=getAssets().open(prefix+"reflections_"+level+".rgba16f")){raw=s.readAllBytes();}
+                    if(raw.length!=w*h*12*8)throw new IllegalStateException("Reflection size");
+                    ByteBuffer data=ByteBuffer.allocateDirect(raw.length).order(ByteOrder.nativeOrder());data.put(raw).flip();
+                    GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY,level,GLES30.GL_RGBA16F,w,h,12,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
+                }
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Reflection GL "+err);
+                return id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","Reflection probes unavailable",e);return 0;
+            }
+        }
+        private void loadEnvironment(){
+            photoGi=photoReflection=environmentTex=0;
+            int[] id=new int[1];
+            try{
+                byte[] raw;
+                try(InputStream s=getAssets().open("environment_day.bin")){raw=s.readAllBytes();}
+                if(raw.length!=12)throw new IllegalStateException("ENV day");
+                ByteBuffer day=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                for(int i=0;i<3;i++){environmentDay[i]=day.getFloat();if(!Float.isFinite(environmentDay[i])||environmentDay[i]<=0)throw new IllegalStateException("ENV day value");}
+                try(InputStream s=getAssets().open("environment.rgba16f")){raw=s.readAllBytes();}
+                if(raw.length!=1024*512*8)throw new IllegalStateException("ENV size");
+                ByteBuffer data=ByteBuffer.allocateDirect(raw.length);data.put(raw).flip();
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA16F,1024,512,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,data);
+                if(GLES30.glGetError()!=0)throw new IllegalStateException("ENV GL");
+                photoGi=loadGiVolume("photo_");
+                photoReflection=loadReflectionProbes("photo_");
+                if(photoGi==0||photoReflection==0)throw new IllegalStateException("ENV probes");
+                environmentTex=id[0];
+            }catch(Exception e){
+                GLES30.glDeleteTextures(3,new int[]{id[0],photoGi,photoReflection},0);
+                photoGi=photoReflection=environmentTex=0;
+                android.util.Log.w("ZAMER_PT","Photo environment unavailable",e);
+            }
+        }
+        private boolean usePhotoEnvironment(){return photoEnvironment&&environmentTex!=0&&photoGi!=0&&photoReflection!=0&&gameMaterials>=7&&(useHd()||useReference());}
+        private int activeReflection(){return usePhotoEnvironment()?photoReflection:reflectionTex;}
+        private int tryAstc(String name,int n,int layers,boolean array){
+            if(!astcSupported)return 0;
+            int[] id=new int[1];
+            int target=array?GLES30.GL_TEXTURE_2D_ARRAY:GLES30.GL_TEXTURE_2D;
+            // GL_COMPRESSED_RGBA_ASTC_4x4_KHR: packed PBR data is linear.
+            final int format=0x93B0;
+            try(InputStream in=getAssets().open(name+".zac")){
+                byte[] raw=in.readAllBytes();
+                AstcPayload data=AstcPayload.parse(raw,n,layers);
+                GLES30.glGenTextures(1,id,0);GLES30.glBindTexture(target,id[0]);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_BASE_LEVEL,0);
+                GLES30.glTexParameteri(target,GLES30.GL_TEXTURE_MAX_LEVEL,data.levels-1);
+                int offset=AstcPayload.HEADER;
+                for(int level=0;level<data.levels;level++){
+                    int dim=Math.max(1,n>>level);
+                    int bytes=AstcPayload.levelBytes(dim,layers);
+                    ByteBuffer payload=ByteBuffer.allocateDirect(bytes);
+                    payload.put(raw,offset,bytes).flip();
+                    if(array)GLES30.glCompressedTexImage3D(target,level,format,dim,dim,layers,0,bytes,payload);
+                    else GLES30.glCompressedTexImage2D(target,level,format,dim,dim,0,bytes,payload);
+                    int err=GLES30.glGetError();
+                    if(err!=0)throw new IllegalStateException("ASTC level "+level+" GL "+err);
+                    offset+=bytes;
+                }
+                astcMaps++;astcBytes+=data.payloadBytes;
+                astcSaved+=AstcPayload.rawBytes(n,layers)-data.payloadBytes;
+                return id[0];
+            }catch(Exception e){
+                if(id[0]!=0)GLES30.glDeleteTextures(1,id,0);
+                android.util.Log.w("ZAMER_PT","ASTC fallback "+name,e);
+                return 0;
+            }
+        }
+        private int loadMaterialMap(String name)throws Exception{
+            int compressed=tryAstc(name,1024,1,false);
+            if(compressed!=0)return compressed;
+            byte[] raw;
+            try(InputStream in=getAssets().open(name)){raw=in.readAllBytes();}
+            int n=1024;
+            if(raw.length!=n*n*4)throw new IllegalStateException("Material size "+name);
+            ByteBuffer data=ByteBuffer.allocateDirect(raw.length);
+            data.put(raw).flip();
+            int[] id=new int[1];
+            GLES30.glGenTextures(1,id,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_REPEAT);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA8,n,n,0,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,data);
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+            int err=GLES30.glGetError();
+            if(err!=0){GLES30.glDeleteTextures(1,id,0);throw new IllegalStateException("Material GL "+err);}
+            return id[0];
+        }
+        private int uploadData(ByteBuffer source,int rows){
+            int count=dataWidth*rows*4;
+            ByteBuffer bytes=ByteBuffer.allocateDirect(count*4).order(ByteOrder.nativeOrder());
+            for(int i=0;i<count;i++)bytes.putFloat(source.getFloat());
+            bytes.flip();
+            int[] tex=new int[1];
+            GLES30.glGenTextures(1,tex,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA32F,dataWidth,rows,0,GLES30.GL_RGBA,GLES30.GL_FLOAT,bytes.asFloatBuffer());
+            int err=GLES30.glGetError();
+            if(err!=GLES30.GL_NO_ERROR)throw new IllegalStateException("BVH texture GL 0x"+Integer.toHexString(err));
+            return tex[0];
+        }
+        void bindUnit(int program,String name,int tex,int unit){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0+unit);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);
+            GLES30.glUniform1i(loc(program,name),unit);
+        }
+        @Override public void onSurfaceChanged(GL10 unused,int w,int h){
+            screenW=w;screenH=h;deletePreviewTargets();deleteCachedAo();aoKey=-1;lastGameFrame=0;adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
+            try{resize();}catch(Exception e){fail(e);}
+        }
+        void resize(){
+            if(!initialized||failed||screenW<1||screenH<1)return;
+            int[] maxSize=new int[1];
+            GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,maxSize,0);
+            float aspect=(float)screenW/screenH;
+            int pixelCap=(int)Math.sqrt(8294400.0*aspect);
+            width=Math.max(1,Math.min(requestedWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
+            width=Math.max(1,width/(1<<rtScale));
+            height=Math.max(1,Math.round(width/aspect));
+            deleteBuffers();
+            deleteFsr();deleteGuide();deleteCache();cacheUnavailable=false;
+            precision=0;
+            if(!allocate(GLES30.GL_RGBA16F,GLES30.GL_HALF_FLOAT)){
+                deleteBuffers();precision=1;
+                if(!allocate(GLES30.GL_RGBA8,GLES30.GL_UNSIGNED_BYTE))throw new IllegalStateException("Нет подходящего framebuffer");
+            }
+            reset();
+        }
+        private String fsrSource(String name)throws Exception{
+            return asset(name).replace("#include \"ffx_a.h\"",asset("ffx_a.h")).replace("#include \"ffx_fsr1.h\"",asset("ffx_fsr1.h"));
+        }
+        private void deleteFsr(){
+            GLES30.glDeleteTextures(2,new int[]{fsrInput,fsrOutput},0);
+            GLES30.glDeleteFramebuffers(2,new int[]{fsrInputFbo,fsrOutputFbo},0);
+            fsrInput=fsrInputFbo=fsrOutput=fsrOutputFbo=0;
+        }
+        private int[] fsrTarget(int w,int h){return colorTarget(w,h,false);}
+        private int[] colorTarget(int w,int h,boolean hdr){
+            int[] t=new int[1],f=new int[1];
+            GLES30.glGenTextures(1,t,0);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,t[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,hdr?GLES30.GL_RGBA16F:GLES30.GL_RGBA8,w,h,0,GLES30.GL_RGBA,hdr?GLES30.GL_HALF_FLOAT:GLES30.GL_UNSIGNED_BYTE,null);
+            GLES30.glGenFramebuffers(1,f,0);GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,f[0]);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,t[0],0);
+            int framebufferStatus=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER);
+            int err=GLES30.glGetError();
+            if(framebufferStatus!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0){
+                GLES30.glDeleteTextures(1,t,0);GLES30.glDeleteFramebuffers(1,f,0);return null;
+            }
+            return new int[]{t[0],f[0]};
+        }
+        private boolean drawFsr(){
+            if(!fsr||fsrEasu==0||fsrRcas==0||width>=screenW||height>=screenH)return false;
+            if(fsrInput==0){
+                int[] a=fsrTarget(width,height),b=fsrTarget(screenW,screenH);
+                if(a!=null){fsrInput=a[0];fsrInputFbo=a[1];}
+                if(b!=null){fsrOutput=b[0];fsrOutputFbo=b[1];}
+                if(a==null||b==null){GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);deleteFsr();fsrEasu=0;return false;}
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fsrInputFbo);GLES30.glViewport(0,0,width,height);
+            GLES30.glUseProgram(display);bind(display,"image",textures[current]);
+            GLES30.glUniform2f(loc(display,"size"),width,height);
+            GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
+            GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,true));
+            GLES30.glUniform1i(loc(display,"samples"),index);
+            boolean guide=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
+            GLES30.glUniform1i(loc(display,"guided"),guide?1:0);
+            bindUnit(display,"guideDepth",guide?cacheTextures[0]:textures[current],3);
+            bindUnit(display,"guideNormal",guide?cacheTextures[1]:textures[current],4);
+            bindUnit(display,"guideAlbedo",guide?cacheTextures[3]:textures[current],5);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fsrOutputFbo);GLES30.glViewport(0,0,screenW,screenH);
+            GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",fsrInput);
+            GLES30.glUniform2f(loc(fsrEasu,"size"),screenW,screenH);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            GLES30.glUseProgram(fsrRcas);bind(fsrRcas,"image",fsrOutput);
+            GLES30.glUniform1f(loc(fsrRcas,"sharpness"),1.0f);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            if(GLES30.glGetError()!=0){deleteFsr();fsrEasu=0;return false;}
+            return true;
+        }
+        private void deleteGuide(){
+            if(guideFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{guideFbo},0);
+            if(guideZ!=0)GLES30.glDeleteRenderbuffers(1,new int[]{guideZ},0);
+            GLES30.glDeleteTextures(4,fullGuide,0);
+            guideFbo=guideZ=guideW=guideH=0;fullGuide=new int[4];fullReady=false;
+        }
+        private boolean buildGuide(){
+            if(fullReady)return true;
+            if(upscaleProgram==0||hybridProgram==0||!hybridReady||rtScale==0||precision!=0)return false;
+            int w=screenW,h=screenH;
+            if((long)w*h>2500000L)return false;
+            if(guideFbo==0){
+                int[] id=new int[1], attachments=new int[4];
+                GLES30.glGenFramebuffers(1,id,0);guideFbo=id[0];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,guideFbo);
+                GLES30.glGenTextures(4,fullGuide,0);
+                for(int i=0;i<4;i++){
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,fullGuide[i]);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA16F,w,h,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,null);
+                    attachments[i]=GLES30.GL_COLOR_ATTACHMENT0+i;
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,attachments[i],GLES30.GL_TEXTURE_2D,fullGuide[i],0);
+                }
+                GLES30.glDrawBuffers(4,attachments,0);
+                GLES30.glGenRenderbuffers(1,id,0);guideZ=id[0];
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,guideZ);
+                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT24,w,h);
+                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,guideZ);
+                if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE||GLES30.glGetError()!=0){deleteGuide();return false;}
+                guideW=w;guideH=h;
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,guideFbo);
+            GLES30.glViewport(0,0,w,h);GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClearColor(0,0,0,0);GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(hybridProgram);
+            GLES30.glUniform1f(loc(hybridProgram,"yaw"),yaw);GLES30.glUniform1f(loc(hybridProgram,"pitch"),pitch);
+            GLES30.glUniform1f(loc(hybridProgram,"aspect"),(float)width/height);
+            drawGameGeometry();GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            fullReady=GLES30.glGetError()==0;return fullReady;
+        }
+        private void deleteCache(){
+            if(cacheDepthBuffer!=0)GLES30.glDeleteRenderbuffers(1,new int[]{cacheDepthBuffer},0);
+            cacheDepthBuffer=0;hybridReady=false;
+            if(cacheFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{cacheFbo},0);
+            GLES30.glDeleteTextures(4,cacheTextures,0);
+            cacheFbo=0;cacheTextures=new int[4];cacheReady=false;cacheY=0;
+            cacheWidth=0;cacheHeight=0;
+        }
+        private boolean ensureCache(){
+            if(!fastCache||primaryProgram==0||precision!=0||cacheUnavailable||
+                    (long)width*height>2500000L)return false;
+            if(cacheFbo!=0&&cacheWidth==width&&cacheHeight==height)return true;
+            deleteCache();
+            int[] ids=new int[1];
+            GLES30.glGenFramebuffers(1,ids,0);cacheFbo=ids[0];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,cacheFbo);
+            GLES30.glGenTextures(4,cacheTextures,0);
+            int[] attachments=new int[4];
+            for(int i=0;i<4;i++){
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,cacheTextures[i]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA16F,width,height,0,GLES30.GL_RGBA,GLES30.GL_HALF_FLOAT,null);
+                attachments[i]=GLES30.GL_COLOR_ATTACHMENT0+i;
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,attachments[i],GLES30.GL_TEXTURE_2D,cacheTextures[i],0);
+            }
+            GLES30.glDrawBuffers(4,attachments,0);
+            GLES30.glGenRenderbuffers(1,ids,0);cacheDepthBuffer=ids[0];
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,cacheDepthBuffer);
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT24,width,height);
+            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,cacheDepthBuffer);
+            boolean ok=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)==GLES30.GL_FRAMEBUFFER_COMPLETE;
+            int err=GLES30.glGetError();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            if(!ok||err!=GLES30.GL_NO_ERROR){
+                deleteCache();cacheUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Cache framebuffer unavailable");
+                return false;
+            }
+            cacheWidth=width;cacheHeight=height;return true;
+        }
+        private void sceneUniforms(int p){
+            boolean hd=useHd();
+            bindUnit(p,"bvhData",hd?hdBvhTexture:bvhTexture,1);
+            bindUnit(p,"triangleData",hd?hdTriangleTexture:triangleTexture,2);
+            GLES30.glUniform1i(loc(p,"nodeCount"),hd?hdNodeCount:nodeCount);
+            GLES30.glUniform1i(loc(p,"meshMode"),hd?2:meshMode?1:0);
+            GLES30.glUniform2f(loc(p,"resolution"),width,height);
+            GLES30.glUniform1f(loc(p,"yaw"),yaw);GLES30.glUniform1f(loc(p,"pitch"),pitch);
+        }
+        private void buildCacheStripe(){
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,cacheFbo);
+            GLES30.glViewport(0,0,width,height);
+            if(hybrid&&hybridProgram!=0){
+                GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClearColor(0,0,0,0);GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+                GLES30.glUseProgram(hybridProgram);
+                GLES30.glUniform1f(loc(hybridProgram,"yaw"),yaw);
+                GLES30.glUniform1f(loc(hybridProgram,"pitch"),pitch);
+                GLES30.glUniform1f(loc(hybridProgram,"aspect"),(float)width/height);
+                drawGameGeometry();
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+                if(GLES30.glGetError()==GLES30.GL_NO_ERROR){cacheY=height;cacheReady=true;hybridReady=true;return;}
+                hybridProgram=0;
+            }
+            GLES30.glUseProgram(primaryProgram);sceneUniforms(primaryProgram);
+            int rows=Math.min(height-cacheY,Math.max(1,320000/width));
+            GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glScissor(0,cacheY,width,rows);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            cacheY+=rows;
+            int err=GLES30.glGetError();
+            if(err!=GLES30.GL_NO_ERROR){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);deleteCache();cacheUnavailable=true;
+            }else if(cacheY>=height)cacheReady=true;
+        }
+        private void deleteBuffers(){
+            GLES30.glDeleteFramebuffers(2,fbos,0);GLES30.glDeleteTextures(2,textures,0);
+            fbos=new int[2];textures=new int[2];
+            while(GLES30.glGetError()!=GLES30.GL_NO_ERROR){}
+        }
+        private boolean allocate(int format,int type){
+            GLES30.glGenTextures(2,textures,0);GLES30.glGenFramebuffers(2,fbos,0);
+            for(int i=0;i<2;i++){
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,textures[i]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,format,width,height,0,GLES30.GL_RGBA,type,null);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[i]);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,textures[i],0);
+                if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE||GLES30.glGetError()!=GLES30.GL_NO_ERROR){
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);return false;
+                }
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);return true;
+        }
+        void reset(){
+            aaSamples=aaPhase=0;
+            // Camera input invalidates AA but must not interrupt the AUTO frame-time window.
+            if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
+            queryPending=false;earlyDone=false;
+            fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
+            report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
+            surface.requestRender();
+        }
+        void fail(Exception e){
+            failed=true;report("Ошибка GPU: "+e.getMessage());android.util.Log.e("ZAMER_PT","Renderer failed",e);
+        }
+        // Select the same mesh for preview, guides, primary rays and secondary rays.
+        private boolean useHd(){return meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
+        private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
+        private boolean useReference(){return mode==1&&meshMode&&referenceFurniture&&referenceReady();}
+        private void drawGameGeometry(){if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        // Realtime shell details are excluded from photo-mode primary guides/BVH.
+        private void drawPreviewGeometry(){drawGameGeometry();preview.drawRoomDetails();}
+        private void deleteCachedAo(){
+            if(aoGeometryAttached&&aoFbo!=0){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,0,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);
+                GLES30.glReadBuffer(GLES30.GL_NONE);
+            }
+            GLES30.glDeleteTextures(2,new int[]{aoGeometryTex,aoCachedTex},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{aoCachedFbo},0);
+            aoGeometryTex=aoCachedTex=aoCachedFbo=0;
+            aoGeometryAttached=cachedAoActive=false;aoCachedGeneration=-1;aoKey=-1;
+        }
+        private boolean ensureCachedAo(){
+            if(mode!=1||aoMode!=3||cachedAoUnavailable||aoGeometryProgram==0||aoCachedProgram==0){
+                if(aoGeometryTex!=0||aoCachedTex!=0)deleteCachedAo();
+                return false;
+            }
+            if(aoGeometryAttached&&aoCachedFbo!=0)return true;
+            try{
+                int[] geometry=colorTarget(aoW,aoH,false);
+                if(geometry==null)throw new IllegalStateException("AO geometry");
+                aoGeometryTex=geometry[0];
+                GLES30.glDeleteFramebuffers(1,new int[]{geometry[1]},0);
+                int[] out=colorTarget(aoW,aoH,false);
+                if(out==null)throw new IllegalStateException("AO cache");
+                aoCachedTex=out[0];aoCachedFbo=out[1];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,aoGeometryTex,0);
+                aoGeometryAttached=true;
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+                GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0);
+                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("AO framebuffer "+err);
+                aoKey=-1;return true;
+            }catch(Exception e){
+                deleteCachedAo();cachedAoUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Cached AO fallback",e);return false;
+            }
+        }
+        private boolean updateCachedAo(boolean depthReady){
+            if(!depthReady||!aoGeometryAttached||aoMode!=3||cachedAoUnavailable)return false;
+            if(aoCachedGeneration==aoGeneration)return true;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoCachedFbo);
+            GLES30.glViewport(0,0,aoW,aoH);
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            GLES30.glUseProgram(aoCachedProgram);
+            bind(aoCachedProgram,"aoDepthMap",aoTex);
+            bindUnit(aoCachedProgram,"geometryMap",aoGeometryTex,1);
+            GLES30.glUniform2f(loc(aoCachedProgram,"viewportSize"),aoW,aoH);
+            GLES30.glUniform1f(loc(aoCachedProgram,"yaw"),yaw);
+            GLES30.glUniform1f(loc(aoCachedProgram,"pitch"),pitch);
+            GLES30.glUniform1f(loc(aoCachedProgram,"aspect"),(float)screenW/screenH);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            int err=GLES30.glGetError();
+            if(err!=0){deleteCachedAo();cachedAoUnavailable=true;return false;}
+            aoCachedGeneration=aoGeneration;return true;
+        }
+        private boolean aoDepth(){
+            if(aoProgram==0)return false;
+            int w=Math.max(1,screenW/2),h=Math.max(1,screenH/2);
+            if(aoTex==0||aoW!=w||aoH!=h){
+                deleteCachedAo();
+                GLES30.glDeleteTextures(1,new int[]{aoTex},0);GLES30.glDeleteFramebuffers(1,new int[]{aoFbo},0);
+                int[] ids=new int[1];GLES30.glGenTextures(1,ids,0);aoTex=ids[0];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,aoTex);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,w,h,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glGenFramebuffers(1,ids,0);aoFbo=ids[0];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,aoTex,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE){aoProgram=0;return false;}
+                aoW=w;aoH=h;aoKey=-1;
+            }
+            boolean packed=ensureCachedAo();
+            int key=(useReference()?3:useHd()?2:meshMode?1:0)*3+(packed?(gameMaterials>=3?2:1):0);
+            if(aoKey==key&&aoYaw==yaw&&aoPitch==pitch)return true;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);GLES30.glViewport(0,0,w,h);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+            if(packed)GLES30.glClearBufferfv(GLES30.GL_COLOR,0,new float[]{.5f,.5f,.5f,0},0);
+            int program=packed?aoGeometryProgram:aoProgram;
+            GLES30.glUseProgram(program);
+            GLES30.glUniform1f(loc(program,"yaw"),yaw);GLES30.glUniform1f(loc(program,"pitch"),pitch);
+            GLES30.glUniform1f(loc(program,"aspect"),(float)screenW/screenH);
+            GLES30.glUniform2f(loc(program,"jitterNdc"),0,0);
+            if(packed)GLES30.glUniform1i(loc(program,"gameMaterials"),gameMaterials);
+            drawPreviewGeometry();
+            aoKey=key;aoYaw=yaw;aoPitch=pitch;aoGeneration++;
+            return true;
+        }
+        private void initShadowAtlas(){
+            int[] ids=new int[1];
+            GLES30.glGenTextures(1,ids,0);shadowAtlasTex=ids[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowAtlasTex);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,2048,2048,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glGenFramebuffers(1,ids,0);shadowAtlasFbo=ids[0];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowAtlasFbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,shadowAtlasTex,0);
+            GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+            boolean valid=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)==GLES30.GL_FRAMEBUFFER_COMPLETE;
+            int err=GLES30.glGetError();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            if(!valid||err!=0){
+                GLES30.glDeleteTextures(1,new int[]{shadowAtlasTex},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{shadowAtlasFbo},0);
+                shadowAtlasTex=shadowAtlasFbo=0;
+                throw new IllegalStateException("Shadow atlas GL "+err);
+            }
+        }
+        private void updateShadowAtlas(int key){
+            if(shadowAtlasFbo==0||atlasMesh==key)return;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowAtlasFbo);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(shadowProgram);
+            for(int i=0;i<4;i++){
+                GLES30.glViewport((i%2)*1024,(i/2)*1024,1024,1024);
+                GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),i%2==0?-.45f:.45f,i<2?1.2f:1.9f,-2.11f);
+                drawPreviewGeometry();
+            }
+            int err=GLES30.glGetError();
+            if(err==0)atlasMesh=key;
+            else{
+                GLES30.glDeleteTextures(1,new int[]{shadowAtlasTex},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{shadowAtlasFbo},0);
+                shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;
+                android.util.Log.w("ZAMER_PT","Shadow atlas fallback: "+err);
+            }
+        }
+        private void deletePreviewTargets(){
+            deleteGameUpscale();deleteScreenGi();
+            deleteSsrTargets();deleteBloomTargets();deleteTaaTargets();deleteVolumeTarget();deleteExposureTargets();
+            GLES30.glDeleteTextures(3,aaTextures,0);
+            GLES30.glDeleteFramebuffers(3,aaFbos,0);
+            if(aaDepth!=0)GLES30.glDeleteRenderbuffers(1,new int[]{aaDepth},0);
+            aaTextures=new int[3];aaFbos=new int[3];
+            aaW=aaH=aaDepth=aaCurrent=aaSamples=aaPhase=aaTargetCount=0;
+            aaActive=false;aaHdr=false;
+        }
+        private boolean ensurePreviewTargets(){
+            boolean hdr=(hdrMode!=0||effectiveSsr()&&!ssrUnavailable||effectiveCamera()!=0&&!cameraUnavailable||effectiveVolume()!=0&&!volumeUnavailable||effectiveScreenGi()&&!screenGiUnavailable)&&!hdrUnavailable;
+            if(mode!=1||(previewQuality==0&&!hdr&&(!taaRequested||taaUnavailable))||aaUnavailable||aaResolveProgram==0||aaPresentProgram==0){
+                if(aaTextures[0]!=0)deletePreviewTargets();
+                return false;
+            }
+            int tier=previewQuality==4?adaptivePreview.tier():previewQuality;
+            int w=PreviewQuality.dimension(screenW,tier),h=PreviewQuality.dimension(screenH,tier);
+            int count=GameProfile.colorTargets(previewQuality!=0||taaRequested&&!taaUnavailable);
+            if(aaTextures[0]!=0&&aaW==w&&aaH==h&&aaHdr==hdr&&aaTargetCount==count)return true;
+            deletePreviewTargets();
+            try{
+                for(int i=0;i<count;i++){
+                    int[] target=colorTarget(w,h,hdr);
+                    if(target==null)throw new IllegalStateException("AA target");
+                    aaTextures[i]=target[0];aaFbos[i]=target[1];
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,aaTextures[i]);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                }
+                int[] depth=new int[1];
+                GLES30.glGenRenderbuffers(1,depth,0);aaDepth=depth[0];
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,aaDepth);
+                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT24,w,h);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,aaDepth);
+                int framebufferStatus=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER);
+                int err=GLES30.glGetError();
+                if(framebufferStatus!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("AA depth");
+                aaW=w;aaH=h;aaCurrent=1;aaHdr=hdr;aaTargetCount=count;
+                return true;
+            }catch(Exception e){
+                deletePreviewTargets();
+                // Isolate unsupported FP16 rendering from the original RGBA8 AA path.
+                if(hdr){
+                    hdrUnavailable=true;
+                    android.util.Log.w("ZAMER_PT","HDR framebuffer fallback",e);
+                    return ensurePreviewTargets();
+                }
+                aaUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Preview AA fallback",e);return false;
+            }finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+        }
+        private void deleteSsrTargets(){
+            deleteHalfSsr();
+            GLES30.glDeleteTextures(4,new int[]{ssrDepth,ssrNormal,ssrResponse,ssrColor},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{ssrFbo},0);
+            ssrDepth=ssrNormal=ssrResponse=ssrColor=ssrFbo=0;ssrActive=false;
+        }
+        private int ssrTexture(int internal,int format,int type){
+            int[] id=new int[1];GLES30.glGenTextures(1,id,0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,internal,aaW,aaH,0,format,type,null);
+            int err=GLES30.glGetError();
+            if(err!=0){GLES30.glDeleteTextures(1,id,0);throw new IllegalStateException("SSR texture "+err);}
+            return id[0];
+        }
+        private void restorePreviewDepth(){
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,0,0);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT2,GLES30.GL_TEXTURE_2D,0,0);
+            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,aaDepth);
+            GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+        }
+        private int fxStage(){return autoEffects&&mode==1?adaptiveEffects.stage():0;}
+        private boolean effectiveSsr(){return ssrRequested&&AdaptiveEffects.ssr(fxStage());}
+        private boolean effectiveScreenGi(){return screenGiRequested&&AdaptiveEffects.gi(fxStage());}
+        private int effectiveVolume(){return AdaptiveEffects.volume(fxStage())?volumeMode:0;}
+        private int effectiveCamera(){return AdaptiveEffects.camera(fxStage(),cameraMode);}
+        private int effectiveShadow(){return AdaptiveEffects.shadow(fxStage(),softWindow?(fastShadow?2:1):0);}
+        private boolean ensureSsrTargets(){
+            if(!aaActive||!aaHdr||!effectiveSsr()||ssrUnavailable||ssrProgram==0||gameMaterials<7||reflectionTex==0||!(useHd()||useReference())){
+                if(ssrFbo!=0){if(aaFbos[0]!=0)restorePreviewDepth();deleteSsrTargets();}
+                return false;
+            }
+            if(ssrFbo!=0)return true;
+            try{
+                ssrDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
+                ssrNormal=ssrTexture(GLES30.GL_RGBA8,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE);
+                ssrResponse=ssrTexture(GLES30.GL_RGBA8,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE);
+                int[] out=colorTarget(aaW,aaH,true);
+                if(out==null)throw new IllegalStateException("SSR color");
+                ssrColor=out[0];ssrFbo=out[1];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,ssrColor);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,ssrDepth,0);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,ssrNormal,0);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT2,GLES30.GL_TEXTURE_2D,ssrResponse,0);
+                GLES30.glDrawBuffers(3,new int[]{GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_COLOR_ATTACHMENT2},0);
+                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("SSR framebuffer "+err);
+                return true;
+            }catch(Exception e){
+                restorePreviewDepth();deleteSsrTargets();ssrUnavailable=true;
+                android.util.Log.w("ZAMER_PT","SSR fallback",e);return false;
+            }finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+        }
+        private void deleteScreenGi(){
+            if(screenGiGuide!=0&&aaFbos[0]!=0){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT3,GLES30.GL_TEXTURE_2D,0,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+            }
+            GLES30.glDeleteTextures(6,new int[]{screenGiGuide,screenGiGatherTex,screenGiColor,screenGiHistoryTex,screenGiMeta,screenGiHistoryMeta},0);
+            GLES30.glDeleteFramebuffers(3,new int[]{screenGiGatherFbo,screenGiColorFbo,screenGiHistoryFbo},0);
+            screenGiHistoryTex=screenGiHistoryFbo=screenGiSamples=screenGiMeta=screenGiHistoryMeta=screenGiPhase=0;screenGiTime=0;screenGiTracking=false;
+            screenGiGuide=screenGiGatherTex=screenGiGatherFbo=screenGiColor=screenGiColorFbo=screenGiW=screenGiH=0;
+            screenGiActive=false;
+        }
+        private void previewDrawBuffers(){
+            if(screenGiActive)GLES30.glDrawBuffers(4,new int[]{GLES30.GL_COLOR_ATTACHMENT0,ssrActive?GLES30.GL_COLOR_ATTACHMENT1:GLES30.GL_NONE,ssrActive?GLES30.GL_COLOR_ATTACHMENT2:GLES30.GL_NONE,GLES30.GL_COLOR_ATTACHMENT3},0);
+            else if(ssrActive)GLES30.glDrawBuffers(3,new int[]{GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_COLOR_ATTACHMENT2},0);
+            else if(aaActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+        }
+        private int attachGiMeta(int fbo){
+            int[] meta=colorTarget(screenGiW,screenGiH,true);
+            if(meta==null)throw new IllegalStateException("GI geometry history");
+            GLES30.glDeleteFramebuffers(1,new int[]{meta[1]},0);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,meta[0],0);
+            GLES30.glDrawBuffers(2,new int[]{GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_COLOR_ATTACHMENT1},0);
+            int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+            if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0){
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT1,GLES30.GL_TEXTURE_2D,0,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+                GLES30.glDeleteTextures(1,new int[]{meta[0]},0);
+                throw new IllegalStateException("GI geometry framebuffer "+err);
+            }
+            return meta[0];
+        }
+        private boolean ensureScreenGi(){
+            boolean allowed=effectiveScreenGi()&&!screenGiUnavailable&&screenGiGatherProgram!=0&&screenGiCompositeProgram!=0
+                &&aaActive&&aaHdr&&cachedAoActive&&gameMaterials>=6&&(useHd()||useReference())&&(usePhotoEnvironment()?photoGi:giVolume)!=0;
+            if(!allowed){
+                if(screenGiGuide!=0)deleteScreenGi();
+                return false;
+            }
+            if(screenGiGuide!=0)return true;
+            try{
+                screenGiGuide=ssrTexture(GLES30.GL_RGBA8,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE);
+                screenGiW=Math.max(1,(aaW+1)/2);screenGiH=Math.max(1,(aaH+1)/2);
+                int[] gather=colorTarget(screenGiW,screenGiH,true);
+                if(gather==null)throw new IllegalStateException("GI gather");
+                screenGiGatherTex=gather[0];screenGiGatherFbo=gather[1];
+                int[] history=colorTarget(screenGiW,screenGiH,true);
+                if(history==null)throw new IllegalStateException("GI history");
+                screenGiHistoryTex=history[0];screenGiHistoryFbo=history[1];
+                screenGiMeta=attachGiMeta(screenGiGatherFbo);
+                screenGiHistoryMeta=attachGiMeta(screenGiHistoryFbo);
+                screenGiSamples=screenGiPhase=0;
+                int[] out=colorTarget(aaW,aaH,true);
+                if(out==null)throw new IllegalStateException("GI composite");
+                screenGiColor=out[0];screenGiColorFbo=out[1];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,screenGiColor);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT3,GLES30.GL_TEXTURE_2D,screenGiGuide,0);
+                GLES30.glDrawBuffers(4,new int[]{GLES30.GL_COLOR_ATTACHMENT0,ssrActive?GLES30.GL_COLOR_ATTACHMENT1:GLES30.GL_NONE,ssrActive?GLES30.GL_COLOR_ATTACHMENT2:GLES30.GL_NONE,GLES30.GL_COLOR_ATTACHMENT3},0);
+                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("GI framebuffer "+err);
+                return true;
+            }catch(Exception e){
+                deleteScreenGi();screenGiUnavailable=true;
+                android.util.Log.w("ZAMER_PT","SSGI fallback",e);return false;
+            }
+        }
+        private int resolveScreenGi(int src,float jx,float jy){
+            int key=taaSceneKey();
+            long now=System.nanoTime();
+            boolean moved=yaw!=screenGiYaw||pitch!=screenGiPitch;
+            boolean sameScene=key==screenGiKey&&now-screenGiTime<=500000000L;
+            boolean history=screenGiSamples>0&&sameScene&&
+                Math.abs(yaw-screenGiYaw)<.20f&&Math.abs(pitch-screenGiPitch)<.20f&&
+                (moved||aoGeneration==screenGiGeneration);
+            if(!history){screenGiSamples=screenGiPhase=0;}
+            int prior=screenGiSamples;
+            screenGiTracking=history&&moved;
+            boolean update=moved||screenGiSamples<8;
+            if(update){
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,screenGiGatherFbo);
+            GLES30.glViewport(0,0,screenGiW,screenGiH);
+            GLES30.glUseProgram(screenGiGatherProgram);
+            bind(screenGiGatherProgram,"image",aaTextures[0]);
+            bindUnit(screenGiGatherProgram,"depthMap",aoTex,1);
+            bindUnit(screenGiGatherProgram,"normalMap",aoGeometryTex,2);
+            bindUnit(screenGiGatherProgram,"guide",screenGiGuide,3);
+            bindUnit(screenGiGatherProgram,"history",screenGiHistoryTex,4);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"samples"),history?prior:0);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"tracking"),screenGiTracking?1:0);
+            GLES30.glUniform1i(loc(screenGiGatherProgram,"phase"),screenGiPhase);
+            GLES30.glUniform2f(loc(screenGiGatherProgram,"previousAngles"),screenGiYaw,screenGiPitch);
+            bindUnit(screenGiGatherProgram,"historyMeta",screenGiHistoryMeta,5);
+            GLES30.glUniform2f(loc(screenGiGatherProgram,"size"),screenGiW,screenGiH);
+            GLES30.glUniform2f(loc(screenGiGatherProgram,"angles"),yaw,pitch);
+            GLES30.glUniform1f(loc(screenGiGatherProgram,"aspect"),(float)screenW/screenH);
+            GLES30.glUniform2f(loc(screenGiGatherProgram,"jitter"),jx,jy);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,screenGiColorFbo);
+            GLES30.glViewport(0,0,aaW,aaH);
+            GLES30.glUseProgram(screenGiCompositeProgram);
+            bind(screenGiCompositeProgram,"image",src);
+            bindUnit(screenGiCompositeProgram,"gatherMap",update?screenGiGatherTex:screenGiHistoryTex,1);
+            bindUnit(screenGiCompositeProgram,"depthMap",aoTex,2);
+            bindUnit(screenGiCompositeProgram,"normalMap",aoGeometryTex,3);
+            bindUnit(screenGiCompositeProgram,"guide",screenGiGuide,4);
+            GLES30.glUniform2f(loc(screenGiCompositeProgram,"jitter"),jx,jy);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            int err=GLES30.glGetError();
+            if(err!=0){deleteScreenGi();screenGiUnavailable=true;taaValid=false;return src;}
+            if(update){
+                int t=screenGiHistoryTex;screenGiHistoryTex=screenGiGatherTex;screenGiGatherTex=t;
+                t=screenGiHistoryFbo;screenGiHistoryFbo=screenGiGatherFbo;screenGiGatherFbo=t;
+                t=screenGiHistoryMeta;screenGiHistoryMeta=screenGiMeta;screenGiMeta=t;
+                screenGiSamples=moved?1:Math.min(8,screenGiSamples+1);
+                screenGiPhase=(screenGiPhase+1)%8;
+            }
+            screenGiKey=key;screenGiGeneration=aoGeneration;screenGiTime=now;
+            screenGiYaw=yaw;screenGiPitch=pitch;
+            return screenGiColor;
+        }
+        private void deleteHalfSsr(){
+            GLES30.glDeleteTextures(1,new int[]{ssrHalfTex},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{ssrHalfFbo},0);
+            ssrHalfTex=ssrHalfFbo=ssrHalfW=ssrHalfH=0;ssrHalfActive=false;
+        }
+        private boolean ensureHalfSsr(){
+            if(!ssrHalf||ssrHalfUnavailable||ssrCompositeProgram==0){
+                if(ssrHalfTex!=0)deleteHalfSsr();
+                return false;
+            }
+            if(ssrHalfFbo!=0)return true;
+            int w=(aaW+1)/2,h=(aaH+1)/2;
+            int[] target=colorTarget(w,h,true);
+            if(target==null){ssrHalfUnavailable=true;return false;}
+            ssrHalfTex=target[0];ssrHalfFbo=target[1];ssrHalfW=w;ssrHalfH=h;
+            return true;
+        }
+        private int resolveSsr(float jx,float jy,int scene){
+            ssrHalfActive=ensureHalfSsr();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,ssrHalfActive?ssrHalfFbo:ssrFbo);
+            GLES30.glViewport(0,0,ssrHalfActive?ssrHalfW:aaW,ssrHalfActive?ssrHalfH:aaH);
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            GLES30.glUseProgram(ssrProgram);bind(ssrProgram,"image",aaTextures[0]);
+            bindUnit(ssrProgram,"depthMap",ssrDepth,1);
+            bindUnit(ssrProgram,"normalMap",ssrNormal,2);
+            bindUnit(ssrProgram,"responseMap",ssrResponse,3);
+            bindReferenceMap(ssrProgram,"reflectionMap",activeReflection(),4);
+            GLES30.glUniform1f(loc(ssrProgram,"yaw"),yaw);
+            GLES30.glUniform1f(loc(ssrProgram,"pitch"),pitch);
+            GLES30.glUniform1f(loc(ssrProgram,"aspect"),(float)screenW/screenH);
+            GLES30.glUniform2f(loc(ssrProgram,"jitterNdc"),jx,jy);
+            GLES30.glUniform1i(loc(ssrProgram,"reflectionScene"),scene);
+            GLES30.glUniform1i(loc(ssrProgram,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(ssrProgram,"dayScale"),dayScale());
+            GLES30.glUniform1i(loc(ssrProgram,"deltaOnly"),ssrHalfActive?1:0);
+            GLES30.glUniform2f(loc(ssrProgram,"resolveSize"),ssrHalfActive?ssrHalfW:aaW,ssrHalfActive?ssrHalfH:aaH);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            int err=GLES30.glGetError();
+            if(err==0&&ssrHalfActive){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,ssrFbo);
+                GLES30.glViewport(0,0,aaW,aaH);
+                GLES30.glUseProgram(ssrCompositeProgram);
+                bind(ssrCompositeProgram,"image",aaTextures[0]);
+                bindUnit(ssrCompositeProgram,"deltaImage",ssrHalfTex,1);
+                bindUnit(ssrCompositeProgram,"depthMap",ssrDepth,2);
+                bindUnit(ssrCompositeProgram,"normalMap",ssrNormal,3);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                err=GLES30.glGetError();
+            }
+            if(err!=0&&ssrHalfActive){
+                deleteHalfSsr();ssrHalfUnavailable=true;taaValid=false;
+                return resolveSsr(jx,jy,scene);
+            }
+            if(err!=0){ssrUnavailable=true;ssrActive=false;aaSamples=aaPhase=0;return aaTextures[0];}
+            return ssrColor;
+        }
+        private void deleteBloomTargets(){
+            GLES30.glDeleteTextures(2,bloomTex,0);GLES30.glDeleteFramebuffers(2,bloomFbo,0);
+            bloomTex=new int[2];bloomFbo=new int[2];bloomW=bloomH=0;cameraBloomActive=false;
+        }
+        private void deleteExposureTargets(){
+            GLES30.glDeleteTextures(2,exposureTex,0);GLES30.glDeleteFramebuffers(2,exposureFbo,0);
+            exposureTex=new int[2];exposureFbo=new int[2];exposureIndex=0;exposureValid=false;
+        }
+        private boolean ensureExposureTargets(){
+            if(exposureTex[0]!=0&&exposureTex[1]!=0)return true;
+            deleteExposureTargets();
+            for(int i=0;i<2;i++){
+                int[] t=colorTarget(1,1,true);
+                if(t==null){deleteExposureTargets();return false;}
+                exposureTex[i]=t[0];exposureFbo[i]=t[1];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,exposureFbo[i]);
+                GLES30.glClearBufferfv(GLES30.GL_COLOR,0,new float[]{1,0,0,1},0);
+            }
+            return true;
+        }
+        private boolean ensureBloomTargets(){
+            int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
+            if(bloomTex[0]!=0&&bloomTex[1]!=0&&bloomW==w&&bloomH==h)return true;
+            deleteBloomTargets();
+            for(int i=0;i<2;i++){
+                int[] t=colorTarget(w,h,true);
+                if(t==null){deleteBloomTargets();return false;}
+                bloomTex[i]=t[0];bloomFbo[i]=t[1];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,bloomTex[i]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            }
+            bloomW=w;bloomH=h;
+            return true;
+        }
+        private void cameraEffects(int src){
+            cameraAutoActive=cameraBloomActive=false;
+            int activeCamera=effectiveCamera();
+            if(!aaHdr||activeCamera==0||cameraUnavailable){
+                if(bloomTex[0]!=0)deleteBloomTargets();
+                if(exposureTex[0]!=0)deleteExposureTargets();
+                return;
+            }
+            boolean auto=activeCamera==1||activeCamera==3;
+            boolean bloom=activeCamera==2||activeCamera==3;
+            if(!auto&&exposureTex[0]!=0)deleteExposureTargets();
+            if(!bloom&&bloomTex[0]!=0)deleteBloomTargets();
+            long now=System.nanoTime();
+            float dt=cameraTime==0?1f/30f:Math.max(.001f,Math.min(.1f,(now-cameraTime)/1e9f));
+            cameraTime=now;
+            try{
+                if(auto){
+                    if(!ensureExposureTargets())throw new IllegalStateException("Exposure framebuffer");
+                    int dst=1-exposureIndex;
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,exposureFbo[dst]);GLES30.glViewport(0,0,1,1);
+                    GLES30.glUseProgram(exposureProgram);
+                    bind(exposureProgram,"image",src);
+                    bindUnit(exposureProgram,"previous",exposureTex[exposureIndex],1);
+                    GLES30.glUniform1f(loc(exposureProgram,"dt"),dt);
+                    GLES30.glUniform1i(loc(exposureProgram,"valid"),exposureValid?1:0);
+                    GLES30.glUniform1i(loc(exposureProgram,"photographic"),photographicTone?1:0);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                    exposureIndex=dst;exposureValid=true;cameraAutoActive=true;
+                }else{exposureValid=false;}
+                if(bloom){
+                    if(!ensureBloomTargets())throw new IllegalStateException("Bloom framebuffer");
+                    for(int pass=0;pass<3;pass++){
+                        int dst=pass%2;
+                        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFbo[dst]);
+                        GLES30.glViewport(0,0,bloomW,bloomH);
+                        GLES30.glUseProgram(bloomProgram);
+                        bind(bloomProgram,"image",pass==0?src:bloomTex[1-dst]);
+                        bindUnit(bloomProgram,"autoExposure",cameraAutoActive?exposureTex[exposureIndex]:0,1);
+                        GLES30.glUniform2f(loc(bloomProgram,"size"),bloomW,bloomH);
+                        GLES30.glUniform1i(loc(bloomProgram,"passIndex"),pass);
+                        GLES30.glUniform1i(loc(bloomProgram,"autoEnabled"),cameraAutoActive?1:0);
+                        GLES30.glUniform1f(loc(bloomProgram,"evBias"),hdrMode==2?2f:hdrMode==3?.5f:1f);
+                        GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                    }
+                    cameraBloomActive=true;
+                }
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Camera GL "+err);
+            }catch(Exception e){
+                cameraUnavailable=true;cameraAutoActive=cameraBloomActive=false;
+                deleteBloomTargets();deleteExposureTargets();
+                android.util.Log.w("ZAMER_PT","Camera effects fallback",e);
+            }
+        }
+        private void deleteTaaTargets(){
+            GLES30.glDeleteTextures(2,new int[]{taaDepth,taaPreviousDepth},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{taaDepthFbo},0);
+            taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+            taaValid=taaActive=false;taaLastFrame=0;
+        }
+        private boolean ensureTaaTargets(){
+            if(!aaActive||!taaRequested||taaUnavailable||taaProgram==0)return false;
+            if(taaDepthFbo!=0)return true;
+            try{
+                taaDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
+                taaPreviousDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
+                int[] id=new int[1];GLES30.glGenFramebuffers(1,id,0);taaDepthFbo=id[0];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,taaDepthFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,taaPreviousDepth,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("TAA depth history");
+                taaValid=false;return true;
+            }catch(Exception e){
+                deleteTaaTargets();taaUnavailable=true;
+                android.util.Log.w("ZAMER_PT","TAA fallback",e);return false;
+            }finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+        }
+        private int taaSceneKey(){
+            int key=gameMaterials;
+            key=key*4+(useReference()?3:useHd()?2:meshMode?1:0);
+            key=key*3+lightingMode;
+            key=key*2+(usePhotoEnvironment()?1:0);
+            key=key*2+(ssrActive?1:0);
+            key=key*4+aoMode;key=key*2+(cachedAoActive?1:0);key=key*2+(screenGiActive?1:0);
+            key=key*3+effectiveShadow();key=key*2+(giVisibilityActive?1:0);
+            key=key*3+(glassActive?glassMode:0);
+            key=key*2+(ssrHalfActive?1:0);
+            return key;
+        }
+        private int resolveTaa(int src,float jx,float jy){
+            int key=taaSceneKey();
+            long now=System.nanoTime();
+            boolean history=taaValid&&key==taaKey&&now-taaLastFrame<500000000L
+                &&Math.abs(yaw-taaYaw)<.30f&&Math.abs(pitch-taaPitch)<.30f;
+            int dst=aaCurrent==1?2:1;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[dst]);
+            GLES30.glViewport(0,0,aaW,aaH);
+            GLES30.glUseProgram(taaProgram);
+            bind(taaProgram,"image",src);
+            bindUnit(taaProgram,"history",aaTextures[aaCurrent],1);
+            bindUnit(taaProgram,"depthNow",ssrActive?ssrDepth:taaDepth,2);
+            bindUnit(taaProgram,"depthPrevious",taaPreviousDepth,3);
+            GLES30.glUniform2f(loc(taaProgram,"angles"),yaw,pitch);
+            GLES30.glUniform2f(loc(taaProgram,"previousAngles"),taaYaw,taaPitch);
+            GLES30.glUniform2f(loc(taaProgram,"jitter"),jx,jy);
+            GLES30.glUniform2f(loc(taaProgram,"previousJitter"),taaJx,taaJy);
+            GLES30.glUniform1f(loc(taaProgram,"aspect"),(float)screenW/screenH);
+            GLES30.glUniform1i(loc(taaProgram,"valid"),history?1:0);
+            GLES30.glUniform1i(loc(taaProgram,"linearHDR"),aaHdr?1:0);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            // Copy depth after resolve, so the previous depth is never
+            // overwritten while it is being sampled.
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER,aaFbos[0]);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,taaDepthFbo);
+            GLES30.glBlitFramebuffer(0,0,aaW,aaH,0,0,aaW,aaH,GLES30.GL_DEPTH_BUFFER_BIT,GLES30.GL_NEAREST);
+            int err=GLES30.glGetError();
+            if(err!=0){
+                taaValid=taaActive=false;taaUnavailable=true;
+                android.util.Log.w("ZAMER_PT","TAA resolve fallback "+err);
+                return src;
+            }
+            aaCurrent=dst;taaValid=true;taaKey=key;taaLastFrame=now;
+            taaYaw=yaw;taaPitch=pitch;taaJx=jx;taaJy=jy;
+            taaPhase=(taaPhase+1)%8;
+            return aaTextures[dst];
+        }
+        private void deleteVolumeTarget(){
+            GLES30.glDeleteTextures(1,new int[]{volumeTex},0);
+            GLES30.glDeleteFramebuffers(1,new int[]{volumeFbo},0);
+            volumeTex=volumeFbo=volumeW=volumeH=0;volumeKey=-1;volumeActive=false;
+        }
+        private void updateVolume(boolean depthReady,boolean atlasReady,int shadowKey){
+            volumeActive=false;
+            int activeVolume=effectiveVolume();
+            if(!aaActive||!aaHdr||activeVolume==0||volumeUnavailable||volumeProgram==0||!depthReady||!atlasReady){
+                if(volumeTex!=0)deleteVolumeTarget();
+                return;
+            }
+            int w=Math.max(1,(aaW+3)/4),h=Math.max(1,(aaH+3)/4);
+            boolean photo=usePhotoEnvironment();
+            int key=((shadowKey*2+(photo?1:0))*3+activeVolume)*3+lightingMode;
+            if(volumeTex!=0&&volumeW==w&&volumeH==h&&volumeKey==key&&volumeYaw==yaw&&volumePitch==pitch){
+                volumeActive=true;return;
+            }
+            try{
+                if(volumeTex==0||volumeW!=w||volumeH!=h){
+                    deleteVolumeTarget();
+                    int[] target=colorTarget(w,h,true);
+                    if(target==null)throw new IllegalStateException("Volume framebuffer");
+                    volumeTex=target[0];volumeFbo=target[1];volumeW=w;volumeH=h;
+                }
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,volumeFbo);
+                GLES30.glViewport(0,0,w,h);
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+                GLES30.glUseProgram(volumeProgram);
+                bind(volumeProgram,"depthMap",aoTex);
+                bindUnit(volumeProgram,"shadowAtlas",shadowAtlasTex,1);
+                GLES30.glUniform2f(loc(volumeProgram,"size"),w,h);
+                GLES30.glUniform2f(loc(volumeProgram,"angles"),yaw,pitch);
+                GLES30.glUniform1f(loc(volumeProgram,"aspect"),(float)screenW/screenH);
+                GLES30.glUniform1i(loc(volumeProgram,"quality"),activeVolume);
+                GLES30.glUniform3f(loc(volumeProgram,"daylight"),(photo?environmentDay[0]:6f)*dayScale(),(photo?environmentDay[1]:7f)*dayScale(),(photo?environmentDay[2]:8f)*dayScale());
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                int err=GLES30.glGetError();
+                if(err!=0)throw new IllegalStateException("Volume GL "+err);
+                volumeKey=key;volumeYaw=yaw;volumePitch=pitch;volumeActive=true;
+            }catch(Exception e){
+                deleteVolumeTarget();volumeUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Volume fallback",e);
+            }
+        }
+        private void deleteGameUpscale(){
+            GLES30.glDeleteTextures(2,new int[]{gameUpInput,gameUpOutput},0);
+            GLES30.glDeleteFramebuffers(2,new int[]{gameUpInputFbo,gameUpOutputFbo},0);
+            gameUpInput=gameUpInputFbo=gameUpOutput=gameUpOutputFbo=0;gameUpActive=false;
+        }
+        private boolean ensureGameUpscale(){
+            if(!GameUpscale.enabled(gameUpscale,aaW,aaH,screenW,screenH)||gameUpUnavailable||fsrEasu==0||gameUpscale==2&&fsrRcas==0){
+                if(gameUpInput!=0||gameUpOutput!=0)deleteGameUpscale();
+                return false;
+            }
+            if(gameUpInput==0){
+                int[] input=fsrTarget(aaW,aaH);
+                if(input==null){gameUpUnavailable=true;return false;}
+                gameUpInput=input[0];gameUpInputFbo=input[1];
+            }
+            if(gameUpscale==2&&gameUpOutput==0){
+                int[] output=fsrTarget(screenW,screenH);
+                if(output==null){deleteGameUpscale();gameUpUnavailable=true;return false;}
+                gameUpOutput=output[0];gameUpOutputFbo=output[1];
+            }else if(gameUpscale==1&&gameUpOutput!=0){
+                GLES30.glDeleteTextures(1,new int[]{gameUpOutput},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{gameUpOutputFbo},0);
+                gameUpOutput=gameUpOutputFbo=0;
+            }
+            return true;
+        }
+        private void presentPreview(boolean temporal,int src,float jx,float jy){
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            if(taaActive){
+                src=resolveTaa(src,jx,jy);aaSamples=aaPhase=0;
+            }else if(temporal){
+                taaValid=false;
+                int dst=aaCurrent==1?2:1;
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[dst]);
+                GLES30.glViewport(0,0,aaW,aaH);
+                GLES30.glUseProgram(aaResolveProgram);
+                bind(aaResolveProgram,"image",src);
+                bindUnit(aaResolveProgram,"history",aaTextures[aaCurrent],1);
+                GLES30.glUniform1f(loc(aaResolveProgram,"weight"),PreviewQuality.currentWeight(aaSamples));
+                GLES30.glUniform1i(loc(aaResolveProgram,"linearHDR"),aaHdr?1:0);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                aaCurrent=dst;aaSamples=Math.min(8,aaSamples+1);aaPhase=(aaPhase+1)%8;
+                src=aaTextures[aaCurrent];
+            }else{aaSamples=aaPhase=0;taaValid=false;}
+            cameraEffects(src);
+            gameUpActive=false;
+            boolean spatial=!taaActive&&!temporal&&previewQuality!=0;
+            if(ensureGameUpscale()){
+                drawPreviewPresent(src,spatial,gameUpInputFbo,aaW,aaH);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,gameUpscale==2?gameUpOutputFbo:0);
+                GLES30.glViewport(0,0,screenW,screenH);
+                GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",gameUpInput);
+                GLES30.glUniform2f(loc(fsrEasu,"size"),screenW,screenH);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                if(gameUpscale==2){
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+                    GLES30.glUseProgram(fsrRcas);bind(fsrRcas,"image",gameUpOutput);
+                    GLES30.glUniform1f(loc(fsrRcas,"sharpness"),1.25f);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                }
+                int err=GLES30.glGetError();
+                if(err==0){gameUpActive=true;return;}
+                deleteGameUpscale();gameUpUnavailable=true;
+                android.util.Log.w("ZAMER_PT","Game upscale fallback "+err);
+            }
+            drawPreviewPresent(src,spatial,0,screenW,screenH);
+        }
+        private void drawPreviewPresent(int src,boolean spatial,int fbo,int w,int h){
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbo);
+            GLES30.glViewport(0,0,w,h);
+            GLES30.glUseProgram(aaPresentProgram);bind(aaPresentProgram,"image",src);
+            GLES30.glUniform2f(loc(aaPresentProgram,"outputSize"),w,h);
+            GLES30.glUniform1i(loc(aaPresentProgram,"spatialAA"),spatial?1:0);
+            GLES30.glUniform1i(loc(aaPresentProgram,"linearHDR"),aaHdr?1:0);
+            GLES30.glUniform1i(loc(aaPresentProgram,"photographic"),photographicTone?1:0);
+            GLES30.glUniform1f(loc(aaPresentProgram,"exposure"),hdrMode==2?2f:hdrMode==3?.5f:1f);
+            GLES30.glUniform1i(loc(aaPresentProgram,"autoEnabled"),cameraAutoActive?1:0);
+            GLES30.glUniform1i(loc(aaPresentProgram,"bloomEnabled"),cameraBloomActive?1:0);
+            bindUnit(aaPresentProgram,"autoExposure",cameraAutoActive?exposureTex[exposureIndex]:0,1);
+            bindUnit(aaPresentProgram,"bloomImage",cameraBloomActive?bloomTex[0]:0,2);
+            GLES30.glUniform1i(loc(aaPresentProgram,"volumeEnabled"),volumeActive?1:0);
+            bindUnit(aaPresentProgram,"volumeImage",volumeActive?volumeTex:0,3);
+            bindUnit(aaPresentProgram,"volumeDepth",volumeActive?aoTex:0,4);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+        }
+        private boolean lampShadowReadyLabel(){return lamp&&lampShadowProgram!=0&&lampShadowKey>=0&&atlasMesh==lampShadowKey;}
+        private String previewMemoryLabel(){
+            long bytes=GameProfile.previewBytes(aaW,aaH,aaHdr,aaTargetCount,aaDepth!=0,
+                ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
+                +GameUpscale.bytes(gameUpInput!=0,gameUpOutput!=0,aaW,aaH,screenW,screenH)+(aoCachedFbo!=0?(long)aoW*aoH*8:0)
+                +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*32:0);
+            return String.format(java.util.Locale.US," · BUF ~%.1f MiB",bytes/1048576.0);
+        }
+        private void drawPreview(){
+            int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
+            if(gameMaterials>=5)updateShadowAtlas(shadowKey);
+            boolean atlasReady=gameMaterials>=5&&shadowAtlasTex!=0&&atlasMesh==shadowKey;
+            if(!atlasReady&&shadowProgram!=0&&shadowMesh!=shadowKey){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                GLES30.glViewport(0,0,1024,1024);
+                GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+                GLES30.glUseProgram(shadowProgram);
+                GLES30.glUniform3f(loc(shadowProgram,"lightOrigin"),gameMaterials>=2?.45f:0f,gameMaterials>=2?1.90f:1.55f,-2.11f);
+                drawPreviewGeometry();
+                shadowMesh=shadowKey;lampShadowKey=-1;
+            }
+            boolean lampShadowReady=lamp&&atlasReady&&lampShadowProgram!=0&&shadowFbo!=0;
+            if(lampShadowReady&&lampShadowKey!=shadowKey){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                GLES30.glViewport(0,0,1024,1024);GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthFunc(GLES30.GL_LESS);
+                GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);GLES30.glUseProgram(lampShadowProgram);
+                drawPreviewGeometry();shadowMesh=-1;
+                if(GLES30.glGetError()==0)lampShadowKey=shadowKey;
+                else{lampShadowProgram=0;lampShadowReady=false;}
+            }
+            if((aoMode!=3||mode!=1)&&aoGeometryTex!=0)deleteCachedAo();
+            boolean depthReady=(aoMode!=2||effectiveVolume()!=0)&&aoDepth();
+            boolean aoReady=aoMode!=2&&depthReady;
+            cachedAoActive=mode==1&&updateCachedAo(depthReady);
+            horizonActive=aoReady&&(aoMode==1||aoMode==3);
+            aaActive=ensurePreviewTargets();
+            ssrActive=ensureSsrTargets();
+            taaActive=ensureTaaTargets();
+            if(!taaActive)taaValid=false;
+            if(aaActive){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[0]);
+                if(ssrActive){
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,ssrDepth,0);
+                }else if(taaActive){
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,taaDepth,0);
+                }else{
+                    GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,aaDepth);
+                }
+                if(taaActive){
+                    int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
+                    if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0){
+                        taaActive=taaValid=false;taaUnavailable=true;
+                        if(!ssrActive)GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,aaDepth);
+                    }
+                }
+            }
+            if(!taaActive&&taaDepthFbo!=0)deleteTaaTargets();
+            screenGiActive=ensureScreenGi();
+            boolean temporal=aaActive&&previewQuality!=0&&!moving&&!touchActive;
+            int drawW=aaActive?aaW:screenW,drawH=aaActive?aaH:screenH;
+            int phase=taaActive?taaPhase:aaPhase;
+            float jx=temporal||taaActive?2f*PreviewQuality.jitter(phase,2)/drawW:0f;
+            float jy=temporal||taaActive?2f*PreviewQuality.jitter(phase,3)/drawH:0f;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaActive?aaFbos[0]:0);
+            GLES30.glViewport(0,0,drawW,drawH);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);
+            GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClearColor(.55f,.65f,.73f,1);
+            previewDrawBuffers();
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+            if(screenGiActive)GLES30.glClearBufferfv(GLES30.GL_COLOR,3,new float[]{0,0,0,0},0);
+            if(ssrActive){
+                GLES30.glClearBufferfv(GLES30.GL_COLOR,1,new float[]{0,0,0,0},0);
+                GLES30.glClearBufferfv(GLES30.GL_COLOR,2,new float[]{0,0,0,0},0);
+            }
+            GLES30.glUseProgram(previewProgram);
+            GLES30.glUniform1i(loc(previewProgram,"ssrOutput"),ssrActive?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"giOutput"),screenGiActive?1:0);
+            GLES30.glUniform1f(loc(previewProgram,"yaw"),yaw);
+            GLES30.glUniform1f(loc(previewProgram,"pitch"),pitch);
+            GLES30.glUniform1f(loc(previewProgram,"aspect"),(float)screenW/screenH);
+            GLES30.glUniform2f(loc(previewProgram,"jitterNdc"),jx,jy);
+            GLES30.glUniform1i(loc(previewProgram,"lampOn"),lamp?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"lampShadowReady"),lampShadowReady?1:0);
+            GLES30.glUniform1f(loc(previewProgram,"dayScale"),dayScale());
+            GLES30.glUniform1i(loc(previewProgram,"gameMaterials"),gameMaterials);
+            GLES30.glUniform1i(loc(previewProgram,"linearHDR"),aaActive&&aaHdr?1:0);
+            boolean scan=gameMaterials>=9&&fabricScan!=0&&woodScan!=0;
+            GLES30.glUniform1i(loc(previewProgram,"scanMaterials"),scan?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"mapsReady"),scan||fabricMap!=0&&woodMap!=0?1:0);
+            bindUnit(previewProgram,"fabricMap",scan?fabricScan:fabricMap,4);
+            bindUnit(previewProgram,"woodMap",scan?woodScan:woodMap,5);
+            bindReferenceMap(previewProgram,"referenceBase",refBase,8);
+            bindReferenceMap(previewProgram,"referenceNormal",refNormal,9);
+            bindReferenceMap(previewProgram,"referenceOrm",refOrm,10);
+            GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"atlasReady"),atlasReady?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"softWindow"),effectiveShadow());
+            bindUnit(previewProgram,"shadowAtlas",shadowAtlasTex,11);
+            int giScene=useReference()?1:useHd()?0:-1;
+            boolean photo=usePhotoEnvironment();
+            int activeGi=photo?photoGi:giVolume;
+            GLES30.glUniform3f(loc(previewProgram,"daylight"),(photo?environmentDay[0]:6f)*dayScale(),(photo?environmentDay[1]:7f)*dayScale(),(photo?environmentDay[2]:8f)*dayScale());
+            GLES30.glUniform1i(loc(previewProgram,"giScene"),gameMaterials>=6&&activeGi!=0?giScene:-1);
+            giVisibilityActive=giVisibilityRequested&&giVisibilityTex!=0&&gameMaterials>=6&&activeGi!=0&&giScene>=0;
+            GLES30.glUniform1i(loc(previewProgram,"giVisibilityEnabled"),giVisibilityActive?1:0);
+            bindUnit(previewProgram,"giVisibilityMap",giVisibilityTex,0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE12);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_3D,activeGi);
+            GLES30.glUniform1i(loc(previewProgram,"giVolume"),12);
+            GLES30.glUniform1i(loc(previewProgram,"reflectionScene"),gameMaterials>=7&&activeReflection()!=0?giScene:-1);
+            bindReferenceMap(previewProgram,"reflectionMap",activeReflection(),13);
+            boolean roomPhoto=gameMaterials>=10&&roomScan!=0;
+            GLES30.glUniform1i(loc(previewProgram,"roomScanReady"),roomPhoto?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"roomMapsReady"),roomPhoto||roomMaps!=0?1:0);
+            bindReferenceMap(previewProgram,"roomMap",roomPhoto?roomScan:roomMaps,14);
+            GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"aoMode"),aoMode);
+            GLES30.glUniform2f(loc(previewProgram,"viewportSize"),drawW,drawH);
+            bindUnit(previewProgram,"aoDepthMap",aoTex,6);
+            GLES30.glUniform1i(loc(previewProgram,"cachedAoReady"),cachedAoActive?1:0);
+            bindUnit(previewProgram,"cachedAoMap",cachedAoActive?aoCachedTex:0,15);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            drawPreviewGeometry();
+            if(ssrActive||screenGiActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
+            glassActive=false;
+            if(gameMaterials>=5&&skyProgram!=0){
+                glassActive=glassMode!=0&&gameMaterials>=7&&activeReflection()!=0&&giScene>=0;
+                // Sky at the far plane, so opaque geometry stays in front of it.
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL);GLES30.glDepthMask(false);
+                GLES30.glUseProgram(skyProgram);
+                GLES30.glUniform1f(loc(skyProgram,"yaw"),yaw);
+                GLES30.glUniform1f(loc(skyProgram,"pitch"),pitch);
+                GLES30.glUniform2f(loc(skyProgram,"viewportSize"),drawW,drawH);
+                GLES30.glUniform2f(loc(skyProgram,"jitterNdc"),jx,jy);
+                GLES30.glUniform1i(loc(skyProgram,"linearHDR"),aaActive&&aaHdr?1:0);
+                GLES30.glUniform1i(loc(skyProgram,"photoEnvironment"),photo?1:0);
+                bindUnit(skyProgram,"environmentMap",environmentTex,0);
+                GLES30.glUniform1i(loc(skyProgram,"glassMode"),glassActive?glassMode:0);
+                GLES30.glUniform1i(loc(skyProgram,"reflectionScene"),giScene);
+                GLES30.glUniform1i(loc(skyProgram,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(skyProgram,"dayScale"),dayScale());
+                GLES30.glUniform1f(loc(skyProgram,"aspect"),(float)screenW/screenH);
+                bindReferenceMap(skyProgram,"reflectionMap",activeReflection(),1);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
+            }
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            if(aaActive){
+                boolean usedSsrDepth=ssrActive;
+                int src=ssrActive?resolveSsr(jx,jy,giScene):aaTextures[0];
+                if(screenGiActive)src=resolveScreenGi(src,jx,jy);
+                // Only the frame where SSR actually failed used a depth
+                // attachment inconsistent with the TAA resolver.
+                if(taaActive&&usedSsrDepth&&!ssrActive){taaActive=taaValid=false;}
+                updateVolume(depthReady,atlasReady,shadowKey);
+                presentPreview(temporal,src,jx,jy);
+            }
+            else{aaSamples=aaPhase=0;taaActive=taaValid=false;cameraAutoActive=cameraBloomActive=volumeActive=gameUpActive=false;}
+        }
+        private void pollConvergence(){
+            if(!queryPending)return;
+            int[] value=new int[1];
+            GLES30.glGetQueryObjectuiv(query,GLES30.GL_QUERY_RESULT_AVAILABLE,value,0);
+            if(value[0]==0)return;
+            GLES30.glGetQueryObjectuiv(query,GLES30.GL_QUERY_RESULT,value,0);
+            queryPending=false;
+            if(value[0]==0){earlyDone=true;tileY=0;}
+        }
+        private void probeConvergence(){
+            if(convergeProgram==0||queryPending||earlyDone)return;
+            if(query==0){int[] ids=new int[1];GLES30.glGenQueries(1,ids,0);query=ids[0];}
+            if(query==0)return;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[1-current]);
+            GLES30.glViewport(0,0,width,height);
+            GLES30.glUseProgram(convergeProgram);bind(convergeProgram,"history",textures[current]);
+            GLES30.glColorMask(false,false,false,false);
+            GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,query);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);
+            GLES30.glColorMask(true,true,true,true);
+            int err=GLES30.glGetError();
+            if(err==GLES30.GL_NO_ERROR)queryPending=true;
+            else{
+                GLES30.glDeleteQueries(1,new int[]{query},0);query=0;
+                convergeProgram=0;
+                android.util.Log.w("ZAMER_PT","Convergence query disabled: "+err);
+            }
+        }
+        @Override public void onDrawFrame(GL10 unused){
+            if(failed||!initialized||width==0)return;
+            try{
+                if(moving||touchActive||mode==1){
+                    long frameStart=System.nanoTime();
+                    if(mode==1&&lastGameFrame!=0){
+                        double frameMs=(frameStart-lastGameFrame)/1e6;
+                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs);
+                        if(autoEffects){
+                            int prior=adaptiveEffects.stage();
+                            // Prefer dynamic resolution first. Fixed resolution
+                            // intentionally keeps its requested pixel count.
+                            adaptiveEffects.observe(frameMs,previewQuality!=4||adaptivePreview.tier()==3||aaUnavailable);
+                            if(prior!=adaptiveEffects.stage()){
+                                taaValid=false;aaSamples=aaPhase=0;screenGiSamples=0;
+                            }
+                        }
+                    }
+                    lastGameFrame=frameStart;
+                    gpuTimer.poll();
+                    gpuTimer.begin();
+                    try{drawPreview();}finally{gpuTimer.end();}
+                    long now=System.nanoTime();
+                    if(lastPreviewReport==0||now-lastPreviewReport>2000000000L){lastPreviewReport=now;previewFrames=0;}
+                    previewFrames++;
+                    if(now-lastPreviewReport>=500000000L){
+                        double fps=previewFrames*1e9/(now-lastPreviewReport);
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?" · SHADOW P37":effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?" · TAA P31":taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P36 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(giVisibilityActive?" · GI VIS P44":giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P48":" · TONE A"):"")+(lightingMode==2?" · EVENING":lightingMode==1?" · MIXED":" · DAY")+(lampShadowReadyLabel()?" · LAMP SHADOW P51":"")+previewMemoryLabel()+gpuTimer.label()));
+                        lastPreviewReport=now;previewFrames=0;
+                    }
+                    if(mode==1)surface.requestRender();
+                    return;
+                }
+                lastGameFrame=0;adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
+                if(aaTextures[0]!=0)deletePreviewTargets();
+                if(aoGeometryTex!=0)deleteCachedAo();
+                int limit=precision==0?requestedSamples:48;
+                boolean cached=ensureCache();
+                if(cached&&!cacheReady){
+                    buildCacheStripe();drawPreview();
+                    report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
+                    surface.requestRender();return;
+                }
+                boolean adapt=adaptive&&precision==0;
+                if(adapt)pollConvergence();
+                int batch=Math.min(limit-index,mode==2?4:2);
+                if(!earlyDone&&(index==0||(!paused&&index<limit))){
+                    int next=1-current;
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
+                    GLES30.glViewport(0,0,width,height);
+                    GLES30.glUseProgram(trace);
+                    bind(trace,"history",textures[current]);
+                    sceneUniforms(trace);
+                    GLES30.glUniform1i(loc(trace,"batchCount"),batch);
+                    GLES30.glUniform1i(loc(trace,"adaptiveSampling"),adapt?1:0);
+                    GLES30.glUniform1i(loc(trace,"usePrimaryCache"),cached?1:0);
+                    if(cached){
+                        bindUnit(trace,"primaryDepth",cacheTextures[0],3);
+                        bindUnit(trace,"primaryNormal",cacheTextures[1],4);
+                        bindUnit(trace,"primaryGeometric",cacheTextures[2],5);
+                        bindUnit(trace,"primaryAlbedo",cacheTextures[3],6);
+                    }else{
+                        bindUnit(trace,"primaryDepth",textures[current],3);
+                        bindUnit(trace,"primaryNormal",textures[current],4);
+                        bindUnit(trace,"primaryGeometric",textures[current],5);
+                        bindUnit(trace,"primaryAlbedo",textures[current],6);
+                    }
+                    GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
+                    GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
+                    GLES30.glUniform1i(loc(trace,"lampOn"),lamp?1:0);
+                GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
+                    GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
+                    GLES30.glUniform1f(loc(trace,"yaw"),yaw);GLES30.glUniform1f(loc(trace,"pitch"),pitch);
+                    int rows=Math.max(1,Math.min(height,(mode==2?320000:160000)/Math.max(1,width)));
+                    int count=Math.min(rows,height-tileY);
+                    GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
+                    GLES30.glScissor(0,tileY,width,count);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                    GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                    tileY+=count;
+                    if(tileY>=height){
+                        current=next;index+=batch;tileY=0;
+                        if(adapt&&index>=64&&index%32==0&&index<limit)probeConvergence();
+                    }
+                }
+                boolean fsrDrawn=false;
+                if(index==0||(mode==0&&index<Math.min(8,limit)&&!paused)){
+                    drawPreview();
+                }else{
+                fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
+                if(!fsrDrawn){
+                boolean recon=reconstruct&&denoiseMode>=2&&(earlyDone||index>=limit||paused)&&buildGuide();
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+                GLES30.glViewport(0,0,screenW,screenH);
+                if(recon){
+                    GLES30.glUseProgram(upscaleProgram);bind(upscaleProgram,"image",textures[current]);
+                    GLES30.glUniform2f(loc(upscaleProgram,"size"),screenW,screenH);
+                    bindUnit(upscaleProgram,"guideDepth",fullGuide[0],1);
+                    bindUnit(upscaleProgram,"guideNormal",fullGuide[1],2);
+                    bindUnit(upscaleProgram,"guideAlbedo",fullGuide[3],3);
+                    bindUnit(upscaleProgram,"lowDepth",cacheTextures[0],4);
+                    bindUnit(upscaleProgram,"lowNormal",cacheTextures[1],5);
+                    bindUnit(upscaleProgram,"lowAlbedo",cacheTextures[3],6);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                }else{
+                GLES30.glUseProgram(display);bind(display,"image",textures[current]);
+                GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
+                GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
+                GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,earlyDone||index>=limit||paused));
+                GLES30.glUniform1i(loc(display,"samples"),index);
+                boolean guided=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
+                GLES30.glUniform1i(loc(display,"guided"),guided?1:0);
+                bindUnit(display,"guideDepth",guided?cacheTextures[0]:textures[current],3);
+                bindUnit(display,"guideNormal",guided?cacheTextures[1]:textures[current],4);
+                bindUnit(display,"guideAlbedo",guided?cacheTextures[3]:textures[current],5);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                }
+                }
+                }
+                int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
+                if(tileY==0&&(earlyDone||index<=4||index%16==0||index>=limit||paused)){
+                    GLES30.glFinish();
+                    double seconds=(System.nanoTime()-start)/1e9;
+                    if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
+                    if(completedSeconds>0)seconds=completedSeconds;
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
+                }
+                if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
+            }catch(Exception e){fail(e);}
+        }
+        int loc(int program,String name){return GLES30.glGetUniformLocation(program,name);}
+        void bind(int program,String name,int tex){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);
+            GLES30.glUniform1i(loc(program,name),0);
+        }
+        int shader(int type,String code){
+            int id=GLES30.glCreateShader(type);GLES30.glShaderSource(id,code);GLES30.glCompileShader(id);
+            int[] ok=new int[1];GLES30.glGetShaderiv(id,GLES30.GL_COMPILE_STATUS,ok,0);
+            if(ok[0]==0){String log=GLES30.glGetShaderInfoLog(id);GLES30.glDeleteShader(id);throw new IllegalStateException(log);}
+            return id;
+        }
+        int program(String v,String f){
+            int vs=shader(GLES30.GL_VERTEX_SHADER,v),fs=shader(GLES30.GL_FRAGMENT_SHADER,f);
+            int p=GLES30.glCreateProgram();GLES30.glAttachShader(p,vs);GLES30.glAttachShader(p,fs);GLES30.glLinkProgram(p);
+            GLES30.glDeleteShader(vs);GLES30.glDeleteShader(fs);
+            int[] ok=new int[1];GLES30.glGetProgramiv(p,GLES30.GL_LINK_STATUS,ok,0);
+            if(ok[0]==0)throw new IllegalStateException(GLES30.glGetProgramInfoLog(p));
+            return p;
+        }
+    }
+}

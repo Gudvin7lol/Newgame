@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: zamer-codex-ci-${{ github.event.pull_request.number || github.ref }}
@@ -33,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
+      ZAMER_CASHMERE_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && !inputs.stable_release }}
       ZAMER_FIELD_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-p18-2-159' || github.ref == 'refs/heads/codex/zamer-cashmere-p19') && !inputs.stable_release }}
 
     steps:
@@ -278,12 +280,48 @@ jobs:
         working-directory: zamer-app
         run: flutter test
 
+      - name: Download verified P51 renderer assets
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: zamer-local-pathtracer-hybrid-v1
+          github-token: ${{ github.token }}
+          run-id: 49567280235
+          path: ${{ runner.temp }}/zamer-p51
+      - name: Integrate P51 scene assets from pinned successful build
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path('experiments/local_pathtracer/app/src/main/assets')
+          root.mkdir(parents=True, exist_ok=True)
+          apk = Path(os.environ['RUNNER_TEMP']) / 'zamer-p51/app-debug.apk'
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              for name in z.namelist():
+                  if not name.startswith('assets/') or name.endswith('/'):
+                      continue
+                  rel = PurePosixPath(name).relative_to('assets')
+                  assert '..' not in rel.parts
+                  dest = root.joinpath(*rel.parts)
+                  data = z.read(name)
+                  if dest.exists():
+                      assert dest.read_bytes() == data, name
+                  else:
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      dest.write_bytes(data)
+          assert (root/'scene.mesh').stat().st_size > 1000
+          assert (root/'reference.mesh').stat().st_size > 1000
+          assert (root/'photo_gi_probes.rgba16f').stat().st_size == 40320
+          print('P51 assets verified against run 49567280235.')
+          PY
       # PR builds must NOT receive signing keys. Their APK is for testing.
       - name: Build test-signed APK (cannot update other runner APKs)
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.stable_release }}
         working-directory: zamer-app
         run: |
-          if [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
+          if [[ "$ZAMER_FIELD_PREVIEW" == true || "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
             flutter build apk --release --target-platform android-arm64,android-x64
           else
             flutter build apk --release
@@ -373,6 +411,8 @@ jobs:
           cat apk-package.txt
           if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
             expected_package=ru.zamer.zamer_app
+          elif [[ "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
+            expected_package=ru.zamer.zamer_app.preview.cashmere
           elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
             expected_package=ru.zamer.zamer_app.preview.p182
           else
@@ -401,10 +441,20 @@ jobs:
           fi
           cat signature-mode.txt
 
+      - name: Verify combined Cashmere renderer package
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('zamer-app/build/app/outputs/flutter-apk/app-release.apk') as z:
+              for name in ('scene.mesh','scene_hd.mesh','reference.mesh','trace.frag','photo_gi_probes.rgba16f','environment.rgba16f'):
+                  assert z.getinfo('assets/'+name).file_size > 0, name
+          PY
+
       - name: Upload APK and verification metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_CASHMERE_PREVIEW == 'true' && 'Zamer-Cashmere-P20-P51-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
           path: |
             zamer-app/build/app/outputs/flutter-apk/app-release.apk
             zamer-app/build/app/outputs/flutter-apk/app-release.apk.sha256
