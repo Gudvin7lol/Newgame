@@ -40,6 +40,7 @@ jobs:
           python experiments/local_pathtracer/test_hdr.py
           python experiments/local_pathtracer/test_ssr_projection.py
           python experiments/local_pathtracer/test_camera.py
+          python experiments/local_pathtracer/test_horizon_ao.py
       - name: Import licensed reference furniture with pinned checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

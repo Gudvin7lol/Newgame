@@ -123,6 +123,14 @@ public final class MainActivity extends Activity {
             int value=renderer.cameraMode;
             runOnUiThread(()->camera.setText(new String[]{"CAM OFF","CAM AUTO","CAM BLOOM","CAM AUTO+B"}[value]));
         }));
+        Button ao=button(bar,"AO A",()->{});
+        ao.setOnClickListener(v->submit(()->{
+            renderer.aoMode=(renderer.aoMode+1)%3;
+            renderer.aaSamples=renderer.aaPhase=0;
+            renderer.lastGameFrame=renderer.lastPreviewReport=0;renderer.previewFrames=0;
+            int value=renderer.aoMode;
+            runOnUiThread(()->ao.setText(new String[]{"AO A","AO HORIZON","AO OFF"}[value]));
+        }));
         Button ssr=button(bar,"SSR OFF",()->{});
         ssr.setOnClickListener(v->submit(()->{
             renderer.ssrRequested=!renderer.ssrRequested;
@@ -250,7 +258,8 @@ public final class MainActivity extends Activity {
         final AdaptivePreview adaptivePreview=new AdaptivePreview();
         final GpuFrameTimer gpuTimer=new GpuFrameTimer();
         long lastGameFrame=0;
-        int aoKey=-1;
+        int aoKey=-1,aoMode=0;
+        boolean horizonActive=false;
         float aoYaw,aoPitch;
         int fabricMap,woodMap,roomMaps;
         int refBase,refNormal,refOrm;
@@ -1118,7 +1127,8 @@ public final class MainActivity extends Activity {
                 drawGameGeometry();
                 shadowMesh=shadowKey;
             }
-            boolean aoReady=aoDepth();
+            boolean aoReady=aoMode!=2&&aoDepth();
+            horizonActive=aoReady&&aoMode==1;
             aaActive=ensurePreviewTargets();
             ssrActive=ensureSsrTargets();
             boolean temporal=aaActive&&previewQuality!=0&&!moving&&!touchActive;
@@ -1168,6 +1178,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(previewProgram,"roomMapsReady"),roomMaps!=0?1:0);
             bindReferenceMap(previewProgram,"roomMap",roomMaps,14);
             GLES30.glUniform1i(loc(previewProgram,"aoEnabled"),aoReady?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"aoMode"),aoMode);
             GLES30.glUniform2f(loc(previewProgram,"viewportSize"),drawW,drawH);
             bindUnit(previewProgram,"aoDepthMap",aoTex,6);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
@@ -1241,7 +1252,7 @@ public final class MainActivity extends Activity {
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
                         double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+gpuTimer.label()));
+                        report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?" · SSR P22":ssrRequested?" · SSR FALLBACK":"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraMode!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":"")+(horizonActive?" · AO H25":aoMode==1?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+gpuTimer.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

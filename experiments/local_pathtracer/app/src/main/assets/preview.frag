@@ -20,7 +20,7 @@ uniform highp sampler2DArray roomMap;
 uniform highp sampler2D fabricMap,woodMap;
 uniform int lampOn,linearHDR;
 uniform vec3 daylight;
-uniform int aoEnabled;
+uniform int aoEnabled,aoMode;
 uniform highp sampler2D aoDepthMap;
 uniform vec2 viewportSize,jitterNdc;
 uniform float yaw,pitch,aspect;
@@ -193,6 +193,78 @@ float screenAO(vec3 p,vec3 n){
         }
     }
     return clamp(1.-2.4*occ/max(count,1.),.38,1.);
+}
+// Horizon-based AO (GTAO-style angular integration). This is a finite-radius
+// screen-space approximation, not ray-traced ambient occlusion.
+// Integrate cos(theta-gamma)*sin(theta) over a positive angular interval.
+float aoPrimitive(float theta,float gamma){
+    float st=sin(theta);
+    return .5*cos(gamma)*st*st+sin(gamma)*(.5*theta-.25*sin(2.*theta));
+}
+float aoArc(float horizon,float gamma){
+    float lo=max(0.,gamma-PI*.5);
+    float hi=min(horizon,min(PI,gamma+PI*.5));
+    return hi>lo?max(aoPrimitive(hi,gamma)-aoPrimitive(lo,gamma),0.):0.;
+}
+float horizonAO(vec3 p,vec3 n){
+    if(aoEnabled==0)return 1.;
+    const vec3 eye=vec3(.65,1.55,1.77);
+    const float radius=.65;
+    vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
+    vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
+    vec3 V=normalize(eye-p);
+    float z=dot(p-eye,f);
+    if(z<.04)return 1.;
+    vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
+    ivec2 size=textureSize(aoDepthMap,0);
+    vec2 sizeF=vec2(size);
+    float visible=0.,full=0.;
+    // Four stable azimuths, two sides, three nonuniform metre-scale taps.
+    // Nearest actual depth texel is reconstructed at its own center.
+    for(int i=0;i<4;i++){
+        float angle=(float(i)+.5)*PI*.25;
+        vec2 axis=vec2(cos(angle),sin(angle));
+        vec3 T=right*axis.x+up*axis.y;
+        T-=V*dot(T,V);
+        float t2=dot(T,T);
+        if(t2<1e-8)continue;
+        T*=inversesqrt(t2);
+        float nv=dot(n,V),nt=dot(n,T);
+        float weight=length(vec2(nv,nt));
+        if(weight<.001)continue;
+        float gamma=atan(nt,max(nv,0.00001));
+        float horizons[2];
+        for(int side=0;side<2;side++){
+            float signSide=side==0?-1.:1.;
+            float maxCos=-1.;
+            for(int j=0;j<3;j++){
+                float s=float(j+1)/3.;
+                float stepM=.055+radius*.80*s*s;
+                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
+                if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
+                ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
+                float dep=texelFetch(aoDepthMap,pix,0).r;
+                if(dep>=.999999)continue;
+                float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
+                vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
+                vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+                vec3 delta=hit-p;
+                float dist=length(delta);
+                if(dist<.025||dist>=radius)continue;
+                vec3 d=delta/dist;
+                // Reject samples tangent to or below the receiving surface.
+                float normalWeight=smoothstep(.04,.18,dot(n,d));
+                float fade=(1.-smoothstep(.22,radius,dist))*normalWeight;
+                // A finite-distance occluder only partially raises the horizon.
+                float c=mix(-1.,clamp(dot(V,d),-1.,1.),fade);
+                maxCos=max(maxCos,c);
+            }
+            horizons[side]=acos(clamp(maxCos,-1.,1.));
+        }
+        visible+=weight*(aoArc(horizons[0],-gamma)+aoArc(horizons[1],gamma));
+        full+=weight*(aoArc(PI,-gamma)+aoArc(PI,gamma));
+    }
+    return clamp(visible/max(full,.0001),.18,1.);
 }
 // Trilinear interpolation in a coefficient-separated 3D texture.
 // The half-texel inset prevents interpolation into neighboring coefficient blocks.
@@ -440,7 +512,8 @@ void main(){
     indirect+=bouncePatch(p,n,vec3(0,1.35,1.99),vec3(0,0,-1),vec3(.75,.68,.58),6.);
     indirect+=bouncePatch(p,n,vec3(0,2.69,0),vec3(0,-1,0),vec3(.82),8.);
     }
-    float ambientOcclusion=ao*screenAO(p,geometricNormal)*sourceAO;
+    float visibilityAO=aoMode==2?1.:aoMode==1?horizonAO(p,geometricNormal):ao*screenAO(p,geometricNormal);
+    float ambientOcclusion=visibilityAO*sourceAO;
     vec3 ambient=vec3(.055,.055,.06);
     if(gameMaterials>=2){
         // Low-frequency room fill, especially for surfaces facing the floor.
@@ -455,7 +528,7 @@ void main(){
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
-        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,.45);
+        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,aoMode==1?.68:.45);
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
     if(reflectionScene>=0){
         vec3 r=reflect(-v,n);
