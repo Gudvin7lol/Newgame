@@ -11,7 +11,7 @@ OUT.mkdir(parents=True,exist_ok=True)
 MAT={
  'linen':(3,(.48,.36,.25),.91,0.),
  'cushion':(3,(.59,.48,.36),.91,0.),
- 'piping':(3,(.32,.24,.17),.94,0.),
+ 'piping':(3,(.43,.34,.25),.94,0.),
  'oak':(5,(.43,.25,.115),.76,0.),
  'darkoak':(5,(.22,.11,.047),.80,0.),
  'cabinet':(8,(.52,.35,.20),.77,0.),
@@ -19,7 +19,7 @@ MAT={
  'metal':(7,(.24,.22,.19),.38,.85),
 }
 packed=[]
-def rounded_box(center,size,r):
+def rounded_box(center,size,r,dense=False):
     """Project a gridded box onto its rounded Minkowski boundary.
     Analytic normals keep the flat faces planar, the corners smooth."""
     h=np.array(size,dtype=float)*.5
@@ -27,7 +27,8 @@ def rounded_box(center,size,r):
     r=min(r,float(h.min())*.88)
     assert r>0
     core=h-r
-    grid=[np.array([-k,-k+.293*r,-k+r,0,k-r,k-.293*r,k]) for k in h]
+    grid=[np.array([-k,-k+.293*r,-k+r,*np.linspace(-k+r,k-r,7)[1:-1],k-r,k-.293*r,k]) if dense else np.array([-k,-k+.293*r,-k+r,0,k-r,k-.293*r,k]) for k in h]
+    steps=len(grid[0])
     vs=[]; ns=[]; fs=[]
     for axis in range(3):
         u,v=[i for i in range(3) if i!=axis]
@@ -39,9 +40,9 @@ def rounded_box(center,size,r):
                     c=np.clip(q,-core,core)
                     normal=q-c;normal/=np.linalg.norm(normal)
                     vs.append(c+r*normal+center);ns.append(normal)
-            for i in range(6):
-                for k in range(6):
-                    a=start+i*7+k;b=a+7;c=b+1;d=a+1
+            for i in range(steps-1):
+                for k in range(steps-1):
+                    a=start+i*steps+k;b=a+steps;c=b+1;d=a+1
                     for tri in [(a,b,c),(a,c,d)]:
                         p=np.asarray([vs[t] for t in tri])
                         normal=np.cross(p[1]-p[0],p[2]-p[0])
@@ -49,12 +50,95 @@ def rounded_box(center,size,r):
                         fs.append(tri)
     return np.asarray(vs),np.asarray(ns),np.asarray(fs)
 
+def cushion_shape(local,size,seat,index):
+    """Continuous small deformation in metres; same mapping for seams.
+    Seat compression, asymmetric loft and edge wrinkles; no random vertices."""
+    q=np.asarray(local,dtype=float)
+    x,y,z=(q/(np.asarray(size)*.5)).T
+    out=q.copy()
+    phase=index*1.83
+    edge=np.clip(np.abs(x),0,1)**4
+    if seat:
+        top=np.clip(y,0,1)**2
+        sag=np.exp(-2.8*((x-.12*np.sin(phase))**2+(z-.12)**2))
+        wrinkle=np.sin(17*z+phase+4*x)*edge*(1-np.clip(z*z,0,1))
+        out[:,1]+=top*(-.014*sag+.003*wrinkle+.003*x*np.sin(phase))
+        front=np.clip(z,0,1)**3
+        out[:,2]+=front*(.004*np.cos(5*x+phase)*np.clip(1-y*y,0,1))
+    else:
+        front=np.clip(z,0,1)**2
+        loft=np.exp(-2.3*(x*x+(y+.2)**2))
+        wrinkle=np.sin(15*y+phase+3*x)*edge
+        out[:,2]+=front*(.012*loft+.003*wrinkle+.003*x*np.sin(phase))
+        out[:,1]+=.004*np.sin(phase)*x*np.clip(y,0,1)**2
+    return out
+
+def deform(verts,normals,center,size,seat,index):
+    q=verts-center
+    # Inverse-transpose Jacobian transports authored normals through the
+    # deformation. This keeps lighting continuous across duplicate face vertices.
+    eps=1e-5
+    basis=np.eye(3)*eps
+    J=np.stack([(cushion_shape(q+e,size,seat,index)-cushion_shape(q-e,size,seat,index))/(2*eps) for e in basis],axis=-1)
+    assert (np.linalg.det(J)>.35).all()
+    n=np.linalg.solve(J.transpose(0,2,1),normals[:,:,None])[:,:,0]
+    n/=np.linalg.norm(n,axis=1,keepdims=True)
+    return cushion_shape(q,size,seat,index)+center,n
+
+def piping(center,size,r,seat,index):
+    """Closed round cord on the actual cushion section; smooth swept normals."""
+    h=np.array(size)*.5;r=min(r,float(h.min())*.88)
+    core=h-r
+    axis=1 if seat else 2
+    u,v=[k for k in range(3) if k!=axis]
+    height=core[axis]+r*.58
+    rad=r*np.sqrt(1-.58**2)
+    path=[]
+    # Ordered four rounded corners, including endpoints along straight edges.
+    for su,sv,start in [(1,1,0),(-1,1,np.pi/2),(-1,-1,np.pi),(1,-1,3*np.pi/2)]:
+        for angle in np.linspace(start,start+np.pi/2,9):
+            pt=np.zeros(3);pt[axis]=height
+            pt[u]=su*core[u]+rad*np.cos(angle)
+            pt[v]=sv*core[v]+rad*np.sin(angle)
+            path.append(pt)
+    path=cushion_shape(np.array(path),size,seat,index)+center
+    verts=[];normals=[];faces=[]
+    axial=np.eye(3)[axis]
+    sides=6
+    for i,pt in enumerate(path):
+        tangent=path[(i+1)%len(path)]-path[i-1]
+        tangent/=np.linalg.norm(tangent)
+        radial=np.cross(tangent,axial);radial/=np.linalg.norm(radial)
+        up=np.cross(radial,tangent)
+        for k in range(sides):
+            angle=2*np.pi*k/sides
+            n=radial*np.cos(angle)+up*np.sin(angle)
+            verts.append(pt+.0018*n);normals.append(n)
+    verts=np.array(verts);normals=np.array(normals)
+    for i in range(len(path)):
+        for k in range(sides):
+            a=i*sides+k;b=((i+1)%len(path))*sides+k
+            c=((i+1)%len(path))*sides+(k+1)%sides;d=i*sides+(k+1)%sides
+            for tri in [(a,b,c),(a,c,d)]:
+                t=verts[list(tri)]
+                if np.dot(np.cross(t[1]-t[0],t[2]-t[0]),normals[list(tri)].mean(axis=0))<0:tri=tri[::-1]
+                faces.append(tri)
+    return verts,normals,np.array(faces)
+
 def build_model(name,origin,parts):
     scene=trimesh.Scene()
     count=0
     for part,center,size,r,key in parts:
         code,rgb,rough,metal=MAT[key]
-        verts,normals,faces=rounded_box(np.array(center)+origin,size,r)
+        center=np.array(center)+origin
+        soft=part.startswith(('seat_','back_cushion_'))
+        cord=part.startswith(('cord_seat_','cord_back_'))
+        if cord:
+            verts,normals,faces=piping(center,size,r,part.startswith('cord_seat_'),int(part.rsplit('_',1)[1]))
+        else:
+            verts,normals,faces=rounded_box(center,size,r,dense=soft)
+            if soft:
+                verts,normals=deform(verts,normals,center,size,part.startswith('seat_'),int(part.rsplit('_',1)[1]))
         t=verts[faces];n=normals[faces]
         cross=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
         assert (np.linalg.norm(cross,axis=1)>1e-10).all(),part
@@ -84,9 +168,11 @@ sofa=[
  ('right_arm',(.99,.48,0),(.23,.46,.88),.075,'linen'),
 ]
 for i,x in enumerate((-.57,0,.57)):
-    sofa += [(f'seat_{i}',(x,.375,.095),(.55,.20,.63),.075,'cushion'),
-             (f'back_cushion_{i}',(x,.635,-.155),(.55,.40,.22),.085,'cushion'),
-             (f'seat_seam_{i}',(x,.342,.409),(.49,.009,.012),.004,'piping')]
+    seat=(x,.375,.095);back=(x,.635,-.155)
+    sofa += [(f'seat_{i}',seat,(.55,.20,.63),.075,'cushion'),
+             (f'back_cushion_{i}',back,(.55,.40,.22),.085,'cushion'),
+             (f'cord_seat_{i}',seat,(.55,.20,.63),.075,'piping'),
+             (f'cord_back_{i}',back,(.55,.40,.22),.085,'piping')]
 for i,x in enumerate((-.88,.88)):
     for k,z in enumerate((-.29,.29)):
         sofa.append((f'leg_{i}_{k}',(x,.055,z),(.075,.11,.075),.009,'darkoak'))
@@ -105,14 +191,23 @@ cabinet=[
  ('top',(0,2.185,0),(1.0,.030,.60),.008,'cabinet'),
 ]
 for i,x in enumerate((-.247,.247)):
-    cabinet += [(f'door_{i}',(x,1.15,.269),(.48,2.06,.052),.009,'cabinet'),
-                (f'handle_{i}',(-.045 if i==0 else .045,1.14,.314),(.018,.28,.036),.008,'metal')]
+    # Recessed veneer center and four separate rails. Handle stands off
+    # the door on two mounts instead of being a solid bar glued to the face.
+    hx=-.045 if i==0 else .045
+    cabinet += [(f'door_panel_{i}',(x,1.15,.262),(.47,2.05,.038),.004,'cabinet'),
+                (f'door_stile_l_{i}',(x-.211,1.15,.280),(.058,2.06,.038),.004,'cabinet'),
+                (f'door_stile_r_{i}',(x+.211,1.15,.280),(.058,2.06,.038),.004,'cabinet'),
+                (f'door_rail_top_{i}',(x,2.148,.280),(.364,.064,.038),.004,'cabinet'),
+                (f'door_rail_bottom_{i}',(x,.152,.280),(.364,.064,.038),.004,'cabinet'),
+                (f'handle_{i}',(hx,1.14,.334),(.018,.28,.022),.008,'metal'),
+                (f'handle_mount_a_{i}',(hx,1.025,.310),(.022,.022,.035),.004,'metal'),
+                (f'handle_mount_b_{i}',(hx,1.255,.310),(.022,.022,.035),.004,'metal')]
 
 total=build_model('hd_sofa',np.array([-.88,0,-1.34]),sofa)
 total+=build_model('hd_table',np.array([-.65,.015,.27]),table)
 total+=build_model('hd_wardrobe',np.array([1.86,0,-1.64]),cabinet)
 data=np.concatenate(packed)
-assert len(data)==total and 5000<total<25000
+assert len(data)==total and 18000<total<25000
 assert np.isfinite(data).all()
 assert set(data[:,6,3].astype(int))=={333,555,777,888}
 (OUT/'furniture_hd.mesh').write_bytes(struct.pack('<4sI',b'ZHD1',total)+data.tobytes())
