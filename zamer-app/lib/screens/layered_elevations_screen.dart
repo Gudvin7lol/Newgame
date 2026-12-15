@@ -47,6 +47,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _showEngineering = true;
   bool _showObjects = true;
   bool _showMaterials = true;
+  bool _visualFinish = false;
 
   Future<void> _changed() async {
     GeometryService.syncRoomMetadata(widget.floor);
@@ -345,6 +346,34 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 },
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+              child: Row(children: [
+                for (final (visual, label, icon) in const [
+                  (false, 'Чертёж', Icons.straighten_rounded),
+                  (true, 'Отделка', Icons.texture_rounded),
+                ]) ...[
+                  if (visual) const SizedBox(width: 6),
+                  Expanded(child: Material(
+                    color: _visualFinish == visual ? ZamerColors.accent : ZamerColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      key: ValueKey('cashmere-elevation-view-$visual'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => _visualFinish = visual),
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Icon(icon, size: 15, color: _visualFinish == visual
+                              ? ZamerColors.accentInk : ZamerColors.textSecondary),
+                          const SizedBox(width: 6),
+                          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                            color: _visualFinish == visual ? ZamerColors.accentInk : ZamerColors.textSecondary)),
+                        ])),
+                    ),
+                  )),
+                ],
+              ]),
+            ),
             SizedBox(
               height: 44,
               child: ListView(
@@ -427,6 +456,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
+                    if (_visualFinish && _showMaterials)
                     _ElevationMaterialSurface(
                       runLengthMm: run.lengthMm,
                       heightMm: height,
@@ -440,6 +470,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         heightMm: height,
                         settings: settings,
                         drawMaterialFill: false,
+                        drawBackground: !(_visualFinish && _showMaterials),
                       ),
                     ),
                     if (_showObjects)

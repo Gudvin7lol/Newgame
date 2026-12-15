@@ -48,7 +48,7 @@ class ElectricalCompactInspector extends StatelessWidget {
       return ElectricalDatumAssignmentService.problem(floor, point) == null
           ? 'От чистовой базы' : 'База устарела';
     }
-    return point.mounting?.datumName ?? 'Привязка не задана';
+    return point.mounting?.datumName ?? 'Привязка';
   }
 
   Widget _field(
@@ -98,10 +98,10 @@ class ElectricalCompactInspector extends StatelessWidget {
             _field(context, datumLabel, datumTitle, onDatum,
                 'electrical-inspector-datum'),
             const SizedBox(width: 6),
-            _field(context, 'h от чистого пола', millimeters(point.heightMm), onHeight,
+            _field(context, 'Высота от ЧП', millimeters(point.heightMm), onHeight,
                 'electrical-inspector-height'),
             const SizedBox(width: 6),
-            _field(context, 'Линия / нагрузка', '$group · $load', onLoad,
+            _field(context, 'Нагрузка', '$group · $load', onLoad,
                 'electrical-inspector-load'),
           ],
         ),

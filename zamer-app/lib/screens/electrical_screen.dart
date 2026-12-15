@@ -2812,7 +2812,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               Positioned(
                 right: 12,
                 bottom: 12,
-                child: _quickFan(),
+                child: Transform.scale(
+                  scale: .82,
+                  alignment: Alignment.bottomRight,
+                  child: _quickFan(),
+                ),
               ),
             ]);
             },

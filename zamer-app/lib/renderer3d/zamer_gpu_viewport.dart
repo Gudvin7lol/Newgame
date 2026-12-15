@@ -2779,9 +2779,18 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     final previewProfile = widget.photoPreview
         ? zamerPhotoLightingProfile(widget.photoTime)
         : null;
-    if (widget.planBackdrop) {
-      return ColoredBox(color: const Color(0xFF181512),
-        child: SceneView(scene, camera: camera, warmUp: true));
+    // Android field screenshots show that Flutter Scene's overhead output
+    // is horizontally reversed relative to the measured XY plan. Correct
+    // the presentation of this camera only, not the saved geometry or orbit.
+    final overhead = !widget.walkMode && !widget.photoPreview &&
+        (widget.topPlanViewport?.valid ?? false) && widget.topPlanHeightPx > 0;
+    final view = SceneView(scene, camera: camera, warmUp: true);
+    final Widget presented = overhead
+        ? Transform.flip(key: const ValueKey('cashmere-top-plan-orientation'),
+            flipX: true, child: view)
+        : view;
+    if (widget.planBackdrop || overhead) {
+      return ColoredBox(color: const Color(0xFF181512), child: presented);
     }
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -2796,7 +2805,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
                 ],
         ),
       ),
-      child: SceneView(scene, camera: camera, warmUp: true),
+      child: presented,
     );
   }
 }

@@ -18,6 +18,7 @@ class ElevationPainter extends CustomPainter {
     required this.heightMm,
     required this.settings,
     this.drawMaterialFill = true,
+    this.drawBackground = true,
   });
 
   final FloorPlan floor;
@@ -26,10 +27,13 @@ class ElevationPainter extends CustomPainter {
   final double heightMm;
   final RoomMaterialSettings settings;
   final bool drawMaterialFill;
+  final bool drawBackground;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = ZamerColors.background);
+    if (drawBackground) {
+      canvas.drawRect(Offset.zero & size, Paint()..color = ZamerColors.background);
+    }
     final runLen = run.lengthMm;
     if (runLen <= 0) return;
 

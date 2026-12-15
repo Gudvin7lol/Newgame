@@ -161,16 +161,17 @@ class ElectricalPlanPainter extends CustomPainter {
       final valid = d != null && d.problem == null;
       final distanceText = valid ? '${d.distanceMm.round()} мм'
           : d?.problem != null ? 'Привязка устарела' : 'Задать привязку';
-      final name = point.label.isEmpty ? point.id : point.label;
+      final name = point.label.trim().isEmpty ? point.type.label : point.label.trim();
       final target = point.modules.length > 1 ? 'центр рамки' : 'центр';
       result.add(ElectricalDimensionLayout(pointId: point.id, a: a, b: b,
         lineA: a + shift, lineB: b + shift, valid: valid,
         distanceText: distanceText,
-        distanceRect: place((a + b) / 2 + shift, valid ? 96 : 170),
-        heightText: 'h = ${point.heightMm.round()} мм · ЧП',
-        heightRect: place(center + const Offset(0, 36), 150),
+        distanceRect: place((a + b) / 2 + shift, valid ? 82 : 132),
+        heightText: 'h ${point.heightMm.round()} мм',
+        heightRect: place(center + const Offset(0, 36), 100),
         baseText: valid ? '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}' : '$name · $target',
-        baseRect: place(center + const Offset(0, 66), 235)));
+        baseRect: showMountingDimensions && valid
+            ? place(center + const Offset(0, 66), 190) : Rect.zero));
     }
     return result;
   }
