@@ -42,6 +42,7 @@ jobs:
           python experiments/local_pathtracer/test_camera.py
           python experiments/local_pathtracer/test_horizon_ao.py
           python experiments/local_pathtracer/test_ao_cached.py
+          python experiments/local_pathtracer/test_ssgi.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
@@ -110,6 +111,8 @@ jobs:
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/preview.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/ao_geometry.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ao_cached.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ssgi_gather.frag
+          glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/ssgi_composite.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/sky.vert experiments/local_pathtracer/app/src/main/assets/sky.frag
           glslangValidator -l experiments/local_pathtracer/app/src/main/assets/preview.vert experiments/local_pathtracer/app/src/main/assets/hybrid_gbuffer.frag
           glslangValidator -S frag experiments/local_pathtracer/app/src/main/assets/hybrid_upscale.frag

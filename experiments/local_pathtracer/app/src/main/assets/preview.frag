@@ -29,7 +29,8 @@ uniform highp sampler2D shadowMap;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 ssrNormal;
 layout(location=2) out vec4 ssrResponse;
-uniform int ssrOutput;
+layout(location=3) out vec4 giGuide;
+uniform int ssrOutput,giOutput;
 const float PI=3.14159265;
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
     vec3 h=normalize(v+l);
@@ -419,7 +420,7 @@ vec2 octEncode(vec3 n){
     return v*.5+.5;
 }
 void main(){
-    ssrNormal=vec4(0);ssrResponse=vec4(0);
+    ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
     if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
@@ -638,7 +639,15 @@ void main(){
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
         vec3 fill=mix(ambient,gi,smoothstep(.15,.65,confidence));
-        lit+=a*(1.-metal)*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
+        vec3 diffuse=a*(1.-metal);
+        vec3 baked=diffuse*fill*mix(1.,ambientOcclusion,(aoMode==1||aoMode==3)?.68:.45);
+        lit+=baked;
+        if(giOutput==1){
+            // Exact baked contribution plus a 10-bit diffuse RGB guide.
+            // Integers 1..1024 are exactly representable in half precision.
+            vec3 q=floor(clamp(diffuse,0.,1.)*vec3(7,15,7)+.5);
+            giGuide=vec4(baked,1.+q.x*128.+q.y*8.+q.z);
+        }
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion;
     if(reflectionScene>=0){
         vec3 r=reflect(-v,n);
