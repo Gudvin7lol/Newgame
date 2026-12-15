@@ -227,13 +227,38 @@ vec3 evalPbr(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal,out float pdf){
     float vis=.5/max(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2),1e-6);
     vec3 F=fresnelPbr(mix(vec3(.04),a,metal),vh);
     float ps=specProbability(a,metal);
-    pdf=mix(nl/PI,D*nh/(4.*vh),ps);
+    // Visible-normal GGX sampling (P56) has a different directional PDF
+    // than sampling the complete distribution (P55). Keep them matched.
+    float g1=2.*nv/max(nv+sqrt(nv*nv*(1.-a2)+a2),1e-6);
+    float specPdf=photoPbr>=2?D*g1/max(4.*nv,1e-6):D*nh/(4.*vh);
+    pdf=mix(nl/PI,specPdf,ps);
     return (1.-F)*a*(1.-metal)/PI+D*vis*F;
+}
+// Sample the GGX distribution of microfacet normals visible from V.
+// Stretch the view, sample the projected disk, unstretch the normal.
+vec3 visibleGgx(vec3 n,vec3 v,float alpha,float u,float phi){
+    vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
+    vec3 b=cross(n,t);
+    vec3 vh=normalize(vec3(alpha*dot(v,t),alpha*dot(v,b),max(dot(v,n),1e-6)));
+    float lensq=dot(vh.xy,vh.xy);
+    vec3 t1=lensq>1e-12?vec3(-vh.y,vh.x,0.)*inversesqrt(lensq):vec3(1,0,0);
+    vec3 t2=cross(vh,t1);
+    float radius=sqrt(u),x=radius*cos(phi),y=radius*sin(phi);
+    float s=.5*(1.+vh.z);
+    y=mix(sqrt(max(1.-x*x,0.)),y,s);
+    vec3 h=x*t1+y*t2+sqrt(max(1.-x*x-y*y,0.))*vh;
+    vec3 m=normalize(vec3(alpha*h.xy,max(h.z,1e-6)));
+    return normalize(t*m.x+b*m.y+n*m.z);
 }
 vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
     if(random()>=specProbability(a,metal))return cosineDir(n);
     float u=random(),phi=2.*PI*random();
     float alpha=rough*rough,a2=alpha*alpha;
+    if(photoPbr>=2){
+        vec3 h=visibleGgx(n,v,alpha,u,phi);
+        if(dot(v,h)<=0.)return vec3(0);
+        return reflect(-v,h);
+    }
     float ct=sqrt((1.-u)/max(1.+(a2-1.)*u,1e-8));
     float st=sqrt(max(1.-ct*ct,0.));
     vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n));
@@ -243,8 +268,19 @@ vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
 }
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
     // Next-event estimation: one uniformly sampled rectangular emitter.
-    bool ceiling=lampOn==1&&random()<.5;
-    float invPdf=lampOn==1?2.:1.;
+    float lampProbability=lampOn==1?.5:0.;
+    if(photoPbr>=2&&lampOn==1){
+        // Estimate projected solid angle times source luminance. A nonzero
+        // lower bound keeps both rectangular emitters sampleable.
+        vec3 dl=vec3(0,2.60,0)-p,dw=vec3(0,1.55,-2.11)-p;
+        float l2=max(dot(dl,dl),.05),w2=max(dot(dw,dw),.05);
+        vec3 l=dl*inversesqrt(l2),w=dw*inversesqrt(w2);
+        float el=10.774*.48*max(l.y,0.)*max(dot(n,l),.05)/l2;
+        float ew=6.8596*dayScale*2.52*max(-w.z,0.)*max(dot(n,w),.05)/w2;
+        lampProbability=clamp(el/max(el+ew,1e-6),.08,.92);
+    }
+    bool ceiling=lampOn==1&&random()<lampProbability;
+    float invPdf=ceiling?1./lampProbability:1./max(1.-lampProbability,1e-6);
     vec3 lp,ln,le;float area;
     if(ceiling){
         lp=vec3((random()-.5)*.8,2.60,(random()-.5)*.6);
@@ -258,7 +294,7 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
     if(cs*cl<=0.||dot(g,l)<=0.)return vec3(0);
     Hit shadow=scene(p+g*.002,l,dist-.004,true);
     if(shadow.id!=0)return vec3(0);
-    if(photoPbr==1){
+    if(photoPbr>=1){
         float pdf;
         vec3 f=evalPbr(n,v,l,albedo,rough,metal,pdf);
         return f*le*(area*invPdf*cs*cl/max(dist2,.001));
@@ -281,7 +317,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal);
         if(i+1>=bounceLimit)break;
         o=p+h.geometric*.002;
-        if(photoPbr==1){
+        if(photoPbr>=1){
             d=samplePbr(n,v,a,rough,metal);
             if(dot(d,h.geometric)<=0.||dot(n,d)<=0.)break;
             float pdf;

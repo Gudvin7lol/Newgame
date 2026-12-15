@@ -47,8 +47,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P55 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P55").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P56 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P56").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -114,10 +114,11 @@ public final class MainActivity extends Activity {
             mode.setText(value==2?"3D":"Фото");
             submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
         });
-        Button photoMaterial=button(bar,"PHOTO P55",()->{});
+        Button photoMaterial=button(bar,"PHOTO P56",()->{});
         photoMaterial.setOnClickListener(v->submit(()->{
-            renderer.photoPbr=!renderer.photoPbr;renderer.reset();boolean enabled=renderer.photoPbr;
-            runOnUiThread(()->photoMaterial.setText(enabled?"PHOTO P55":"PHOTO A"));
+            renderer.photoMaterialMode=(renderer.photoMaterialMode+1)%3;renderer.reset();
+            int value=renderer.photoMaterialMode;
+            runOnUiThread(()->photoMaterial.setText(new String[]{"PHOTO A","PHOTO P55","PHOTO P56"}[value]));
         }));
         Button legacyMode=button(bar,"Авто RT/Фото",()->{viewMode=0;mode.setText("Фото");submit(()->{renderer.mode=0;renderer.lastGameFrame=0;renderer.reset();});});
         Button material=button(bar,"PBR P53",()->{});
@@ -385,7 +386,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P55 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P56 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -398,7 +399,7 @@ public final class MainActivity extends Activity {
     }
 
     private final class TraceRenderer implements GLSurfaceView.Renderer {
-        boolean photoPbr=true;
+        int photoMaterialMode=2;
         int trace,display,screenW,screenH,width,height,requestedWidth=1920,index=0,current=0,precision=0,requestedSamples=128;
         int rtScale=0;
         int fsrEasu,fsrRcas,fsrInput,fsrInputFbo,fsrOutput,fsrOutputFbo; boolean fsr=false;
@@ -2145,7 +2146,7 @@ public final class MainActivity extends Activity {
                     }
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
                     GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
-                    GLES30.glUniform1i(loc(trace,"photoPbr"),photoPbr?1:0);
+                    GLES30.glUniform1i(loc(trace,"photoPbr"),photoMaterialMode);
                     GLES30.glUniform1i(loc(trace,"lampOn"),lamp?1:0);
                 GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
@@ -2202,7 +2203,7 @@ public final class MainActivity extends Activity {
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(new String[]{" · PHOTO A"," · PHOTO P55"," · PHOTO P56"}[photoMaterialMode])+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT")))))));
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}

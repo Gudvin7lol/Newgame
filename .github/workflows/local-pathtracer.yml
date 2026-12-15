@@ -24,6 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -54,6 +55,7 @@ jobs:
           python experiments/local_pathtracer/test_material_variation.py
           python experiments/local_pathtracer/test_taa_p54.py
           python experiments/local_pathtracer/test_photo_pbr.py
+          python experiments/local_pathtracer/test_photo_sampling_p56.py
           python experiments/local_pathtracer/test_penumbra.py
           python experiments/local_pathtracer/test_shadow_fast.py
           python experiments/local_pathtracer/test_taa.py
@@ -150,7 +152,17 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
           gradle --version
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+              exit 0
+            fi
+            if ! grep -Eq 'status code 429|Too Many Requests' "$RUNNER_TEMP/gradle-build.log"; then
+              exit 1
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 30))"
+          done
       - name: Verify APK contains mesh
         run: |
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json','gi_probes.rgba16f','gi_probes_qa.json','reflection_qa.json','room_finishes.rgba','room_details.csv','fabric_scan.rgba','wood_scan.rgba','furniture_scan_qa.json','room_scan.rgba','environment.rgba16f','environment_day.bin','environment_qa.json','photo_gi_probes.rgba16f','photo_gi_probes_qa.json','photo_reflection_qa.json')); assert z.getinfo('assets/environment.rgba16f').file_size==4194304; assert z.getinfo('assets/environment_day.bin').file_size==12; assert z.getinfo('assets/photo_gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/photo_reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/room_finishes.rgba').file_size==3145728; assert z.getinfo('assets/room_scan.rgba').file_size==3145728; assert all(z.getinfo('assets/reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba','fabric_scan.rgba','wood_scan.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
