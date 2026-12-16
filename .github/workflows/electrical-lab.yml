@@ -1,0 +1,52 @@
+name: Electrical Lab P01
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/electrical-lab']
+    paths: ['zamer-app/**', '.github/workflows/electrical-lab.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ZAMER_ELECTRICAL_LAB: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - name: Fetch furniture assets
+        working-directory: zamer-app
+        run: bash tool/fetch_cc0_furniture.sh .
+      - name: Dependencies
+        working-directory: zamer-app
+        run: flutter pub get
+      - name: Analyze
+        working-directory: zamer-app
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Electrical regression tests
+        working-directory: zamer-app
+        run: flutter test test/electrical_lab_test.dart test/electrical_mobile_ui_p17_test.dart
+      - name: Build standalone APK
+        working-directory: zamer-app
+        run: flutter build apk --release --target lib/main_electrical_lab.dart
+      - name: Prepare APK
+        run: |
+          cp zamer-app/build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P01.apk"
+          cd "$RUNNER_TEMP"
+          sha256sum Zamer-Electrical-Lab-P01.apk > Zamer-Electrical-Lab-P01.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zamer-Electrical-Lab-P01
+          path: |
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P01.apk
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P01.apk.sha256
+          retention-days: 14
