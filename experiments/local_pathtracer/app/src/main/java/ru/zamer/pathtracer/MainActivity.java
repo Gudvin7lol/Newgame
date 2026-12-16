@@ -2009,7 +2009,7 @@ public final class MainActivity extends Activity {
             bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
             long saved=RenderMemory.photoBytes(width,height,textures[0]==0,8)
                 +RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
-            return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0);
+            return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0)+String.format(java.util.Locale.US," · P85 depth blit avoided ~%.1f MiB/frame",RenderMemory.depthCopyAvoided(aaW,aaH,taaActive)/1048576.0);
         }
         private void drawPreview(){
             prepareCombinedReflection();
