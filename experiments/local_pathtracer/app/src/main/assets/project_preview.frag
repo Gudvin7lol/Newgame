@@ -97,7 +97,7 @@ float contactAO(vec3 p,vec3 n,out vec3 indirect){
 }
 float hashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 vec3 floorColor(vec3 a,out float rough,out float relief){
-    rough=.68;relief=0.;
+    rough=surfaceFinish.x<-.5?clamp(surfaceFinish.y,.045,1.):.68;relief=0.;
     if(surfaceFinish.x<.5)return a;
     vec2 size=max(surfaceFinish.yz,vec2(.005));
     vec2 uv=surfaceUV/size;
@@ -140,7 +140,17 @@ void main(){
     float vis=visibility(geom,light);
     vec3 indirect;
     float ao=contactAO(worldPos,geom,indirect);
-    vec3 lit=a*(mix(.18,.37,n.y*.5+.5)*ao+indirect)+2.4*vis*brdf(n,v,light,a,rough,0.);
+    float metal=surfaceFinish.x<-.5?clamp(surfaceFinish.z,0.,1.):0.;
+    vec3 f0=mix(vec3(.04),a,metal);
+    float nv=max(dot(n,v),0.);
+    vec3 fresnel=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-nv,5.);
+    // Analytic environment approximation until project reflection probes are available.
+    vec3 reflected=reflect(-v,n);
+    float sky=mix(.13,.40,clamp(reflected.y*.5+.5,0.,1.));
+    float environment=mix(sky,.24,rough*rough);
+    vec3 diffuse=a*(1.-metal)*(mix(.18,.37,n.y*.5+.5)*ao+indirect);
+    vec3 specular=fresnel*environment*mix(ao,1.,1.-rough)*(.65+.35*(1.-rough));
+    vec3 lit=diffuse+specular+2.4*vis*brdf(n,v,light,a,rough,metal);
     vec3 mapped=clamp((lit*(2.51*lit+.03))/(lit*(2.43*lit+.59)+.14),0.,1.);
     color=vec4(pow(mapped,vec3(1./2.2)),1.);
 }
