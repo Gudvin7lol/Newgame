@@ -580,7 +580,7 @@ public final class MainActivity extends Activity {
             screenGiRequested=p.ssgi;ssrRequested=p.ssr;ssrHalf=true;
             photoEnvironment=true;giVisibilityRequested=p.visibleGi;
             autoEffects=p.auto;gameUpscale=p.upscale;
-            walkFxAuto=p.walkAuto;walkBudget.reset();walkReduced=false;
+            walkFxAuto=p.walkAuto;stopWalk();walkBudget.reset();walkReduced=false;
             taaValid=false;taaPhase=0;screenGiSamples=0;
             exposureValid=false;cameraTime=0;volumeKey=-1;
             adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
