@@ -1,0 +1,166 @@
+package ru.zamer.pathtracer;
+
+import android.content.res.AssetManager;
+import android.opengl.Matrix;
+import org.json.*;
+import java.io.*;
+import java.nio.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Static GLB 2.0 triangles from Flutter assets, with bounded memory. */
+final class ProjectGlb {
+    private static final int LIMIT=90000, MAX_BYTES=16*1024*1024;
+    private static final class Access {
+        final ByteBuffer b;final int start,stride,count,type;
+        Access(JSONObject root,ByteBuffer b,int id,int components)throws Exception{
+            this.b=b;
+            JSONObject a=root.getJSONArray("accessors").getJSONObject(id);
+            if(a.has("sparse")||!a.getString("type").equals(components==1?"SCALAR":"VEC3"))
+                throw new IOException("Accessor shape");
+            type=a.getInt("componentType");count=a.getInt("count");
+            int bytes=type==5126||type==5125?4:type==5123?2:type==5121?1:0;
+            if(count<1||count>LIMIT*3||bytes==0||(components==1?type==5126:type!=5126))
+                throw new IOException("Accessor type");
+            JSONObject v=root.getJSONArray("bufferViews").getJSONObject(a.getInt("bufferView"));
+            if(v.getInt("buffer")!=0||v.has("extensions"))throw new IOException("Unsupported buffer");
+            int base=v.optInt("byteOffset",0),size=v.getInt("byteLength"),offset=a.optInt("byteOffset",0);
+            stride=v.optInt("byteStride",bytes*components);
+            if(base<0||size<0||offset<0||stride<bytes*components||
+               (long)offset+(long)(count-1)*stride+bytes*components>size||
+               (long)base+size>b.limit())throw new IOException("Accessor bounds");
+            start=base+offset;
+        }
+        float f(int i,int k)throws IOException{
+            if(i<0||i>=count)throw new IOException("Vertex index");
+            float v=b.getFloat(start+i*stride+k*4);
+            if(!Float.isFinite(v))throw new IOException("Nonfinite mesh");
+            return v;
+        }
+        int index(int i){
+            int at=start+i*stride;
+            return type==5121?b.get(at)&255:type==5123?b.getShort(at)&65535:b.getInt(at);
+        }
+    }
+    private final JSONObject root;private final ByteBuffer bin;
+    private float[] data=new float[4096];private int used;
+    final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+    final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+    private ProjectGlb(JSONObject r,ByteBuffer b){root=r;bin=b;}
+    int count(){return used/9;}
+    float get(int i,int j){return data[i*9+j];}
+    static ProjectGlb load(AssetManager assets,String path)throws Exception{
+        if(!path.startsWith("assets/models/")||!path.endsWith(".glb")||path.contains(".."))
+            throw new IOException("Asset path");
+        byte[] raw;
+        try(InputStream in=assets.open("flutter_assets/"+path);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];int n;
+            while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BYTES)throw new IOException("GLB size");out.write(buf,0,n);}
+            raw=out.toByteArray();
+        }
+        ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        if(b.remaining()<20||b.getInt()!=0x46546c67||b.getInt()!=2||b.getInt()!=raw.length)throw new IOException("GLB header");
+        JSONObject root=null;ByteBuffer bin=null;
+        while(b.remaining()>=8){
+            int len=b.getInt(),kind=b.getInt();
+            if(len<0||len>b.remaining())throw new IOException("GLB chunk");
+            int end=b.position()+len;
+            if(kind==0x4e4f534a){byte[] json=new byte[len];b.get(json);root=new JSONObject(new String(json,StandardCharsets.UTF_8));}
+            else if(kind==0x004e4942){bin=b.slice().order(ByteOrder.LITTLE_ENDIAN);bin.limit(len);}
+            b.position(end);
+        }
+        if(root==null||bin==null)throw new IOException("GLB data");
+        ProjectGlb model=new ProjectGlb(root,bin);
+        JSONArray nodes=root.getJSONArray("scenes").getJSONObject(root.optInt("scene",0)).getJSONArray("nodes");
+        float[] identity=new float[16];Matrix.setIdentityM(identity,0);
+        Set<Integer> stack=new HashSet<>();
+        for(int i=0;i<nodes.length();i++)model.node(nodes.getInt(i),identity,stack);
+        if(model.count()==0)throw new IOException("Empty model");
+        for(int i=0;i<3;i++)if(model.max[i]-model.min[i]<1e-6f)throw new IOException("Degenerate bounds");
+        model.data=Arrays.copyOf(model.data,model.used);return model;
+    }
+    private static float part(JSONArray a,int i,float fallback)throws JSONException{
+        float v=a==null?fallback:(float)a.getDouble(i);
+        if(!Float.isFinite(v))throw new JSONException("Transform");return v;
+    }
+    private void node(int id,float[] parent,Set<Integer> stack)throws Exception{
+        if(stack.size()>=64||!stack.add(id))throw new IOException("Node depth");
+        JSONObject node=root.getJSONArray("nodes").getJSONObject(id);
+        if(node.has("skin")||node.has("weights")||node.has("extensions"))throw new IOException("Unsupported node");
+        float[] l=new float[16];Matrix.setIdentityM(l,0);
+        JSONArray mat=node.optJSONArray("matrix");
+        if(mat!=null){for(int i=0;i<16;i++)l[i]=part(mat,i,0);}
+        else{
+            JSONArray t=node.optJSONArray("translation"),q=node.optJSONArray("rotation"),s=node.optJSONArray("scale");
+            float x=part(q,0,0),y=part(q,1,0),z=part(q,2,0),w=part(q,3,1);
+            float len=(float)Math.sqrt(x*x+y*y+z*z+w*w);
+            if(len<1e-8f||!Float.isFinite(len))throw new IOException("Quaternion");
+            x/=len;y/=len;z/=len;w/=len;
+            l[0]=1-2*(y*y+z*z);l[1]=2*(x*y+z*w);l[2]=2*(x*z-y*w);
+            l[4]=2*(x*y-z*w);l[5]=1-2*(x*x+z*z);l[6]=2*(y*z+x*w);
+            l[8]=2*(x*z+y*w);l[9]=2*(y*z-x*w);l[10]=1-2*(x*x+y*y);
+            Matrix.scaleM(l,0,part(s,0,1),part(s,1,1),part(s,2,1));
+            l[12]=part(t,0,0);l[13]=part(t,1,0);l[14]=part(t,2,0);
+        }
+        float[] world=new float[16];Matrix.multiplyMM(world,0,parent,0,l,0);
+        if(node.has("mesh")){
+            JSONArray p=root.getJSONArray("meshes").getJSONObject(node.getInt("mesh")).getJSONArray("primitives");
+            for(int i=0;i<p.length();i++)primitive(p.getJSONObject(i),world);
+        }
+        JSONArray children=node.optJSONArray("children");
+        if(children!=null)for(int i=0;i<children.length();i++)node(children.getInt(i),world,stack);
+        stack.remove(id);
+    }
+    private static float[] unit(float x,float y,float z)throws IOException{
+        float n=(float)Math.sqrt(x*x+y*y+z*z);
+        if(!Float.isFinite(n)||n<1e-9f)throw new IOException("Normal");
+        return new float[]{x/n,y/n,z/n};
+    }
+    private void primitive(JSONObject p,float[] m)throws Exception{
+        if(p.optInt("mode",4)!=4||p.has("extensions")||p.has("targets"))throw new IOException("Primitive");
+        JSONObject a=p.getJSONObject("attributes");
+        Access pos=new Access(root,bin,a.getInt("POSITION"),3);
+        Access normal=a.has("NORMAL")?new Access(root,bin,a.getInt("NORMAL"),3):null;
+        Access idx=p.has("indices")?new Access(root,bin,p.getInt("indices"),1):null;
+        int n=idx==null?pos.count:idx.count;
+        if(n%3!=0||n>LIMIT-count())throw new IOException("Vertex budget");
+        float[] inv=new float[16];
+        if(!Matrix.invertM(inv,0,m,0))throw new IOException("Singular transform");
+        float[] color={1,1,1};JSONArray materials=root.optJSONArray("materials");
+        if(materials!=null&&p.has("material")){
+            JSONObject mat=materials.getJSONObject(p.getInt("material"));
+            if(!"OPAQUE".equals(mat.optString("alphaMode","OPAQUE")))throw new IOException("Transparent model");
+            JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
+            JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
+            for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
+        }
+        for(int i=0;i<n;i+=3){
+            float[][] v=new float[3][3],ns=new float[3][];
+            for(int j=0;j<3;j++){
+                int k=idx==null?i+j:idx.index(i+j);
+                float x=pos.f(k,0),y=pos.f(k,1),z=pos.f(k,2);
+                for(int r=0;r<3;r++)v[j][r]=m[r]*x+m[4+r]*y+m[8+r]*z+m[12+r];
+                if(normal!=null){
+                    x=normal.f(k,0);y=normal.f(k,1);z=normal.f(k,2);
+                    ns[j]=unit(inv[0]*x+inv[1]*y+inv[2]*z,inv[4]*x+inv[5]*y+inv[6]*z,inv[8]*x+inv[9]*y+inv[10]*z);
+                }
+            }
+            if(normal==null){
+                float ax=v[1][0]-v[0][0],ay=v[1][1]-v[0][1],az=v[1][2]-v[0][2];
+                float bx=v[2][0]-v[0][0],by=v[2][1]-v[0][1],bz=v[2][2]-v[0][2];
+                float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+                if(nx*nx+ny*ny+nz*nz<1e-18f)continue;
+                ns[0]=ns[1]=ns[2]=unit(nx,ny,nz);
+            }
+            for(int j=0;j<3;j++){
+                if(used+9>data.length)data=Arrays.copyOf(data,Math.min(LIMIT*9,data.length*2));
+                for(int r=0;r<3;r++){
+                    float f=v[j][r];if(!Float.isFinite(f))throw new IOException("Vertex");
+                    min[r]=Math.min(min[r],f);max[r]=Math.max(max[r],f);data[used++]=f;
+                }
+                for(float f:ns[j])data[used++]=f;
+                for(float f:color)data[used++]=f;
+            }
+        }
+    }
+}
