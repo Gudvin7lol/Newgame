@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P77 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P77").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P78 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P78").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -427,7 +427,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P77 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P78 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -2228,8 +2228,13 @@ public final class MainActivity extends Activity {
                     long frameStart=System.nanoTime();
                     if(mode==1&&lastGameFrame!=0){
                         double frameMs=(frameStart-lastGameFrame)/1e6;
+                        int priorTier=adaptivePreview.tier();
                         if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs);
-                        if(autoEffects){
+                        boolean tierChanged=priorTier!=adaptivePreview.tier();
+                        // Start a fresh effects measurement after reallocating
+                        // resolution-dependent targets; avoid two changes at once.
+                        if(tierChanged)adaptiveEffects.resetWindow();
+                        if(autoEffects&&!tierChanged){
                             int prior=adaptiveEffects.stage();
                             // Prefer dynamic resolution first. Fixed resolution
                             // intentionally keeps its requested pixel count.
