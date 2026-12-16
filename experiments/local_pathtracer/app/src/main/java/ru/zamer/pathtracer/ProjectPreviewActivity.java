@@ -95,8 +95,10 @@ public final class ProjectPreviewActivity extends Activity {
         if(mesh.count()==0)return new int[]{0,0,0};
         int[] a=new int[1],b=new int[1];GLES30.glGenVertexArrays(1,a,0);GLES30.glGenBuffers(1,b,0);
         GLES30.glBindVertexArray(a[0]);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,b[0]);
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,mesh.count()*36,mesh.buffer(),GLES30.GL_STATIC_DRAW);
-        for(int i=0;i<3;i++){GLES30.glEnableVertexAttribArray(i);GLES30.glVertexAttribPointer(i,3,GLES30.GL_FLOAT,false,36,i*12);}
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,mesh.count()*ProjectPreviewMesh.STRIDE*4,mesh.buffer(),GLES30.GL_STATIC_DRAW);
+        int stride=ProjectPreviewMesh.STRIDE*4;
+        int[] sizes={3,3,3,2,4,1},offsets={0,12,24,36,44,60};
+        for(int i=0;i<sizes.length;i++){GLES30.glEnableVertexAttribArray(i);GLES30.glVertexAttribPointer(i,sizes[i],GLES30.GL_FLOAT,false,stride,offsets[i]);}
         GLES30.glBindVertexArray(0);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
         int error=GLES30.glGetError();if(error!=0)throw new IllegalStateException("GL "+error);
         return new int[]{a[0],b[0],mesh.count()};
@@ -106,6 +108,59 @@ public final class ProjectPreviewActivity extends Activity {
         boolean ceiling,ready;
         int width=1,screenHeight=1,p;
         int[] body,roof;
+        int shadowFbo,shadowTex,shadowProgram,shadowSize;
+        boolean shadowReady,shadowDirty=true,shadowCeiling;
+        final float[] lightView=new float[16],lightProjection=new float[16],lightVP=new float[16];
+        private void initShadow() {
+            shadowReady=false;shadowDirty=true;shadowFbo=shadowTex=shadowProgram=0;
+            try{
+                shadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position;uniform mat4 lightVP;void main(){gl_Position=lightVP*vec4(position,1.);}",
+                    "#version 300 es\nprecision mediump float;void main(){}");
+                int[] ids=new int[1];
+                GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,ids,0);
+                shadowSize=Math.min(2048,ids[0]);
+                if(shadowSize<512)throw new IllegalStateException("shadow texture limit");
+                GLES30.glGenTextures(1,ids,0);shadowTex=ids[0];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_DEPTH_COMPONENT24,shadowSize,shadowSize,0,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT,null);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glGenFramebuffers(1,ids,0);shadowFbo=ids[0];
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,shadowTex,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE||GLES30.glGetError()!=0)
+                    throw new IllegalStateException("shadow framebuffer");
+                float r=radius+height;
+                Matrix.setLookAtM(lightView,0,-.6f*r*3,height*.5f+r*3,.4f*r*3,0,height*.5f,0,0,1,0);
+                Matrix.orthoM(lightProjection,0,-r,r,-r,r,.01f,r*8);
+                Matrix.multiplyMM(lightVP,0,lightProjection,0,lightView,0);
+                shadowReady=true;
+            }catch(Exception e){
+                android.util.Log.w("ZAMER_PROJECT","Shadow fallback",e);
+                if(shadowFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{shadowFbo},0);
+                if(shadowTex!=0)GLES30.glDeleteTextures(1,new int[]{shadowTex},0);
+                if(shadowProgram!=0)GLES30.glDeleteProgram(shadowProgram);
+                shadowFbo=shadowTex=shadowProgram=0;
+            }finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);}
+        }
+        private void updateShadow(){
+            if(!shadowReady||(!shadowDirty&&shadowCeiling==ceiling))return;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
+            GLES30.glViewport(0,0,shadowSize,shadowSize);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDisable(GLES30.GL_CULL_FACE);
+            GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL);GLES30.glPolygonOffset(1.5f,2);
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(shadowProgram);
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(shadowProgram,"lightVP"),1,false,lightVP,0);
+            draw(body);if(ceiling)draw(roof);
+            GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL);
+            GLES30.glBindVertexArray(0);GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            shadowDirty=false;shadowCeiling=ceiling;
+            if(GLES30.glGetError()!=0){shadowReady=false;message("Проект · PBR · тени недоступны на этом GPU");}
+        }
         final float[] projection=new float[16],view=new float[16],vp=new float[16];
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             ready=false;
@@ -117,12 +172,13 @@ public final class ProjectPreviewActivity extends Activity {
                 ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(new JSONObject(new String(bytes,StandardCharsets.UTF_8)));
                 radius=scene.radius;height=scene.height;
                 p=program(asset("project_preview.vert"),asset("project_preview.frag"));
-                body=upload(scene.body);roof=upload(scene.roof);
-                ready=true;message("Проект · PBR Preview · "+((body[2]+roof[2])/3)+" треуг. · мебель упрощена");
+                body=upload(scene.body);roof=upload(scene.roof);initShadow();
+                ready=true;message("Проект · PBR · "+(shadowReady?"PCF тени · ":"без теней · ")+((body[2]+roof[2])/3)+" треуг. · мебель упрощена");
             }catch(Exception e){android.util.Log.e("ZAMER_PROJECT","Preview failed",e);message("Ошибка сцены: "+e.getMessage());}
         }
         @Override public void onSurfaceChanged(GL10 unused,int w,int h){width=Math.max(1,w);screenHeight=Math.max(1,h);}
         @Override public void onDrawFrame(GL10 unused){
+            if(ready)updateShadow();
             GLES30.glViewport(0,0,width,screenHeight);GLES30.glClearColor(.15f,.17f,.20f,1);
             GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDisable(GLES30.GL_CULL_FACE);
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
@@ -136,6 +192,11 @@ public final class ProjectPreviewActivity extends Activity {
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             GLES30.glUseProgram(p);GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"viewProjection"),1,false,vp,0);
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p,"eye"),x,y,z);
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"lightVP"),1,false,lightVP,0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"shadowEnabled"),shadowReady?1:0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowReady?shadowTex:0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"shadowMap"),0);
             draw(body);if(ceiling)draw(roof);
             GLES30.glBindVertexArray(0);
         }

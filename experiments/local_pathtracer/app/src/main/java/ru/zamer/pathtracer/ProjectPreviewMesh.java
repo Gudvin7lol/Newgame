@@ -11,15 +11,22 @@ final class ProjectPreviewMesh {
     private static final double EPS=1e-8;
     private float[] data=new float[4096];
     private int used;
-    int count(){return used/9;}
+    static final int STRIDE=16;
+    private float finish, moduleX=1,moduleY=1, joint, stagger;
+    private double anchorX,anchorZ,offsetX,offsetZ,cos=1,sin;
+    int count(){return used/STRIDE;}
     FloatBuffer buffer(){
         FloatBuffer f=ByteBuffer.allocateDirect(used*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         f.put(data,0,used);f.flip();return f;
     }
     private void vertex(float[] p,float[] n,float[] c){
         if(count()>=MAX)throw new IllegalArgumentException("Слишком сложная сцена");
-        if(used+9>data.length)data=Arrays.copyOf(data,Math.min(MAX*9,data.length*2));
+        if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(MAX*STRIDE,data.length*2));
         for(float x:p)data[used++]=x;for(float x:n)data[used++]=x;for(float x:c)data[used++]=x;
+        double dx=p[0]-anchorX,dz=p[2]-anchorZ;
+        data[used++]=(float)(dx*cos+dz*sin-offsetX);
+        data[used++]=(float)(-dx*sin+dz*cos-offsetZ);
+        data[used++]=finish;data[used++]=moduleX;data[used++]=moduleY;data[used++]=joint;data[used++]=stagger;
     }
     private static float linear(int c){
         float s=c/255f;return s<=.04045f?s/12.92f:(float)Math.pow((s+.055f)/1.055f,2.4);
@@ -89,6 +96,24 @@ final class ProjectPreviewMesh {
         if(ceiling)tri(pts.get(0),pts.get(1),pts.get(2),n,color);
         else tri(pts.get(0),pts.get(2),pts.get(1),n,color);
     }
+    private void floorFinish(JSONObject f,double ox,double oz)throws Exception{
+        String mode=f.optString("mode","none");
+        finish="tile".equals(mode)?1:"laminate".equals(mode)?2:0;
+        // The herringbone layout is not a rectangular grid. Do not invent seams.
+        if(finish==2&&"herringbone".equals(f.optString("laminatePattern")))finish=0;
+        if(finish==0)return;
+        boolean tile=finish==1;
+        JSONArray anchor=f.getJSONArray("anchor"),size=f.getJSONArray(tile?"tileSize":"plankSize");
+        JSONArray offset=f.getJSONArray(tile?"tileOffset":"laminateOffset");
+        anchorX=(anchor.getDouble(0)-ox)*.001;anchorZ=(anchor.getDouble(1)-oz)*.001;
+        moduleX=Math.max(.005f,m(size.getDouble(0)));moduleY=Math.max(.005f,m(size.getDouble(1)));
+        offsetX=offset.getDouble(0)*.001;offsetZ=offset.getDouble(1)*.001;
+        double angle=Math.toRadians(f.optDouble("directionDeg",0)+(tile&&"diagonal".equals(f.optString("tilePattern"))?45:0));
+        cos=Math.cos(angle);sin=Math.sin(angle);
+        joint=tile?Math.max(0,Math.min(Math.min(moduleX,moduleY)*.3f,m(f.optDouble("grout",2)))):.0012f;
+        String layout=f.optString("laminateOffsetMode");
+        stagger=tile?0:"half".equals(layout)?.5f:"third".equals(layout)?1f/3f:0;
+    }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height){
@@ -107,7 +132,9 @@ final class ProjectPreviewMesh {
         for(int i=0;i<floors.length();i++){
             JSONObject f=floors.getJSONObject(i);
             float h=m(f.getDouble("ceilingHeight"));height=Math.max(height,h);
+            body.floorFinish(f,ox,oz);
             body.floor(f.getJSONArray("polygon"),ox,oz,0,rgb((int)f.optLong("tint",0xffb49a7bL)),false);
+            body.finish=0;
             roof.floor(f.getJSONArray("polygon"),ox,oz,h,rgb((int)f.optLong("ceilingColor",0xffeeeeeeL)),true);
         }
         JSONArray walls=root.getJSONArray("walls");
