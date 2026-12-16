@@ -656,6 +656,13 @@ vec3 reflectionRadiance(vec3 p,vec3 r,float rough){
     float cell=clamp((p.x+1.5)/1.5,0.,2.);
     int i=min(int(floor(cell)),1);
     float blend=cell-float(i);
+    // P86: broad, low-frequency reflections can use one local probe
+    // away from a smooth transition region. Keep glossy and reference
+    // paths unchanged; SSR is not requested by the fast GI budget.
+    if(giFast==1){
+        float broad=smoothstep(.55,.80,rough);
+        blend=mix(blend,smoothstep(.30,.70,blend),broad);
+    }
     vec3 hit=probeBoxHit(p,r);
     float lod=clamp(rough,0.,1.)*4.;
     // Exactly zero-weight probes need no texture lookup.
@@ -1061,18 +1068,19 @@ void main(){
         }
     }else lit+=a*(1.-metal)*(ambient+indirect)*ambientOcclusion*baseTransmission;
     if(reflectionScene>=0){
-        vec3 r=reflect(-v,n);
-        vec3 env=reflectionRadiance(p,r,iblRough);
         vec3 f0=mix(vec3(.04),a,metal);
         vec2 br=envBRDF(iblRough,max(dot(n,v),.001));
         vec3 response=max(f0*br.x+br.y,vec3(0));
         response*=mix(ambientOcclusion,1.,.20)*baseTransmission;
-        lit+=env*response;
+        // A zero BRDF response cannot contribute reflected light.
+        if(max(response.r,max(response.g,response.b))>0.)
+            lit+=reflectionRadiance(p,reflect(-v,n),iblRough)*response;
         if(coat>0.){
             vec2 cb=envBRDF(coatRough,coatNv);
             float coatResponse=coat*max(.04*cb.x+cb.y,0.);
             // Coat remains probe-based: SSR replaces only the base lobe.
-            lit+=reflectionRadiance(p,reflect(-v,coatN),coatRough)*coatResponse*mix(ambientOcclusion,1.,.35);
+            if(coatResponse>0.)
+                lit+=reflectionRadiance(p,reflect(-v,coatN),coatRough)*coatResponse*mix(ambientOcclusion,1.,.35);
         }
         if(ssrOutput==1&&iblRough<.65){
             ssrNormal=vec4(octEncode(n),iblRough,1.);
