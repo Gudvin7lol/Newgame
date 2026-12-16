@@ -1903,12 +1903,17 @@ public final class MainActivity extends Activity {
             GLES30.glDeleteFramebuffers(2,new int[]{gameUpInputFbo,gameUpOutputFbo},0);
             gameUpInput=gameUpInputFbo=gameUpOutput=gameUpOutputFbo=0;gameUpActive=false;
         }
-        private boolean ensureGameUpscale(){
+        private boolean ensureGameUpscale(boolean direct){
             if(!GameUpscale.enabled(gameUpscale,aaW,aaH,screenW,screenH)||gameUpUnavailable||fsrEasu==0||gameUpscale==2&&fsrRcas==0){
                 if(gameUpInput!=0||gameUpOutput!=0)deleteGameUpscale();
                 return false;
             }
-            if(gameUpInput==0){
+            if(direct&&gameUpInput!=0){
+                GLES30.glDeleteTextures(1,new int[]{gameUpInput},0);
+                GLES30.glDeleteFramebuffers(1,new int[]{gameUpInputFbo},0);
+                gameUpInput=gameUpInputFbo=0;
+            }
+            if(!direct&&gameUpInput==0){
                 int[] input=fsrTarget(aaW,aaH);
                 if(input==null){gameUpUnavailable=true;return false;}
                 gameUpInput=input[0];gameUpInputFbo=input[1];
@@ -1945,11 +1950,12 @@ public final class MainActivity extends Activity {
             cameraEffects(src);
             gameUpActive=false;
             boolean spatial=!taaActive&&!temporal&&previewQuality!=0;
-            if(ensureGameUpscale()){
-                drawPreviewPresent(src,spatial,gameUpInputFbo,aaW,aaH);
+            boolean direct=GameUpscale.directInput(aaHdr,spatial,cameraAutoActive,cameraBloomActive,volumeActive);
+            if(ensureGameUpscale(direct)){
+                if(!direct)drawPreviewPresent(src,spatial,gameUpInputFbo,aaW,aaH);
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,gameUpscale==2?gameUpOutputFbo:0);
                 GLES30.glViewport(0,0,screenW,screenH);
-                GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",gameUpInput);
+                GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",direct?src:gameUpInput);
                 GLES30.glUniform2f(loc(fsrEasu,"size"),screenW,screenH);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 if(gameUpscale==2){
