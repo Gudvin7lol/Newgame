@@ -14,6 +14,8 @@ final class ProjectPreviewMesh {
     static final int STRIDE=16;
     private float finish, moduleX=1,moduleY=1, joint, stagger;
     private double anchorX,anchorZ,offsetX,offsetZ,cos=1,sin;
+    private boolean wallUV;
+    private double wallStart,wallMirror=1;
     int count(){return used/STRIDE;}
     FloatBuffer buffer(){
         FloatBuffer f=ByteBuffer.allocateDirect(used*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -24,8 +26,8 @@ final class ProjectPreviewMesh {
         if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(MAX*STRIDE,data.length*2));
         for(float x:p)data[used++]=x;for(float x:n)data[used++]=x;for(float x:c)data[used++]=x;
         double dx=p[0]-anchorX,dz=p[2]-anchorZ;
-        data[used++]=(float)(dx*cos+dz*sin-offsetX);
-        data[used++]=(float)(-dx*sin+dz*cos-offsetZ);
+        data[used++]=(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
+        data[used++]=(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
         data[used++]=finish;data[used++]=moduleX;data[used++]=moduleY;data[used++]=joint;data[used++]=stagger;
     }
     private static float linear(int c){
@@ -38,6 +40,9 @@ final class ProjectPreviewMesh {
         vertex(a,n,color);vertex(b,n,color);vertex(c,n,color);
     }
     private void box(float x,float z,float bottom,float width,float height,float depth,float angle,float[] color){
+        box(x,z,bottom,width,height,depth,angle,color,null);
+    }
+    private void box(float x,float z,float bottom,float width,float height,float depth,float angle,float[] color,JSONObject wall){
         float ca=(float)Math.cos(angle),sa=(float)Math.sin(angle);
         float[][] v=new float[8][];
         for(int i=0;i<8;i++){
@@ -48,8 +53,43 @@ final class ProjectPreviewMesh {
         float[][] normals={{0,0,-1},{0,0,1},{-1,0,0},{1,0,0},{0,-1,0},{0,1,0}};
         for(int i=0;i<6;i++){
             float[] n=normals[i],r=p(ca*n[0]-sa*n[2],n[1],sa*n[0]+ca*n[2]);
-            int[] f=faces[i];tri(v[f[0]],v[f[1]],v[f[2]],r,color);tri(v[f[0]],v[f[2]],v[f[3]],r,color);
+            float[] faceColor=color;
+            if(wall!=null&&i<2){
+                JSONObject layer=wallLayer(wall,i==0?-1:1);
+                if(layer!=null){
+                    faceColor=rgb((int)layer.optLong("color",wall.optLong("color",0xffd5c9b8L)));
+                    if(layer.optBoolean("tileEnabled",false)){
+                        JSONArray size=layer.optJSONArray("tileSize"),offset=layer.optJSONArray("tileOffset");
+                        if(size!=null&&size.length()==2&&offset!=null&&offset.length()==2){
+                            boolean rotated=layer.optBoolean("tileRotated",false);
+                            moduleX=Math.max(.020f,m(size.optDouble(rotated?1:0,300)));
+                            moduleY=Math.max(.020f,m(size.optDouble(rotated?0:1,300)));
+                            joint=Math.max(0,Math.min(Math.min(moduleX,moduleY)*.3f,m(layer.optDouble("grout",2))));
+                            anchorX=x;anchorZ=z;cos=ca;sin=sa;
+                            wallStart=wall.optDouble("textureStart",0)*.001+width*.5;
+                            offsetX=offset.optDouble(0,0)*.001;offsetZ=offset.optDouble(1,0)*.001;
+                            wallMirror=layer.optBoolean("tileMirrored",false)?-1:1;
+                            wallUV=true;finish=1;stagger=0;
+                            faceColor=rgb((int)layer.optLong("tileTint",layer.optLong("color",0xffd5c9b8L)));
+                        }
+                    }
+                }
+            }
+            int[] f=faces[i];tri(v[f[0]],v[f[1]],v[f[2]],r,faceColor);tri(v[f[0]],v[f[2]],v[f[3]],r,faceColor);
+            if(wall!=null){wallUV=false;finish=0;}
         }
+    }
+    // Dart sideSign is the cross product of wall direction and room offset:
+    // +1 corresponds to local +Z, -1 to local -Z. Never copy a room finish
+    // onto an opposite face with no matching room layer.
+    private static JSONObject wallLayer(JSONObject wall,int side){
+        JSONArray layers=wall.optJSONArray("finishes");
+        if(layers==null)return null;
+        for(int i=0;i<layers.length();i++){
+            JSONObject layer=layers.optJSONObject(i);
+            if(layer!=null&&layer.optInt("side",0)==side)return layer;
+        }
+        return null;
     }
     private static double cross(float[] a,float[] b,float[] c){
         return ((double)b[0]-a[0])*(c[2]-a[2])-((double)b[2]-a[2])*(c[0]-a[0]);
@@ -142,7 +182,7 @@ final class ProjectPreviewMesh {
             JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
             float bottom=m(w.getDouble("bottom")),h=m(w.getDouble("height"));height=Math.max(height,bottom+h);
             body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(w.getDouble("length")),h,
-                m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb((int)w.optLong("color",0xffd5c9b8L)));
+                m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb((int)w.optLong("color",0xffd5c9b8L)),w);
         }
         JSONArray objects=root.getJSONArray("objects");
         for(int i=0;i<objects.length();i++){
