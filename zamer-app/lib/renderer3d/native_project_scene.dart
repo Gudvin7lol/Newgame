@@ -1,0 +1,68 @@
+import 'dart:convert';
+
+import 'zamer_scene_geometry.dart';
+
+/// Versioned, engine-neutral snapshot. Plan X/Y become native X/Z;
+/// elevation is native Y. All distances in this packet are millimetres.
+/// The native consumer must convert units exactly once.
+class NativeProjectScene {
+  static const schemaVersion = 1;
+
+  static String encode(ZamerSceneGeometry scene) => jsonEncode({
+    'version': schemaVersion,
+    'units': 'mm',
+    'axes': 'planXZ_heightY',
+    'bounds': [scene.bounds.minX, scene.bounds.minY,
+      scene.bounds.maxX, scene.bounds.maxY],
+    'floors': scene.floors.map((f) => {
+      'roomKey': f.roomKey,
+      'polygon': f.polygonMm.map((p) => [p.x, p.y]).toList(),
+      'material': f.materialId, 'mode': f.materialMode, 'tint': f.tintArgb,
+      'ceilingMaterial': f.ceilingMaterialId, 'ceilingColor': f.ceilingColorArgb,
+      'ceilingHeight': f.ceilingHeightMm,
+      'directionDeg': f.directionDeg, 'anchor': [f.anchorXMm, f.anchorYMm],
+      'tileSize': [f.tileWidthMm, f.tileHeightMm],
+      'plankSize': [f.plankLengthMm, f.plankWidthMm],
+      'laminatePattern': f.laminatePattern, 'laminateOffsetMode': f.laminateOffsetMode,
+      'laminateOffset': [f.laminateOffsetXMm, f.laminateOffsetYMm],
+      'tilePattern': f.tilePattern, 'tileOffset': [f.tileOffsetXMm, f.tileOffsetYMm],
+      'grout': f.groutMm, 'sharedFloorGroup': f.sharedFloorGroup,
+    }).toList(),
+    'walls': scene.walls.map((w) => {
+      'wallId': w.wallId, 'center': [w.centerXMm, w.centerYMm],
+      'angleRad': w.angleRad, 'length': w.lengthMm, 'thickness': w.thicknessMm,
+      'bottom': w.bottomMm, 'height': w.heightMm, 'textureStart': w.textureStartMm,
+      'material': w.materialId, 'tileMaterial': w.tileMaterialId,
+      'tileEnabled': w.tileEnabled, 'tileSize': [w.tileWidthMm, w.tileHeightMm],
+      'tileOffset': [w.tileOffsetXMm, w.tileOffsetYMm], 'tileMirrored': w.tileMirrored,
+      'color': w.wallColorArgb, 'tileTint': w.tileTintArgb,
+      'finishes': w.finishes.map((f) => {
+        'roomKey': f.roomKey, 'side': f.sideSign, 'material': f.materialId,
+        'tileMaterial': f.tileMaterialId, 'tileEnabled': f.tileEnabled,
+        'tileSize': [f.tileWidthMm, f.tileHeightMm],
+        'tileOffset': [f.tileOffsetXMm, f.tileOffsetYMm],
+        'tileMirrored': f.tileMirrored, 'tileRotated': f.tileRotated,
+        'grout': f.groutMm, 'color': f.wallColorArgb, 'tileTint': f.tileTintArgb,
+      }).toList(),
+    }).toList(),
+    'objects': scene.objects.map((o) => {
+      'id': o.id, 'catalogId': o.catalogId, 'type': o.type.name,
+      'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
+      'elevation': o.elevationMm, 'angleRad': o.rotationRad,
+    }).toList(),
+    'openings': scene.openings.map((o) => {
+      'id': o.id, 'wallId': o.wallId, 'type': o.type.name,
+      'center': [o.xMm, o.yMm], 'width': o.widthMm, 'height': o.heightMm,
+      'sillHeight': o.sillHeightMm, 'thickness': o.wallThicknessMm,
+      'angleRad': o.rotationRad, 'doorSwing': o.doorSwing.name,
+    }).toList(),
+    'electrical': scene.electrical.map((e) => {
+      'id': e.id, 'wallId': e.wallId, 'type': e.type.name,
+      'center': [e.xMm, e.yMm], 'height': e.heightMm,
+      'angleRad': e.rotationRad, 'wallSide': e.wallSide,
+      'thickness': e.wallThicknessMm,
+      'modules': e.modules.map((m) => m.name).toList(),
+      'frameVertical': e.frameVertical,
+    }).toList(),
+  });
+}

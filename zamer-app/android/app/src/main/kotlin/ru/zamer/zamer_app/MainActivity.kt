@@ -13,6 +13,16 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
             .setMethodCallHandler { call, result ->
+                if (call.method == "prepareProjectScene") {
+                    try {
+                        val scene = call.arguments as? String
+                            ?: throw IllegalArgumentException("Scene must be JSON")
+                        result.success(NativeProjectScene.prepare(cacheDir, scene))
+                    } catch (e: Exception) {
+                        result.error("PROJECT_SCENE_INVALID", e.message ?: "Не удалось подготовить сцену", null)
+                    }
+                    return@setMethodCallHandler
+                }
                 if (call.method != "openP51") {
                     result.notImplemented()
                     return@setMethodCallHandler

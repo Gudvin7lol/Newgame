@@ -11,6 +11,7 @@ import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import '../renderer3d/zamer_scene_geometry.dart';
+import '../renderer3d/native_project_scene.dart';
 import '../services/plan_viewport_link.dart';
 import '../services/camera_gesture_policy.dart';
 import '../services/walk_input_service.dart';
@@ -83,15 +84,51 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
     if (plan != null) widget.onPlanViewportChanged?.call(plan);
   }
 
+  Future<void> _prepareNativeProject() async {
+    try {
+      final packet = NativeProjectScene.encode(
+        ZamerSceneGeometry.fromFloor(widget.floor),
+      );
+      final counts = await const MethodChannel('ru.zamer/render_lab')
+          .invokeMapMethod<String, int>('prepareProjectScene', packet);
+      if (!mounted) return;
+      if (counts == null) throw StateError('Empty native response');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Сцена передана: стеновых частей ${counts['walls']}, '
+            'помещений ${counts['floors']}, объектов ${counts['objects']}. '
+            'Отрисовка новым движком ещё не подключена.'),
+      ));
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error.message ?? 'Не удалось подготовить сцену'),
+      ));
+    } on MissingPluginException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Доступно в Android-сборке Cashmere')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось передать геометрию проекта')),
+      );
+    }
+  }
+
   Future<void> _openRenderLab() async {
     final open = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('P51 · тест рендера'),
-        content: const Text('Это отдельная демонстрационная сцена. Она ещё не '
-            'использует стены, покрытия и мебель твоего проекта.'),
+        title: const Text('Новый движок · интеграция'),
+        content: const Text('Можно передать геометрию текущего проекта в Android. '
+            'P51 пока рисует отдельную демонстрационную сцену.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+          TextButton(onPressed: () async {
+            Navigator.pop(context, false);
+            await _prepareNativeProject();
+          }, child: const Text('Передать проект')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Открыть тест')),
         ],
       ),
@@ -456,7 +493,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
                   ),
                   if (!_walkMode)
                     IconButton(
-                      tooltip: 'P51 — тестовая сцена рендера',
+                      tooltip: 'Новый движок — интеграция и тест',
                       onPressed: _openRenderLab,
                       icon: const Icon(Icons.auto_awesome_outlined, color: ZamerColors.accent),
                     ),
