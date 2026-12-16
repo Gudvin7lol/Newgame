@@ -30,6 +30,8 @@ public final class AdaptiveEffectsTest {
         a.reset();feed(a,110,5,true);eq(2,a.stage());
         feed(a,110,40,true);eq(3,a.stage());
         eq(2,AdaptiveEffects.ao(3,3));eq(3,AdaptiveEffects.ao(2,3));
+        a.reset();feed(a,1000./15.3,8,true);eq(2,a.stage());
+        a.reset();feed(a,350,5,true);eq(2,a.stage());
         System.out.println("ADAPTIVE_EFFECTS_OK");
     }
 }
