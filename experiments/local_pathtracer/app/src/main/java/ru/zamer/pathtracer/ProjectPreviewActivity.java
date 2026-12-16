@@ -267,11 +267,11 @@ public final class ProjectPreviewActivity extends Activity {
                 byte[] bytes;
                 try(FileInputStream in=new FileInputStream(file)){bytes=in.readAllBytes();}
                 if(bytes.length>2*1024*1024)throw new IllegalArgumentException("Слишком большая сцена");
-                ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(new JSONObject(new String(bytes,StandardCharsets.UTF_8)));
+                ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(new JSONObject(new String(bytes,StandardCharsets.UTF_8)),getAssets());
                 radius=scene.radius;height=scene.height;
                 p=program(asset("project_preview.vert"),asset("project_preview.frag"));
                 body=upload(scene.body);roof=upload(scene.roof);initShadow();initAo();
-                ready=true;message("Проект · PBR · "+(shadowReady?"PCF тени · ":"без теней · ")+((body[2]+roof[2])/3)+" треуг. · мебель упрощена");
+                ready=true;message("Проект · PBR · "+(shadowReady?"PCF тени · ":"без теней · ")+((body[2]+roof[2])/3)+" треуг. · GLB/резерв");
             }catch(Exception e){android.util.Log.e("ZAMER_PROJECT","Preview failed",e);message("Ошибка сцены: "+e.getMessage());}
         }
         @Override public void onSurfaceChanged(GL10 unused,int w,int h){width=Math.max(1,w);screenHeight=Math.max(1,h);}
