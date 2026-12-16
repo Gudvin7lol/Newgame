@@ -34,9 +34,11 @@ vec4 reprojectHistory(vec3 worldNormal,vec3 point,mat3 currentCamera,out float t
         vec4 m=texelFetch(historyMeta,q,0);
         if(m.a<=.04)continue;
         float dz=abs(m.a-oldPoint.z);
-        float nd=max(dot(worldNormal,normalize(m.rgb*2.-1.)),0.);
-        if(dz>max(.04,.025*oldPoint.z)||nd<.9)continue;
+        if(dz>max(.04,.025*oldPoint.z))continue;
         float spatial=(x==0?1.-fraction.x:fraction.x)*(y==0?1.-fraction.y:fraction.y);
+        if(spatial<=0.)continue;
+        float nd=max(dot(worldNormal,normalize(m.rgb*2.-1.)),0.);
+        if(nd<.9)continue;
         float w=spatial*exp(-dz/max(.015,.012*oldPoint.z))*pow(nd,16.);
         vec4 h=texelFetch(history,q,0);
         weighted+=w*vec4(h.rgb*h.a,h.a);
@@ -79,13 +81,18 @@ void main(){
         st=(vec2(q)+.5)/vec2(dims);
         float dep=texelFetch(depthMap,q,0).r;
         vec2 source=st+jitter*.5;
-        if(dep>=.999999||!inside(source)||texture(guide,source).a<.5/255.)continue;
+        if(dep>=.999999||!inside(source))continue;
         vec3 hit=position(st,linearZ(dep)),delta=hit-p;
         float d2=dot(delta,delta);
         if(d2<.0064||d2>radius*radius)continue;
         vec3 dir=delta*inversesqrt(d2);
+        // P66: reject back-facing receivers before fetching source maps.
+        // Both rejected cases previously contributed exactly zero.
+        float receiver=max(dot(n,dir),0.);
+        if(receiver<=0.)continue;
+        if(texture(guide,source).a<.5/255.)continue;
         vec3 qn=normalize(toView*(texelFetch(normalMap,q,0).rgb*2.-1.));
-        float cosines=max(dot(n,dir),0.)*max(dot(qn,-dir),0.);
+        float cosines=receiver*max(dot(qn,-dir),0.);
         if(cosines<.002)continue;
         // Reject blockers across the segment, not just at its midpoint.
         bool blocked=false;
@@ -109,8 +116,11 @@ void main(){
     vec4 weighted=vec4(estimate*confidence,confidence);
     if(samples>0){
         if(tracking==1){
-            float trust;
-            vec4 old=reprojectHistory(worldNormal,p,currentCamera,trust);
+            // No current support means history cannot be blended.
+            // Avoid all reprojection reads in that case, retain metadata.
+            float trust=0.;
+            vec4 old=vec4(0);
+            if(confidence>.005)old=reprojectHistory(worldNormal,p,currentCamera,trust);
             // Do not carry screen-space light into an area with no current
             // supporting samples. Bound the estimate against current radiance.
             if(trust>0.&&confidence>.005&&old.a>.001){
