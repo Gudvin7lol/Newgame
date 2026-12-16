@@ -11,7 +11,7 @@ in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
 uniform int projectMode,projectTexturesReady;
-uniform int projectWindowCount;
+uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
@@ -714,6 +714,31 @@ vec3 projectFinishColor(vec3 a,out float rough,out float relief){
     rough=mix(rough,.88,seam);
     return mix(a*variation,a*(tile?.60:.48),seam);
 }
+// Match the CPU atlas projection exactly. Sample only completed tiles;
+// preserve a graceful fallback while the static atlas is generated.
+float projectWindowShadow(int i,vec3 p,vec3 n){
+    vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
+    vec3 wn=vec3(-w.y,0.,w.x);
+    float side=dot(p-c.xyz,wn)>=0.?1.:-1.;
+    int tile=i*2+(side<0.?1:0);
+    if(tile>=projectShadowTiles)return 1.;
+    vec3 origin=c.xyz+wn*side*(c.w+.025);
+    vec3 d=p+n*.008-origin;
+    float z=dot(d,wn*side);
+    if(z<=.035)return 1.;
+    vec2 uv=vec2(dot(d.xz,w.xy),d.y)*(.09/z)+.5;
+    if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
+    float depth=.5*(1.0011673476-.0700408572/z)+.5;
+    vec2 offset=vec2(float(tile%4),float(tile/4));
+    // Four stable, clamped taps avoid bleeding between different windows.
+    float lit=0.;
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        vec2 q=clamp(uv+(vec2(float(x),float(y))-.5)*.0035,vec2(.002),vec2(.998));
+        float stored=texture(shadowAtlas,(offset+q)*.25).r;
+        lit+=step(depth-.00018,stored);
+    }
+    return lit*.25;
+}
 void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
@@ -740,12 +765,13 @@ void main(){
             vec3 dir=delta*inversesqrt(d2),wn=vec3(-w.y,0.,w.x);
             float area=4.*w.z*w.w;
             float weight=min(2.5,area*abs(dot(wn,dir))/(d2+area*.5));
-            direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight;
-            windowBounce+=weight;
+            float visible=projectWindowShadow(i,p,geom);
+            direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight*visible;
+            windowBounce+=weight*mix(.18,1.,visible);
         }
-        vec3 ambient=a*(1.-metal)*(.17+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao);
+        vec3 ambient=a*(1.-metal)*(.095+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao);
         vec3 spec=max(f0*br.x+br.y,vec3(0))*.22*mix(ao,1.,1.-rough);
-        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?1.2:.22)*brdf(n,v,l,a,rough,metal));
+        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
     }

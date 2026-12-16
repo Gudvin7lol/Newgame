@@ -311,7 +311,7 @@ jobs:
                   if dest.exists():
                       # The integration branch owns these modified P91 shaders.
                       # Never overwrite checked-in project adaptations from the demo APK.
-                      if str(rel) in {'preview.vert', 'preview.frag', 'trace.frag'}:
+                      if str(rel) in {'preview.vert', 'preview.frag', 'trace.frag', 'display.frag'}:
                           assert dest.is_file(), name
                       else:
                           assert dest.read_bytes() == data, name

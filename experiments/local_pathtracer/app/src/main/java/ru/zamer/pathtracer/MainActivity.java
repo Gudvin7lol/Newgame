@@ -620,6 +620,8 @@ public final class MainActivity extends Activity {
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
         ProjectSceneAdapter projectScene;
+        int projectShadowProgram,projectShadowTiles;
+        boolean projectShadowFailed;
         boolean walkEnabled=false,walkFxAuto=true;
         final WalkRenderBudget walkBudget=new WalkRenderBudget();
         boolean walkReduced=false;
@@ -771,6 +773,8 @@ public final class MainActivity extends Activity {
                 catch(Exception e){cachedAoUnavailable=true;android.util.Log.w("ZAMER_PT","Cached AO unavailable",e);}
                 try{aoProgram=program(asset("preview.vert"),"#version 300 es\nprecision highp float; void main(){}");}catch(Exception e){aoProgram=0;}
                 shadowProgram=shadowFbo=shadowTex=lampShadowProgram=0;shadowMesh=lampShadowKey=-1;
+                projectShadowProgram=projectShadowTiles=0;projectShadowFailed=false;
+                if(!projectMode){
                 try{
                     shadowProgram=program("#version 300 es\nlayout(location=0) in vec3 position; uniform vec3 lightOrigin; void main(){vec3 d=position-lightOrigin;gl_Position=vec4(d.x/3.,d.y/2.,1.004008*d.z-.02004008,d.z);}", "#version 300 es\nprecision highp float; void main(){}");
                     int[] ids=new int[1];GLES30.glGenTextures(1,ids,0);shadowTex=ids[0];
@@ -793,13 +797,15 @@ public final class MainActivity extends Activity {
                 shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;skyProgram=0;
                 try{skyProgram=program(asset("sky.vert"),asset("sky.frag"));}catch(Exception e){android.util.Log.w("ZAMER_PT","Sky unavailable",e);}
                 if(shadowProgram!=0)try{initShadowAtlas();}catch(Exception e){android.util.Log.w("ZAMER_PT","Shadow atlas unavailable",e);}
+                }else{shadowAtlasTex=shadowAtlasFbo=0;atlasMesh=-1;skyProgram=0;}
                 try{upscaleProgram=program(vertex,asset("hybrid_upscale.frag"));}catch(Exception e){upscaleProgram=0;}
                 try{hybridProgram=program(asset("preview.vert"),asset("hybrid_gbuffer.frag"));}catch(Exception e){hybridProgram=0;android.util.Log.w("ZAMER_PT","Hybrid unavailable",e);}
                 report("GPU: "+gpu+" · загрузка BVH");
                 projectMaps=0;
                 if(projectMode){
                     loadProject();
-                    shadowProgram=lampShadowProgram=shadowAtlasTex=0;skyProgram=0;
+                    shadowProgram=lampShadowProgram=0;skyProgram=0;
+                    initProjectShadows();
                     giVolume=giVisibilityTex=combinedGi=photoCombinedGi=reflectionTex=photoGi=photoReflection=environmentTex=0;
                     giVisibilityActive=combinedGiActive=false;mergedReflection=0;reflectionCombinedMode=0;
                 }else{
@@ -1520,6 +1526,47 @@ public final class MainActivity extends Activity {
             aoKey=key;aoYaw=yaw;aoPitch=pitch;aoGeneration++;
             return true;
         }
+        // Two inward-facing views per window, in a 4x4 atlas. Static measured
+        // geometry changes only when a new project snapshot is loaded.
+        private void initProjectShadows(){
+            if(projectScene==null||projectScene.windowCount==0)return;
+            try{
+                projectShadowProgram=program(
+                    "#version 300 es\nlayout(location=0) in vec3 position; uniform vec3 lightOrigin; uniform vec2 lightAxis; uniform float side; void main(){vec3 d=position-lightOrigin;vec3 normal=vec3(-lightAxis.y,0.,lightAxis.x)*side;float z=dot(d,normal);gl_Position=vec4(dot(d.xz,lightAxis)*.18,d.y*.18,1.0011673476*z-.0700408572,z);}",
+                    "#version 300 es\nprecision highp float;void main(){}");
+                initShadowAtlas();
+            }catch(Exception e){
+                projectShadowFailed=true;
+                android.util.Log.w("ZAMER_PT","Project window shadows unavailable",e);
+            }
+        }
+        private void updateProjectShadows(){
+            if(projectShadowFailed||projectShadowProgram==0||shadowAtlasFbo==0||
+               projectScene==null||projectShadowTiles>=projectScene.windowCount*2)return;
+            // Build at most one 512px tile per frame; never rebuild on camera motion.
+            int tile=projectShadowTiles,i=tile/2,k=i*4;
+            float side=tile%2==0?1f:-1f;
+            float[] c=projectScene.windowCenter,a=projectScene.windowAxis;
+            float nx=-a[k+1]*side,nz=a[k]*side,offset=c[k+3]+.025f;
+            int x=(tile%4)*512,y=(tile/4)*512;
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowAtlasFbo);
+            GLES30.glViewport(x,y,512,512);
+            GLES30.glEnable(GLES30.GL_SCISSOR_TEST);GLES30.glScissor(x,y,512,512);
+            GLES30.glDisable(GLES30.GL_CULL_FACE);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(projectShadowProgram);
+            GLES30.glUniform3f(loc(projectShadowProgram,"lightOrigin"),c[k]+nx*offset,c[k+1],c[k+2]+nz*offset);
+            GLES30.glUniform2f(loc(projectShadowProgram,"lightAxis"),a[k],a[k+1]);
+            GLES30.glUniform1f(loc(projectShadowProgram,"side"),side);
+            drawGameGeometry();
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            int err=GLES30.glGetError();
+            if(err==0)projectShadowTiles++;
+            else{projectShadowFailed=true;projectShadowTiles=0;
+                android.util.Log.w("ZAMER_PT","Project window shadows GL "+err);}
+        }
         private void initShadowAtlas(){
             int[] ids=new int[1];
             GLES30.glGenTextures(1,ids,0);shadowAtlasTex=ids[0];
@@ -2198,7 +2245,8 @@ public final class MainActivity extends Activity {
             stageProfiler.phase(0);
             prepareCombinedReflection();
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
-            if(!projectMode&&gameMaterials>=5)updateShadowAtlas(shadowKey);
+            if(projectMode)updateProjectShadows();
+            else if(gameMaterials>=5)updateShadowAtlas(shadowKey);
             boolean atlasReady=gameMaterials>=5&&shadowAtlasTex!=0&&atlasMesh==shadowKey;
             if(!atlasReady&&shadowProgram!=0&&shadowMesh!=shadowKey){
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,shadowFbo);
@@ -2273,6 +2321,7 @@ public final class MainActivity extends Activity {
             }
             GLES30.glUseProgram(previewProgram);
             projectLights(previewProgram);
+            GLES30.glUniform1i(loc(previewProgram,"projectShadowTiles"),projectMode?projectShadowTiles:0);
             GLES30.glUniform1i(loc(previewProgram,"ssrOutput"),ssrActive?1:0);
             GLES30.glUniform1i(loc(previewProgram,"giOutput"),screenGiActive?1:0);
             eyeUniform(previewProgram);GLES30.glUniform1f(loc(previewProgram,"yaw"),yaw);
@@ -2445,7 +2494,7 @@ public final class MainActivity extends Activity {
                     if(now-lastPreviewReport>=500000000L){
                         double fps=mode==1?frameStats.fps():Double.NaN;
                         if(!Double.isFinite(fps))fps=previewFrames*1e9/Math.max(1L,now-lastPreviewReport);
-                        if(projectMode)report(String.format(java.util.Locale.US,"P91 project · REALTIME · %.1f FPS · %dx%d · %d tri",fps,aaActive?aaW:screenW,aaActive?aaH:screenH,triangleCount)+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label());
+                        if(projectMode)report(String.format(java.util.Locale.US,"P91 project · REALTIME · %.1f FPS · %dx%d · %d tri",fps,aaActive?aaW:screenW,aaActive?aaH:screenH,triangleCount)+(projectShadowFailed?" · WINDOW SHADOW FALLBACK":" · WINDOW SHADOW "+projectShadowTiles+"/"+(projectScene==null?0:projectScene.windowCount*2))+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label());
                         else report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P53 VARIATION":" · P53 PROC VARIATION",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P61 SPARSE":" · P61 PROC SPARSE"," · PBR P63"," · PBR P64"," · PBR P68"," · PBR P75"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraReuseSkipped>0?" · CAM P88 REUSE "+cameraReuseSkipped:" ")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?(walkReduced?" · SHADOW P73 MOVE":" · SHADOW P37"):effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?(taaAdvanced?" · TAA P54":" · TAA P31"):taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(GameUpscale.effective(gameUpscale,fxStage())==2?" · FSR P70 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?(GameUpscale.effective(gameUpscale,fxStage())==0?" · UPSCALE P84 SINGLE":" · UPSCALE FALLBACK"):"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(fastGi()?" · GI 4 PROBES · LIGHT 2x · REFL P86":"")+(giVisibilityActive?(combinedGiActive?" · GI VIS P63 MERGED":" · GI VIS P44"):giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P71":" · TONE A"):"")+(lightingMode==2?" · EVENING":lightingMode==1?" · MIXED":" · DAY")+(lampShadowReadyLabel()?" · LAMP SHADOW P51":"")+(walkEnabled?String.format(java.util.Locale.US," · WALK %.2f/%.2f %s",walk.x,walk.z,walkReduced?"P60 MOVE":"FULL"):"")+(reflectionCombinedMode>0?" · REFL P64 MERGED":"")+(meshMode?" · CULL "+preview.culledTriangles+" tri / "+preview.drawCalls+" draws"+(depthReadyLabel()?" · AO CULL "+aoCulledTriangles:" "):"")+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
