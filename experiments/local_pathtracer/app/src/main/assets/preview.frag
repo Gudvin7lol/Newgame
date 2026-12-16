@@ -11,7 +11,7 @@ in vec2 refUV;
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
-uniform int atlasReady,softWindow;
+uniform int atlasReady,softWindow,motionShadow;
 uniform highp sampler3D giVolume;
 uniform int giScene,giVisibilityEnabled,giCombinedMode;
 uniform highp sampler2D giVisibilityMap;
@@ -185,13 +185,18 @@ float ceilingShadow(vec3 p,vec3 n){
     float ratio=max(z-avg,0.)/max(avg,.08);
     vec2 radius=clamp(vec2(.4,.3)*ratio/(6.*z)*1024.,vec2(1.5),vec2(32))/1024.;
     float sum=0.;
+    // P73: retain blocker search and penumbra radius; use a subset of
+    // the same disk only while the automatic walk budget is active.
+    int filterCount=motionShadow==1&&softWindow==2?4:8;
     for(int i=0;i<8;i++){
-        float angle=float(i)*2.39996323;
-        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/8.)*radius;
+        if(i>=filterCount)break;
+        int tap=filterCount==4?i*2:i;
+        float angle=float(tap)*2.39996323;
+        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(tap)+.5)/8.)*radius;
         float raw=texture(shadowMap,clamp(uv+offset,vec2(.0005),vec2(.9995))).r;
         sum+=step(depth-bias,raw);
     }
-    return sum*.125;
+    return sum/float(filterCount);
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
@@ -284,6 +289,12 @@ float fastPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
     const vec2 disk[12]=vec2[12](vec2(0.204124145,0.000000000),vec2(0.328594540,0.428593391),vec2(-0.191063596,0.710747050),vec2(-0.822442487,0.339492301),vec2(-0.260699267,0.238821884),vec2(0.039904202,-0.454687792),vec2(-0.603011395,-0.106664226),vec2(0.571225035,-0.363366609),vec2(-0.364378996,-0.701589586),vec2(0.790556672,0.288710031),vec2(0.396471627,-0.847236832),vec2(0.292982443,0.934074206));
     float result=0.;
+    if(motionShadow==1){
+        // Six deterministic taps across the original disk. No per-frame
+        // randomization, no changed blocker bias, and no new textures.
+        for(int i=0;i<6;i++)result+=step(threshold,atlasDepth(uv+disk[i*2]*radius,tile));
+        return result/6.;
+    }
     for(int i=0;i<4;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
     // Heuristic limited to small kernels. Keep P26 as a reference for thin
     // occluders that may not be seen by the first four taps.
