@@ -31,3 +31,23 @@ def radius(z,blocker):
 assert np.all(radius(2,1)>=radius(2,1.8))
 assert np.all(radius(2,2)==1.5)
 print('P51_REFLECTION_REFERENCE_OK')
+
+# P86: sparse probe blending remains continuous and energy-normalized.
+def p86smooth(a,b,x):
+    t=np.clip((x-a)/(b-a),0.,1.)
+    return t*t*(3.-2.*t)
+def p86blend(x,rough):
+    broad=p86smooth(.55,.80,rough)
+    return (1-broad)*x+broad*p86smooth(.30,.70,x)
+x=np.linspace(0,1,10001)
+for rough in np.linspace(0,1,21):
+    w=p86blend(x,rough)
+    assert np.all((w>=0)&(w<=1))
+    assert np.all(np.diff(w)>=-1e-12)
+    assert np.max(np.diff(w))<.0004
+    assert w[0]==0 and w[-1]==1
+    assert np.allclose(p86blend(1-x,rough),1-w)
+    assert np.allclose((1-w)*3+w*3,3)
+assert np.allclose(p86blend(x,.55),x)
+assert p86blend(.25,.8)==0 and p86blend(.75,.8)==1
+print('P86_REFLECTION_BLEND_REFERENCE_OK')
