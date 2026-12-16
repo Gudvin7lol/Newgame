@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P90 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P90")
+        status.setText("ZAMER P91 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P91")
             .setMessage(fullStatus.isEmpty()?status.getText():fullStatus)
             .setNeutralButton("Копировать",(dialog,which)->{
                 android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
             viewMode=viewMode==2?1:2;int value=viewMode;
             mode.setText(value==2?"3D":"Фото");
             if(value==2)setWalkUi(false);
-            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
+            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.frameStats.reset();renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
         });
         Button photoMaterial=button(bar,"PHOTO P57",()->{});
         photoMaterial.setOnClickListener(v->submit(()->{
@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
         aa.setOnClickListener(v->submit(()->{
             runOnUiThread(()->profile.setText("Вручную"));
             renderer.previewQuality=(renderer.previewQuality+1)%5;
-            renderer.adaptivePreview.reset();renderer.adaptiveEffects.resetWindow();renderer.lastGameFrame=0;
+            renderer.adaptivePreview.resetAt(renderer.previewQuality==4?3:2);renderer.adaptiveEffects.resetWindow();renderer.lastGameFrame=0;
             renderer.aaSamples=0;renderer.aaPhase=0;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             int value=renderer.previewQuality;
@@ -434,7 +434,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P90 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P91 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -595,7 +595,7 @@ public final class MainActivity extends Activity {
             walkFxAuto=p.walkAuto;stopWalk();walkBudget.reset();walkReduced=false;
             taaValid=false;taaPhase=0;screenGiSamples=0;
             exposureValid=false;cameraTime=0;volumeKey=-1;
-            adaptivePreview.reset();adaptiveEffects.reset();stageProfiler.invalidate();frameStats.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
+            adaptivePreview.resetAt(previewQuality==4?3:2);adaptiveEffects.reset();stageProfiler.invalidate();frameStats.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
         }
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
@@ -622,7 +622,7 @@ public final class MainActivity extends Activity {
                     String ext=GLES30.glGetStringi(GLES30.GL_EXTENSIONS,i);
                     if("GL_KHR_texture_compression_astc_ldr".equals(ext)||"GL_KHR_texture_compression_astc_hdr".equals(ext))astcSupported=true;
                 }
-                gpuTimer.init();stageProfiler.init();frameStats.reset();photoTraceTimer.init();adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=0;aoKey=-1;
+                gpuTimer.init();stageProfiler.init();frameStats.reset();photoTraceTimer.init();adaptivePreview.resetAt(previewQuality==4?3:2);adaptiveEffects.reset();lastGameFrame=0;aoKey=-1;
                 report("GPU: "+gpu+" · компиляция шейдеров");
                 String source=asset("trace.frag");
                 trace=program(vertex,source);display=program(vertex,asset("display.frag"));
@@ -1340,7 +1340,9 @@ public final class MainActivity extends Activity {
         }
         private boolean aoDepth(){
             if(aoProgram==0)return false;
-            int w=Math.max(1,screenW/2),h=Math.max(1,screenH/2);
+            int aoTier=mode==1&&previewQuality==4&&!effectiveScreenGi()?adaptivePreview.tier():1;
+            int w=Math.max(1,PreviewQuality.dimension(screenW,aoTier)/2);
+            int h=Math.max(1,PreviewQuality.dimension(screenH,aoTier)/2);
             if(aoTex==0||aoW!=w||aoH!=h){
                 deleteCachedAo();
                 GLES30.glDeleteTextures(1,new int[]{aoTex},0);GLES30.glDeleteFramebuffers(1,new int[]{aoFbo},0);
@@ -2274,7 +2276,7 @@ public final class MainActivity extends Activity {
                         double frameMs=(frameStart-lastGameFrame)/1e6;
                         frameStats.add(frameMs);
                         int priorTier=adaptivePreview.tier();
-                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs);
+                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs,autoEffects&&adaptiveEffects.stage()>=3);
                         boolean tierChanged=priorTier!=adaptivePreview.tier();
                         // Start a fresh effects measurement after reallocating
                         // resolution-dependent targets; avoid two changes at once.
