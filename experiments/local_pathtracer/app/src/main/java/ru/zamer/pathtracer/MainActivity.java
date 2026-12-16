@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P79 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P79").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P80 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P80").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -429,7 +429,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P79 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P80 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -587,6 +587,9 @@ public final class MainActivity extends Activity {
         }
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
+            // A recreated context cannot reuse any old motion history or optional program ID.
+            stopWalk();walkBudget.reset();walkReduced=false;lastPreviewReport=0;previewFrames=0;
+            skyProgram=0;
             guideFbo=0;guideZ=0;guideW=0;guideH=0;fullGuide=new int[4];fullReady=false;
             cacheFbo=0;cacheDepthBuffer=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
             query=0;queryPending=false;earlyDone=false;
@@ -1813,6 +1816,7 @@ public final class MainActivity extends Activity {
             key=key*2+(ssrActive?1:0);
             key=key*4+aoMode;key=key*2+(cachedAoActive?1:0);key=key*2+(screenGiActive?1:0);
             key=key*3+effectiveShadow();key=key*2+(giVisibilityActive?1:0);
+            key=key*2+(walkReduced&&effectiveShadow()==2?1:0);
             key=key*3+(glassActive?glassMode:0);
             key=key*2+(ssrHalfActive?1:0);
             return key;
@@ -1821,7 +1825,7 @@ public final class MainActivity extends Activity {
             int key=taaSceneKey();
             long now=System.nanoTime();
             boolean history=taaValid&&key==taaKey&&now-taaLastFrame<500000000L
-                &&Math.abs(yaw-taaYaw)<.30f&&Math.abs(pitch-taaPitch)<.30f;
+                &&WalkCamera.angleDistance(yaw,taaYaw)<.30f&&Math.abs(pitch-taaPitch)<.30f;
             int dst=aaCurrent==1?2:1;
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaFbos[dst]);
             GLES30.glViewport(0,0,aaW,aaH);
