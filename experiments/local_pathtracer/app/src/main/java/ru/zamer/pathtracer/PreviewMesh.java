@@ -13,6 +13,48 @@ final class PreviewMesh {
     int refVao,refVbo,refCount,refTriangles;
     int detailVao,detailVbo,detailCount;
     private static final int STRIDE=11;
+    private static final int BATCH=1536; // 512 complete triangles
+    private float[][] hdBounds,refBounds;
+    int submittedTriangles,culledTriangles;
+    private static float[][] bounds(FloatBuffer f,int stride,int count){
+        float[][] result=new float[(count+BATCH-1)/BATCH][6];
+        for(int i=0;i<result.length;i++){
+            float[] b=result[i];
+            java.util.Arrays.fill(b,0,3,Float.POSITIVE_INFINITY);
+            java.util.Arrays.fill(b,3,6,Float.NEGATIVE_INFINITY);
+            for(int v=i*BATCH;v<Math.min(count,(i+1)*BATCH);v++){
+                for(int k=0;k<3;k++){
+                    float value=f.get(v*stride+k);
+                    b[k]=Math.min(b[k],value);b[k+3]=Math.max(b[k+3],value);
+                }
+            }
+        }
+        return result;
+    }
+    void drawVisible(boolean reference,FrustumCull frustum){
+        int n=reference?refCount:hdCount;
+        float[][] groups=reference?refBounds:hdBounds;
+        submittedTriangles=culledTriangles=0;
+        GLES30.glBindVertexArray(reference?refVao:hdVao);
+        if(groups==null){
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,n);
+            submittedTriangles=n/3;
+        }else{
+            int start=-1;
+            for(int i=0;i<=groups.length;i++){
+                boolean visible=i<groups.length&&frustum.visible(groups[i]);
+                if(visible){if(start<0)start=i*BATCH;}
+                else if(start>=0){
+                    int end=Math.min(n,i*BATCH);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLES,start,end-start);
+                    submittedTriangles+=(end-start)/3;
+                    start=-1;
+                }
+            }
+            culledTriangles=n/3-submittedTriangles;
+        }
+        GLES30.glBindVertexArray(0);
+    }
     private static void vertex(ArrayList<Float> dst,float[] p,float[] n,float[] c,float id){
         for(float x:p)dst.add(x);
         for(float x:n)dst.add(x);
@@ -95,6 +137,7 @@ final class PreviewMesh {
         }
         for(int i=0;i<triangles*3*stride;i++)f.put(packed.getFloat());
         f.flip();
+        refBounds=bounds(f,stride,size/stride);
         int[] va=new int[1],vb=new int[1];
         GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
         GLES30.glBindVertexArray(va[0]);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vb[0]);
@@ -157,6 +200,7 @@ final class PreviewMesh {
             }
         }
         f.flip();
+        if(surfaceKind==9)hdBounds=bounds(f,STRIDE,size/STRIDE);
         int[] va=new int[1],vb=new int[1];
         GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
         GLES30.glBindVertexArray(va[0]);
