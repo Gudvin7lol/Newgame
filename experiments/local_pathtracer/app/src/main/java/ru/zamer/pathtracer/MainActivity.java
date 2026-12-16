@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P84 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P84").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P85 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P85").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -429,7 +429,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P84 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P85 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -474,7 +474,7 @@ public final class MainActivity extends Activity {
         long gameRcasTime=0L;
         int[] aaTextures=new int[3],aaFbos=new int[3];
         boolean aaUnavailable=false,aaActive=false;
-        int taaProgram,taaDepth,taaPreviousDepth,taaDepthFbo,taaPhase,taaKey;
+        int taaProgram,taaDepth,taaPreviousDepth,taaPhase,taaKey;
         boolean taaRequested=false,taaActive=false,taaValid=false,taaUnavailable=false,taaAdvanced=true;
         float taaYaw,taaPitch,taaJx,taaJy;
         long taaLastFrame;
@@ -632,7 +632,7 @@ public final class MainActivity extends Activity {
                     exposureProgram=program(vertex,asset("camera_exposure.frag"));
                     bloomProgram=program(vertex,asset("camera_bloom.frag"));
                 }catch(Exception e){cameraUnavailable=true;android.util.Log.w("ZAMER_PT","Camera effects unavailable",e);}
-                taaProgram=taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+                taaProgram=taaDepth=taaPreviousDepth=taaPhase=0;
                 taaValid=taaActive=taaUnavailable=false;taaLastFrame=0;
                 try{taaProgram=program(vertex,asset("taa_reproject.frag"));}
                 catch(Exception e){taaUnavailable=true;android.util.Log.w("ZAMER_PT","TAA unavailable",e);}
@@ -1786,8 +1786,7 @@ public final class MainActivity extends Activity {
         }
         private void deleteTaaTargets(){
             GLES30.glDeleteTextures(2,new int[]{taaDepth,taaPreviousDepth},0);
-            GLES30.glDeleteFramebuffers(1,new int[]{taaDepthFbo},0);
-            taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+            taaDepth=taaPreviousDepth=taaPhase=0;
             taaValid=taaActive=false;taaLastFrame=0;
         }
         private boolean ensureTaaTargets(){
@@ -1796,14 +1795,10 @@ public final class MainActivity extends Activity {
                 // SSR already owns the current depth attachment. TAA needs
                 // only its previous-frame depth in that configuration.
                 if(!ssrActive&&taaDepth==0)taaDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
-                if(taaDepthFbo!=0)return true;
+                if(taaPreviousDepth!=0)return true;
+                // Both depth textures have the same renderable format. The
+                // camera FBO validates the current attachment before drawing.
                 taaPreviousDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
-                int[] id=new int[1];GLES30.glGenFramebuffers(1,id,0);taaDepthFbo=id[0];
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,taaDepthFbo);
-                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,taaPreviousDepth,0);
-                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
-                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
-                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("TAA depth history");
                 taaValid=false;return true;
             }catch(Exception e){
                 deleteTaaTargets();taaUnavailable=true;
@@ -1846,17 +1841,18 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(taaProgram,"linearHDR"),aaHdr?1:0);
             GLES30.glUniform1i(loc(taaProgram,"advanced"),taaAdvanced?1:0);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
-            // Copy depth after resolve, so the previous depth is never
-            // overwritten while it is being sampled.
-            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER,aaFbos[0]);
-            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,taaDepthFbo);
-            GLES30.glBlitFramebuffer(0,0,aaW,aaH,0,0,aaW,aaH,GLES30.GL_DEPTH_BUFFER_BIT,GLES30.GL_NEAREST);
             int err=GLES30.glGetError();
             if(err!=0){
                 taaValid=taaActive=false;taaUnavailable=true;
                 android.util.Log.w("ZAMER_PT","TAA resolve fallback "+err);
                 return src;
             }
+            // P85: exchange depth ownership after the final depth consumer.
+            // Next frame attaches the spare depth texture before clearing.
+            // The previous image is retained exactly, without a GPU copy.
+            int previous=taaPreviousDepth;
+            if(ssrActive){taaPreviousDepth=ssrDepth;ssrDepth=previous;}
+            else{taaPreviousDepth=taaDepth;taaDepth=previous;}
             aaCurrent=dst;taaValid=true;taaKey=key;taaLastFrame=now;
             taaYaw=yaw;taaPitch=pitch;taaJx=jx;taaJy=jy;taaEyeX=walk.x;taaEyeZ=walk.z;
             taaPhase=(taaPhase+1)%8;
@@ -2007,12 +2003,12 @@ public final class MainActivity extends Activity {
         private boolean lampShadowReadyLabel(){return lamp&&lampShadowProgram!=0&&lampShadowKey>=0&&atlasMesh==lampShadowKey;}
         private String previewMemoryLabel(){
             long bytes=GameProfile.previewBytes(aaW,aaH,aaHdr,aaTargetCount,aaDepth!=0,
-                ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
+                ssrFbo!=0,taaPreviousDepth!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
                 +GameUpscale.bytes(gameUpInput!=0,gameUpOutput!=0,aaW,aaH,screenW,screenH)+(aoCachedFbo!=0?(long)aoW*aoH*8:0)
                 +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*32:0);
-            bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
+            bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
             long saved=RenderMemory.photoBytes(width,height,textures[0]==0,8)
-                +RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
+                +RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
             return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0);
         }
         private void drawPreview(){
@@ -2069,7 +2065,7 @@ public final class MainActivity extends Activity {
                     }
                 }
             }
-            if(!taaActive&&taaDepthFbo!=0)deleteTaaTargets();
+            if(!taaActive&&taaPreviousDepth!=0)deleteTaaTargets();
             screenGiActive=ensureScreenGi();
             boolean temporal=aaActive&&previewQuality!=0&&!moving&&!touchActive;
             int drawW=aaActive?aaW:screenW,drawH=aaActive?aaH:screenH;
