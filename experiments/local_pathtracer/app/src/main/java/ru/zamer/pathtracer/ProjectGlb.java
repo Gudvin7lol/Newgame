@@ -16,7 +16,7 @@ final class ProjectGlb {
         Access(JSONObject root,ByteBuffer b,int id,int components)throws Exception{
             this.b=b;
             JSONObject a=root.getJSONArray("accessors").getJSONObject(id);
-            if(a.has("sparse")||!a.getString("type").equals(components==1?"SCALAR":"VEC3"))
+            if(a.has("sparse")||!a.getString("type").equals(components==1?"SCALAR":components==2?"VEC2":"VEC3"))
                 throw new IOException("Accessor shape");
             type=a.getInt("componentType");count=a.getInt("count");
             int bytes=type==5126||type==5125?4:type==5123?2:type==5121?1:0;
@@ -43,14 +43,16 @@ final class ProjectGlb {
         }
     }
     private final JSONObject root;private final ByteBuffer bin;
+    private final ProjectTextureBank textures;private final String assetPath;
     private float[] data=new float[4096];private int used;
     final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
     final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
-    private ProjectGlb(JSONObject r,ByteBuffer b){root=r;bin=b;}
-    private static final int STRIDE=11;
+    private ProjectGlb(JSONObject r,ByteBuffer b,ProjectTextureBank textures,String assetPath){root=r;bin=b;this.textures=textures;this.assetPath=assetPath;}
+    private static final int STRIDE=14;
     int count(){return used/STRIDE;}
     float get(int i,int j){return data[i*STRIDE+j];}
-    static ProjectGlb load(AssetManager assets,String path)throws Exception{
+    static ProjectGlb load(AssetManager assets,String path)throws Exception{return load(assets,path,null);}
+    static ProjectGlb load(AssetManager assets,String path,ProjectTextureBank textures)throws Exception{
         if(!path.startsWith("assets/models/")||!path.endsWith(".glb")||path.contains(".."))
             throw new IOException("Asset path");
         byte[] raw;
@@ -71,7 +73,7 @@ final class ProjectGlb {
             b.position(end);
         }
         if(root==null||bin==null)throw new IOException("GLB data");
-        ProjectGlb model=new ProjectGlb(root,bin);
+        ProjectGlb model=new ProjectGlb(root,bin,textures,path);
         JSONArray nodes=root.getJSONArray("scenes").getJSONObject(root.optInt("scene",0)).getJSONArray("nodes");
         float[] identity=new float[16];Matrix.setIdentityM(identity,0);
         Set<Integer> stack=new HashSet<>();
@@ -135,6 +137,7 @@ final class ProjectGlb {
         float[] color={1,1,1};
         // glTF defaults: both PBR factors are 1 when absent.
         float roughness=1,metallic=1;
+        Access uv=null;int baseLayer=-1;
         JSONArray materials=root.optJSONArray("materials");
         if(materials!=null&&p.has("material")){
             JSONObject mat=materials.getJSONObject(p.getInt("material"));
@@ -143,6 +146,12 @@ final class ProjectGlb {
             if(pbr!=null){
                 roughness=factor(pbr,"roughnessFactor");
                 metallic=factor(pbr,"metallicFactor");
+                if(textures!=null&&a.has("TEXCOORD_0")&&pbr.has("baseColorTexture")){
+                    try{
+                        uv=new Access(root,bin,a.getInt("TEXCOORD_0"),2);
+                        if(uv.count==pos.count)baseLayer=textures.layer(assetPath,root,bin,pbr.optJSONObject("baseColorTexture"));
+                    }catch(Exception ignored){uv=null;baseLayer=-1;}
+                }
             }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
@@ -174,6 +183,10 @@ final class ProjectGlb {
                 for(float f:ns[j])data[used++]=f;
                 for(float f:color)data[used++]=f;
                 data[used++]=roughness;data[used++]=metallic;
+                int k=idx==null?i+j:idx.index(i+j);
+                data[used++]=baseLayer>=0?uv.f(k,0):0;
+                data[used++]=baseLayer>=0?uv.f(k,1):0;
+                data[used++]=baseLayer;
             }
         }
     }
