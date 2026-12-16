@@ -16,6 +16,7 @@ final class ProjectPreviewMesh {
     private float finish, moduleX=1,moduleY=1, joint, stagger;
     private double anchorX,anchorZ,offsetX,offsetZ,cos=1,sin;
     private boolean wallUV;
+    private float modelU,modelV;
     private double wallStart,wallMirror=1;
     int count(){return used/STRIDE;}
     FloatBuffer buffer(){
@@ -27,8 +28,8 @@ final class ProjectPreviewMesh {
         if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(MAX*STRIDE,data.length*2));
         for(float x:p)data[used++]=x;for(float x:n)data[used++]=x;for(float x:c)data[used++]=x;
         double dx=p[0]-anchorX,dz=p[2]-anchorZ;
-        data[used++]=(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
-        data[used++]=(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
+        data[used++]=finish<-1.5f?modelU:(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
+        data[used++]=finish<-1.5f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
         data[used++]=finish;data[used++]=moduleX;data[used++]=moduleY;data[used++]=joint;data[used++]=stagger;
     }
     private static float linear(int c){
@@ -242,16 +243,19 @@ final class ProjectPreviewMesh {
             normal[0]=(float)((ca*nx-sa*nz)/len);normal[1]=(float)(ny/len);normal[2]=(float)((sa*nx+ca*nz)/len);
             for(int j=0;j<3;j++)color[j]=model.get(i,6+j);
             // Negative finish tag is GLB PBR; Y/Z carry scalar factors instead of tile dimensions.
-            finish=-1;moduleX=model.get(i,9);moduleY=model.get(i,10);
+            float layer=model.get(i,13);
+            finish=layer>=0?-2:-1;moduleX=model.get(i,9);moduleY=model.get(i,10);
+            modelU=model.get(i,11);modelV=model.get(i,12);joint=layer;
             vertex(point,normal,color);
-            finish=0;moduleX=moduleY=1;
+            finish=0;moduleX=moduleY=1;joint=0;
         }
         return true;
     }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
-        Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height){
-            this.body=body;this.roof=roof;this.radius=radius;this.height=height;
+        final ProjectTextureBank textures;
+        Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures){
+            this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;
         }
     }
     static Scene fromJson(JSONObject root)throws Exception{return fromJson(root,null);}
@@ -282,6 +286,7 @@ final class ProjectPreviewMesh {
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)
             body.opening(openings.getJSONObject(i),ox,oz);
+        ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
@@ -296,7 +301,7 @@ final class ProjectPreviewMesh {
                     ProjectGlb model=models.get(path);
                     if(model==null){
                         if(models.size()>=2)models.remove(models.keySet().iterator().next());
-                        model=ProjectGlb.load(assets,path);
+                        model=ProjectGlb.load(assets,path,textures);
                         models.put(path,model);
                     }
                     if(model.count()<=MAX-body.count()-36L*(objects.length()-i-1))
@@ -309,6 +314,6 @@ final class ProjectPreviewMesh {
             if(!imported)body.box(x,z,bottom,w,h,d,angle,rgb(0xffa58d76));
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
-        return new Scene(body,roof,Math.max(radius,height*.5f),height);
+        return new Scene(body,roof,Math.max(radius,height*.5f),height,textures);
     }
 }
