@@ -321,11 +321,20 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.stable_release }}
         working-directory: zamer-app
         run: |
+          set -o pipefail
+          args=(apk --release)
           if [[ "$ZAMER_FIELD_PREVIEW" == true || "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
-            flutter build apk --release --target-platform android-arm64,android-x64
-          else
-            flutter build apk --release
+            args+=(--target-platform android-arm64,android-x64)
           fi
+          for attempt in 1 2 3; do
+            if flutter build "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/zamer-gradle-build.log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq "Gradle threw an error while downloading artifacts from the network|Could not (GET|HEAD).*|Read timed out|Connection reset" "$RUNNER_TEMP/zamer-gradle-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
           echo "mode=temporary-debug; in-place update NOT supported" > build/app/outputs/flutter-apk/signature-mode.txt
           echo "::warning::This APK uses an ephemeral runner debug signing identity."
 
