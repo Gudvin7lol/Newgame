@@ -6,6 +6,8 @@ public final class PreviewQualityTest {
         check(PreviewQuality.dimension(2345,1)==2345);
         check(PreviewQuality.dimension(2345,2)==1993);
         check(PreviewQuality.dimension(2345,3)==1642);
+        check(PreviewQuality.dimension(1000,4)==550);
+        check(PreviewQuality.dimension(1000,5)==450);
         check(PreviewQuality.dimension(1,3)==1);
         for(int i=0;i<8;i++){
             float x=PreviewQuality.jitter(i,2),y=PreviewQuality.jitter(i,3);
