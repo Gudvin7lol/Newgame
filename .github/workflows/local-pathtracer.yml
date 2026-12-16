@@ -41,6 +41,7 @@ jobs:
           python experiments/local_pathtracer/test_hdr.py
           python experiments/local_pathtracer/test_ssr_projection.py
           python experiments/local_pathtracer/test_camera.py
+          python experiments/local_pathtracer/test_photo_denoise_p76.py
           python experiments/local_pathtracer/test_photographic_camera.py
           python experiments/local_pathtracer/test_lighting_p50.py
           python experiments/local_pathtracer/test_reflection_p51.py
