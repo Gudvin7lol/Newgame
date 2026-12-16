@@ -16,6 +16,9 @@ final class GpuStageProfiler {
         timer.init();Arrays.fill(ms,Double.NaN);Arrays.fill(times,0);
         frame=next=0;selected=inFlight=-1;open=false;
     }
+    void invalidate(){
+        Arrays.fill(ms,Double.NaN);Arrays.fill(times,0);inFlight=-1;next=0;
+    }
     boolean beginFrame(){
         timer.poll();
         if(inFlight>=0&&timer.ready()){
