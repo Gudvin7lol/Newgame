@@ -25,6 +25,15 @@ public final class GameUpscaleTest {
         for(int mask=1;mask<32;mask++){
             check(!GameUpscale.directInput((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0));
         }
+        // P84: lower optional presentation cost monotonically, keep full quality at stage zero.
+        for(int requested=0;requested<=2;requested++){
+            check(GameUpscale.effective(requested,0)==requested);
+            check(GameUpscale.effective(requested,1)==requested);
+            check(GameUpscale.effective(requested,2)==Math.min(requested,1));
+            check(GameUpscale.effective(requested,3)==0);
+            for(int stage=1;stage<=3;stage++)
+                check(GameUpscale.effective(requested,stage)<=GameUpscale.effective(requested,stage-1));
+        }
         System.out.println("GAME_UPSCALE_POLICY_OK");
     }
 }

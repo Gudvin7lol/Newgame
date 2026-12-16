@@ -17,6 +17,7 @@ import '../services/camera_gesture_policy.dart';
 import '../services/walk_input_service.dart';
 import '../services/walk_navigation_service.dart';
 import 'photo_studio_screen.dart';
+import 'native_project_screen.dart';
 
 class Floor3DScreen extends StatefulWidget {
   const Floor3DScreen({super.key, required this.floor, this.embedded = false,
@@ -374,6 +375,9 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (NativeProjectScreen.enabled && widget.floor.walls.isNotEmpty) {
+      return NativeProjectScreen(floor: widget.floor);
+    }
     if (widget.floor.walls.isEmpty) {
       return const ZEmptyState(
         icon: Icons.view_in_ar_outlined,

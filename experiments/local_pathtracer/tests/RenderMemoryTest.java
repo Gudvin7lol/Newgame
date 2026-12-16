@@ -9,6 +9,9 @@ public final class RenderMemoryTest {
         eq(RenderMemory.sharedDepthSaving(2345,774,true,true),0);
         eq(RenderMemory.sharedDepthSaving(2345,774,false,false),0);
         eq(RenderMemory.sharedDepthSaving(0,0,true,false),0);
+        eq(RenderMemory.depthCopyAvoided(1920,1080,true),16588800);
+        eq(RenderMemory.depthCopyAvoided(1920,1080,false),0);
+        eq(RenderMemory.depthCopyAvoided(-1,1080,true),0);
         System.out.println("RENDER_MEMORY_OK");
     }
 }

@@ -5,6 +5,13 @@ package ru.zamer.pathtracer;
 final class GameUpscale {
     private GameUpscale(){}
     static int forProfile(int id){return id==0?1:id==1?2:0;}
+    // P84: keep TAA and HDR; trim separate upscale passes under pressure.
+    // Stage 2 retains EASU, stage 3 uses the existing single presentation pass.
+    static int effective(int requested,int effectsStage){
+        if(effectsStage>=3)return 0;
+        if(effectsStage>=2)return Math.min(requested,1);
+        return requested;
+    }
     static boolean enabled(int mode,int w,int h,int outW,int outH){
         return mode>0&&mode<=2&&w>0&&h>0&&w<=outW&&h<=outH&&(w<outW||h<outH);
     }

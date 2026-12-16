@@ -10,6 +10,7 @@ import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/walk_input_service.dart';
 import '../services/walk_navigation_service.dart';
 import 'photo_studio_screen.dart';
+import 'native_project_screen.dart';
 
 class Master3DScreen extends StatefulWidget {
   const Master3DScreen({
@@ -380,6 +381,9 @@ class _Master3DScreenState extends State<Master3DScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (NativeProjectScreen.enabled && widget.floor.walls.isNotEmpty) {
+      return NativeProjectScreen(floor: widget.floor, title: widget.projectTitle, onOpen2D: widget.onOpen2D, onBack: widget.onBack);
+    }
     if (widget.floor.walls.isEmpty) {
       return ColoredBox(
         color: ZamerColors.background,

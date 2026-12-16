@@ -52,8 +52,13 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P82 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P82").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText(projectMode?"ZAMER P91 PROJECT · запуск GPU":"ZAMER P91 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P91")
+            .setMessage(fullStatus.isEmpty()?status.getText():fullStatus)
+            .setNeutralButton("Копировать",(dialog,which)->{
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ZAMER P90",fullStatus.isEmpty()?status.getText():fullStatus));
+            }).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -140,7 +145,7 @@ public final class MainActivity extends Activity {
             viewMode=viewMode==2?1:2;int value=viewMode;
             mode.setText(value==2?"3D":"Фото");
             if(value==2)setWalkUi(false);
-            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
+            submit(()->{renderer.mode=value;renderer.lastGameFrame=0;renderer.frameStats.reset();renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();renderer.reset();});
         });
         Button photoMaterial=button(bar,"PHOTO P57",()->{});
         photoMaterial.setOnClickListener(v->submit(()->{
@@ -160,7 +165,7 @@ public final class MainActivity extends Activity {
         aa.setOnClickListener(v->submit(()->{
             runOnUiThread(()->profile.setText("Вручную"));
             renderer.previewQuality=(renderer.previewQuality+1)%5;
-            renderer.adaptivePreview.reset();renderer.adaptiveEffects.resetWindow();renderer.lastGameFrame=0;
+            renderer.adaptivePreview.resetAt(renderer.previewQuality==4?3:2);renderer.adaptiveEffects.resetWindow();renderer.lastGameFrame=0;
             renderer.aaSamples=0;renderer.aaPhase=0;
             renderer.lastPreviewReport=0;renderer.previewFrames=0;
             int value=renderer.previewQuality;
@@ -410,7 +415,7 @@ public final class MainActivity extends Activity {
                 return insets;
             });
         }
-        if(projectMode){engineering.setVisibility(android.view.View.GONE);light.setVisibility(android.view.View.GONE);}
+        if(projectMode){engineering.setVisibility(android.view.View.GONE);light.setVisibility(android.view.View.GONE);button(simple,"Назад",()->finish());}
         setContentView(root);
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -424,14 +429,14 @@ public final class MainActivity extends Activity {
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(10,0,10,0);bar.addView(b);return b;
     }
     private void submit(Runnable r){
-        surface.queueEvent(()->{try{r.run();}catch(Exception e){renderer.fail(e);}});
+        surface.queueEvent(()->{try{renderer.invalidateCameraReuse();r.run();}catch(Exception e){renderer.fail(e);}});
         surface.requestRender();
     }
     private void showStatus(){
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P82 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus=(projectMode?"P91 PROJECT · ":"P91 · ")+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -476,7 +481,7 @@ public final class MainActivity extends Activity {
         long gameRcasTime=0L;
         int[] aaTextures=new int[3],aaFbos=new int[3];
         boolean aaUnavailable=false,aaActive=false;
-        int taaProgram,taaDepth,taaPreviousDepth,taaDepthFbo,taaPhase,taaKey;
+        int taaProgram,taaDepth,taaPreviousDepth,taaPhase,taaKey;
         boolean taaRequested=false,taaActive=false,taaValid=false,taaUnavailable=false,taaAdvanced=true;
         float taaYaw,taaPitch,taaJx,taaJy;
         long taaLastFrame;
@@ -496,7 +501,12 @@ public final class MainActivity extends Activity {
         int exposureProgram,bloomProgram,exposureIndex,bloomW,bloomH;
         int[] exposureTex=new int[2],exposureFbo=new int[2],bloomTex=new int[2],bloomFbo=new int[2];
         boolean exposureValid=false,cameraUnavailable=false,cameraAutoActive=false,cameraBloomActive=false;
-        long cameraTime=0;
+        long cameraTime=0,bloomTime=0;
+        int cameraReuseKey=-1;
+        float cameraReuseYaw,cameraReusePitch,cameraReuseX,cameraReuseZ;
+        boolean cameraReuseValid=false;
+        int cameraReuseSkipped=0;
+        void invalidateCameraReuse(){cameraReuseValid=false;}
         boolean aaHdr=false,hdrUnavailable=false;
         int ssrProgram,ssrDepth,ssrNormal,ssrResponse,ssrColor,ssrFbo;
         boolean ssrRequested=false,ssrActive=false,ssrUnavailable=false;
@@ -506,6 +516,8 @@ public final class MainActivity extends Activity {
         final AdaptiveEffects adaptiveEffects=new AdaptiveEffects();
         boolean autoEffects=false;
         final GpuFrameTimer gpuTimer=new GpuFrameTimer();
+        final GpuStageProfiler stageProfiler=new GpuStageProfiler();
+        final FrameStats frameStats=new FrameStats();
         final GpuFrameTimer photoTraceTimer=new GpuFrameTimer();
         long lastGameFrame=0;
         int aoKey=-1,aoMode=0;
@@ -589,12 +601,13 @@ public final class MainActivity extends Activity {
             walkFxAuto=p.walkAuto;stopWalk();walkBudget.reset();walkReduced=false;
             taaValid=false;taaPhase=0;screenGiSamples=0;
             exposureValid=false;cameraTime=0;volumeKey=-1;
-            adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
+            adaptivePreview.resetAt(previewQuality==4?3:2);adaptiveEffects.reset();stageProfiler.invalidate();frameStats.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
         }
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
             // A recreated context cannot reuse any old motion history or optional program ID.
             stopWalk();walkBudget.reset();walkReduced=false;lastPreviewReport=0;previewFrames=0;
+            invalidateCameraReuse();bloomTime=0;
             skyProgram=0;
             guideFbo=0;guideZ=0;guideW=0;guideH=0;fullGuide=new int[4];fullReady=false;
             cacheFbo=0;cacheDepthBuffer=0;cacheTextures=new int[4];cacheUnavailable=false;cacheReady=false;cacheWidth=0;cacheHeight=0;
@@ -615,7 +628,7 @@ public final class MainActivity extends Activity {
                     String ext=GLES30.glGetStringi(GLES30.GL_EXTENSIONS,i);
                     if("GL_KHR_texture_compression_astc_ldr".equals(ext)||"GL_KHR_texture_compression_astc_hdr".equals(ext))astcSupported=true;
                 }
-                gpuTimer.init();photoTraceTimer.init();adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=0;aoKey=-1;
+                gpuTimer.init();stageProfiler.init();frameStats.reset();photoTraceTimer.init();adaptivePreview.resetAt(previewQuality==4?3:2);adaptiveEffects.reset();lastGameFrame=0;aoKey=-1;
                 report("GPU: "+gpu+" · компиляция шейдеров");
                 String source=asset("trace.frag");
                 trace=program(vertex,source);display=program(vertex,asset("display.frag"));
@@ -638,7 +651,7 @@ public final class MainActivity extends Activity {
                     exposureProgram=program(vertex,asset("camera_exposure.frag"));
                     bloomProgram=program(vertex,asset("camera_bloom.frag"));
                 }catch(Exception e){cameraUnavailable=true;android.util.Log.w("ZAMER_PT","Camera effects unavailable",e);}
-                taaProgram=taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+                taaProgram=taaDepth=taaPreviousDepth=taaPhase=0;
                 taaValid=taaActive=taaUnavailable=false;taaLastFrame=0;
                 try{taaProgram=program(vertex,asset("taa_reproject.frag"));}
                 catch(Exception e){taaUnavailable=true;android.util.Log.w("ZAMER_PT","TAA unavailable",e);}
@@ -748,7 +761,7 @@ public final class MainActivity extends Activity {
             bvhTexture=uploadData(packed.nodes,packed.nodeRows);triangleTexture=uploadData(packed.triangles,packed.triangleRows);
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
             preview=new PreviewMesh();walk.navigation=scene;walk.home();
-            report("P82 · проект · "+triangleCount+" tri · "+nodeCount+" BVH");
+            report("P91 · проект · "+triangleCount+" tri · "+nodeCount+" BVH");
         }
         private void loadMesh() throws Exception {
             byte[] raw;
@@ -1032,7 +1045,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,name),unit);
         }
         @Override public void onSurfaceChanged(GL10 unused,int w,int h){
-            screenW=w;screenH=h;deletePreviewTargets();deleteCachedAo();aoKey=-1;lastGameFrame=0;adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
+            screenW=w;screenH=h;deletePreviewTargets();deleteCachedAo();aoKey=-1;lastGameFrame=0;frameStats.reset();adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
             try{resize();}catch(Exception e){fail(e);}
         }
         void resize(){
@@ -1270,6 +1283,7 @@ public final class MainActivity extends Activity {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);return true;
         }
         void reset(){
+            invalidateCameraReuse();
             aaSamples=aaPhase=0;
             // Camera input invalidates AA but must not interrupt the AUTO frame-time window.
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
@@ -1288,6 +1302,17 @@ public final class MainActivity extends Activity {
         private void drawGameGeometry(){if(projectMode){ProjectSceneAdapter.draw(projectBody);ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
+        // Camera-only passes share the conservative visibility test. Light
+        // projections continue to draw the complete geometry.
+        private void drawCameraGeometry(float jx,float jy){
+            if(projectMode){drawGameGeometry();return;}
+            FrustumCull c=new FrustumCull(walk.x,WalkCamera.HEIGHT,walk.z,yaw,pitch,(float)screenW/screenH,jx,jy);
+            if(useReference()||useHd())preview.drawVisible(useReference(),c);
+            else if(meshMode)preview.drawNormalVisible(c);
+            else{preview.culledTriangles=0;preview.submittedTriangles=preview.boxCount/3;preview.drawCalls=1;preview.draw(false);}
+            preview.drawRoomDetails();
+        }
+        private int aoCulledTriangles=0;
         private void deleteCachedAo(){
             if(aoGeometryAttached&&aoFbo!=0){
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);
@@ -1347,7 +1372,9 @@ public final class MainActivity extends Activity {
         }
         private boolean aoDepth(){
             if(aoProgram==0)return false;
-            int w=Math.max(1,screenW/2),h=Math.max(1,screenH/2);
+            int aoTier=mode==1&&previewQuality==4&&!effectiveScreenGi()?adaptivePreview.tier():1;
+            int w=Math.max(1,PreviewQuality.dimension(screenW,aoTier)/2);
+            int h=Math.max(1,PreviewQuality.dimension(screenH,aoTier)/2);
             if(aoTex==0||aoW!=w||aoH!=h){
                 deleteCachedAo();
                 GLES30.glDeleteTextures(1,new int[]{aoTex},0);GLES30.glDeleteFramebuffers(1,new int[]{aoFbo},0);
@@ -1378,7 +1405,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1f(loc(program,"aspect"),(float)screenW/screenH);
             GLES30.glUniform2f(loc(program,"jitterNdc"),0,0);
             if(packed)GLES30.glUniform1i(loc(program,"gameMaterials"),gameMaterials);
-            drawPreviewGeometry();
+            drawCameraGeometry(0f,0f);
+            aoCulledTriangles=preview.culledTriangles;
             aoKey=key;aoYaw=yaw;aoPitch=pitch;aoGeneration++;
             return true;
         }
@@ -1509,6 +1537,7 @@ public final class MainActivity extends Activity {
         private boolean effectiveScreenGi(){return screenGiRequested&&AdaptiveEffects.gi(fxStage());}
         private int effectiveVolume(){return projectMode?0:WalkRenderBudget.volume(walkReduced,AdaptiveEffects.volume(fxStage())?volumeMode:0);}
         private int effectiveCamera(){return AdaptiveEffects.camera(fxStage(),cameraMode);}
+        private boolean depthReadyLabel(){return aoKey>=0&&(effectiveAo()!=2||effectiveVolume()!=0);}
         private int effectiveAo(){return AdaptiveEffects.ao(fxStage(),aoMode);}
         private boolean fastGi(){return fxStage()>=2||(mode==1&&previewQuality==3&&!screenGiRequested&&!ssrRequested);}
         private int effectiveShadow(){return AdaptiveEffects.shadow(fxStage(),softWindow?(fastShadow?2:1):0);}
@@ -1728,11 +1757,11 @@ public final class MainActivity extends Activity {
         }
         private void deleteBloomTargets(){
             GLES30.glDeleteTextures(2,bloomTex,0);GLES30.glDeleteFramebuffers(2,bloomFbo,0);
-            bloomTex=new int[2];bloomFbo=new int[2];bloomW=bloomH=0;cameraBloomActive=false;
+            bloomTex=new int[2];bloomFbo=new int[2];bloomW=bloomH=0;cameraBloomActive=false;bloomTime=0;
         }
         private void deleteExposureTargets(){
             GLES30.glDeleteTextures(2,exposureTex,0);GLES30.glDeleteFramebuffers(2,exposureFbo,0);
-            exposureTex=new int[2];exposureFbo=new int[2];exposureIndex=0;exposureValid=false;
+            exposureTex=new int[2];exposureFbo=new int[2];exposureIndex=0;exposureValid=false;cameraTime=0;
         }
         private boolean ensureExposureTargets(){
             if(exposureTex[0]!=0&&exposureTex[1]!=0)return true;
@@ -1762,6 +1791,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         private void cameraEffects(int src){
+            cameraReuseSkipped=0;
             cameraAutoActive=cameraBloomActive=false;
             int activeCamera=effectiveCamera();
             if(!aaHdr||activeCamera==0||cameraUnavailable){
@@ -1774,11 +1804,15 @@ public final class MainActivity extends Activity {
             if(!auto&&exposureTex[0]!=0)deleteExposureTargets();
             if(!bloom&&bloomTex[0]!=0)deleteBloomTargets();
             long now=System.nanoTime();
-            float dt=cameraTime==0?1f/30f:Math.max(.001f,Math.min(.1f,(now-cameraTime)/1e9f));
-            cameraTime=now;
+            int key=(((taaSceneKey()*4+activeCamera)*4+hdrMode)*2+(photographicTone?1:0))*4+fxStage();
+            boolean stationary=cameraReuseValid&&key==cameraReuseKey&&!moving&&!touchActive
+                &&yaw==cameraReuseYaw&&pitch==cameraReusePitch&&walk.x==cameraReuseX&&walk.z==cameraReuseZ;
+            boolean reuse=mode==1&&autoEffects; // preserve the full reference profile
             try{
                 if(auto){
                     if(!ensureExposureTargets())throw new IllegalStateException("Exposure framebuffer");
+                    if(CameraReuse.refresh(reuse,exposureValid&&cameraTime!=0,stationary,now-cameraTime)){
+                    float dt=CameraReuse.elapsedSeconds(now,cameraTime);
                     int dst=1-exposureIndex;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,exposureFbo[dst]);GLES30.glViewport(0,0,1,1);
                     GLES30.glUseProgram(exposureProgram);
@@ -1788,10 +1822,13 @@ public final class MainActivity extends Activity {
                     GLES30.glUniform1i(loc(exposureProgram,"valid"),exposureValid?1:0);
                     GLES30.glUniform1i(loc(exposureProgram,"photographic"),photographicTone?1:0);
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
-                    exposureIndex=dst;exposureValid=true;cameraAutoActive=true;
-                }else{exposureValid=false;}
+                    exposureIndex=dst;exposureValid=true;cameraTime=now;
+                    }else cameraReuseSkipped++;
+                    cameraAutoActive=true;
+                }else{exposureValid=false;cameraTime=0;}
                 if(bloom){
                     if(!ensureBloomTargets())throw new IllegalStateException("Bloom framebuffer");
+                    if(CameraReuse.refresh(reuse,bloomTime!=0,stationary,now-bloomTime)){
                     for(int pass=0;pass<3;pass++){
                         int dst=pass%2;
                         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,bloomFbo[dst]);
@@ -1805,8 +1842,12 @@ public final class MainActivity extends Activity {
                         GLES30.glUniform1f(loc(bloomProgram,"evBias"),hdrMode==2?2f:hdrMode==3?.5f:1f);
                         GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                     }
+                    bloomTime=now;
+                    }else cameraReuseSkipped+=3;
                     cameraBloomActive=true;
                 }
+                cameraReuseKey=key;cameraReuseYaw=yaw;cameraReusePitch=pitch;
+                cameraReuseX=walk.x;cameraReuseZ=walk.z;cameraReuseValid=true;
                 int err=GLES30.glGetError();
                 if(err!=0)throw new IllegalStateException("Camera GL "+err);
             }catch(Exception e){
@@ -1817,8 +1858,7 @@ public final class MainActivity extends Activity {
         }
         private void deleteTaaTargets(){
             GLES30.glDeleteTextures(2,new int[]{taaDepth,taaPreviousDepth},0);
-            GLES30.glDeleteFramebuffers(1,new int[]{taaDepthFbo},0);
-            taaDepth=taaPreviousDepth=taaDepthFbo=taaPhase=0;
+            taaDepth=taaPreviousDepth=taaPhase=0;
             taaValid=taaActive=false;taaLastFrame=0;
         }
         private boolean ensureTaaTargets(){
@@ -1827,14 +1867,10 @@ public final class MainActivity extends Activity {
                 // SSR already owns the current depth attachment. TAA needs
                 // only its previous-frame depth in that configuration.
                 if(!ssrActive&&taaDepth==0)taaDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
-                if(taaDepthFbo!=0)return true;
+                if(taaPreviousDepth!=0)return true;
+                // Both depth textures have the same renderable format. The
+                // camera FBO validates the current attachment before drawing.
                 taaPreviousDepth=ssrTexture(GLES30.GL_DEPTH_COMPONENT24,GLES30.GL_DEPTH_COMPONENT,GLES30.GL_UNSIGNED_INT);
-                int[] id=new int[1];GLES30.glGenFramebuffers(1,id,0);taaDepthFbo=id[0];
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,taaDepthFbo);
-                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_TEXTURE_2D,taaPreviousDepth,0);
-                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
-                int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),err=GLES30.glGetError();
-                if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||err!=0)throw new IllegalStateException("TAA depth history");
                 taaValid=false;return true;
             }catch(Exception e){
                 deleteTaaTargets();taaUnavailable=true;
@@ -1877,17 +1913,18 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(taaProgram,"linearHDR"),aaHdr?1:0);
             GLES30.glUniform1i(loc(taaProgram,"advanced"),taaAdvanced?1:0);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
-            // Copy depth after resolve, so the previous depth is never
-            // overwritten while it is being sampled.
-            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER,aaFbos[0]);
-            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,taaDepthFbo);
-            GLES30.glBlitFramebuffer(0,0,aaW,aaH,0,0,aaW,aaH,GLES30.GL_DEPTH_BUFFER_BIT,GLES30.GL_NEAREST);
             int err=GLES30.glGetError();
             if(err!=0){
                 taaValid=taaActive=false;taaUnavailable=true;
                 android.util.Log.w("ZAMER_PT","TAA resolve fallback "+err);
                 return src;
             }
+            // P85: exchange depth ownership after the final depth consumer.
+            // Next frame attaches the spare depth texture before clearing.
+            // The previous image is retained exactly, without a GPU copy.
+            int previous=taaPreviousDepth;
+            if(ssrActive){taaPreviousDepth=ssrDepth;ssrDepth=previous;}
+            else{taaPreviousDepth=taaDepth;taaDepth=previous;}
             aaCurrent=dst;taaValid=true;taaKey=key;taaLastFrame=now;
             taaYaw=yaw;taaPitch=pitch;taaJx=jx;taaJy=jy;taaEyeX=walk.x;taaEyeZ=walk.z;
             taaPhase=(taaPhase+1)%8;
@@ -1943,8 +1980,8 @@ public final class MainActivity extends Activity {
             GLES30.glDeleteFramebuffers(2,new int[]{gameUpInputFbo,gameUpOutputFbo},0);
             gameUpInput=gameUpInputFbo=gameUpOutput=gameUpOutputFbo=0;gameUpActive=false;
         }
-        private boolean ensureGameUpscale(boolean direct){
-            if(!GameUpscale.enabled(gameUpscale,aaW,aaH,screenW,screenH)||gameUpUnavailable||fsrEasu==0||gameUpscale==2&&fsrRcas==0){
+        private boolean ensureGameUpscale(boolean direct,int activeUpscale){
+            if(!GameUpscale.enabled(activeUpscale,aaW,aaH,screenW,screenH)||gameUpUnavailable||fsrEasu==0||activeUpscale==2&&fsrRcas==0){
                 if(gameUpInput!=0||gameUpOutput!=0)deleteGameUpscale();
                 return false;
             }
@@ -1958,11 +1995,11 @@ public final class MainActivity extends Activity {
                 if(input==null){gameUpUnavailable=true;return false;}
                 gameUpInput=input[0];gameUpInputFbo=input[1];
             }
-            if(gameUpscale==2&&gameUpOutput==0){
+            if(activeUpscale==2&&gameUpOutput==0){
                 int[] output=fsrTarget(screenW,screenH);
                 if(output==null){deleteGameUpscale();gameUpUnavailable=true;return false;}
                 gameUpOutput=output[0];gameUpOutputFbo=output[1];
-            }else if(gameUpscale==1&&gameUpOutput!=0){
+            }else if(activeUpscale==1&&gameUpOutput!=0){
                 GLES30.glDeleteTextures(1,new int[]{gameUpOutput},0);
                 GLES30.glDeleteFramebuffers(1,new int[]{gameUpOutputFbo},0);
                 gameUpOutput=gameUpOutputFbo=0;
@@ -1987,18 +2024,20 @@ public final class MainActivity extends Activity {
                 aaCurrent=dst;aaSamples=Math.min(8,aaSamples+1);aaPhase=(aaPhase+1)%8;
                 src=aaTextures[aaCurrent];
             }else{aaSamples=aaPhase=0;taaValid=false;}
+            stageProfiler.phase(6);
             cameraEffects(src);
             gameUpActive=false;
+            int activeUpscale=GameUpscale.effective(gameUpscale,fxStage());
             boolean spatial=!taaActive&&!temporal&&previewQuality!=0;
             boolean direct=GameUpscale.directInput(aaHdr,spatial,cameraAutoActive,cameraBloomActive,volumeActive);
-            if(ensureGameUpscale(direct)){
+            if(ensureGameUpscale(direct,activeUpscale)){
                 if(!direct)drawPreviewPresent(src,spatial,gameUpInputFbo,aaW,aaH);
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,gameUpscale==2?gameUpOutputFbo:0);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,activeUpscale==2?gameUpOutputFbo:0);
                 GLES30.glViewport(0,0,screenW,screenH);
                 GLES30.glUseProgram(fsrEasu);bind(fsrEasu,"image",direct?src:gameUpInput);
                 GLES30.glUniform2f(loc(fsrEasu,"size"),screenW,screenH);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
-                if(gameUpscale==2){
+                if(activeUpscale==2){
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
                     GLES30.glUseProgram(fsrRcas);bind(fsrRcas,"image",gameUpOutput);
                     long rcasNow=System.nanoTime();
@@ -2037,15 +2076,16 @@ public final class MainActivity extends Activity {
         private boolean lampShadowReadyLabel(){return lamp&&lampShadowProgram!=0&&lampShadowKey>=0&&atlasMesh==lampShadowKey;}
         private String previewMemoryLabel(){
             long bytes=GameProfile.previewBytes(aaW,aaH,aaHdr,aaTargetCount,aaDepth!=0,
-                ssrFbo!=0,taaDepthFbo!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
+                ssrFbo!=0,taaPreviousDepth!=0,bloomW,bloomH,volumeW,volumeH,exposureTex[0]!=0)+(long)ssrHalfW*ssrHalfH*8
                 +GameUpscale.bytes(gameUpInput!=0,gameUpOutput!=0,aaW,aaH,screenW,screenH)+(aoCachedFbo!=0?(long)aoW*aoH*8:0)
                 +(screenGiGuide!=0?(long)aaW*aaH*12+(long)screenGiW*screenGiH*32:0);
-            bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
+            bytes-=RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
             long saved=RenderMemory.photoBytes(width,height,textures[0]==0,8)
-                +RenderMemory.sharedDepthSaving(aaW,aaH,taaDepthFbo!=0,taaDepth!=0);
-            return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0);
+                +RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
+            return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0)+String.format(java.util.Locale.US," · P85 depth blit avoided ~%.1f MiB/frame",RenderMemory.depthCopyAvoided(aaW,aaH,taaActive)/1048576.0);
         }
         private void drawPreview(){
+            stageProfiler.phase(0);
             prepareCombinedReflection();
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
             if(!projectMode&&gameMaterials>=5)updateShadowAtlas(shadowKey);
@@ -2071,11 +2111,13 @@ public final class MainActivity extends Activity {
                 if(GLES30.glGetError()==0)lampShadowKey=shadowKey;
                 else{lampShadowProgram=0;lampShadowReady=false;}
             }
+            stageProfiler.phase(1);
             if((effectiveAo()!=3||mode!=1)&&aoGeometryTex!=0)deleteCachedAo();
             boolean depthReady=(effectiveAo()!=2||effectiveVolume()!=0)&&aoDepth();
             boolean aoReady=effectiveAo()!=2&&depthReady;
             cachedAoActive=mode==1&&updateCachedAo(depthReady);
             horizonActive=aoReady&&(effectiveAo()==1||effectiveAo()==3);
+            stageProfiler.phase(2);
             aaActive=ensurePreviewTargets();
             ssrActive=ensureSsrTargets();
             taaActive=ensureTaaTargets();
@@ -2099,7 +2141,7 @@ public final class MainActivity extends Activity {
                     }
                 }
             }
-            if(!taaActive&&taaDepthFbo!=0)deleteTaaTargets();
+            if(!taaActive&&taaPreviousDepth!=0)deleteTaaTargets();
             screenGiActive=ensureScreenGi();
             boolean temporal=aaActive&&previewQuality!=0&&!moving&&!touchActive;
             int drawW=aaActive?aaW:screenW,drawH=aaActive?aaH:screenH;
@@ -2177,15 +2219,7 @@ public final class MainActivity extends Activity {
             bindUnit(previewProgram,"cachedAoMap",cachedAoActive?aoCachedTex:0,15);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-            // Cull only the camera color pass. Shadow and auxiliary geometry
-            // retain the full scene, including off-screen occluders.
-            if(useReference()||useHd()){
-                preview.drawVisible(useReference(),new FrustumCull(walk.x,WalkCamera.HEIGHT,walk.z,yaw,pitch,(float)screenW/screenH,jx,jy));
-                preview.drawRoomDetails();
-            }else{
-                preview.culledTriangles=0;
-                drawPreviewGeometry();
-            }
+            drawCameraGeometry(jx,jy);
             if(ssrActive||screenGiActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
             glassActive=false;
             if(gameMaterials>=5&&skyProgram!=0){
@@ -2211,6 +2245,7 @@ public final class MainActivity extends Activity {
                 GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
             }
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+            stageProfiler.phase(3);
             if(aaActive){
                 boolean usedSsrDepth=ssrActive;
                 int src=ssrActive?resolveSsr(jx,jy,giScene):aaTextures[0];
@@ -2218,7 +2253,9 @@ public final class MainActivity extends Activity {
                 // Only the frame where SSR actually failed used a depth
                 // attachment inconsistent with the TAA resolver.
                 if(taaActive&&usedSsrDepth&&!ssrActive){taaActive=taaValid=false;}
+                stageProfiler.phase(4);
                 updateVolume(depthReady,atlasReady,shadowKey);
+                stageProfiler.phase(5);
                 presentPreview(temporal,src,jx,jy);
             }
             else{aaSamples=aaPhase=0;taaActive=taaValid=false;cameraAutoActive=cameraBloomActive=volumeActive=gameUpActive=false;}
@@ -2269,33 +2306,36 @@ public final class MainActivity extends Activity {
                     long frameStart=System.nanoTime();
                     if(mode==1&&lastGameFrame!=0){
                         double frameMs=(frameStart-lastGameFrame)/1e6;
+                        frameStats.add(frameMs);
                         int priorTier=adaptivePreview.tier();
-                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs);
+                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs,autoEffects&&adaptiveEffects.stage()>=3);
                         boolean tierChanged=priorTier!=adaptivePreview.tier();
                         // Start a fresh effects measurement after reallocating
                         // resolution-dependent targets; avoid two changes at once.
-                        if(tierChanged)adaptiveEffects.resetWindow();
+                        if(tierChanged){adaptiveEffects.resetWindow();stageProfiler.invalidate();frameStats.reset();}
                         if(autoEffects&&!tierChanged){
                             int prior=adaptiveEffects.stage();
                             // Prefer dynamic resolution first. Fixed resolution
                             // intentionally keeps its requested pixel count.
                             adaptiveEffects.observe(frameMs,previewQuality!=4||adaptivePreview.tier()>=3||aaUnavailable);
                             if(prior!=adaptiveEffects.stage()){
-                                taaValid=false;aaSamples=aaPhase=0;screenGiSamples=0;
+                                stageProfiler.invalidate();frameStats.reset();taaValid=false;aaSamples=aaPhase=0;screenGiSamples=0;
                             }
                         }
                     }
                     lastGameFrame=frameStart;
                     gpuTimer.poll();
-                    gpuTimer.begin();
-                    try{drawPreview();}finally{gpuTimer.end();}
+                    boolean stageSample=mode==1&&stageProfiler.beginFrame();
+                    if(!stageSample)gpuTimer.begin();
+                    try{drawPreview();}finally{stageProfiler.endFrame();gpuTimer.end();}
                     long now=System.nanoTime();
                     if(lastPreviewReport==0||now-lastPreviewReport>2000000000L){lastPreviewReport=now;previewFrames=0;}
                     previewFrames++;
                     if(now-lastPreviewReport>=500000000L){
-                        double fps=previewFrames*1e9/(now-lastPreviewReport);
-                        if(projectMode)report(String.format(java.util.Locale.US,"P82 project · REALTIME · %.1f FPS · %dx%d · %d tri",fps,aaActive?aaW:screenW,aaActive?aaH:screenH,triangleCount)+previewMemoryLabel()+gpuTimer.label());
-                        else report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P53 VARIATION":" · P53 PROC VARIATION",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P61 SPARSE":" · P61 PROC SPARSE"," · PBR P63"," · PBR P64"," · PBR P68"," · PBR P75"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?(walkReduced?" · SHADOW P73 MOVE":" · SHADOW P37"):effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?(taaAdvanced?" · TAA P54":" · TAA P31"):taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(gameUpscale==2?" · FSR P70 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?" · UPSCALE FALLBACK":"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(fastGi()?" · GI 4 PROBES":"")+(giVisibilityActive?(combinedGiActive?" · GI VIS P63 MERGED":" · GI VIS P44"):giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P71":" · TONE A"):"")+(lightingMode==2?" · EVENING":lightingMode==1?" · MIXED":" · DAY")+(lampShadowReadyLabel()?" · LAMP SHADOW P51":"")+(walkEnabled?String.format(java.util.Locale.US," · WALK %.2f/%.2f %s",walk.x,walk.z,walkReduced?"P60 MOVE":"FULL"):"")+(reflectionCombinedMode>0?" · REFL P64 MERGED":"")+(useHd()||useReference()?" · CULL "+preview.culledTriangles+" tri":"")+previewMemoryLabel()+gpuTimer.label()));
+                        double fps=mode==1?frameStats.fps():Double.NaN;
+                        if(!Double.isFinite(fps))fps=previewFrames*1e9/Math.max(1L,now-lastPreviewReport);
+                        if(projectMode)report(String.format(java.util.Locale.US,"P91 project · REALTIME · %.1f FPS · %dx%d · %d tri",fps,aaActive?aaW:screenW,aaActive?aaH:screenH,triangleCount)+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label());
+                        else report(String.format(java.util.Locale.US,"%s · REALTIME · %.1f FPS · %dx%d · %s",gpu,fps,aaActive?aaW:screenW,aaActive?aaH:screenH,(useReference()?preview.refTriangles+" tri REF":useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX")+(new String[]{" · PBR A"," · PBR P7"," · PBR P8"," · PBR P9",fabricMap!=0&&woodMap!=0?" · PBR P12":" · P12 FALLBACK",shadowAtlasTex!=0?" · PBR P15":" · P15 SHADOW FALLBACK",giVolume!=0&&(useHd()||useReference())?" · PBR P16 GI":" · P16 GI FALLBACK",reflectionTex!=0&&(useHd()||useReference())?" · PBR P17 REFL":" · P17 REFL FALLBACK",roomMaps!=0?" · PBR P21 ROOM":" · P21 ROOM FALLBACK",fabricScan!=0&&woodScan!=0?" · PBR P29 SCAN":" · P29 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P30 SCAN ROOM":" · P30 SCAN FALLBACK",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P45 LAYERS":" · P45 PROC LAYERS",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P46 MICRO":" · P46 PROC MICRO",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P53 VARIATION":" · P53 PROC VARIATION",roomScan!=0&&fabricScan!=0&&woodScan!=0?" · PBR P61 SPARSE":" · P61 PROC SPARSE"," · PBR P63"," · PBR P64"," · PBR P68"," · PBR P75"}[gameMaterials])+(aaActive&&previewQuality!=0?(moving||touchActive?" · AA MOVE":" · AA "+aaSamples+"/8"):previewQuality!=0?" · AA FALLBACK":" · AA OFF")+(aaActive&&aaHdr?" · HDR FP16":hdrMode!=0?" · HDR FALLBACK":"")+(previewQuality==4?" · AUTO "+adaptivePreview.percent()+"%":"")+(ssrActive?(ssrHalfActive?" · SSR P35 HALF":" · SSR FULL"):ssrRequested?(effectiveSsr()?" · SSR FALLBACK":" · SSR AUTO PAUSE"):"")+(usePhotoEnvironment()?" · ENV P23":photoEnvironment?" · ENV FALLBACK":"")+(cameraAutoActive?" · AUTO EV":"")+(cameraBloomActive?" · BLOOM":"")+(cameraReuseSkipped>0?" · CAM P88 REUSE "+cameraReuseSkipped:" ")+(effectiveCamera()!=0&&!cameraAutoActive&&!cameraBloomActive?" · CAM FALLBACK":cameraMode!=effectiveCamera()?" · BLOOM AUTO PAUSE":"")+(cachedAoActive?" · AO P39 CACHE":horizonActive?" · AO H25":aoMode==1||aoMode==3?" · AO FALLBACK":aoMode==2?" · AO OFF":"")+(gameMaterials>=5&&shadowAtlasTex!=0?(effectiveShadow()==2?(walkReduced?" · SHADOW P73 MOVE":" · SHADOW P37"):effectiveShadow()==1?" · SHADOW P26":softWindow?" · SHADOW AUTO A":""):"")+" · ARCH P27 +"+(preview.detailCount/3)+" tri"+(taaActive?(taaAdvanced?" · TAA P54":" · TAA P31"):taaRequested?" · TAA FALLBACK":"")+(volumeActive?(volumeMode==1?" · VOL LOW":" · VOL HIGH"):volumeMode!=0?(effectiveVolume()!=0?" · VOL FALLBACK":" · VOL AUTO PAUSE"):"")+(glassActive?(glassMode==1?" · GLASS CLEAR":" · GLASS DOUBLE"):glassMode!=0?" · GLASS FALLBACK":"")+(gameUpActive?(GameUpscale.effective(gameUpscale,fxStage())==2?" · FSR P70 EASU+RCAS":" · FSR P36 EASU"):gameUpscale!=0&&aaActive&&aaW<screenW?(GameUpscale.effective(gameUpscale,fxStage())==0?" · UPSCALE P84 SINGLE":" · UPSCALE FALLBACK"):"")+(astcMaps>0?String.format(java.util.Locale.US," · ASTC %d/6 −%.1f MiB",astcMaps,astcSaved/1048576.0):" · TEX RGBA8")+(screenGiActive?(screenGiTracking?" · GI P42 TRACK":" · GI P42 "+screenGiSamples+"/8"):screenGiRequested?(effectiveScreenGi()?" · GI BAKED FALLBACK":" · GI AUTO PAUSE"):"")+(autoEffects&&mode==1?" · FX AUTO "+fxStage()+"/3":"")+(fastGi()?" · GI 4 PROBES · LIGHT 2x · REFL P86":"")+(giVisibilityActive?(combinedGiActive?" · GI VIS P63 MERGED":" · GI VIS P44"):giVisibilityRequested?" · GI VIS FALLBACK":"")+(aaHdr?(photographicTone?" · TONE P71":" · TONE A"):"")+(lightingMode==2?" · EVENING":lightingMode==1?" · MIXED":" · DAY")+(lampShadowReadyLabel()?" · LAMP SHADOW P51":"")+(walkEnabled?String.format(java.util.Locale.US," · WALK %.2f/%.2f %s",walk.x,walk.z,walkReduced?"P60 MOVE":"FULL"):"")+(reflectionCombinedMode>0?" · REFL P64 MERGED":"")+(meshMode?" · CULL "+preview.culledTriangles+" tri / "+preview.drawCalls+" draws"+(depthReadyLabel()?" · AO CULL "+aoCulledTriangles:" "):"")+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label()));
                         lastPreviewReport=now;previewFrames=0;
                     }
                     if(mode==1)surface.requestRender();

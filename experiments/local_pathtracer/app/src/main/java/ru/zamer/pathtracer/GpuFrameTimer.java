@@ -62,5 +62,8 @@ final class GpuFrameTimer {
         if(id!=0)GLES30.glDeleteQueries(1,new int[]{id},0);
         id=0;enabled=active=pending=false;ms=Double.NaN;discard=false;
     }
+    boolean ready(){return enabled&&!active&&!pending;}
+    boolean supported(){return enabled;}
+    double milliseconds(){return ms;}
     String label(){return Double.isFinite(ms)?String.format(Locale.US," · GPU %.1f ms",ms):" · GPU n/a";}
 }

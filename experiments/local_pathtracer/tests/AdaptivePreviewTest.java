@@ -30,6 +30,13 @@ public final class AdaptivePreviewTest {
         a.reset();feed(a,110,5);eq(55,a.percent());
         feed(a,110,40);eq(45,a.percent());
         feed(a,16,1500);eq(100,a.percent());
+        // P91: measured 15.3 FPS is sustained overload, not a neutral case.
+        a.reset();feed(a,1000./15.3,8);eq(55,a.percent());
+        a.reset();feed(a,350,5);eq(55,a.percent());
+        a.resetAt(3);eq(70,a.percent());
+        for(int i=0;i<100;i++)a.observe(45,true);
+        eq(45,a.percent());
+        feed(a,16,1500);eq(100,a.percent());
         System.out.println("ADAPTIVE_PREVIEW_OK");
     }
 }

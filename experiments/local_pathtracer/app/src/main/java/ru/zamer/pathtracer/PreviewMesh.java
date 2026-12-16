@@ -13,9 +13,9 @@ final class PreviewMesh {
     int refVao,refVbo,refCount,refTriangles;
     int detailVao,detailVbo,detailCount;
     private static final int STRIDE=11;
-    private static final int BATCH=1536; // 512 complete triangles
-    private float[][] hdBounds,refBounds;
-    int submittedTriangles,culledTriangles;
+    private static final int BATCH=384; // P87: 128 complete triangles, finer conservative culling
+    private float[][] hdBounds,refBounds,normalBounds;
+    int submittedTriangles,culledTriangles,drawCalls;
     private static float[][] bounds(FloatBuffer f,int stride,int count){
         float[][] result=new float[(count+BATCH-1)/BATCH][6];
         for(int i=0;i<result.length;i++){
@@ -32,13 +32,17 @@ final class PreviewMesh {
         return result;
     }
     void drawVisible(boolean reference,FrustumCull frustum){
-        int n=reference?refCount:hdCount;
-        float[][] groups=reference?refBounds:hdBounds;
-        submittedTriangles=culledTriangles=0;
-        GLES30.glBindVertexArray(reference?refVao:hdVao);
+        drawBatches(reference?refVao:hdVao,reference?refCount:hdCount,reference?refBounds:hdBounds,frustum);
+    }
+    void drawNormalVisible(FrustumCull frustum){
+        drawBatches(vao,count,normalBounds,frustum);
+    }
+    private void drawBatches(int handle,int n,float[][] groups,FrustumCull frustum){
+        submittedTriangles=culledTriangles=drawCalls=0;
+        GLES30.glBindVertexArray(handle);
         if(groups==null){
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,n);
-            submittedTriangles=n/3;
+            submittedTriangles=n/3;drawCalls=1;
         }else{
             int start=-1;
             for(int i=0;i<=groups.length;i++){
@@ -47,7 +51,7 @@ final class PreviewMesh {
                 else if(start>=0){
                     int end=Math.min(n,i*BATCH);
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES,start,end-start);
-                    submittedTriangles+=(end-start)/3;
+                    submittedTriangles+=(end-start)/3;drawCalls++;
                     start=-1;
                 }
             }
@@ -201,6 +205,7 @@ final class PreviewMesh {
         }
         f.flip();
         if(surfaceKind==9)hdBounds=bounds(f,STRIDE,size/STRIDE);
+        else if(surfaceKind==6&&mesh!=null)normalBounds=bounds(f,STRIDE,size/STRIDE);
         int[] va=new int[1],vb=new int[1];
         GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
         GLES30.glBindVertexArray(va[0]);
