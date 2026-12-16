@@ -27,6 +27,9 @@ public final class AdaptiveEffectsTest {
         for(int i=0;i<600;i++)a.observe(i%10==0?60:16,true);
         eq(1,a.stage());
         feed(a,16,1200,true);eq(0,a.stage());
+        a.reset();feed(a,110,5,true);eq(2,a.stage());
+        feed(a,110,40,true);eq(3,a.stage());
+        eq(2,AdaptiveEffects.ao(3,3));eq(3,AdaptiveEffects.ao(2,3));
         System.out.println("ADAPTIVE_EFFECTS_OK");
     }
 }
