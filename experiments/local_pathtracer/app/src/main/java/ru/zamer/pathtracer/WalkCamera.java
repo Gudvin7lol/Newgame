@@ -2,6 +2,7 @@ package ru.zamer.pathtracer;
 
 /** Ground-plane walk in the fixed HD test room, dimensions in metres. */
 final class WalkCamera {
+    static double angleDistance(float a,float b){return Math.abs(Math.IEEEremainder((double)a-b,2*Math.PI));}
     static final float HEIGHT=1.55f,RADIUS=.18f,SPEED=1.35f;
     float x=.65f,z=1.77f;
     // Conservative footprints of sofa, coffee table, cabinet, curtains.
