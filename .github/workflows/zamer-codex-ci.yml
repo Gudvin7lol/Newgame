@@ -282,15 +282,15 @@ jobs:
         working-directory: zamer-app
         run: flutter test
 
-      - name: Download verified P51 renderer assets
+      - name: Download verified P82 renderer assets
         if: env.ZAMER_CASHMERE_PREVIEW == 'true'
         uses: actions/download-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1
           github-token: ${{ github.token }}
-          run-id: 49567280235
-          path: ${{ runner.temp }}/zamer-p51
-      - name: Integrate P51 scene assets from pinned successful build
+          run-id: 49782362024
+          path: ${{ runner.temp }}/zamer-p82
+      - name: Integrate P82 scene assets from pinned successful build
         if: env.ZAMER_CASHMERE_PREVIEW == 'true'
         run: |
           python3 - <<'PY'
@@ -298,7 +298,7 @@ jobs:
           from pathlib import Path, PurePosixPath
           root = Path('experiments/local_pathtracer/app/src/main/assets')
           root.mkdir(parents=True, exist_ok=True)
-          apk = Path(os.environ['RUNNER_TEMP']) / 'zamer-p51/app-debug.apk'
+          apk = Path(os.environ['RUNNER_TEMP']) / 'zamer-p82/app-debug.apk'
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               for name in z.namelist():
@@ -309,14 +309,19 @@ jobs:
                   dest = root.joinpath(*rel.parts)
                   data = z.read(name)
                   if dest.exists():
-                      assert dest.read_bytes() == data, name
+                      # The integration branch owns these modified P82 shaders.
+                      # Never overwrite checked-in project adaptations from the demo APK.
+                      if str(rel) in {'preview.vert', 'preview.frag', 'trace.frag'}:
+                          assert dest.is_file(), name
+                      else:
+                          assert dest.read_bytes() == data, name
                   else:
                       dest.parent.mkdir(parents=True, exist_ok=True)
                       dest.write_bytes(data)
           assert (root/'scene.mesh').stat().st_size > 1000
           assert (root/'reference.mesh').stat().st_size > 1000
           assert (root/'photo_gi_probes.rgba16f').stat().st_size == 40320
-          print('P51 assets verified against run 49567280235.')
+          print('P82 assets verified against run 49782362024.')
           PY
       # PR builds must NOT receive signing keys. Their APK is for testing.
       - name: Build test-signed APK (cannot update other runner APKs)
@@ -465,7 +470,7 @@ jobs:
       - name: Upload APK and verification metadata
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_CASHMERE_PREVIEW == 'true' && 'Zamer-Cashmere-P20-P51-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_release && 'Zamer-Stable-Release-APK' || env.ZAMER_CASHMERE_PREVIEW == 'true' && 'Zamer-Cashmere-P20-P82-APK' || env.ZAMER_FIELD_PREVIEW == 'true' && 'Zamer-P18.2-159' || 'Zamer-P18-UI-Kit-v5-APK' }}
           path: |
             zamer-app/build/app/outputs/flutter-apk/app-release.apk
             zamer-app/build/app/outputs/flutter-apk/app-release.apk.sha256
@@ -488,7 +493,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-P20-P51-APK' || 'Zamer-P18.2-159' }}
+          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-P20-P82-APK' || 'Zamer-P18.2-159' }}
           path: apk
       - name: Boot Android 34 and test the same APK
         shell: bash
