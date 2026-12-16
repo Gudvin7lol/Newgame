@@ -109,23 +109,47 @@ public final class ProjectPreviewActivity extends Activity {
         int width=1,screenHeight=1,p;
         int[] body,roof;
         int shadowFbo,shadowTex,shadowProgram,shadowSize;
-        int aoFbo,aoDepth,aoProgram,aoW,aoH;
-        boolean aoUnsupported,aoReady;
+        int aoFbo,aoDepth,aoProgram,aoW,aoH,giGuide,giProgram;
+        boolean aoUnsupported,aoReady,giUnsupported,giReady;
+        float eyeX,eyeY,eyeZ;
         final float[] inverseVP=new float[16];
         private void deleteAo(){
             if(aoFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{aoFbo},0);
             if(aoDepth!=0)GLES30.glDeleteTextures(1,new int[]{aoDepth},0);
-            aoFbo=aoDepth=aoW=aoH=0;aoReady=false;
+            if(giGuide!=0)GLES30.glDeleteTextures(1,new int[]{giGuide},0);
+            aoFbo=aoDepth=aoW=aoH=giGuide=0;aoReady=giReady=false;
         }
         private void initAo(){
-            aoFbo=aoDepth=aoProgram=aoW=aoH=0;aoReady=aoUnsupported=false;
+            aoFbo=aoDepth=aoProgram=aoW=aoH=giGuide=giProgram=0;aoReady=aoUnsupported=giReady=giUnsupported=false;
             try{
                 aoProgram=program("#version 300 es\nlayout(location=0) in vec3 position;uniform mat4 viewProjection;void main(){gl_Position=viewProjection*vec4(position,1.);}",
                     "#version 300 es\nprecision mediump float;void main(){}");
             }catch(Exception e){aoUnsupported=true;android.util.Log.w("ZAMER_PROJECT","AO shader fallback",e);}
+            try{giProgram=program(asset("project_bounce.vert"),asset("project_bounce.frag"));}
+            catch(Exception e){giUnsupported=true;android.util.Log.w("ZAMER_PROJECT","Bounce shader fallback",e);}
+        }
+        private void attachBounceGuide(int w,int h){
+            if(giUnsupported||giProgram==0)return;
+            int[] ids=new int[1];
+            GLES30.glGenTextures(1,ids,0);giGuide=ids[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,giGuide);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA8,w,h,0,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,null);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,giGuide,0);
+            GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);GLES30.glReadBuffer(GLES30.GL_COLOR_ATTACHMENT0);
+            int status=GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER),error=GLES30.glGetError();
+            if(status!=GLES30.GL_FRAMEBUFFER_COMPLETE||error!=0){
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,0,0);
+                GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                GLES30.glDeleteTextures(1,new int[]{giGuide},0);giGuide=0;giUnsupported=true;
+                android.util.Log.w("ZAMER_PROJECT","Bounce guide unavailable; retain depth AO");
+            }
         }
         private void updateAo(){
-            aoReady=false;
+            aoReady=giReady=false;
             if(aoUnsupported||aoProgram==0)return;
             int w=Math.max(1,width/2),h=Math.max(1,screenHeight/2);
             try{
@@ -144,15 +168,38 @@ public final class ProjectPreviewActivity extends Activity {
                     GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
                     if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)!=GLES30.GL_FRAMEBUFFER_COMPLETE)
                         throw new IllegalStateException("AO framebuffer");
+                    attachBounceGuide(w,h);
                     aoW=w;aoH=h;
                 }else GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aoFbo);
                 GLES30.glViewport(0,0,w,h);GLES30.glEnable(GLES30.GL_DEPTH_TEST);
                 GLES30.glDisable(GLES30.GL_CULL_FACE);GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
-                GLES30.glUseProgram(aoProgram);
-                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(aoProgram,"viewProjection"),1,false,vp,0);
+                boolean bounce=giGuide!=0&&!giUnsupported&&giProgram!=0;
+                int pass=bounce?giProgram:aoProgram;
+                if(bounce)GLES30.glClearBufferfv(GLES30.GL_COLOR,0,new float[]{0,0,0,0},0);
+                GLES30.glUseProgram(pass);
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(pass,"viewProjection"),1,false,vp,0);
+                if(bounce){
+                    GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(pass,"lightVP"),1,false,lightVP,0);
+                    GLES30.glUniform3f(GLES30.glGetUniformLocation(pass,"eye"),eyeX,eyeY,eyeZ);
+                    GLES30.glUniform1i(GLES30.glGetUniformLocation(pass,"shadowEnabled"),shadowReady?1:0);
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowReady?shadowTex:0);
+                    GLES30.glUniform1i(GLES30.glGetUniformLocation(pass,"shadowMap"),0);
+                }
                 draw(body);if(ceiling)draw(roof);
-                if(GLES30.glGetError()!=0)throw new IllegalStateException("AO depth pass");
-                aoReady=Matrix.invertM(inverseVP,0,vp,0);
+                int error=GLES30.glGetError();
+                if(error!=0&&bounce){
+                    GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,0,0);
+                    GLES30.glDrawBuffers(1,new int[]{GLES30.GL_NONE},0);GLES30.glReadBuffer(GLES30.GL_NONE);
+                    GLES30.glDeleteTextures(1,new int[]{giGuide},0);giGuide=0;giUnsupported=true;
+                    GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT);
+                    GLES30.glUseProgram(aoProgram);
+                    GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(aoProgram,"viewProjection"),1,false,vp,0);
+                    draw(body);if(ceiling)draw(roof);
+                    error=GLES30.glGetError();bounce=false;
+                }
+                if(error!=0)throw new IllegalStateException("AO depth pass");
+                aoReady=Matrix.invertM(inverseVP,0,vp,0);giReady=aoReady&&bounce;
             }catch(Exception e){
                 aoUnsupported=true;deleteAo();android.util.Log.w("ZAMER_PROJECT","AO depth fallback",e);
             }finally{
@@ -241,6 +288,7 @@ public final class ProjectPreviewActivity extends Activity {
             Matrix.setLookAtM(view,0,x,y,z,0,target,0,0,1,0);
             Matrix.perspectiveM(projection,0,48,aspect,Math.max(.01f,radius*.001f),Math.max(100,distance+radius*8));
             Matrix.multiplyMM(vp,0,projection,0,view,0);
+            eyeX=x;eyeY=y;eyeZ=z;
             updateAo();
             GLES30.glUseProgram(p);GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"viewProjection"),1,false,vp,0);
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p,"eye"),x,y,z);
@@ -253,6 +301,10 @@ public final class ProjectPreviewActivity extends Activity {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,aoReady?aoDepth:0);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"sceneDepth"),1);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"aoEnabled"),aoReady?1:0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,giReady?giGuide:0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"bounceGuide"),2);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"bounceEnabled"),giReady?1:0);
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"inverseVP"),1,false,inverseVP,0);
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"viewProjection"),1,false,vp,0);
             GLES30.glUniform2f(GLES30.glGetUniformLocation(p,"viewportSize"),width,screenHeight);

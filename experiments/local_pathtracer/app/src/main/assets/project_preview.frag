@@ -7,7 +7,8 @@ uniform vec3 eye;
 uniform sampler2D shadowMap;
 uniform int shadowEnabled;
 uniform highp sampler2D sceneDepth;
-uniform int aoEnabled;
+uniform int aoEnabled,bounceEnabled;
+uniform highp sampler2D bounceGuide;
 uniform mat4 inverseVP,viewProjection;
 uniform vec2 viewportSize;
 in vec2 surfaceUV;
@@ -41,33 +42,53 @@ float visibility(vec3 n,vec3 l){
     }
     return sum/9.;
 }
-// World-space reconstruction from half-resolution depth, not demo camera constants.
-float contactAO(vec3 p,vec3 n){
+// Shared depth gather for contact AO and approximate screen-space diffuse bounce.
+vec3 octDecode(float packed){
+    float code=floor(packed*255.+.5);
+    vec2 xy=vec2(mod(code,16.),floor(code/16.))/15.*2.-1.;
+    vec3 n=vec3(xy,1.-abs(xy.x)-abs(xy.y));
+    if(n.z<0.)n.xy=(1.-abs(n.yx))*mix(vec2(-1.),vec2(1.),step(vec2(0.),n.xy));
+    return normalize(n);
+}
+float contactAO(vec3 p,vec3 n,out vec3 indirect){
+    indirect=vec3(0.);
     if(aoEnabled==0)return 1.;
     vec4 clip=viewProjection*vec4(p,1.);
     if(clip.w<=0.)return 1.;
     vec2 uv=gl_FragCoord.xy/viewportSize;
-    vec2 texel=1./vec2(textureSize(sceneDepth,0));
-    // 12 cm near-contact and 35 cm broader occlusion. Fixed, stable directions.
+    ivec2 dim=textureSize(sceneDepth,0);
+    vec2 texel=1./vec2(dim);
     float occ=0.;
     const vec2 directions[4]=vec2[4](vec2(1.,0.),vec2(.707,.707),vec2(0.,1.),vec2(-.707,.707));
-    for(int i=0;i<8;i++){
-        vec2 dir=directions[i%4]*(i<4?1.:-1.);
-        float radius=(i%2==0?.12:.35);
-        // Use the known 48 degree vertical field of view, independent of view rotation.
+    for(int i=0;i<12;i++){
+        if(i>=8&&bounceEnabled==0)break;
+        vec2 dir=directions[i%4]*(i<4?1.:i<8?-1.:1.);
+        if(i>=8)dir=vec2(dir.x*.707-dir.y*.707,dir.x*.707+dir.y*.707);
+        float radius=i>=8?.85:(i%2==0?.12:.35);
         float pixels=radius*viewportSize.y/(.890457*clip.w);
         vec2 q=uv+dir*max(vec2(pixels)/viewportSize,texel);
         if(any(lessThanEqual(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.))))continue;
-        float z=texture(sceneDepth,q).r;
+        ivec2 at=clamp(ivec2(q*vec2(dim)),ivec2(0),dim-1);
+        // Reconstruct from the actual depth texel centre, not the requested UV.
+        q=(vec2(at)+.5)*texel;
+        float z=texelFetch(sceneDepth,at,0).r;
         if(z>=.999999)continue;
         vec4 h=inverseVP*vec4(q*2.-1.,z*2.-1.,1.);
         if(abs(h.w)<1e-6)continue;
         vec3 delta=h.xyz/h.w-p;
         float dist=length(delta);
-        if(dist<.012||dist>.48)continue;
-        float horizon=max(dot(n,delta/dist)-.08,0.);
-        occ+=horizon*(1.-smoothstep(.06,.48,dist));
+        if(dist<.012||dist>1.3)continue;
+        vec3 direction=delta/dist;
+        float receiver=max(dot(n,direction)-.08,0.);
+        if(i<8&&dist<.48)occ+=receiver*(1.-smoothstep(.06,.48,dist));
+        if(bounceEnabled==0||receiver<=0.||dist<.04)continue;
+        vec4 guide=texelFetch(bounceGuide,at,0);
+        float source=max(dot(octDecode(guide.a),-direction)-.05,0.);
+        float weight=receiver*source*(1.-smoothstep(.15,1.3,dist));
+        indirect+=guide.rgb*weight;
     }
+    // Conservative fixed normalization, no amplification when just one tap hits.
+    indirect=min(indirect*.16,vec3(.30));
     return clamp(1.-occ*.27,.42,1.);
 }
 float hashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -113,8 +134,9 @@ void main(){
         n=normalize(abs(det)*n-grad);
     }
     float vis=visibility(geom,light);
-    float ao=contactAO(worldPos,geom);
-    vec3 lit=a*mix(.18,.37,n.y*.5+.5)*ao+2.4*vis*brdf(n,v,light,a,rough,0.);
+    vec3 indirect;
+    float ao=contactAO(worldPos,geom,indirect);
+    vec3 lit=a*(mix(.18,.37,n.y*.5+.5)*ao+indirect)+2.4*vis*brdf(n,v,light,a,rough,0.);
     vec3 mapped=clamp((lit*(2.51*lit+.03))/(lit*(2.43*lit+.59)+.14),0.,1.);
     color=vec4(pow(mapped,vec3(1./2.2)),1.);
 }
