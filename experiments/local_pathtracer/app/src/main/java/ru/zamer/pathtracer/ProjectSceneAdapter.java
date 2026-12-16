@@ -144,7 +144,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*16];nodeCount=0;
         for(int i=0;i<triangles;i++){order[i]=i;for(int d=0;d<3;d++)centers[i*3+d]=(v(i*3,d)+v(i*3+1,d)+v(i*3+2,d))/3;}
         build(0,triangles);
-        int nr=rows(nodeCount*2),tr=rows(triangles*7);
+        int nr=rows(nodeCount*2),tr=rows(triangles*8);
         ByteBuffer n=bytes(nr),t=bytes(tr);for(int i=0;i<nodeCount*8;i++)n.putFloat(nodes[i]);
         for(int i=0;i<triangles;i++){
             int b=order[i]*3;
@@ -158,6 +158,9 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             for(int k=0;k<3;k++){for(int d=3;d<6;d++)t.putFloat(v(b+k,d));t.putFloat(uv[k+3]);}
             for(int d=6;d<9;d++)t.putFloat(v(b,d));
             t.putFloat(material+1024*(layer+1));
+            // Project-only eighth texel: measured finish and actual board/tile layout.
+            t.putFloat(finish);t.putFloat(v(b,12));t.putFloat(v(b,13));
+            t.putFloat(finish>1.5f?v(b,15):v(b,14));
         }
         n.rewind();t.rewind();order=null;centers=null;nodes=null;
         return new Packed(n,t,nodeCount,nr,tr);

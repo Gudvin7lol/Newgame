@@ -88,7 +88,7 @@ bool intersectsBounds(vec3 o,vec3 inv,vec3 lo,vec3 hi,float maxT){
     return min(min(min(mx.x,mx.y),mx.z),maxT)>=max(max(max(mn.x,mn.y),mn.z),.001);
 }
 bool triangleIntersection(vec3 o,vec3 d,int index,bool anyHit,inout float best,inout vec2 uv){
-    int base=index*7;
+    int base=index*(projectMode==1?8:7);
     vec3 a=readData(triangleData,base).xyz;
     vec3 e1=readData(triangleData,base+1).xyz;
     vec3 e2=readData(triangleData,base+2).xyz;
@@ -107,8 +107,22 @@ bool triangleIntersection(vec3 o,vec3 d,int index,bool anyHit,inout float best,i
     float invDet=1./denominator;
     best=t*invDet;uv=vec2(u,v)*invDet;return true;
 }
+float projectHashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+// Same P91 scanned plank material, expressed in the project's measured UVs.
+void projectBoard(vec2 uv,vec2 dims,float stagger,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span){
+    board=uv/dims;
+    board.x-=floor(board.y)*stagger;
+    id=floor(board);
+    span=vec2(mix(.69,.94,projectHashCell(id+vec2(31.,11.))),mix(.68,.92,projectHashCell(id+vec2(9.,53.))));
+    flip=mix(vec2(-1.),vec2(1.),greaterThan(vec2(projectHashCell(id+vec2(3.,41.)),projectHashCell(id+vec2(17.,29.))),vec2(.5)));
+    texUV=fract(board)*span*flip+vec2(projectHashCell(id),projectHashCell(id+vec2(19.,7.)));
+}
+vec3 projectBoardTint(vec2 id){
+    float tint=projectHashCell(id+vec2(23.,71.))-.5;
+    return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+}
 Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
-    int base=index*7;
+    int base=index*(projectMode==1?8:7);
     vec3 e1=readData(triangleData,base+1).xyz;
     vec3 e2=readData(triangleData,base+2).xyz;
     vec3 g=normalize(cross(e1,e2));if(dot(g,d)>0.)g=-g;
@@ -150,7 +164,50 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 }
             }
         }
-        return Hit(t,n,baseColor,10,g,scalar);
+        vec4 finish=readData(triangleData,base+7);
+        if(finish.x>.5){
+            vec2 u0=vec2(readData(triangleData,base).w,readData(triangleData,base+1).w);
+            vec2 u1=vec2(readData(triangleData,base+2).w,readData(triangleData,base+3).w);
+            vec2 u2=vec2(readData(triangleData,base+4).w,readData(triangleData,base+5).w);
+            vec2 measured=u0*(1.-uv.x-uv.y)+u1*uv.x+u2*uv.y;
+            vec2 dims=max(finish.yz,vec2(.005));
+            float footprint=clamp(1.26*t/max(resolution.y,1.)/max(abs(dot(g,d)),.15),.0001,2.);
+            if(finish.x>1.5){
+                vec2 board,id,texUV,flip,span;
+                projectBoard(measured,dims,finish.w,board,id,texUV,flip,span);
+                vec2 local=fract(board),edge=min(local,1.-local)*dims;
+                float width=clamp(footprint,.0018,.035);
+                vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
+                baseColor*=projectBoardTint(id)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+                if(photoRoomReady==1){
+                    float lod=clamp(log2(max(footprint*max(span.x/dims.x,span.y/dims.y)*512.,1.)),0.,9.);
+                    vec4 scan=textureLod(photoRoom,vec3(texUV,0.),lod);
+                    baseColor*=photoRoomScanned==1?.5+scan.b:mix(.65,1.35,scan.b);
+                    vec2 xy=(scan.rg*2.-1.)*flip;
+                    float nz=sqrt(max(1.-dot(xy,xy),.01));
+                    scalar=int(round(clamp(scan.a+.10*(1.-nz),.28,.98)*31.));
+                    vec2 slope=.00045*6.*bevel*(1.-bevel)/width*
+                        mix(vec2(1.),vec2(-1.),greaterThan(local,vec2(.5)))*smoothEdge.yx;
+                    vec2 du=u1-u0,dv=u2-u0;float det=du.x*dv.y-du.y*dv.x;
+                    if(abs(det)>1e-10){
+                        vec3 tangent=(e1*dv.y-e2*du.y)*sign(det),bitangent=(e2*du.x-e1*dv.x)*sign(det);
+                        tangent-=g*dot(g,tangent);bitangent-=g*dot(g,bitangent);
+                        if(dot(tangent,tangent)>1e-12&&dot(bitangent,bitangent)>1e-12){
+                            vec3 mapped=g*nz+normalize(tangent)*(xy.x-slope.x)+normalize(bitangent)*(xy.y-slope.y);
+                            if(dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
+                        }
+                    }
+                }
+            }else{
+                vec2 board=measured/dims,local=fract(board),edge=min(local,1.-local)*dims;
+                float grout=max(0.,finish.w)*.5;
+                vec2 line=vec2(1.)-smoothstep(vec2(grout-footprint),vec2(grout+footprint),edge);
+                float seam=max(line.x,line.y);
+                baseColor=mix(baseColor*(.92+.16*projectHashCell(floor(board))),baseColor*.60,seam);
+                scalar=int(round(mix(.46,.88,seam)*31.));
+            }
+        }
+        return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),10,g,scalar);
     }
     int m=int(material.w+.5)%10;
     return Hit(t,n,material.xyz,meshMode==2?(m==6?11:9):6,g,m);

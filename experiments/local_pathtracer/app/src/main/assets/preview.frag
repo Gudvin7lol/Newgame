@@ -688,7 +688,21 @@ vec2 octEncode(vec3 n){
     return v*.5+.5;
 }
 float projectHashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+// Same P91 scanned plank material, expressed in the project's measured UVs.
+void projectBoard(vec2 uv,vec2 dims,float stagger,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span){
+    board=uv/dims;
+    board.x-=floor(board.y)*stagger;
+    id=floor(board);
+    span=vec2(mix(.69,.94,projectHashCell(id+vec2(31.,11.))),mix(.68,.92,projectHashCell(id+vec2(9.,53.))));
+    flip=mix(vec2(-1.),vec2(1.),greaterThan(vec2(projectHashCell(id+vec2(3.,41.)),projectHashCell(id+vec2(17.,29.))),vec2(.5)));
+    texUV=fract(board)*span*flip+vec2(projectHashCell(id),projectHashCell(id+vec2(19.,7.)));
+}
+vec3 projectBoardTint(vec2 id){
+    float tint=projectHashCell(id+vec2(23.,71.))-.5;
+    return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+}
 vec3 projectFinishColor(vec3 a,out float rough,out float relief){
+
     rough=projectFinish.x<-.5?clamp(projectFinish.y,.045,1.):.68;relief=0.;
     if(projectFinish.x<.5)return a;
     vec2 size=max(projectFinish.yz,vec2(.005));
@@ -746,7 +760,7 @@ void main(){
     if(dot(n,cameraEye-p)<0.)n=-n;
     if(projectMode==1){
         if(projectTexturesReady==1&&projectFinish.x< -1.5)a*=texture(referenceBase,vec3(refUV,projectFinish.w)).rgb;
-        float rough,relief; a=projectFinishColor(clamp(a,0.,1.),rough,relief);
+        float rough,relief; vec3 original=clamp(a,0.,1.); a=projectFinishColor(original,rough,relief);
         float metal=projectFinish.x<-.5?clamp(projectFinish.z,0.,1.):0.;
         float materialAO=1.;
         vec3 geom=n,dx=dFdx(p),dy=dFdy(p),r1=cross(dy,n),r2=cross(n,dx);
@@ -775,6 +789,32 @@ void main(){
         }
         float det=dot(dx,r1);
         if(projectFinish.x>.5&&abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
+        if(projectFinish.x>1.5&&roomMapsReady==1){
+            vec2 dims=max(projectFinish.yz,vec2(.005)),board,id,uv,flip,span;
+            projectBoard(refUV,dims,projectStagger,board,id,uv,flip,span);
+            vec2 ux=dFdx(refUV),uy=dFdy(refUV);
+            vec4 scan=textureGrad(roomMap,vec3(uv,0.),ux/dims*span*flip,uy/dims*span*flip);
+            vec2 local=fract(board),edge=min(local,1.-local)*dims;
+            vec2 width=clamp(abs(ux)+abs(uy),vec2(.0018),vec2(.035));
+            vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
+            a=original*projectBoardTint(id)*mix(.63,1.,smoothEdge.x*smoothEdge.y)*
+                (roomScanReady==1?.5+scan.b:mix(.65,1.35,scan.b));
+            vec2 xy=(scan.rg*2.-1.)*flip;
+            float nz=sqrt(max(1.-dot(xy,xy),.01));
+            rough=clamp(scan.a+.10*(1.-nz),.28,.98);
+            vec2 slope=.00045*6.*bevel*(1.-bevel)/width*
+                mix(vec2(1.),vec2(-1.),greaterThan(local,vec2(.5)))*smoothEdge.yx;
+            float uvDet=ux.x*uy.y-ux.y*uy.x;
+            if(abs(uvDet)>1e-10){
+                vec3 t=(dx*uy.y-dy*ux.y)*sign(uvDet);
+                vec3 b=(dy*ux.x-dx*uy.x)*sign(uvDet);
+                t-=geom*dot(geom,t);b-=geom*dot(geom,b);
+                if(dot(t,t)>1e-12&&dot(b,b)>1e-12){
+                    vec3 mapped=geom*nz+normalize(t)*(xy.x-slope.x)+normalize(b)*(xy.y-slope.y);
+                    if(dot(mapped,geom)>.1)n=normalize(mapped);
+                }
+            }
+        }
         vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
         float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
         vec3 f0=mix(vec3(.04),a,metal);

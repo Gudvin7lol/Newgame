@@ -1346,6 +1346,12 @@ public final class MainActivity extends Activity {
             bindReferenceMap(p,"projectBaseMaps",projectMaps,10);
             bindReferenceMap(p,"projectNormalMaps",projectMode?refNormal:0,11);
             bindReferenceMap(p,"projectOrmMaps",projectMode?refOrm:0,12);
+            if(projectMode){
+                int room=roomScan!=0?roomScan:roomMaps;
+                GLES30.glUniform1i(loc(p,"photoRoomReady"),room!=0?1:0);
+                GLES30.glUniform1i(loc(p,"photoRoomScanned"),roomScan!=0?1:0);
+                bindReferenceMap(p,"photoRoom",room,9);
+            }
             bindUnit(p,"bvhData",hd?hdBvhTexture:bvhTexture,1);
             bindUnit(p,"triangleData",hd?hdTriangleTexture:triangleTexture,2);
             GLES30.glUniform1i(loc(p,"nodeCount"),hd?hdNodeCount:nodeCount);
