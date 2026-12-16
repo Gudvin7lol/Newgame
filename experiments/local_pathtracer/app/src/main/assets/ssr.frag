@@ -64,13 +64,20 @@ bool inside(vec2 uv){return all(greaterThan(uv,vec2(.005)))&&all(lessThan(uv,vec
 void main(){
     ivec2 size=textureSize(image,0);
     ivec2 pixel=clamp(ivec2(gl_FragCoord.xy/resolveSize*vec2(size)),ivec2(0),size-1);
-    vec3 base=texelFetch(image,pixel,0).rgb;
+    // P65: the half-resolution pass writes only a signed correction.
+    // Its composite reads the original HDR image separately.
+    vec3 base=vec3(0);
+    if(deltaOnly==0)base=texelFetch(image,pixel,0).rgb;
     color=deltaOnly==1?vec4(0):vec4(base,1);
     vec4 mat=texelFetch(normalMap,pixel,0);
     if(mat.a<.5)return;
+    float rough=mat.b;
+    // The existing confidence curve reaches exactly zero at .65.
+    // Keep baked reflections; skip only the invisible SSR correction.
+    float roughConfidence=1.-smoothstep(.38,.65,rough);
+    if(roughConfidence<=0.)return;
     vec3 response=texelFetch(responseMap,pixel,0).rgb;
     if(max(response.r,max(response.g,response.b))<.007)return;
-    float rough=mat.b;
     vec2 uv=(vec2(pixel)+.5)/vec2(size);
     float z=linearDepth(texelFetch(depthMap,pixel,0).r);
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
@@ -115,7 +122,9 @@ void main(){
         float separation=length((hit-uv)*vec2(textureSize(image,0)));
         if(error>=-.001&&error<.045+.015*hitDepth&&separation>3.){
             vec2 edge=min(hit,1.-hit);
-            float confidence=smoothstep(.008,.09,min(edge.x,edge.y))*(1.-smoothstep(.38,.65,rough))*(1.-smoothstep(2.,3.2,hi));
+            float confidence=smoothstep(.008,.09,min(edge.x,edge.y))*roughConfidence*(1.-smoothstep(2.,3.2,hi));
+            // No environment or HDR blur samples when the contribution is zero.
+            if(confidence<=0.)break;
             vec3 rayWorld=right*d.x+up*d.y+f*d.z;
             vec3 probe=reflectionRadiance(world,rayWorld,rough);
             // Existing HDR color includes the probe contribution. Replace only
