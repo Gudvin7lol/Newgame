@@ -27,6 +27,9 @@ public final class AdaptivePreviewTest {
         for(int i=0;i<600;i++)a.observe(i%10==0?60:16);
         eq(70,a.percent());
         feed(a,16,600);eq(100,a.percent());
+        a.reset();feed(a,110,5);eq(55,a.percent());
+        feed(a,110,40);eq(45,a.percent());
+        feed(a,16,1500);eq(100,a.percent());
         System.out.println("ADAPTIVE_PREVIEW_OK");
     }
 }
