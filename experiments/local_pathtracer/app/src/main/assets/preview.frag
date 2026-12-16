@@ -13,7 +13,7 @@ uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
 uniform int atlasReady,softWindow,motionShadow;
 uniform highp sampler3D giVolume;
-uniform int giScene,giVisibilityEnabled,giCombinedMode;
+uniform int giScene,giVisibilityEnabled,giCombinedMode,giFast;
 uniform highp sampler2D giVisibilityMap;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionCombinedMode;
@@ -581,6 +581,16 @@ float probeVisibility(ivec3 cell,vec3 delta){
     float probability=variance/(variance+excess*excess);
     return probability*probability*probability;
 }
+// P81 tetrahedral interpolation: at most four nonzero vertices,
+ // preserves affine fields and continuous weights across cell boundaries.
+float tetraWeight(vec3 f,ivec3 corner){
+    float lower=1.,upper=0.;
+    for(int k=0;k<3;k++){
+        if(corner[k]==1)lower=min(lower,f[k]);
+        else upper=max(upper,f[k]);
+    }
+    return max(lower-upper,0.);
+}
 vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
     const vec3 lo=vec3(-2.30,.18,-1.78),span=vec3(4.60,2.34,3.56),steps=vec3(8,4,6);
     vec3 q=clamp((p-lo)/span,0.,1.)*steps;
@@ -589,7 +599,7 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
     vec3 sum=vec3(0);float total=0.;
     for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
         ivec3 cell=base+ivec3(x,y,z);
-        float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
+        float w=giFast==1?tetraWeight(f,ivec3(x,y,z)):(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
         if(w<.001)continue;
         vec4 c=probeAt(cell,0);
         if(c.a<.5)continue;
