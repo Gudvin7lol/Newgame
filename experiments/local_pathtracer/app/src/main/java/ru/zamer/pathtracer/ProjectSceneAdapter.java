@@ -1,0 +1,146 @@
+package ru.zamer.pathtracer;
+
+import android.content.res.AssetManager;
+import android.opengl.GLES30;
+import org.json.*;
+import java.nio.*;
+import java.util.*;
+
+/** One project geometry source for P82 raster, BVH and camera navigation. */
+final class ProjectSceneAdapter implements WalkCamera.Navigation {
+    final FloatBuffer body,roof;
+    final int bodyCount,roofCount,triangles;
+    final ProjectTextureBank textures;
+    final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
+    final float homeX,homeZ;
+    private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
+    ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
+        ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
+        body=scene.body.buffer();roof=scene.roof.buffer();
+        bodyCount=scene.body.count();roofCount=scene.roof.count();
+        triangles=(bodyCount+roofCount)/3;textures=scene.textures;
+        if(triangles<1||triangles>200000)throw new IllegalArgumentException("Project triangle budget");
+        JSONArray bounds=root.getJSONArray("bounds");
+        double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5,oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
+        JSONArray floors=root.getJSONArray("floors");
+        for(int i=0;i<floors.length();i++){
+            JSONArray p=floors.getJSONObject(i).getJSONArray("polygon");float[] room=new float[p.length()*2];
+            for(int k=0;k<p.length();k++){JSONArray v=p.getJSONArray(k);room[k*2]=(float)((v.getDouble(0)-ox)*.001);room[k*2+1]=(float)((v.getDouble(1)-oz)*.001);}
+            rooms.add(room);
+        }
+        for(String key:new String[]{"walls","objects"}){
+            JSONArray items=root.getJSONArray(key);
+            for(int i=0;i<items.length();i++){
+                JSONObject o=items.getJSONObject(i);boolean wall=key.equals("walls");
+                JSONArray c=o.getJSONArray("center"),size=wall?null:o.getJSONArray("size");
+                double bottom=o.getDouble(wall?"bottom":"elevation"),height=wall?o.getDouble("height"):size.getDouble(1);
+                if(bottom>=1700||bottom+height<=100)continue;
+                float w=(float)(.0005*(wall?o.getDouble("length"):size.getDouble(0)));
+                float d=(float)(.0005*(wall?o.getDouble("thickness"):size.getDouble(2)));
+                float angle=(float)o.getDouble("angleRad");
+                blocks.add(new float[]{(float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),w,d,(float)Math.cos(angle),(float)Math.sin(angle)});
+            }
+        }
+        float hx=0,hz=0;boolean found=clear(hx,hz);
+        for(float[] room:rooms){
+            if(found)break;
+            float minX=Float.POSITIVE_INFINITY,maxX=-minX,minZ=minX,maxZ=-minX;
+            for(int i=0;i<room.length;i+=2){minX=Math.min(minX,room[i]);maxX=Math.max(maxX,room[i]);minZ=Math.min(minZ,room[i+1]);maxZ=Math.max(maxZ,room[i+1]);}
+            for(int iz=0;iz<21&&!found;iz++)for(int ix=0;ix<21&&!found;ix++){
+                float x=minX+(maxX-minX)*(ix+.5f)/21,z=minZ+(maxZ-minZ)*(iz+.5f)/21;
+                if(clear(x,z)){hx=x;hz=z;found=true;}
+            }
+        }
+        homeX=hx;homeZ=hz;
+    }
+    private static boolean inside(float[] p,float x,float z){
+        boolean in=false;
+        for(int i=0,j=p.length-2;i<p.length;j=i,i+=2){
+            float a=p[i+1],b=p[j+1];
+            if((a>z)!=(b>z)&&x<(p[j]-p[i])*(z-a)/(b-a)+p[i])in=!in;
+        }
+        return in;
+    }
+    public boolean clear(float x,float z){
+        if(!Float.isFinite(x)||!Float.isFinite(z))return false;
+        boolean in=false;
+        for(float[] room:rooms)if(inside(room,x,z)){in=true;break;}
+        if(!in)return false;
+        for(float[] b:blocks){
+            float dx=x-b[0],dz=z-b[1],u=dx*b[4]+dz*b[5],v=-dx*b[5]+dz*b[4];
+            float a=Math.max(0,Math.abs(u)-b[2]),d=Math.max(0,Math.abs(v)-b[3]);
+            if(a*a+d*d<WalkCamera.RADIUS*WalkCamera.RADIUS)return false;
+        }
+        return true;
+    }
+    public float homeX(){return homeX;}public float homeZ(){return homeZ;}
+    private float v(int vertex,int field){
+        return vertex<bodyCount?body.get(vertex*STRIDE+field):roof.get((vertex-bodyCount)*STRIDE+field);
+    }
+    int[] upload(FloatBuffer data,int count){
+        if(count==0)return new int[3];
+        int[] va=new int[1],vb=new int[1];GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
+        GLES30.glBindVertexArray(va[0]);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vb[0]);data.position(0);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,count*STRIDE*4,data,GLES30.GL_STATIC_DRAW);
+        int[] locations={0,1,2,5,6,7},sizes={3,3,3,2,4,1},offsets={0,12,24,36,44,60};
+        for(int i=0;i<locations.length;i++){GLES30.glEnableVertexAttribArray(locations[i]);GLES30.glVertexAttribPointer(locations[i],sizes[i],GLES30.GL_FLOAT,false,STRIDE*4,offsets[i]);}
+        GLES30.glBindVertexArray(0);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
+        int err=GLES30.glGetError();if(err!=0)throw new IllegalStateException("Project mesh GL "+err);
+        return new int[]{va[0],vb[0],count};
+    }
+    static void draw(int[] mesh){if(mesh[2]>0){GLES30.glBindVertexArray(mesh[0]);GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,mesh[2]);}}
+    static final class Packed {
+        final ByteBuffer nodes,triangles;final int nodeCount,nodeRows,triangleRows;
+        Packed(ByteBuffer n,ByteBuffer t,int count,int nr,int tr){nodes=n;triangles=t;nodeCount=count;nodeRows=nr;triangleRows=tr;}
+    }
+    private int[] order;private float[] centers,nodes;private int nodeCount;
+    private void select(int lo,int hi,int mid,int axis){
+        while(lo<hi){
+            float pivot=centers[order[(lo+hi)>>>1]*3+axis];int l=lo,r=hi;
+            while(l<=r){
+                while(centers[order[l]*3+axis]<pivot)l++;
+                while(centers[order[r]*3+axis]>pivot)r--;
+                if(l<=r){int t=order[l];order[l++]=order[r];order[r--]=t;}
+            }
+            if(mid<=r)hi=r;else if(mid>=l)lo=l;else return;
+        }
+    }
+    private void build(int start,int end){
+        int node=nodeCount++,off=node*8;float[] lo={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY},hi={-lo[0],-lo[1],-lo[2]};
+        for(int i=start;i<end;i++)for(int k=0;k<3;k++)for(int d=0;d<3;d++){
+            float p=v(order[i]*3+k,d);lo[d]=Math.min(lo[d],p);hi[d]=Math.max(hi[d],p);
+        }
+        for(int d=0;d<3;d++){nodes[off+d]=lo[d]-.00001f;nodes[off+4+d]=hi[d]+.00001f;}
+        if(end-start<=4)nodes[off+7]=(start<<3)|(end-start);
+        else{
+            nodes[off+7]=-1;int axis=0;
+            for(int d=1;d<3;d++)if(hi[d]-lo[d]>hi[axis]-lo[axis])axis=d;
+            int mid=(start+end)>>>1;select(start,end-1,mid,axis);build(start,mid);build(mid,end);
+        }
+        nodes[off+3]=nodeCount;
+    }
+    private static int rows(int texels){return (texels+WIDTH-1)/WIDTH;}
+    private static ByteBuffer bytes(int rows){return ByteBuffer.allocate(rows*WIDTH*16).order(ByteOrder.nativeOrder());}
+    Packed pack(){
+        order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*16];nodeCount=0;
+        for(int i=0;i<triangles;i++){order[i]=i;for(int d=0;d<3;d++)centers[i*3+d]=(v(i*3,d)+v(i*3+1,d)+v(i*3+2,d))/3;}
+        build(0,triangles);
+        int nr=rows(nodeCount*2),tr=rows(triangles*7);
+        ByteBuffer n=bytes(nr),t=bytes(tr);for(int i=0;i<nodeCount*8;i++)n.putFloat(nodes[i]);
+        for(int i=0;i<triangles;i++){
+            int b=order[i]*3;
+            float finish=v(b,11);
+            float rough=finish<-.5f?v(b,12):finish>.5f?(finish<1.5f?.46f:.57f):.68f;
+            float metal=finish<-.5f?v(b,13):0;
+            int material=Math.round(Math.max(0,Math.min(1,rough))*31)+32*Math.round(Math.max(0,Math.min(1,metal))*31);
+            int layer=finish< -1.5f?(int)v(b,14):-1;
+            float[] uv={v(b,9),v(b,10),v(b+1,9),v(b+1,10),v(b+2,9),v(b+2,10)};
+            for(int k=0;k<3;k++){for(int d=0;d<3;d++)t.putFloat(v(b+k,d)-(k==0?0:v(b,d)));t.putFloat(uv[k]);}
+            for(int k=0;k<3;k++){for(int d=3;d<6;d++)t.putFloat(v(b+k,d));t.putFloat(uv[k+3]);}
+            for(int d=6;d<9;d++)t.putFloat(v(b,d));
+            t.putFloat(material+1024*(layer+1));
+        }
+        n.rewind();t.rewind();order=null;centers=null;nodes=null;
+        return new Packed(n,t,nodeCount,nr,tr);
+    }
+}

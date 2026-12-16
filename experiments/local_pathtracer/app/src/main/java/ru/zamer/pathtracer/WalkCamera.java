@@ -14,7 +14,10 @@ final class WalkCamera {
         {-1.33f,-.88f,-1.98f,-1.79f},
         {.88f,1.33f,-1.98f,-1.79f}
     };
-    void home(){x=.65f;z=1.77f;}
+    interface Navigation {boolean clear(float x,float z);float homeX();float homeZ();}
+    Navigation navigation;
+    void home(){x=navigation==null?.65f:navigation.homeX();z=navigation==null?1.77f:navigation.homeZ();}
+    private boolean canMove(float x,float z){return navigation==null?clear(x,z):navigation.clear(x,z);}
     static boolean clear(float x,float z){
         if(!Float.isFinite(x)||!Float.isFinite(z)||x<-2.5f+RADIUS||x>2.5f-RADIUS||z<-2+RADIUS||z>2-RADIUS)return false;
         for(float[] b:BLOCKS){
@@ -42,8 +45,8 @@ final class WalkCamera {
         float oldX=x,oldZ=z;
         int steps=Math.max(1,(int)Math.ceil(Math.hypot(dx,dz)/.04));
         for(int i=0;i<steps;i++){
-            if(clear(x+dx/steps,z))x+=dx/steps;
-            if(clear(x,z+dz/steps))z+=dz/steps;
+            if(canMove(x+dx/steps,z))x+=dx/steps;
+            if(canMove(x,z+dz/steps))z+=dz/steps;
         }
         return oldX!=x||oldZ!=z;
     }

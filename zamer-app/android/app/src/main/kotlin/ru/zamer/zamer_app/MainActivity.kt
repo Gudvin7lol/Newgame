@@ -25,7 +25,8 @@ class MainActivity : FlutterActivity() {
                         }
                         val counts = NativeProjectScene.prepare(cacheDir, scene)
                         if (call.method == "openProjectPreview") {
-                            startActivity(Intent(this, ru.zamer.pathtracer.ProjectPreviewActivity::class.java))
+                            startActivity(Intent(this, ru.zamer.pathtracer.MainActivity::class.java)
+                                .putExtra("zamer.project.scene", true))
                         }
                         result.success(counts)
                     } catch (e: Exception) {

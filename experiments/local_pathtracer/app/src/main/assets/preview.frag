@@ -8,6 +8,9 @@ in vec3 albedo;
 flat in int kind;
 flat in int materialKind;
 in vec2 refUV;
+flat in vec4 projectFinish;
+flat in float projectStagger;
+uniform int projectMode,projectTexturesReady;
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
@@ -675,11 +678,55 @@ vec2 octEncode(vec3 n){
     if(n.z<0.)v=(1.-abs(v.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(v,vec2(0)));
     return v*.5+.5;
 }
+float projectHashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec3 projectFinishColor(vec3 a,out float rough,out float relief){
+    rough=projectFinish.x<-.5?clamp(projectFinish.y,.045,1.):.68;relief=0.;
+    if(projectFinish.x<.5)return a;
+    vec2 size=max(projectFinish.yz,vec2(.005));
+    vec2 uv=refUV/size;
+    uv.x-=floor(uv.y)*projectStagger;
+    vec2 cell=floor(uv);
+    vec2 local=fract(uv);
+    vec2 edge=min(local,1.-local)*size;
+    vec2 width=max(fwidth(refUV),vec2(.0001));
+    float grout=projectFinish.w*.5;
+    vec2 line=vec2(1.)-smoothstep(vec2(grout)-width,vec2(grout)+width,edge);
+    float seam=max(line.x,line.y);
+    float variation=.92+.16*projectHashCell(cell);
+    bool tile=projectFinish.x<1.5;
+    rough=tile?.46:.57;
+    // Filter the fine wood grain by its screen footprint to avoid moire.
+    if(!tile){
+        float phase=refUV.y*1450.+sin(refUV.x*12.+projectHashCell(cell)*6.28)*1.8;
+        float fade=1.-smoothstep(.7,3.14159,fwidth(phase));
+        variation*=1.+.045*sin(phase)*fade;
+    }
+    relief=-seam*(tile?.00065:.00025);
+    rough=mix(rough,.88,seam);
+    return mix(a*variation,a*(tile?.60:.48),seam);
+}
 void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
     if(dot(n,cameraEye-p)<0.)n=-n;
+    if(projectMode==1){
+        if(projectTexturesReady==1&&projectFinish.x< -1.5)a*=texture(referenceBase,vec3(refUV,projectFinish.w)).rgb;
+        float rough,relief; a=projectFinishColor(clamp(a,0.,1.),rough,relief);
+        float metal=projectFinish.x<-.5?clamp(projectFinish.z,0.,1.):0.;
+        vec3 geom=n,dx=dFdx(p),dy=dFdy(p),r1=cross(dy,n),r2=cross(n,dx);
+        float det=dot(dx,r1);
+        if(abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
+        vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
+        float ao=aoMode==2?1.:aoMode==3?cachedHorizonAO(p,geom):aoMode==1?horizonAO(p,geom):screenAO(p,geom);
+        vec3 f0=mix(vec3(.04),a,metal);
+        vec2 br=envBRDF(rough,max(dot(n,v),.001));
+        vec3 ambient=a*(1.-metal)*mix(.18,.37,n.y*.5+.5)*ao;
+        vec3 spec=max(f0*br.x+br.y,vec3(0))*.24*mix(ao,1.,1.-rough);
+        vec3 lit=dayScale*(ambient+spec+2.4*brdf(n,v,l,a,rough,metal));
+        color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
+        return;
+    }
     // The catalog GLBs contain positions but no authored vertex normals.
     // Trimesh's generated smooth normals round off the sides of hard boxes.
     // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.

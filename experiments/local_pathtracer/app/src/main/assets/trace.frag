@@ -17,7 +17,8 @@ uniform highp sampler2D bvhData;
 uniform highp sampler2D triangleData;
 uniform int nodeCount;
 
-uniform int meshMode;
+uniform int meshMode,projectMode,projectTexturesReady;
+uniform highp sampler2DArray projectBaseMaps;
 #ifdef PRIMARY_PASS
 layout(location=0) out vec4 cachedDepth;
 layout(location=1) out vec4 cachedNormal;
@@ -115,6 +116,17 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     if(dot(n,g)<0.)n=-n;
     if(dot(n,d)>=0.||dot(n,g)<.25)n=g;
     vec4 material=readData(triangleData,base+6);
+    if(projectMode==1){
+        int code=int(material.w+.5),layer=code/1024-1;
+        vec3 baseColor=material.xyz;
+        if(projectTexturesReady==1&&layer>=0){
+            vec2 u0=vec2(readData(triangleData,base).w,readData(triangleData,base+1).w);
+            vec2 u1=vec2(readData(triangleData,base+2).w,readData(triangleData,base+3).w);
+            vec2 u2=vec2(readData(triangleData,base+4).w,readData(triangleData,base+5).w);
+            baseColor*=textureLod(projectBaseMaps,vec3(u0*(1.-uv.x-uv.y)+u1*uv.x+u2*uv.y,float(layer)),1.).rgb;
+        }
+        return Hit(t,n,baseColor,10,g,code%1024);
+    }
     int m=int(material.w+.5)%10;
     return Hit(t,n,material.xyz,meshMode==2?(m==6?11:9):6,g,m);
 }
@@ -145,6 +157,7 @@ bool meshHit(vec3 o,vec3 d,vec3 inv,bool anyHit,inout Hit h){
 Hit scene(vec3 o, vec3 d, float maxT, bool anyHit) {
     Hit h=Hit(maxT,vec3(0),vec3(0),0,vec3(0),0);
     vec3 inv=inverseDirection(d);
+    if(projectMode==1){if(meshHit(o,d,inv,anyHit,h)&&anyHit)h.id=10;return h;}
     vec3 wall=vec3(.75,.68,.58), fabric=vec3(.48,.35,.23), oak=vec3(.40,.23,.11);
     if(boxHit(o,d,inv,vec3(-2.6,-.12,-2.1),vec3(2.6,0,2.1),oak,1,anyHit,h)&&anyHit)return h;
     if(boxHit(o,d,inv,vec3(-2.6,2.7,-2.1),vec3(2.6,2.82,2.1),vec3(.82),2,anyHit,h)&&anyHit)return h;
@@ -393,6 +406,11 @@ vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
     return reflect(-v,h);
 }
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
+    if(projectMode==1){
+        vec3 l=normalize(vec3(-.6,1.,.4));
+        if(dot(n,l)<=0.||dot(g,l)<=0.||scene(p+g*.002,l,100.,true).id!=0)return vec3(0);
+        float pdf;return evalPbr(n,v,l,albedo,rough,metal,pdf)*max(dot(n,l),0.)*vec3(2.4)*dayScale;
+    }
     // Next-event estimation: one uniformly sampled rectangular emitter.
     float lampProbability=lampOn==1?.5:0.;
     if(photoPbr>=2&&lampOn==1){
@@ -434,14 +452,15 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         if(i>=bounceLimit)break;
         Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
         if(h.id==0){
-            if(i==0)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
+            if(i==0||projectMode==1)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
             break;
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
         if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}
         float rough,metal;properties(h.material,rough,metal);
+        if(projectMode==1){rough=max(.045,float(h.material%32)/31.);metal=float(h.material/32)/31.;}
         vec3 v=-d;
-        if(photoPbr>=3){
+        if(photoPbr>=3&&projectMode==0){
             coneWidth+=h.t*coneSpread;
             float footprint=clamp(coneWidth/max(abs(dot(h.geometric,v)),.15),.0001,2.);
             photoMaterial(h,p,v,footprint,a,n,rough,metal);

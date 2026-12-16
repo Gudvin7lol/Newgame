@@ -7,6 +7,10 @@ layout(location=2) in vec3 baseColor;
 layout(location=3) in float surfaceId;
 layout(location=4) in float materialId;
 layout(location=5) in vec2 texCoord;
+layout(location=6) in vec4 projectFinishParams;
+layout(location=7) in float projectRowStagger;
+flat out vec4 projectFinish;
+flat out float projectStagger;
 uniform float yaw;
 uniform float pitch;
 uniform float aspect;
@@ -24,5 +28,5 @@ void main(){
     float z=dot(delta,f);
     gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,1.002002*z-.02002002,z);
     gl_Position.xy+=jitterNdc*gl_Position.w;
-    worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);refUV=texCoord;
+    worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);refUV=texCoord;projectFinish=projectFinishParams;projectStagger=projectRowStagger;
 }
