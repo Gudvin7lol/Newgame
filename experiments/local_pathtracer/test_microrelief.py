@@ -16,3 +16,23 @@ for rough in [.08,.3,.8,1.]:
         out=np.clip(np.sqrt(rough**2+variance),.08,1)
         assert rough<=out<=1
 print('MICRO_RELIEF_OK')
+
+# P68: medium-scale structure survives a larger footprint than fine fibres.
+for fine,medium in [([920.,0.],[360.,0.]),([3.1,310.],[1.7,105.]),([137.,93.],[43.,29.])]:
+    def fade(freq,footprint):
+        k=2*math.pi*np.array(freq)
+        return 1-smooth(.7,math.pi,max(abs(k))*footprint)
+    footprint=0.5/max(abs(np.array(fine)))
+    assert fade(fine,footprint)<1e-10
+    assert fade(medium,footprint)>0
+    assert fade(medium,.05)==0
+rng=np.random.default_rng(68)
+for _ in range(500):
+    slope=rng.uniform(-1,1,2)
+    s2=slope@slope
+    if s2>.16:slope*=.4/math.sqrt(s2)
+    assert slope@slope<=.16+1e-12
+    rough=rng.uniform(.08,1)
+    variance=smooth(.0012,.012,rng.uniform(0,.02))*.004
+    assert rough<=np.clip(math.sqrt(rough**2+variance),.08,1)<=1
+print('P68_MEDIUM_RELIEF_REFERENCE_OK')
