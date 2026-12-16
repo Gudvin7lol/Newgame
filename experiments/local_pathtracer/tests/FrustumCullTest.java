@@ -23,6 +23,19 @@ public final class FrustumCullTest {
             c=new FrustumCull(ex,ey,ez,yaw,pitch,aspect,jx,jy);
             check(c.visible(new float[]{px-.01f,py-.01f,pz-.01f,px+.01f,py+.01f,pz+.01f}));
         }
+        // P87: a coarse group spanning the camera cannot be rejected,
+        // but a tighter offscreen sub-group can be culled safely.
+        FrustumCull camera=new FrustumCull(0,0,0,0,0,1,0,0);
+        check(camera.visible(new float[]{-.2f,-.2f,-3,6,.2f,-2}));
+        check(camera.visible(new float[]{-.2f,-.2f,-3,.2f,.2f,-2}));
+        check(!camera.visible(new float[]{5,-.2f,-3,6,.2f,-2}));
+        // AO uses the unjittered camera, not the light projection.
+        for(int i=0;i<1000;i++){
+            float z=-.1f-rng.nextFloat()*8;
+            float x=(rng.nextFloat()*2-1)*.63f*-z;
+            float y=(rng.nextFloat()*2-1)*.63f*-z;
+            check(camera.visible(new float[]{x-.002f,y-.002f,z-.002f,x+.002f,y+.002f,z+.002f}));
+        }
         System.out.println("P74_FRUSTUM_CULL_OK");
     }
 }
