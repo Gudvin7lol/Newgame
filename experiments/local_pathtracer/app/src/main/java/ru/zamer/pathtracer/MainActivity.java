@@ -51,8 +51,8 @@ public final class MainActivity extends Activity {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(16,8,16,8);
-        status.setText("ZAMER P78 · запуск GPU");
-        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P78").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
+        status.setText("ZAMER P79 · запуск GPU");
+        status.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Диагностика P79").setMessage(fullStatus.isEmpty()?status.getText():fullStatus).setPositiveButton("Закрыть",null).show());
         root.addView(status);
         surface=new GLSurfaceView(this);
         surface.setEGLContextClientVersion(3);
@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
         walkFx.setOnClickListener(v->submit(()->{
             renderer.walkFxAuto=!renderer.walkFxAuto;
             boolean enabled=renderer.walkFxAuto;
-            runOnUiThread(()->walkFx.setText(enabled?"WALK FX AUTO":"WALK FX FULL"));
+            runOnUiThread(()->{walkFx.setText(enabled?"WALK FX AUTO":"WALK FX FULL");profile.setText("Вручную");});
         }));
         Button autoFx=button(bar,"AUTO FX OFF",()->{});
         autoFx.setOnClickListener(v->submit(()->{
@@ -322,6 +322,7 @@ public final class MainActivity extends Activity {
             ao.setText(new String[]{"AO A","AO HORIZON","AO OFF","AO P39"}[p.ao]);
             gi.setText(p.ssgi?"GI P42":"GI BAKED");
             autoFx.setText(p.auto?"AUTO FX ON":"AUTO FX OFF");
+            walkFx.setText(p.walkAuto?"WALK FX AUTO":"WALK FX FULL");
             giVis.setText(p.visibleGi?"GI VIS P44":"GI VIS OFF");
             ssr.setText(p.ssr?"SSR ON":"SSR OFF");ssrQuality.setText("SSR HALF");env.setText("ENV PHOTO");
             up.setText(new String[]{"UPSCALE A","FSR EASU","FSR EASU+RCAS"}[p.upscale]);
@@ -330,9 +331,10 @@ public final class MainActivity extends Activity {
         syncPreset.accept(TestPreset.of(TestPreset.DEFAULT));
         profile.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
             .setTitle("Качество графики")
-            .setItems(new String[]{"Быстро · 70%","Баланс · адаптивно","Максимум · 100%"},(dialog,which)->{
+            .setItems(new String[]{"Быстро · 70%, минимум эффектов","Баланс · 70–100%, авто","Максимум · 100%, без снижения качества при ходьбе"},(dialog,which)->{
                 TestPreset p=TestPreset.of(which);
                 viewMode=1;mode.setText("Фото");syncPreset.accept(p);
+                walkPad.cancelInput();
                 paused=false;
                 submit(()->{renderer.paused=false;renderer.configureTestPreset(p);renderer.reset();});
             }).setNegativeButton("Отмена",null).show());
@@ -427,7 +429,7 @@ public final class MainActivity extends Activity {
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
-        String shortStatus="P78 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
+        String shortStatus="P79 · "+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
         status.setText(shortStatus+" · детали ↗");
@@ -578,6 +580,7 @@ public final class MainActivity extends Activity {
             screenGiRequested=p.ssgi;ssrRequested=p.ssr;ssrHalf=true;
             photoEnvironment=true;giVisibilityRequested=p.visibleGi;
             autoEffects=p.auto;gameUpscale=p.upscale;
+            walkFxAuto=p.walkAuto;walkBudget.reset();walkReduced=false;
             taaValid=false;taaPhase=0;screenGiSamples=0;
             exposureValid=false;cameraTime=0;volumeKey=-1;
             adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
