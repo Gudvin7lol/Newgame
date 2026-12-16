@@ -47,8 +47,9 @@ final class ProjectGlb {
     final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
     final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
     private ProjectGlb(JSONObject r,ByteBuffer b){root=r;bin=b;}
-    int count(){return used/9;}
-    float get(int i,int j){return data[i*9+j];}
+    private static final int STRIDE=11;
+    int count(){return used/STRIDE;}
+    float get(int i,int j){return data[i*STRIDE+j];}
     static ProjectGlb load(AssetManager assets,String path)throws Exception{
         if(!path.startsWith("assets/models/")||!path.endsWith(".glb")||path.contains(".."))
             throw new IOException("Asset path");
@@ -116,6 +117,11 @@ final class ProjectGlb {
         if(!Float.isFinite(n)||n<1e-9f)throw new IOException("Normal");
         return new float[]{x/n,y/n,z/n};
     }
+    private static float factor(JSONObject pbr,String key)throws JSONException{
+        double v=pbr.has(key)?pbr.getDouble(key):1.;
+        if(!Double.isFinite(v))throw new JSONException("Nonfinite material factor");
+        return (float)Math.max(0,Math.min(1,v));
+    }
     private void primitive(JSONObject p,float[] m)throws Exception{
         if(p.optInt("mode",4)!=4||p.has("extensions")||p.has("targets"))throw new IOException("Primitive");
         JSONObject a=p.getJSONObject("attributes");
@@ -126,11 +132,18 @@ final class ProjectGlb {
         if(n%3!=0||n>LIMIT-count())throw new IOException("Vertex budget");
         float[] inv=new float[16];
         if(!Matrix.invertM(inv,0,m,0))throw new IOException("Singular transform");
-        float[] color={1,1,1};JSONArray materials=root.optJSONArray("materials");
+        float[] color={1,1,1};
+        // glTF defaults: both PBR factors are 1 when absent.
+        float roughness=1,metallic=1;
+        JSONArray materials=root.optJSONArray("materials");
         if(materials!=null&&p.has("material")){
             JSONObject mat=materials.getJSONObject(p.getInt("material"));
             if(!"OPAQUE".equals(mat.optString("alphaMode","OPAQUE")))throw new IOException("Transparent model");
             JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
+            if(pbr!=null){
+                roughness=factor(pbr,"roughnessFactor");
+                metallic=factor(pbr,"metallicFactor");
+            }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
         }
@@ -153,13 +166,14 @@ final class ProjectGlb {
                 ns[0]=ns[1]=ns[2]=unit(nx,ny,nz);
             }
             for(int j=0;j<3;j++){
-                if(used+9>data.length)data=Arrays.copyOf(data,Math.min(LIMIT*9,data.length*2));
+                if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(LIMIT*STRIDE,data.length*2));
                 for(int r=0;r<3;r++){
                     float f=v[j][r];if(!Float.isFinite(f))throw new IOException("Vertex");
                     min[r]=Math.min(min[r],f);max[r]=Math.max(max[r],f);data[used++]=f;
                 }
                 for(float f:ns[j])data[used++]=f;
                 for(float f:color)data[used++]=f;
+                data[used++]=roughness;data[used++]=metallic;
             }
         }
     }
