@@ -49,6 +49,10 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
 }
 // P46: analytic fine relief with explicit screen-footprint filtering.
 // Height derivatives in metres; no extra texture reads or displacement.
+bool microResolved(vec2 dx,vec2 dy,vec2 frequency){
+    vec2 k=frequency*6.28318530718;
+    return max(abs(dot(dx,k)),abs(dot(dy,k)))<3.14159265;
+}
 vec2 microWave(vec2 uv,vec2 dx,vec2 dy,vec2 frequency,float height,float phase){
     vec2 k=frequency*6.28318530718;
     float footprint=max(abs(dot(dx,k)),abs(dot(dy,k)));
@@ -316,12 +320,14 @@ float windowShadow(vec3 p,vec3 n,vec3 light,int index){
     float result=0.;
     // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
     const vec2 taps[8]=vec2[8](vec2(-.5,-1.5),vec2(1.5,-.5),vec2(.5,1.5),vec2(-1.5,.5),vec2(-2.5,-.5),vec2(.5,-2.5),vec2(2.5,.5),vec2(-.5,2.5));
+    int count=giFast==1?4:8;
     for(int k=0;k<8;k++){
+        if(k>=count)break;
         vec2 local=clamp(uv+taps[k]*2./1024.,vec2(.0005),vec2(.9995));
         float z=texture(shadowAtlas,(local+tile)*.5).r;
         result+=step(depth-bias,z);
     }
-    return result*.125;
+    return result/float(count);
 }
 float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise2(vec2 p){
@@ -381,8 +387,9 @@ vec3 sparseWeights(vec3 n){
     return w/max(dot(w,vec3(1)),.0001);
 }
 vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 grad){
-    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec3 w;
     if(gameMaterials>=14)w=sparseWeights(n);
+    else{w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);}
     vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
     if(gameMaterials<14||w.x>0.)x=textureGrad(map,p.zy,dx.zy,dy.zy);
     if(gameMaterials<14||w.y>0.)y=textureGrad(map,p.xz,dx.xz,dy.xz);
@@ -394,8 +401,9 @@ vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 g
 // Scanned veneer grain runs along source V; align it with table length
 // or cabinet height. Explicit derivatives keep mip selection stable.
 vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad){
-    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec3 w;
     if(gameMaterials>=14)w=sparseWeights(n);
+    else{w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);}
     vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
     vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
     vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
@@ -869,15 +877,15 @@ void main(){
             vec2 dx=vec2(dot(dpdx,t),dot(dpdx,b)),dy=vec2(dot(dpdy,t),dot(dpdy,b));
             vec2 slope=vec2(0);
             if(textile){
-                float phase=3.*noise2(uv*37.);
+                float phase=(microResolved(dx,dy,vec2(920.,0.))||microResolved(dx,dy,vec2(0.,780.)))?3.*noise2(uv*37.):0.;
                 slope+=microWave(uv,dx,dy,vec2(920.,0.),.000011,phase);
                 slope+=microWave(uv,dx,dy,vec2(0.,780.),.000014,phase*.63);
             }else if(wood){
-                float phase=5.*noise2(uv*vec2(7.,23.));
+                float phase=(microResolved(dx,dy,vec2(3.1,310.))||microResolved(dx,dy,vec2(8.7,580.)))?5.*noise2(uv*vec2(7.,23.)):0.;
                 slope+=microWave(uv,dx,dy,vec2(3.1,310.),.000022,phase);
                 slope+=microWave(uv,dx,dy,vec2(8.7,580.),.000008,phase*.71);
             }else{
-                float phase=6.*noise2(uv*42.);
+                float phase=(microResolved(dx,dy,vec2(137.,93.))||microResolved(dx,dy,vec2(-261.,177.)))?6.*noise2(uv*42.):0.;
                 slope+=microWave(uv,dx,dy,vec2(137.,93.),.000035,phase);
                 slope+=microWave(uv,dx,dy,vec2(-261.,177.),.000012,phase*.57);
             }
@@ -886,15 +894,15 @@ void main(){
             // Keep the older material presets as an A/B reference.
             if(gameMaterials>=17){
                 if(textile){
-                    float phase=2.*noise2(uv*vec2(19.,23.));
+                    float phase=(microResolved(dx,dy,vec2(360.,0.))||microResolved(dx,dy,vec2(0.,300.)))?2.*noise2(uv*vec2(19.,23.)):0.;
                     slope+=microWave(uv,dx,dy,vec2(360.,0.),.000024,phase);
                     slope+=microWave(uv,dx,dy,vec2(0.,300.),.000028,phase*.83);
                 }else if(wood){
-                    float phase=4.*noise2(uv*vec2(3.,11.));
+                    float phase=(microResolved(dx,dy,vec2(1.7,105.))||microResolved(dx,dy,vec2(3.4,167.)))?4.*noise2(uv*vec2(3.,11.)):0.;
                     slope+=microWave(uv,dx,dy,vec2(1.7,105.),.000045,phase);
                     slope+=microWave(uv,dx,dy,vec2(3.4,167.),.000022,phase*.73);
                 }else{
-                    float phase=4.*noise2(uv*17.);
+                    float phase=(microResolved(dx,dy,vec2(43.,29.))||microResolved(dx,dy,vec2(-73.,51.)))?4.*noise2(uv*17.):0.;
                     slope+=microWave(uv,dx,dy,vec2(43.,29.),.000085,phase);
                     slope+=microWave(uv,dx,dy,vec2(-73.,51.),.000045,phase*.61);
                 }
@@ -923,10 +931,10 @@ void main(){
     float coat=timber?(kind==1?.28:m==5?.48:.35):0.;
     float coatRough=clamp(.17+.18*rough,.18,.37);
     float anisotropy=timber?(kind==1?.22:.35):0.;
-    vec3 grainT=woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+    vec3 grainT=timber?woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0)):vec3(1,0,0);
     // Broad coat uses the less perturbed geometry normal; it is not a second
     // normal map. View-dependent IBL lobe width is a mobile approximation.
-    vec3 coatN=normalize(mix(geometricNormal,n,.35));
+    vec3 coatN=timber?normalize(mix(geometricNormal,n,.35)):geometricNormal;
     float coatNv=max(dot(coatN,v),.001);
     float baseTransmission=coatTransmission(coat,coatNv,.5)*(fibre?.94:1.);
     float iblRough=rough;
@@ -948,7 +956,7 @@ void main(){
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
         // No daylight contribution on a back-facing material normal or
         // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
-        if(softWindow==2&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
+        if((softWindow==2||giFast==1)&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
         if(gameMaterials>=14&&l.z>=0.)continue;
         float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
         if(gameMaterials>=14&&vis<=0.)continue;
