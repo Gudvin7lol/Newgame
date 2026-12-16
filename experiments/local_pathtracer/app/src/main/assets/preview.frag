@@ -307,7 +307,7 @@ float fastPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     return result/12.;
 }
 // Four separately cached visibility maps, each matching its quadrature light.
-float windowShadow(vec3 p,vec3 n,vec3 light,int index){
+float windowShadow(vec3 p,vec3 n,vec3 light,vec3 lightDir,int index){
     vec3 d=p+n*.009-light;
     if(d.z<=.02)return 1.;
     vec2 uv=vec2(d.x/3.,d.y/2.)/d.z*.5+.5;
@@ -315,8 +315,8 @@ float windowShadow(vec3 p,vec3 n,vec3 light,int index){
     float depth=(1.004008-.02004008/d.z)*.5+.5;
     float bias=max(.00010,.00025/max(d.z,.5));
     vec2 tile=vec2(float(index%2),float(index/2));
-    if(softWindow==2)return fastPatchShadow(uv,tile,d.z,n,normalize(light-p));
-    if(softWindow==1)return softPatchShadow(uv,tile,d.z,n,normalize(light-p));
+    if(softWindow==2)return fastPatchShadow(uv,tile,d.z,n,lightDir);
+    if(softWindow==1)return softPatchShadow(uv,tile,d.z,n,lightDir);
     float result=0.;
     // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
     const vec2 taps[8]=vec2[8](vec2(-.5,-1.5),vec2(1.5,-.5),vec2(.5,1.5),vec2(-1.5,.5),vec2(-2.5,-.5),vec2(.5,-2.5),vec2(2.5,.5),vec2(-.5,2.5));
@@ -949,8 +949,13 @@ void main(){
     }
     vec3 lit=vec3(0.);
     float shadow=atlasReady==1?1.:meshShadow(p,geometricNormal);
-    // Four deterministic samples of the window, not a single point light.
-    for(int i=0;i<4;i++){
+    // P83: stable opposite-corner quadrature under the low GPU budget.
+    // Preserve total emitter area; full quality still uses all four points.
+    int lightCount=giFast==1?2:4;
+    float lightWeight=4./float(lightCount);
+    for(int j=0;j<4;j++){
+        if(j>=lightCount)break;
+        int i=lightCount==2?j*3:j;
         vec3 light=vec3(i%2==0?-.45:.45,i<2?1.2:1.9,-2.11);
         vec3 delta=light-p;
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
@@ -958,7 +963,7 @@ void main(){
         // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
         if((softWindow==2||giFast==1)&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
         if(gameMaterials>=14&&l.z>=0.)continue;
-        float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
+        float vis=atlasReady==1?windowShadow(p,geometricNormal,light,dot(delta,delta)<.01?normalize(delta):l,i):shadow*visibility(p,n,light);
         if(gameMaterials>=14&&vis<=0.)continue;
         vec3 directTerm;
         if(reflectionScene>=0){
@@ -975,11 +980,13 @@ void main(){
             if(reflectionScene<0)directTerm+=coatingSpecular(coatN,v,l,coatRough,coat);
             if(fibre)directTerm+=fibreSheen(n,v,l,a,rough,.16);
         }
-        lit+=directTerm*daylight*(.63*max(-l.z,0.)/d2)*vis;
+        lit+=directTerm*daylight*(lightWeight*.63*max(-l.z,0.)/d2)*vis;
     }
     if(lampOn==1&&p.y<2.60){
         float vis=ceilingShadow(p,geometricNormal);
-        if(vis>0.)for(int i=0;i<4;i++){
+        if(vis>0.)for(int j=0;j<4;j++){
+            if(j>=lightCount)break;
+            int i=lightCount==2?j*3:j;
             vec3 delta=vec3(i%2==0?-.20:.20,2.60,i<2?-.15:.15)-p;
             float d2=max(dot(delta,delta),.05);
             vec3 l=delta*inversesqrt(d2);
@@ -990,7 +997,7 @@ void main(){
                 term+=coatingSpecular(coatN,v,l,coatRough,coat);
                 if(fibre)term+=fibreSheen(n,v,l,a,rough,.16);
             }
-            lit+=term*vec3(15.,10.,6.)*(.12*max(l.y,0.)/d2)*vis;
+            lit+=term*vec3(15.,10.,6.)*(lightWeight*.12*max(l.y,0.)/d2)*vis;
         }
     }
     // Analytic ambient approximation, not traced GI.
