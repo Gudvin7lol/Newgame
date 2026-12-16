@@ -2320,6 +2320,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             subtitle: Text('Укажи параметры ввода и назначь приборам '
                 'профили мощности в карточках точек.'),
           )),
+          // Keep existing user-assigned circuit labels separate from proposals.
+          for (final circuit in ElectricalBoardDraftService.create(widget.floor).circuits)
+            Card(child: ListTile(
+              title: Text(circuit.load.name),
+              subtitle: Text('Существующая группа · '
+                '${circuit.load.connectedWatts.toStringAsFixed(0)} Вт '
+                '(известные нагрузки)'),
+            )),
           if (preview != null) ...[
             Text('Предложение групп · ${preview.lines.length}', style: ZamerTypography.h3),
             const Text('По помещениям и типам точек. Фазы и защита не подтверждены.',
