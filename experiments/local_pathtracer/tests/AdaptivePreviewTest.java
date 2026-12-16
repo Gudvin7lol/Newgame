@@ -16,6 +16,17 @@ public final class AdaptivePreviewTest {
         a.reset();feed(a,50,100);eq(70,a.percent());
         a.resetWindow();eq(70,a.percent());
         a.reset();eq(85,a.percent());
+        // 20% slow frames: mean 28 ms, but frequent 60 ms hitches.
+        a.reset();
+        for(int i=0;i<120;i++)a.observe(i%5==0?60:20);
+        eq(70,a.percent());
+        // A single isolated hitch must not force a downgrade.
+        a.reset();feed(a,30,30);a.observe(70);feed(a,30,100);eq(85,a.percent());
+        // Recovery still requires sustained clean frame delivery.
+        a.reset();feed(a,50,100);eq(70,a.percent());
+        for(int i=0;i<600;i++)a.observe(i%10==0?60:16);
+        eq(70,a.percent());
+        feed(a,16,600);eq(100,a.percent());
         System.out.println("ADAPTIVE_PREVIEW_OK");
     }
 }
