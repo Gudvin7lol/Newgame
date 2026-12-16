@@ -10,7 +10,7 @@ flat in int materialKind;
 in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
-uniform int projectMode,projectTexturesReady;
+uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
@@ -748,9 +748,33 @@ void main(){
         if(projectTexturesReady==1&&projectFinish.x< -1.5)a*=texture(referenceBase,vec3(refUV,projectFinish.w)).rgb;
         float rough,relief; a=projectFinishColor(clamp(a,0.,1.),rough,relief);
         float metal=projectFinish.x<-.5?clamp(projectFinish.z,0.,1.):0.;
+        float materialAO=1.;
         vec3 geom=n,dx=dFdx(p),dy=dFdy(p),r1=cross(dy,n),r2=cross(n,dx);
+        if(projectFinish.x< -1.5){
+            vec3 uvw=vec3(refUV,projectFinish.w);
+            if(projectOrmReady==1){
+                vec3 orm=texture(referenceOrm,uvw).rgb;
+                materialAO=orm.r;rough=clamp(rough*orm.g,.045,1.);metal=clamp(metal*orm.b,0.,1.);
+            }
+            if(projectNormalReady==1){
+                vec2 ux=dFdx(refUV),uy=dFdy(refUV);
+                float uvDet=ux.x*uy.y-ux.y*uy.x;
+                if(abs(uvDet)>1e-10){
+                    vec3 tangent=(dx*uy.y-dy*ux.y)*sign(uvDet);
+                    vec3 bitangent=(dy*ux.x-dx*uy.x)*sign(uvDet);
+                    tangent-=n*dot(n,tangent);
+                    if(dot(tangent,tangent)>1e-12){
+                        tangent=normalize(tangent);
+                        vec3 b=cross(n,tangent)*sign(dot(cross(n,tangent),bitangent));
+                        vec3 nm=texture(referenceNormal,uvw).rgb*2.-1.;
+                        vec3 mapped=tangent*nm.x+b*nm.y+n*nm.z;
+                        if(dot(mapped,mapped)>1e-8&&dot(mapped,geom)>.1)n=normalize(mapped);
+                    }
+                }
+            }
+        }
         float det=dot(dx,r1);
-        if(abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
+        if(projectFinish.x>.5&&abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
         vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
         float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
         vec3 f0=mix(vec3(.04),a,metal);
@@ -769,7 +793,7 @@ void main(){
             direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight*visible;
             windowBounce+=weight*mix(.18,1.,visible);
         }
-        vec3 ambient=a*(1.-metal)*(.095+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao);
+        vec3 ambient=a*(1.-metal)*(.095+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao)*materialAO;
         vec3 spec=max(f0*br.x+br.y,vec3(0))*.22*mix(ao,1.,1.-rough);
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);

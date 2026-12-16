@@ -146,12 +146,12 @@ final class ProjectGlb {
             if(pbr!=null){
                 roughness=factor(pbr,"roughnessFactor");
                 metallic=factor(pbr,"metallicFactor");
-                if(textures!=null&&a.has("TEXCOORD_0")&&pbr.has("baseColorTexture")){
-                    try{
-                        uv=new Access(root,bin,a.getInt("TEXCOORD_0"),2);
-                        if(uv.count==pos.count)baseLayer=textures.layer(assetPath,root,bin,pbr.optJSONObject("baseColorTexture"));
-                    }catch(Exception ignored){uv=null;baseLayer=-1;}
-                }
+            }
+            if(textures!=null&&a.has("TEXCOORD_0")){
+                try{
+                    uv=new Access(root,bin,a.getInt("TEXCOORD_0"),2);
+                    if(uv.count==pos.count)baseLayer=textures.material(assetPath,root,bin,mat);
+                }catch(Exception ignored){uv=null;baseLayer=-1;}
             }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));

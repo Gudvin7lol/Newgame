@@ -13,37 +13,38 @@ import org.json.*;
 final class ProjectTextureBank {
     private static final int SIZE=256, MAX_LAYERS=32, LEVELS=9;
     private final Map<String,Integer> ids=new HashMap<>();
-    private final ArrayList<byte[]> layers=new ArrayList<>();
-    int layer(String model,JSONObject root,ByteBuffer bin,JSONObject info){
-        if(info==null||info.optInt("texCoord",0)!=0||info.has("extensions"))return -1;
+    private final ArrayList<byte[]> layers=new ArrayList<>(),normals=new ArrayList<>(),orms=new ArrayList<>();
+    private final Map<String,byte[]> decoded=new HashMap<>();
+    private boolean hasNormals,hasOrm;
+    private byte[] decode(String model,JSONObject root,ByteBuffer bin,JSONObject info){
+        if(info==null||info.optInt("texCoord",0)!=0||info.has("extensions"))return null;
         try{
             int id=info.getInt("index");
             JSONObject texture=root.getJSONArray("textures").getJSONObject(id);
-            if(texture.has("extensions"))return -1;
+            if(texture.has("extensions"))return null;
             if(texture.has("sampler")){
                 JSONObject sampler=root.getJSONArray("samplers").getJSONObject(texture.getInt("sampler"));
-                if(sampler.optInt("wrapS",10497)!=10497||sampler.optInt("wrapT",10497)!=10497)return -1;
+                if(sampler.optInt("wrapS",10497)!=10497||sampler.optInt("wrapT",10497)!=10497)return null;
             }
             int source=texture.getInt("source");
             String key=model+"#"+source;
-            Integer existing=ids.get(key);if(existing!=null)return existing;
-            if(layers.size()>=MAX_LAYERS)return -1;
+            byte[] existing=decoded.get(key);if(existing!=null)return existing;
             JSONObject image=root.getJSONArray("images").getJSONObject(source);
             String mime=image.optString("mimeType","");
-            if(!"image/png".equals(mime)&&!"image/jpeg".equals(mime))return -1;
+            if(!"image/png".equals(mime)&&!"image/jpeg".equals(mime))return null;
             JSONObject view=root.getJSONArray("bufferViews").getJSONObject(image.getInt("bufferView"));
-            if(view.getInt("buffer")!=0||view.has("extensions"))return -1;
+            if(view.getInt("buffer")!=0||view.has("extensions"))return null;
             int start=view.optInt("byteOffset",0),length=view.getInt("byteLength");
-            if(start<0||length<=0||(long)start+length>bin.limit())return -1;
+            if(start<0||length<=0||(long)start+length>bin.limit())return null;
             byte[] encoded=new byte[length];ByteBuffer copy=bin.duplicate();copy.position(start);copy.get(encoded);
             BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
             BitmapFactory.decodeByteArray(encoded,0,length,options);
-            if(options.outWidth<=0||options.outHeight<=0||options.outWidth>8192||options.outHeight>8192)return -1;
+            if(options.outWidth<=0||options.outHeight<=0||options.outWidth>8192||options.outHeight>8192)return null;
             options.inJustDecodeBounds=false;options.inPreferredConfig=Bitmap.Config.ARGB_8888;
             options.inSampleSize=1;
             while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>SIZE*2)options.inSampleSize*=2;
             Bitmap bitmap=BitmapFactory.decodeByteArray(encoded,0,length,options);
-            if(bitmap==null)return -1;
+            if(bitmap==null)return null;
             Bitmap scaled=null;
             try{
                 scaled=Bitmap.createScaledBitmap(bitmap,SIZE,SIZE,true);
@@ -53,13 +54,63 @@ final class ProjectTextureBank {
                     int p=pixels[i],k=i*4;
                     rgba[k]=(byte)(p>>16);rgba[k+1]=(byte)(p>>8);rgba[k+2]=(byte)p;rgba[k+3]=(byte)255;
                 }
-                int layer=layers.size();layers.add(rgba);ids.put(key,layer);return layer;
+                if(decoded.size()<MAX_LAYERS*3)decoded.put(key,rgba);return rgba;
             }finally{if(scaled!=null&&scaled!=bitmap)scaled.recycle();bitmap.recycle();}
-        }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Texture fallback",e);return -1;}
+        }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Texture fallback",e);return null;}
     }
+    // A material layer is shared across all three arrays. White and neutral
+    // texels preserve scalar GLB factors when individual maps are absent.
+    private static byte[] solid(int r,int g,int b){
+        byte[] out=new byte[SIZE*SIZE*4];
+        for(int i=0;i<out.length;i+=4){out[i]=(byte)r;out[i+1]=(byte)g;out[i+2]=(byte)b;out[i+3]=(byte)255;}
+        return out;
+    }
+    int material(String model,JSONObject root,ByteBuffer bin,JSONObject mat){
+        String key=model+"#material:"+mat.toString();
+        Integer existing=ids.get(key);if(existing!=null)return existing;
+        if(layers.size()>=MAX_LAYERS)return -1;
+        JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
+        JSONObject normalInfo=mat.optJSONObject("normalTexture"),aoInfo=mat.optJSONObject("occlusionTexture");
+        byte[] base=decode(model,root,bin,pbr==null?null:pbr.optJSONObject("baseColorTexture"));
+        byte[] normal=decode(model,root,bin,normalInfo);
+        byte[] mr=decode(model,root,bin,pbr==null?null:pbr.optJSONObject("metallicRoughnessTexture"));
+        byte[] ao=decode(model,root,bin,aoInfo);
+        if(base==null&&normal==null&&mr==null&&ao==null)return -1;
+        if(normal!=null){
+            normal=normal.clone();
+            float scale=(float)normalInfo.optDouble("scale",1.);
+            if(!Float.isFinite(scale))scale=1;scale=Math.max(-4,Math.min(4,scale));
+            for(int i=0;i<normal.length;i+=4){
+                float x=((normal[i]&255)/127.5f-1)*scale,y=((normal[i+1]&255)/127.5f-1)*scale,z=Math.max(.001f,(normal[i+2]&255)/127.5f-1);
+                float inv=1f/(float)Math.sqrt(x*x+y*y+z*z);
+                normal[i]=(byte)Math.round((x*inv*.5f+.5f)*255);
+                normal[i+1]=(byte)Math.round((y*inv*.5f+.5f)*255);
+                normal[i+2]=(byte)Math.round((z*inv*.5f+.5f)*255);
+            }
+            hasNormals=true;
+        }
+        byte[] orm=solid(255,255,255);
+        float strength=aoInfo==null?1:(float)aoInfo.optDouble("strength",1.);
+        if(!Float.isFinite(strength))strength=1;strength=Math.max(0,Math.min(1,strength));
+        if(mr!=null||ao!=null){
+            hasOrm=true;
+            for(int i=0;i<orm.length;i+=4){
+                if(ao!=null)orm[i]=(byte)Math.round(255+( (ao[i]&255)-255)*strength);
+                if(mr!=null){orm[i+1]=mr[i+1];orm[i+2]=mr[i+2];}
+            }
+        }
+        int id=layers.size();layers.add(base==null?solid(255,255,255):base);
+        normals.add(normal==null?solid(128,128,255):normal);orms.add(orm);ids.put(key,id);
+        return id;
+    }
+    void releaseDecoded(){decoded.clear();}
     int size(){return layers.size();}
     /** Must be called on the active GL thread; returns zero on GPU failure. */
-    int upload(){
+    int upload(){return uploadArray(layers,GLES30.GL_SRGB8_ALPHA8);}
+    int uploadNormals(){return hasNormals?uploadArray(normals,GLES30.GL_RGBA8):0;}
+    int uploadOrm(){return hasOrm?uploadArray(orms,GLES30.GL_RGBA8):0;}
+    void releasePixels(){decoded.clear();layers.clear();normals.clear();orms.clear();}
+    private int uploadArray(ArrayList<byte[]> layers,int format){
         if(layers.isEmpty())return 0;
         int[] id=new int[1];
         try{
@@ -69,7 +120,7 @@ final class ProjectTextureBank {
             if(id[0]==0)return 0;
             GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
-            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,LEVELS,GLES30.GL_SRGB8_ALPHA8,SIZE,SIZE,layers.size());
+            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,LEVELS,format,SIZE,SIZE,layers.size());
             ByteBuffer buffer=ByteBuffer.allocateDirect(SIZE*SIZE*4);
             for(int i=0;i<layers.size();i++){
                 buffer.clear();buffer.put(layers.get(i));buffer.flip();

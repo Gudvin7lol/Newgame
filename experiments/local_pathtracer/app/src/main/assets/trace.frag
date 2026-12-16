@@ -20,7 +20,8 @@ uniform int nodeCount;
 uniform int meshMode,projectMode,projectTexturesReady;
 uniform int projectWindowCount;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
-uniform highp sampler2DArray projectBaseMaps;
+uniform highp sampler2DArray projectBaseMaps,projectNormalMaps,projectOrmMaps;
+uniform int projectNormalReady,projectOrmReady;
 #ifdef PRIMARY_PASS
 layout(location=0) out vec4 cachedDepth;
 layout(location=1) out vec4 cachedNormal;
@@ -121,13 +122,35 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     if(projectMode==1){
         int code=int(material.w+.5),layer=code/1024-1;
         vec3 baseColor=material.xyz;
-        if(projectTexturesReady==1&&layer>=0){
+        int scalar=code%1024;
+        if(layer>=0){
             vec2 u0=vec2(readData(triangleData,base).w,readData(triangleData,base+1).w);
             vec2 u1=vec2(readData(triangleData,base+2).w,readData(triangleData,base+3).w);
             vec2 u2=vec2(readData(triangleData,base+4).w,readData(triangleData,base+5).w);
-            baseColor*=textureLod(projectBaseMaps,vec3(u0*(1.-uv.x-uv.y)+u1*uv.x+u2*uv.y,float(layer)),1.).rgb;
+            vec3 uvw=vec3(u0*(1.-uv.x-uv.y)+u1*uv.x+u2*uv.y,float(layer));
+            if(projectTexturesReady==1)baseColor*=textureLod(projectBaseMaps,uvw,1.).rgb;
+            if(projectOrmReady==1){
+                vec3 orm=textureLod(projectOrmMaps,uvw,1.).rgb;
+                float r=clamp(float(scalar%32)/31.*orm.g,.045,1.),m=clamp(float(scalar/32)/31.*orm.b,0.,1.);
+                scalar=int(round(r*31.))+32*int(round(m*31.));
+            }
+            if(projectNormalReady==1){
+                vec2 du=u1-u0,dv=u2-u0;float det=du.x*dv.y-du.y*dv.x;
+                if(abs(det)>1e-10){
+                    vec3 tangent=(e1*dv.y-e2*du.y)*sign(det);
+                    vec3 bitangent=(e2*du.x-e1*dv.x)*sign(det);
+                    tangent-=n*dot(n,tangent);
+                    if(dot(tangent,tangent)>1e-12){
+                        tangent=normalize(tangent);
+                        vec3 b=cross(n,tangent)*sign(dot(cross(n,tangent),bitangent));
+                        vec3 nm=textureLod(projectNormalMaps,uvw,1.).rgb*2.-1.;
+                        vec3 mapped=tangent*nm.x+b*nm.y+n*nm.z;
+                        if(dot(mapped,mapped)>1e-8&&dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
+                    }
+                }
+            }
         }
-        return Hit(t,n,baseColor,10,g,code%1024);
+        return Hit(t,n,baseColor,10,g,scalar);
     }
     int m=int(material.w+.5)%10;
     return Hit(t,n,material.xyz,meshMode==2?(m==6?11:9):6,g,m);

@@ -633,6 +633,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform3f(loc(program,"cameraEye"),walk.x,WalkCamera.HEIGHT,walk.z);
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
             GLES30.glUniform1i(loc(program,"projectTexturesReady"),projectMaps!=0?1:0);
+            GLES30.glUniform1i(loc(program,"projectNormalReady"),projectMode&&refNormal!=0?1:0);
+            GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);
         }
         void homeCamera(){
             walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
@@ -833,7 +835,9 @@ public final class MainActivity extends Activity {
             ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets());
             projectScene=scene;
             projectBody=scene.upload(scene.body,scene.bodyCount);projectRoof=scene.upload(scene.roof,scene.roofCount);
-            projectMaps=scene.textures.upload();refBase=projectMaps;refNormal=refOrm=0;
+            projectMaps=scene.textures.upload();refBase=projectMaps;
+            refNormal=scene.textures.uploadNormals();refOrm=scene.textures.uploadOrm();
+            scene.textures.releasePixels();
             ProjectSceneAdapter.Packed packed=scene.pack();
             dataWidth=1024;nodeCount=packed.nodeCount;triangleCount=scene.triangles;
             int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
@@ -1340,6 +1344,8 @@ public final class MainActivity extends Activity {
         private void sceneUniforms(int p){
             boolean hd=useHd();
             bindReferenceMap(p,"projectBaseMaps",projectMaps,10);
+            bindReferenceMap(p,"projectNormalMaps",projectMode?refNormal:0,11);
+            bindReferenceMap(p,"projectOrmMaps",projectMode?refOrm:0,12);
             bindUnit(p,"bvhData",hd?hdBvhTexture:bvhTexture,1);
             bindUnit(p,"triangleData",hd?hdTriangleTexture:triangleTexture,2);
             GLES30.glUniform1i(loc(p,"nodeCount"),hd?hdNodeCount:nodeCount);
