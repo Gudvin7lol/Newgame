@@ -112,6 +112,7 @@ public final class ProjectPreviewActivity extends Activity {
         int aoFbo,aoDepth,aoProgram,aoW,aoH,giGuide,giProgram;
         boolean aoUnsupported,aoReady,giUnsupported,giReady;
         float eyeX,eyeY,eyeZ;
+        int baseColorArray;
         final float[] inverseVP=new float[16];
         private void deleteAo(){
             if(aoFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{aoFbo},0);
@@ -181,6 +182,7 @@ public final class ProjectPreviewActivity extends Activity {
                 if(bounce){
                     GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(pass,"lightVP"),1,false,lightVP,0);
                     GLES30.glUniform3f(GLES30.glGetUniformLocation(pass,"eye"),eyeX,eyeY,eyeZ);
+                    bindBaseTextures(pass);
                     GLES30.glUniform1i(GLES30.glGetUniformLocation(pass,"shadowEnabled"),shadowReady?1:0);
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowReady?shadowTex:0);
@@ -262,6 +264,7 @@ public final class ProjectPreviewActivity extends Activity {
         final float[] projection=new float[16],view=new float[16],vp=new float[16];
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             ready=false;
+            baseColorArray=0;
             try{
                 File file=new File(getCacheDir(),"zamer-project-scene-v1.json");
                 byte[] bytes;
@@ -271,6 +274,7 @@ public final class ProjectPreviewActivity extends Activity {
                 radius=scene.radius;height=scene.height;
                 p=program(asset("project_preview.vert"),asset("project_preview.frag"));
                 body=upload(scene.body);roof=upload(scene.roof);initShadow();initAo();
+                baseColorArray=scene.textures.upload();
                 ready=true;message("Проект · PBR · "+(shadowReady?"PCF тени · ":"без теней · ")+((body[2]+roof[2])/3)+" треуг. · GLB/резерв");
             }catch(Exception e){android.util.Log.e("ZAMER_PROJECT","Preview failed",e);message("Ошибка сцены: "+e.getMessage());}
         }
@@ -290,7 +294,7 @@ public final class ProjectPreviewActivity extends Activity {
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             eyeX=x;eyeY=y;eyeZ=z;
             updateAo();
-            GLES30.glUseProgram(p);GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"viewProjection"),1,false,vp,0);
+            GLES30.glUseProgram(p);bindBaseTextures(p);GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"viewProjection"),1,false,vp,0);
             GLES30.glUniform3f(GLES30.glGetUniformLocation(p,"eye"),x,y,z);
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(p,"lightVP"),1,false,lightVP,0);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(p,"shadowEnabled"),shadowReady?1:0);
@@ -311,6 +315,13 @@ public final class ProjectPreviewActivity extends Activity {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             draw(body);if(ceiling)draw(roof);
             GLES30.glBindVertexArray(0);
+        }
+        private void bindBaseTextures(int program){
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,baseColorArray);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program,"baseColorMaps"),3);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program,"baseColorEnabled"),baseColorArray!=0?1:0);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         }
         private void draw(int[] a){if(a[2]>0){GLES30.glBindVertexArray(a[0]);GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,a[2]);}}
     }
