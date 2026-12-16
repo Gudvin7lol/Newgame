@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'zamer_scene_geometry.dart';
+import 'model_asset_catalog.dart';
 
 /// Versioned, engine-neutral snapshot. Plan X/Y become native X/Z;
 /// elevation is native Y. All distances in this packet are millimetres.
@@ -45,10 +46,15 @@ class NativeProjectScene {
         'grout': f.groutMm, 'color': f.wallColorArgb, 'tileTint': f.tileTintArgb,
       }).toList(),
     }).toList(),
-    'objects': scene.objects.map((o) => {
+    'objects': scene.objects.map((o) {
+      final model = ZamerModelAssetCatalog.byId(o.catalogId);
+      return {
       'id': o.id, 'catalogId': o.catalogId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
       'elevation': o.elevationMm, 'angleRad': o.rotationRad,
+      if (model != null) 'modelAsset': model.pathForLod(ZamerModelLod.lod2),
+      if (model != null) 'modelYaw': model.yawCorrectionRad,
+      };
     }).toList(),
     'openings': scene.openings.map((o) => {
       'id': o.id, 'wallId': o.wallId, 'type': o.type.name,
