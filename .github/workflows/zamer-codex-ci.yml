@@ -6,11 +6,13 @@ on:
       - 'codex/**'
     paths:
       - 'zamer-app/**'
+      - 'experiments/local_pathtracer/app/src/main/**'
       - 'tools/**'
       - '.github/workflows/zamer-codex-ci.yml'
   pull_request:
     paths:
       - 'zamer-app/**'
+      - 'experiments/local_pathtracer/app/src/main/**'
       - 'tools/**'
       - '.github/workflows/zamer-codex-ci.yml'
   workflow_dispatch:
