@@ -865,6 +865,15 @@ void main(){
             ssrNormal=vec4(octEncode(n),rough,1.);
             ssrResponse=vec4(response,1.);
         }
+        // The shared SSGI resolve replaces a fraction of this approximate
+        // diffuse ambient term with local transport from visible geometry.
+        // Match the P91 RGB332 receiver and sqrt RGB baseline guide exactly.
+        if(giOutput==1){
+            vec3 diffuse=clamp(a*(1.-metal)*materialAO,0.,1.);
+            vec3 q=floor(diffuse*vec3(7,7,3)+.5);
+            float packedDiffuse=q.x*32.+q.y*4.+q.z;
+            giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
+        }
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
