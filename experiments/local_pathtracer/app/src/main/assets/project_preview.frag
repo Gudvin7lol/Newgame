@@ -4,7 +4,7 @@ in vec3 worldPos;
 in vec3 worldNormal;
 in vec3 albedo;
 uniform vec3 eye;
-uniform sampler2D shadowMap;
+uniform highp sampler2D shadowMap;
 uniform int shadowEnabled;
 uniform highp sampler2D sceneDepth;
 uniform int aoEnabled,bounceEnabled;
@@ -43,8 +43,8 @@ float visibility(vec3 n,vec3 l){
     return sum/9.;
 }
 // Shared depth gather for contact AO and approximate screen-space diffuse bounce.
-vec3 octDecode(float packed){
-    float code=floor(packed*255.+.5);
+vec3 octDecode(float encodedNormal){
+    float code=floor(encodedNormal*255.+.5);
     vec2 xy=vec2(mod(code,16.),floor(code/16.))/15.*2.-1.;
     vec3 n=vec3(xy,1.-abs(xy.x)-abs(xy.y));
     if(n.z<0.)n.xy=(1.-abs(n.yx))*mix(vec2(-1.),vec2(1.),step(vec2(0.),n.xy));
@@ -63,7 +63,11 @@ float contactAO(vec3 p,vec3 n,out vec3 indirect){
     for(int i=0;i<12;i++){
         if(i>=8&&bounceEnabled==0)break;
         vec2 dir=directions[i%4]*(i<4?1.:i<8?-1.:1.);
-        if(i>=8)dir=vec2(dir.x*.707-dir.y*.707,dir.x*.707+dir.y*.707);
+        // Four long-range taps cover the full circle; avoid a one-sided GI bias.
+        if(i>=8){
+            int k=i-8;
+            dir=vec2(k==0||k==3?1.:-1.,k<2?1.:-1.)*.70710678;
+        }
         float radius=i>=8?.85:(i%2==0?.12:.35);
         float pixels=radius*viewportSize.y/(.890457*clip.w);
         vec2 q=uv+dir*max(vec2(pixels)/viewportSize,texel);
