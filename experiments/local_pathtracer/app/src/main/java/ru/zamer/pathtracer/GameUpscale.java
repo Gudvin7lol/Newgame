@@ -21,6 +21,11 @@ final class GameUpscale {
         float a=(float)(1.-Math.exp(-dt/.16));
         return previous+(target-previous)*a;
     }
+    // A native-sized LDR presentation without effects is an identity pass.
+    // EASU can consume its existing RGBA8 source directly.
+    static boolean directInput(boolean hdr,boolean spatial,boolean auto,boolean bloom,boolean volume){
+        return !hdr&&!spatial&&!auto&&!bloom&&!volume;
+    }
     static long bytes(boolean input,boolean output,int w,int h,int outW,int outH){
         return (input?(long)w*h*4:0)+(output?(long)outW*outH*4:0);
     }
