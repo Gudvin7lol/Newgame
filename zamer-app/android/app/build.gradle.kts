@@ -17,6 +17,7 @@ val stableSigning = listOf(
 // An opt-in side-by-side build keeps the original preview and its data
 // available even when CI uses a different temporary signing identity.
 val electricalLab = System.getenv("ZAMER_ELECTRICAL_LAB") == "true"
+val electricalLabLite = electricalLab && System.getenv("ZAMER_ELECTRICAL_LAB_LITE") == "true"
 val fieldPreview = !stableSigning && System.getenv("ZAMER_FIELD_PREVIEW") == "true"
 val cashmerePreview = !stableSigning && System.getenv("ZAMER_CASHMERE_PREVIEW") == "true"
 
@@ -33,7 +34,9 @@ android {
     }
     namespace = "ru.zamer.zamer_app"
     sourceSets.getByName("main").java.srcDir(rootProject.file("../../experiments/local_pathtracer/app/src/main/java"))
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../../experiments/local_pathtracer/app/src/main/assets"))
+    if (!electricalLabLite) {
+        sourceSets.getByName("main").assets.srcDir(rootProject.file("../../experiments/local_pathtracer/app/src/main/assets"))
+    }
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
