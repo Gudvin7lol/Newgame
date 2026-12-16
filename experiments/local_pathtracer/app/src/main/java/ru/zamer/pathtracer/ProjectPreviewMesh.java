@@ -1,5 +1,6 @@
 package ru.zamer.pathtracer;
 
+import android.content.res.AssetManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.*;
@@ -224,13 +225,34 @@ final class ProjectPreviewMesh {
                 handleY,Math.min(.105f,leafW*.25f),.018f,.018f,metal);
         }
     }
+    private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){
+        if(model.count()>MAX-count())return false;
+        float sx=w/(model.max[0]-model.min[0]),sy=h/(model.max[1]-model.min[1]),sz=d/(model.max[2]-model.min[2]);
+        if(!Float.isFinite(sx)||!Float.isFinite(sy)||!Float.isFinite(sz)||sx<=0||sy<=0||sz<=0)return false;
+        float cx=(model.min[0]+model.max[0])*.5f,cz=(model.min[2]+model.max[2])*.5f;
+        float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
+        float[] point=new float[3],normal=new float[3],color=new float[3];
+        int start=used;
+        for(int i=0;i<model.count();i++){
+            float u=(model.get(i,0)-cx)*sx,v=(model.get(i,2)-cz)*sz;
+            point[0]=x+ca*u-sa*v;point[1]=bottom+(model.get(i,1)-model.min[1])*sy;point[2]=z+sa*u+ca*v;
+            float nx=model.get(i,3)/sx,ny=model.get(i,4)/sy,nz=model.get(i,5)/sz;
+            double len=Math.sqrt((double)nx*nx+(double)ny*ny+(double)nz*nz);
+            if(!Double.isFinite(len)||len<=0||!Float.isFinite(point[0])||!Float.isFinite(point[1])||!Float.isFinite(point[2])){used=start;return false;}
+            normal[0]=(float)((ca*nx-sa*nz)/len);normal[1]=(float)(ny/len);normal[2]=(float)((sa*nx+ca*nz)/len);
+            for(int j=0;j<3;j++)color[j]=model.get(i,6+j);
+            vertex(point,normal,color);
+        }
+        return true;
+    }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height){
             this.body=body;this.roof=roof;this.radius=radius;this.height=height;
         }
     }
-    static Scene fromJson(JSONObject root)throws Exception{
+    static Scene fromJson(JSONObject root)throws Exception{return fromJson(root,null);}
+    static Scene fromJson(JSONObject root,AssetManager assets)throws Exception{
         if(root.getInt("version")!=1||!"mm".equals(root.getString("units"))||
            !"planXZ_heightY".equals(root.getString("axes")))throw new IllegalArgumentException("Неверная версия сцены");
         JSONArray bounds=root.getJSONArray("bounds");
@@ -257,12 +279,31 @@ final class ProjectPreviewMesh {
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)
             body.opening(openings.getJSONObject(i),ox,oz);
+        Map<String,ProjectGlb> models=new LinkedHashMap<>();
+        Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
         for(int i=0;i<objects.length();i++){
             JSONObject o=objects.getJSONObject(i);JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
-            body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(s.getDouble(0)),h,m(s.getDouble(2)),
-                (float)o.getDouble("angleRad"),rgb(0xffa58d76));
+            float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),w=m(s.getDouble(0)),d=m(s.getDouble(2)),angle=(float)o.getDouble("angleRad");
+            String path=o.optString("modelAsset","");
+            boolean imported=false;
+            if(assets!=null&&!path.isEmpty()&&!failedModels.contains(path)){
+                try{
+                    ProjectGlb model=models.get(path);
+                    if(model==null){
+                        if(models.size()>=2)models.remove(models.keySet().iterator().next());
+                        model=ProjectGlb.load(assets,path);
+                        models.put(path,model);
+                    }
+                    if(model.count()<=MAX-body.count()-36L*(objects.length()-i-1))
+                        imported=body.addModel(model,x,z,bottom,w,h,d,angle-(float)o.optDouble("modelYaw",0));
+                }catch(Exception e){
+                    failedModels.add(path);
+                    android.util.Log.w("ZAMER_PROJECT","GLB fallback: "+path,e);
+                }
+            }
+            if(!imported)body.box(x,z,bottom,w,h,d,angle,rgb(0xffa58d76));
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
         return new Scene(body,roof,Math.max(radius,height*.5f),height);
