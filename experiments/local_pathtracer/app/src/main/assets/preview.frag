@@ -999,11 +999,23 @@ void main(){
     if(giScene>=0){
         float confidence,extra;
         vec3 q=p+geometricNormal*.16;
+        // P75: evaluate the existing directional irradiance on a bounded
+        // shading normal. Keep visibility and probe lookup position tied
+        // to geometry, not the normal map. No extra light or probe reads.
+        vec3 diffuseN=geometricNormal;
+        if(gameMaterials>=18){
+            vec3 tangent=n-geometricNormal*dot(n,geometricNormal);
+            float slope=length(tangent);
+            if(slope>1e-5){
+                float amount=min(slope*.65,.35);
+                diffuseN=normalize(geometricNormal+tangent*(amount/slope));
+            }
+        }
         vec3 gi;
-        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,geometricNormal,confidence);
+        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,diffuseN,confidence);
         else{
-            gi=dayScale*probeGroup(q,geometricNormal,0,confidence);
-            if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+            gi=dayScale*probeGroup(q,diffuseN,0,confidence);
+            if(lampOn==1)gi+=probeGroup(q,diffuseN,1,extra);
         }
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.
