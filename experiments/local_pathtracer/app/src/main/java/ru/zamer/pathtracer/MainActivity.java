@@ -589,7 +589,7 @@ public final class MainActivity extends Activity {
             walkFxAuto=p.walkAuto;stopWalk();walkBudget.reset();walkReduced=false;
             taaValid=false;taaPhase=0;screenGiSamples=0;
             exposureValid=false;cameraTime=0;volumeKey=-1;
-            adaptivePreview.reset();adaptiveEffects.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
+            adaptivePreview.reset();adaptiveEffects.reset();stageProfiler.invalidate();lastGameFrame=lastPreviewReport=0;previewFrames=0;
         }
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
@@ -2271,14 +2271,14 @@ public final class MainActivity extends Activity {
                         boolean tierChanged=priorTier!=adaptivePreview.tier();
                         // Start a fresh effects measurement after reallocating
                         // resolution-dependent targets; avoid two changes at once.
-                        if(tierChanged)adaptiveEffects.resetWindow();
+                        if(tierChanged){adaptiveEffects.resetWindow();stageProfiler.invalidate();}
                         if(autoEffects&&!tierChanged){
                             int prior=adaptiveEffects.stage();
                             // Prefer dynamic resolution first. Fixed resolution
                             // intentionally keeps its requested pixel count.
                             adaptiveEffects.observe(frameMs,previewQuality!=4||adaptivePreview.tier()>=3||aaUnavailable);
                             if(prior!=adaptiveEffects.stage()){
-                                taaValid=false;aaSamples=aaPhase=0;screenGiSamples=0;
+                                stageProfiler.invalidate();taaValid=false;aaSamples=aaPhase=0;screenGiSamples=0;
                             }
                         }
                     }
