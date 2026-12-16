@@ -26,12 +26,24 @@ layout(location=3) out vec4 cachedAlbedo;
 #else
 out vec4 color;
 uniform int batchCount;
-uniform int usePrimaryCache;
+uniform int usePrimaryCache,hybridEdgeAA;
 uniform int adaptiveSampling;
 uniform highp sampler2D primaryDepth;
 uniform highp sampler2D primaryNormal;
 uniform highp sampler2D primaryGeometric;
 uniform highp sampler2D primaryAlbedo;
+bool hybridEdge(ivec2 pixel,vec4 center){
+    ivec2 dims=textureSize(primaryDepth,0);
+    float z=center.x+center.y;
+    const ivec2 offsets[4]=ivec2[4](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
+    for(int k=0;k<4;k++){
+        ivec2 q=clamp(pixel+offsets[k],ivec2(0),dims-1);
+        vec4 other=texelFetch(primaryDepth,q,0);
+        if(abs(other.z-center.z)>.25||abs(other.w-center.w)>.25)return true;
+        if(center.z>.5&&abs(other.x+other.y-z)>max(.025,.02*z))return true;
+    }
+    return false;
+}
 #endif
 
 uint rng;
@@ -484,9 +496,12 @@ void main(){
     if(cached)centerDir=cameraRay(gl_FragCoord.xy);
     if(cached){
         vec4 info=texelFetch(primaryDepth,pixel,0);
+        // P77: only edge pixels need stochastic first intersections.
+        // Interior pixels continue using the cached center ray.
+        if(hybridEdgeAA==1&&hybridEdge(pixel,info))cached=false;
         firstHit.t=info.x+info.y;
         firstHit.id=int(info.z+.5);
-        if(firstHit.id!=0){
+        if(cached&&firstHit.id!=0){
             firstHit.n=normalize(texelFetch(primaryNormal,pixel,0).xyz);
             firstHit.geometric=normalize(texelFetch(primaryGeometric,pixel,0).xyz);
             vec4 mat=texelFetch(primaryAlbedo,pixel,0);
