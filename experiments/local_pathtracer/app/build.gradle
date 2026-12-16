@@ -8,8 +8,8 @@ android {
         applicationId 'ru.zamer.pathtracer.hybrid'
         minSdk 26
         targetSdk 35
-        versionCode 34
-        versionName '0.1.76-test'
+        versionCode 35
+        versionName '0.1.77-test'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
