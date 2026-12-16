@@ -1,4 +1,4 @@
-name: Electrical Lab P01
+name: Electrical Lab P18
 on:
   workflow_dispatch:
   push:
@@ -34,19 +34,27 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Electrical regression tests
         working-directory: zamer-app
-        run: flutter test test/electrical_lab_test.dart test/electrical_mobile_ui_p17_test.dart
+        run: flutter test test/electrical*_test.dart test/elevation_electrical_editor_release_gate_test.dart test/integration_finance_electric_roundtrip_test.dart
       - name: Build standalone APK
         working-directory: zamer-app
         run: flutter build apk --release --target lib/main_electrical_lab.dart
+      - name: Verify isolated APK identity
+        working-directory: zamer-app
+        run: |
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          test -n "$AAPT"
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk | tee "$RUNNER_TEMP/electrical-lab-badging.txt"
+          grep -F "package: name='ru.zamer.zamer_app.electrical.lab'" "$RUNNER_TEMP/electrical-lab-badging.txt"
       - name: Prepare APK
         run: |
-          cp zamer-app/build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P01.apk"
+          cp zamer-app/build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P18.apk"
           cd "$RUNNER_TEMP"
-          sha256sum Zamer-Electrical-Lab-P01.apk > Zamer-Electrical-Lab-P01.apk.sha256
+          sha256sum Zamer-Electrical-Lab-P18.apk > Zamer-Electrical-Lab-P18.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Zamer-Electrical-Lab-P01
+          name: Zamer-Electrical-Lab-P18
           path: |
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P01.apk
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P01.apk.sha256
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P18.apk
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P18.apk.sha256
+            ${{ runner.temp }}/electrical-lab-badging.txt
           retention-days: 14
