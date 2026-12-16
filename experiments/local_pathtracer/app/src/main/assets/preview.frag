@@ -815,6 +815,29 @@ void main(){
                 }
             }
         }
+        // P91 room scan layer 1, with the selected project color retained.
+        // Paint uses the same source with less relief and contrast.
+        if(projectFinish.x>.1&&projectFinish.x<.4){
+            float strength=clamp(projectFinish.y,0.,1.);
+            rough=mix(.78,.88,strength);
+            if(roomMapsReady==1){
+                vec3 tangent=abs(geom.y)>.8?vec3(1,0,0):normalize(cross(vec3(0,1,0),geom));
+                vec3 bitangent=abs(geom.y)>.8?vec3(0,0,1):vec3(0,1,0);
+                float scale=roomScanReady==1?.5:1./.45;
+                vec2 uv=vec2(dot(p,tangent),dot(p,bitangent))*scale;
+                vec2 ux=vec2(dot(dx,tangent),dot(dx,bitangent))*scale;
+                vec2 uy=vec2(dot(dy,tangent),dot(dy,bitangent))*scale;
+                vec4 scan=variedPlaster(uv,1.,ux,uy);
+                float broad=noise2(uv*.51+vec2(7.7,11.3));
+                float grain=roomScanReady==1?.5+scan.b:mix(.65,1.35,scan.b);
+                a=original*mix(1.,grain*mix(.965,1.035,broad),strength);
+                vec2 xy=(scan.rg*2.-1.)*strength;
+                float nz=sqrt(max(1.-dot(xy,xy),.01));
+                vec3 mapped=geom*nz+tangent*xy.x+bitangent*xy.y;
+                if(dot(mapped,geom)>.1)n=normalize(mapped);
+                rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
+            }
+        }
         vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
         float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
         vec3 f0=mix(vec3(.04),a,metal);

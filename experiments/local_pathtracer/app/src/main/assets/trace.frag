@@ -121,6 +121,7 @@ vec3 projectBoardTint(vec2 id){
     float tint=projectHashCell(id+vec2(23.,71.))-.5;
     return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
 }
+float materialNoise(vec2 p);
 Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     int base=index*(projectMode==1?8:7);
     vec3 e1=readData(triangleData,base+1).xyz;
@@ -206,6 +207,34 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 baseColor=mix(baseColor*(.92+.16*projectHashCell(floor(board))),baseColor*.60,seam);
                 scalar=int(round(mix(.46,.88,seam)*31.));
             }
+        }
+        if(finish.x>.1&&finish.x<.4){
+            float strength=clamp(finish.y,0.,1.),rough=mix(.78,.88,strength);
+            if(photoRoomReady==1){
+                vec3 p=readData(triangleData,base).xyz+e1*uv.x+e2*uv.y;
+                vec3 tangent=abs(g.y)>.8?vec3(1,0,0):normalize(cross(vec3(0,1,0),g));
+                vec3 bitangent=abs(g.y)>.8?vec3(0,0,1):vec3(0,1,0);
+                float scale=photoRoomScanned==1?.5:1./.45;
+                vec2 q=vec2(dot(p,tangent),dot(p,bitangent))*scale;
+                float footprint=clamp(1.26*t/max(resolution.y,1.)/max(abs(dot(g,d)),.15),.0001,2.);
+                float lod=clamp(log2(max(footprint*scale*512.,1.)),0.,9.);
+                vec4 scan=textureLod(photoRoom,vec3(q,1.),lod);
+                float w=smoothstep(.18,.82,materialNoise(q*1.7*.37+vec2(13.71,7.19)));
+                if(w>=.005){
+                    vec4 second=textureLod(photoRoom,vec3(vec2(-q.y,q.x)*.731+vec2(.293,.817),1.),max(0.,lod-.45));
+                    vec2 xy=second.rg*2.-1.;second.rg=vec2(xy.y,-xy.x)*.5+.5;
+                    scan=mix(scan,second,w);
+                }
+                float broad=materialNoise(q*.51+vec2(7.7,11.3));
+                float grain=photoRoomScanned==1?.5+scan.b:mix(.65,1.35,scan.b);
+                baseColor*=mix(1.,grain*mix(.965,1.035,broad),strength);
+                vec2 xy=(scan.rg*2.-1.)*strength;
+                float nz=sqrt(max(1.-dot(xy,xy),.01));
+                vec3 mapped=g*nz+tangent*xy.x+bitangent*xy.y;
+                if(dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
+                rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
+            }
+            scalar=int(round(rough*31.));
         }
         return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),10,g,scalar);
     }

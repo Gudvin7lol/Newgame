@@ -32,6 +32,15 @@ final class ProjectPreviewMesh {
         data[used++]=finish<-1.5f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
         data[used++]=finish;data[used++]=moduleX;data[used++]=moduleY;data[used++]=joint;data[used++]=stagger;
     }
+    // Positive tag below .5 is the scanned plaster/paint family, distinct
+    // from tile (1), laminate (2), and GLB materials (negative tags).
+    private void architecturalFinish(String material){
+        String id=material.toLowerCase(java.util.Locale.ROOT);
+        finish=0;
+        if(id.contains("plaster")||id.contains("stucco")){finish=.25f;moduleX=1f;}
+        else if(id.isEmpty()||id.equals("null")||id.contains("paint")){finish=.25f;moduleX=.32f;}
+        if(finish>0){moduleY=1;joint=stagger=0;}
+    }
     private static float linear(int c){
         float s=c/255f;return s<=.04045f?s/12.92f:(float)Math.pow((s+.055f)/1.055f,2.4);
     }
@@ -56,9 +65,11 @@ final class ProjectPreviewMesh {
         for(int i=0;i<6;i++){
             float[] n=normals[i],r=p(ca*n[0]-sa*n[2],n[1],sa*n[0]+ca*n[2]);
             float[] faceColor=color;
+            if(wall!=null){architecturalFinish(wall.optString("material",""));}
             if(wall!=null&&i<2){
                 JSONObject layer=wallLayer(wall,i==0?-1:1);
                 if(layer!=null){
+                    architecturalFinish(layer.optString("material",wall.optString("material","")));
                     faceColor=rgb((int)layer.optLong("color",wall.optLong("color",0xffd5c9b8L)));
                     if(layer.optBoolean("tileEnabled",false)){
                         JSONArray size=layer.optJSONArray("tileSize"),offset=layer.optJSONArray("tileOffset");
@@ -274,7 +285,9 @@ final class ProjectPreviewMesh {
             body.floorFinish(f,ox,oz);
             body.floor(f.getJSONArray("polygon"),ox,oz,0,rgb((int)f.optLong("tint",0xffb49a7bL)),false);
             body.finish=0;
+            roof.architecturalFinish(f.optString("ceilingMaterial",""));
             roof.floor(f.getJSONArray("polygon"),ox,oz,h,rgb((int)f.optLong("ceilingColor",0xffeeeeeeL)),true);
+            roof.finish=0;
         }
         JSONArray walls=root.getJSONArray("walls");
         for(int i=0;i<walls.length();i++){
