@@ -562,6 +562,8 @@ public final class MainActivity extends Activity {
         float volumeYaw,volumePitch;
         boolean volumeActive=false,volumeUnavailable=false;
         int exposureProgram,bloomProgram,exposureIndex,bloomW,bloomH;
+        int photoMeterTex,photoMeterFbo,photoMeterSample=-1;
+        boolean photoMeterUnavailable;
         int[] exposureTex=new int[2],exposureFbo=new int[2],bloomTex=new int[2],bloomFbo=new int[2];
         boolean exposureValid=false,cameraUnavailable=false,cameraAutoActive=false,cameraBloomActive=false;
         long cameraTime=0,bloomTime=0;
@@ -682,6 +684,7 @@ public final class MainActivity extends Activity {
             ssrDepth=ssrNormal=ssrResponse=ssrColor=ssrFbo=ssrProgram=0;ssrActive=ssrUnavailable=false;
             ssrCompositeProgram=ssrHalfTex=ssrHalfFbo=ssrHalfW=ssrHalfH=0;ssrHalfActive=ssrHalfUnavailable=false;
             exposureTex=new int[2];exposureFbo=new int[2];bloomTex=new int[2];bloomFbo=new int[2];
+            photoMeterTex=photoMeterFbo=0;photoMeterSample=-1;photoMeterUnavailable=false;
             exposureProgram=bloomProgram=exposureIndex=bloomW=bloomH=0;exposureValid=cameraUnavailable=cameraAutoActive=cameraBloomActive=false;cameraTime=0;
             try{
                 gpu=GLES30.glGetString(GLES30.GL_RENDERER);
@@ -1135,7 +1138,7 @@ public final class MainActivity extends Activity {
         // Photo accumulation has no consumers during continuous REALTIME.
         // Allocate on demand only when the photo branch will actually draw.
         private void releasePhotoTargets(){
-            deleteBuffers();deleteFsr();deleteGuide();deleteCache();
+            deleteBuffers();deleteFsr();deleteGuide();deleteCache();deletePhotoMeter();
             cacheUnavailable=false;precision=0;
         }
         private void ensurePhotoTargets(){
@@ -1174,6 +1177,42 @@ public final class MainActivity extends Activity {
             }
             return new int[]{t[0],f[0]};
         }
+        private void deletePhotoMeter(){
+            if(photoMeterTex!=0)GLES30.glDeleteTextures(1,new int[]{photoMeterTex},0);
+            if(photoMeterFbo!=0)GLES30.glDeleteFramebuffers(1,new int[]{photoMeterFbo},0);
+            photoMeterTex=photoMeterFbo=0;photoMeterSample=-1;
+        }
+        // Independent, GPU-only metering from completed linear photo samples.
+        // Realtime exposure history must never leak into a still image.
+        private void updatePhotoMeter(boolean finished){
+            if(!projectMode||precision!=0||exposureProgram==0||photoMeterUnavailable||index<4)return;
+            if(photoMeterSample==index)return;
+            if(photoMeterSample>=0&&!finished&&index-photoMeterSample<8)return;
+            if(photoMeterTex==0){
+                int[] t=colorTarget(1,1,true);
+                if(t==null){photoMeterUnavailable=true;return;}
+                photoMeterTex=t[0];photoMeterFbo=t[1];
+            }
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,photoMeterFbo);
+            GLES30.glViewport(0,0,1,1);
+            GLES30.glUseProgram(exposureProgram);
+            bind(exposureProgram,"image",textures[current]);
+            // Bind an unrelated texture, even though valid=0, to avoid feedback.
+            bindUnit(exposureProgram,"previous",textures[current],1);
+            GLES30.glUniform1f(loc(exposureProgram,"dt"),.1f);
+            GLES30.glUniform1i(loc(exposureProgram,"valid"),0);
+            GLES30.glUniform1i(loc(exposureProgram,"photographic"),1);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+            if(GLES30.glGetError()!=GLES30.GL_NO_ERROR){deletePhotoMeter();photoMeterUnavailable=true;return;}
+            photoMeterSample=index;
+        }
+        private void photoToneUniforms(){
+            GLES30.glUniform1i(loc(display,"projectPhotoTone"),projectMode?1:0);
+            boolean valid=projectMode&&precision==0&&photoMeterSample>=0&&photoMeterTex!=0;
+            GLES30.glUniform1i(loc(display,"photoAutoExposure"),valid?1:0);
+            bindUnit(display,"photoExposureMap",valid?photoMeterTex:textures[current],2);
+        }
         private boolean drawFsr(){
             if(!fsr||fsrEasu==0||fsrRcas==0||width>=screenW||height>=screenH)return false;
             if(fsrInput==0){
@@ -1183,7 +1222,7 @@ public final class MainActivity extends Activity {
                 if(a==null||b==null){GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);deleteFsr();fsrEasu=0;return false;}
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fsrInputFbo);GLES30.glViewport(0,0,width,height);
-            GLES30.glUseProgram(display);bind(display,"image",textures[current]);
+            GLES30.glUseProgram(display);bind(display,"image",textures[current]);photoToneUniforms();
             GLES30.glUniform2f(loc(display,"size"),width,height);
             GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
             GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,true));
@@ -1359,7 +1398,7 @@ public final class MainActivity extends Activity {
             // Camera input invalidates AA but must not interrupt the AUTO frame-time window.
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
             queryPending=false;earlyDone=false;
-            fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
+            fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();photoMeterSample=-1;
             if(!projectMode||mode!=1)report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
             surface.requestRender();
         }
@@ -2453,8 +2492,8 @@ public final class MainActivity extends Activity {
                         bindUnit(trace,"primaryAlbedo",textures[current],6);
                     }
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
-                    GLES30.glUniform1i(loc(trace,"bounceLimit"),projectMode?3:4);
-                    GLES30.glUniform1i(loc(trace,"photoPbr"),photoMaterialMode);
+                    GLES30.glUniform1i(loc(trace,"bounceLimit"),projectMode?(requestedSamples>=64?4:3):4);
+                    GLES30.glUniform1i(loc(trace,"photoPbr"),projectMode?Math.max(2,photoMaterialMode):photoMaterialMode);
                     // Reuse the same resident textures as REALTIME, no extra allocation.
                     boolean scanned=fabricScan!=0&&woodScan!=0;
                     boolean scannedRoom=roomScan!=0;
@@ -2487,6 +2526,7 @@ public final class MainActivity extends Activity {
                 if(index==0||(mode==0&&index<Math.min(8,limit)&&!paused)){
                     drawPreview();
                 }else{
+                updatePhotoMeter(earlyDone||index>=limit||paused);
                 fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
                 if(!fsrDrawn){
                 boolean recon=reconstruct&&denoiseMode>=2&&(earlyDone||index>=limit||paused)&&buildGuide();
@@ -2503,7 +2543,7 @@ public final class MainActivity extends Activity {
                     bindUnit(upscaleProgram,"lowAlbedo",cacheTextures[3],6);
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 }else{
-                GLES30.glUseProgram(display);bind(display,"image",textures[current]);
+                GLES30.glUseProgram(display);bind(display,"image",textures[current]);photoToneUniforms();
                 GLES30.glUniform2f(loc(display,"size"),screenW,screenH);
                 GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
                 GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,earlyDone||index>=limit||paused));
@@ -2523,7 +2563,7 @@ public final class MainActivity extends Activity {
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
-                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID P77 EDGE AA":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(new String[]{" · PHOTO A"," · PHOTO P55"," · PHOTO P56"," · PHOTO P57"}[photoMaterialMode])+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT"))))))+" · RT tile"+photoTraceTimer.label());
+                    report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID P77 EDGE AA":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(new String[]{" · PHOTO A"," · PHOTO P55"," · PHOTO P56"," · PHOTO P57"}[photoMaterialMode])+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT"))))))+(projectMode?(photoMeterSample>=0?" · PORTAL MIS · AUTO EV":" · PORTAL MIS"):"")+" · RT tile"+photoTraceTimer.label());
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}

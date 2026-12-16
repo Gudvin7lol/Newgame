@@ -7,6 +7,8 @@ uniform int lowPrecision;
 uniform int denoise;
 uniform int samples;
 uniform int guided;
+uniform int projectPhotoTone,photoAutoExposure;
+uniform highp sampler2D photoExposureMap;
 uniform sampler2D guideDepth;
 uniform sampler2D guideNormal;
 uniform sampler2D guideAlbedo;
@@ -23,7 +25,14 @@ float geometryWeight(vec2 a,vec2 b){
 out vec4 color;
 
 vec3 mapped(vec3 c){
-    return lowPrecision==0?c/(1.+c):c;
+    if(lowPrecision!=0)return c;
+    if(projectPhotoTone==1){
+        float exposure=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).r,.25,4.):1.;
+        vec3 x=max(c*exposure,vec3(0));
+        // Filmic shoulder retains window detail while lifting interior mids.
+        return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
+    }
+    return c/(1.+c);
 }
 void main(){
     vec2 uv=gl_FragCoord.xy/size;

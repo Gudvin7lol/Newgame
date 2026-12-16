@@ -407,20 +407,64 @@ vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
     if(dot(v,h)<=0.)return vec3(0);
     return reflect(-v,h);
 }
-vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
-    if(projectMode==1){
-        if(projectWindowCount<=0)return vec3(0);
-        int i=min(projectWindowCount-1,int(random()*float(projectWindowCount)));
+// Project windows are sampling portals to a single exterior environment.
+vec3 projectSky(vec3 d){
+    return mix(vec3(4.0,4.6,5.2),vec3(6.,7.,8.5),smoothstep(-.2,.7,d.y))*dayScale;
+}
+float portalWeight(int i,vec3 p,vec3 n){
+    vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
+    vec3 delta=c.xyz-p;float d2=max(dot(delta,delta),.04);
+    vec3 l=delta*inversesqrt(d2),wn=vec3(-w.y,0.,w.x);
+    // Keep every aperture sampleable even when its center is behind N.
+    return max(.0001,4.*w.z*w.w*max(abs(dot(wn,l)),.08)*max(dot(n,l),.05)/(d2+4.*w.z*w.w));
+}
+float portalTotal(vec3 p,vec3 n){
+    float total=0.;
+    for(int i=0;i<8;i++){if(i>=projectWindowCount)break;total+=portalWeight(i,p,n);}
+    return total;
+}
+// Area to solid-angle conversion, summing overlapping portal directions.
+float portalPdf(vec3 p,vec3 n,vec3 d,float total){
+    if(total<=0.)return 0.;
+    float pdf=0.;
+    for(int i=0;i<8;i++){
+        if(i>=projectWindowCount)break;
         vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
         vec3 axis=vec3(w.x,0.,w.y),wn=vec3(-w.y,0.,w.x);
-        vec3 lp=c.xyz+axis*((random()*2.-1.)*w.z)+vec3(0.,(random()*2.-1.)*w.w,0.);
-        // Sample the inward face of the aperture to avoid the window reveal.
-        lp+=wn*sign(dot(p-c.xyz,wn))*(c.w+.003);
-        vec3 delta=lp-p;float d2=max(dot(delta,delta),.001),dist=sqrt(d2);
-        vec3 l=delta/dist;float nl=max(dot(n,l),0.),cl=abs(dot(wn,l));
-        if(nl<=0.||dot(g,l)<=0.||scene(p+g*.002,l,max(.001,dist-.004),true).id!=0)return vec3(0);
-        float pdf,area=4.*w.z*w.w;
-        return evalPbr(n,v,l,albedo,rough,metal,pdf)*nl*cl*area*float(projectWindowCount)*vec3(6.,7.,8.)*dayScale/d2;
+        float cosine=dot(wn,d);
+        if(abs(cosine)<1e-5)continue;
+        float t=dot(c.xyz-p,wn)/cosine;
+        if(t<=.001)continue;
+        vec3 q=p+d*t-c.xyz;
+        if(abs(dot(q,axis))>w.z||abs(q.y)>w.w)continue;
+        pdf+=portalWeight(i,p,n)/total*t*t/(4.*w.z*w.w*abs(cosine));
+    }
+    return pdf;
+}
+float powerMis(float a,float b){
+    float scale=max(max(a,b),1e-8);
+    a/=scale;b/=scale;return a*a/max(a*a+b*b,1e-8);
+}
+vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
+    if(projectMode==1){
+        vec3 origin=p+g*.002;
+        float total=portalTotal(origin,n);
+        if(total<=0.)return vec3(0);
+        float choice=random()*total;int i=projectWindowCount-1;
+        for(int k=0;k<8;k++){if(k>=projectWindowCount)break;choice-=portalWeight(k,origin,n);if(choice<=0.){i=k;break;}}
+        vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
+        vec3 lp=c.xyz+vec3(w.x,0.,w.y)*((random()*2.-1.)*w.z)+vec3(0.,(random()*2.-1.)*w.w,0.);
+        vec3 delta=lp-origin;float d2=dot(delta,delta);
+        if(d2<1e-6)return vec3(0);
+        vec3 l=delta*inversesqrt(d2);float nl=max(dot(n,l),0.);
+        if(nl<=0.||dot(g,l)<=0.)return vec3(0);
+        // Trace beyond the aperture: reveals, mullions and other rooms can
+        // block daylight. Never illuminate through an opaque wall.
+        if(scene(origin,l,100.,true).id!=0)return vec3(0);
+        float lightPdf=portalPdf(origin,n,l,total);
+        if(lightPdf<=1e-8)return vec3(0);
+        float bsdfPdf;vec3 f=evalPbr(n,v,l,albedo,rough,metal,bsdfPdf);
+        return f*projectSky(l)*nl*powerMis(lightPdf,bsdfPdf)/lightPdf;
     }
     // Next-event estimation: one uniformly sampled rectangular emitter.
     float lampProbability=lampOn==1?.5:0.;
@@ -459,11 +503,19 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
 vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
     vec3 radiance=vec3(0), throughput=vec3(1);
     float coneWidth=0.,coneSpread=1.26/max(resolution.y,1.);
+    float previousPdf=0.;vec3 previousNormal=vec3(0,1,0);
     for(int i=0;i<5;i++){
         if(i>=bounceLimit)break;
         Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
         if(h.id==0){
-            if(i==0||projectMode==1)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
+            if(projectMode==1){
+                float weight=1.;
+                if(i>0&&previousPdf>0.){
+                    float lp=portalPdf(o,previousNormal,d,portalTotal(o,previousNormal));
+                    weight=powerMis(previousPdf,lp);
+                }
+                radiance+=throughput*projectSky(d)*weight;
+            }else if(i==0)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
             break;
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
@@ -486,9 +538,11 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             vec3 f=evalPbr(n,v,d,a,rough,metal,pdf);
             if(pdf<=1e-8)break;
             throughput*=f*(max(dot(n,d),0.)/pdf);
+            previousPdf=pdf;previousNormal=n;
             if(photoPbr>=3)coneSpread=min(1.,coneSpread+.16*rough*rough);
         }else{
             throughput*=a;d=cosineDir(n);
+            previousPdf=max(dot(n,d),0.)/PI;previousNormal=n;
             if(dot(d,h.geometric)<=0.)break;
         }
     }
