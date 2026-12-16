@@ -16,6 +16,7 @@ val stableSigning = listOf(
 
 // An opt-in side-by-side build keeps the original preview and its data
 // available even when CI uses a different temporary signing identity.
+val electricalLab = System.getenv("ZAMER_ELECTRICAL_LAB") == "true"
 val fieldPreview = !stableSigning && System.getenv("ZAMER_FIELD_PREVIEW") == "true"
 val cashmerePreview = !stableSigning && System.getenv("ZAMER_CASHMERE_PREVIEW") == "true"
 
@@ -47,6 +48,7 @@ android {
         // Non-stable CI APKs run beside the installed user app.
         manifestPlaceholders["zamerAppLabel"] =
             when {
+                electricalLab -> "Замер • Электрика Lab"
                 stableSigning -> "Замер"
                 cashmerePreview -> "Замер • Cashmere"
                 fieldPreview -> "Замер • P18.2"
@@ -66,7 +68,9 @@ android {
 
     buildTypes {
         release {
-            if (!stableSigning) {
+            if (electricalLab) {
+                applicationIdSuffix = ".electrical.lab"
+            } else if (!stableSigning) {
                 // Keep the main app/data untouched when the runner debug
                 // key changes between CI builds.
                 applicationIdSuffix = when {
