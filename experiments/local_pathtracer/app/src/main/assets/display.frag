@@ -67,24 +67,36 @@ void main(){
                 weight+=w;
             }
         }
-        c=mix(center,sum/weight,.85);
+        // A converged image needs less bilateral averaging.
+        float blend=mix(.85,.25,smoothstep(128.,1024.,float(samples)));
+        c=mix(center,sum/weight,blend);
         // Wider geometry-guided spatial filter for low sample counts.
         // Preserve the original bilateral path when no geometry guide exists.
         if(guided==1 && denoise>=2){
+            // P76: progressively reduce the broad filter as Monte Carlo
+            // noise falls. Preserve the original footprint below 32 spp.
+            float broad=1.-smoothstep(32.,256.,float(samples));
+            float medium=1.-smoothstep(128.,768.,float(samples));
             vec3 accum=c*4.;float total=4.;
             for(int ring=1;ring<=3;ring++){
+                float ringWeight=ring==3?broad:ring==2?medium:1.;
+                if(ringWeight<=0.)continue;
                 float stride=float(1<<(ring-1));
                 for(int k=0;k<8;k++){
                     vec2 offset=vec2(float(k%3-1),float(k/3-1));
                     if(k>=4)offset=vec2(float((k+1)%3-1),float((k+1)/3-1));
                     vec2 p=clamp(uv+offset*stepUV*stride,stepUV*.5,1.-stepUV*.5);
+                    float geom=geometryWeight(uv,p);
+                    if(geom<=0.)continue;
                     vec3 v=mapped(texture(image,p).rgb);
                     vec3 delta=v-c;
-                    float w=geometryWeight(uv,p)*exp(-dot(delta,delta)/max(.012,4.*sigma*sigma));
+                    float w=ringWeight*geom*exp(-dot(delta,delta)/max(.012,4.*sigma*sigma));
                     accum+=v*w;total+=w;
                 }
             }
-            c=accum/total;
+            // Do not repeatedly blur the converged one-pixel detail.
+            float detailRetention=smoothstep(128.,1024.,float(samples));
+            c=mix(accum/total,c,.8*detailRetention);
         }
     }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
