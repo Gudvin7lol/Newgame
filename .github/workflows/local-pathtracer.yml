@@ -51,6 +51,7 @@ jobs:
           python experiments/local_pathtracer/test_ssgi_reprojection.py
           python experiments/local_pathtracer/test_probe_visibility.py
           python experiments/local_pathtracer/test_combined_gi_p63.py
+          python experiments/local_pathtracer/test_combined_reflection_p64.py
           python experiments/local_pathtracer/test_layered_materials.py
           python experiments/local_pathtracer/test_microrelief.py
           python experiments/local_pathtracer/test_material_variation.py
@@ -173,6 +174,9 @@ jobs:
       - name: Verify APK contains mesh
         run: |
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert z.testzip() is None; assert all('assets/'+a in z.namelist() for a in ('scene.mesh','scene_hd.mesh','furniture_hd.mesh','hd_sofa.glb','hd_table.glb','hd_wardrobe.glb','fabric_pbr.rgba','wood_pbr.rgba','reference.mesh','reference_base.rgba','reference_normal.rgba','reference_orm.rgba','reference_qa.json','gi_probes.rgba16f','gi_probes_qa.json','reflection_qa.json','room_finishes.rgba','room_details.csv','fabric_scan.rgba','wood_scan.rgba','furniture_scan_qa.json','room_scan.rgba','environment.rgba16f','environment_day.bin','environment_qa.json','photo_gi_probes.rgba16f','photo_gi_probes_qa.json','photo_reflection_qa.json')); assert z.getinfo('assets/environment.rgba16f').file_size==4194304; assert z.getinfo('assets/environment_day.bin').file_size==12; assert z.getinfo('assets/photo_gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/photo_reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/room_finishes.rgba').file_size==3145728; assert z.getinfo('assets/room_scan.rgba').file_size==3145728; assert all(z.getinfo('assets/reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for i in range(5)); assert z.getinfo('assets/gi_probes.rgba16f').file_size==40320; assert all(z.getinfo('assets/'+a).file_size==4194304 for a in ('fabric_pbr.rgba','wood_pbr.rgba','fabric_scan.rgba','wood_scan.rgba')); print(z.getinfo('assets/scene.mesh').file_size)"
+      - name: Verify P64 combined reflection payloads
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert all(z.getinfo('assets/'+p+'combined_reflections_'+str(i)+'.rgba16f').file_size==12*(128>>i)*(64>>i)*8 for p in ('','photo_') for i in range(5))"
       - name: Verify P63 combined GI payloads
         run: |
           python -c "import zipfile; z=zipfile.ZipFile('experiments/local_pathtracer/app/build/outputs/apk/debug/app-debug.apk'); assert all(z.getinfo('assets/'+a).file_size==40320 for a in ('combined_gi_probes.rgba16f','photo_combined_gi_probes.rgba16f'))"

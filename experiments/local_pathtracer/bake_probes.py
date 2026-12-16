@@ -294,6 +294,10 @@ for level in range(LEVELS):
     assert np.isfinite(pixels).all() and (pixels>=0).all()
     assert pixels[:3,:,:,:3].max()>.1
     (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).write_bytes(pixels.tobytes())
+    from combine_reflections import combine_reflections
+    merged=combine_reflections(pixels)
+    (ROOT/(PREFIX+f'combined_reflections_{level}.rgba16f')).write_bytes(merged.tobytes())
+    assert (ROOT/(PREFIX+f'combined_reflections_{level}.rgba16f')).stat().st_size==12*w*h*8
     assert (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).stat().st_size==12*w*h*8
 (ROOT/(PREFIX+'reflection_qa.json')).write_text(json.dumps({'centers':CENTERS.tolist(),'size':[RW,RH],'layers':12,'mips':LEVELS,'ggx_samples':64,'static_scenes':['HD','REF'],'gpu_tested':False},indent=2))
 print('REFLECTION_PROBES_OK',len(reflection_layers),LEVELS,flush=True)

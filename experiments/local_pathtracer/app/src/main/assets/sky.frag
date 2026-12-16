@@ -3,6 +3,7 @@ uniform highp vec3 cameraEye;
 precision highp float;
 uniform float yaw,pitch,aspect,dayScale;
 uniform highp sampler2DArray reflectionMap;
+uniform int reflectionCombinedMode;
 uniform int glassMode,reflectionScene,lampOn;
 const float PI=3.14159265;
 
@@ -29,6 +30,12 @@ vec3 probeBoxHit(vec3 p,vec3 r){
 vec3 reflectProbeAt(vec3 hit,float lod,int i){
     vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    // Combined mip chains retain the original spatial and roughness
+    // interpolation. The only approximation is FP16 rounding at bake time.
+    if(reflectionCombinedMode>0){
+        float layer=float((reflectionCombinedMode-1)*6+reflectionScene*3+i);
+        return textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    }
     float layer=float(reflectionScene*6+i);
     vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
     if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
