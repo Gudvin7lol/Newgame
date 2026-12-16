@@ -15,3 +15,18 @@ for z in [.02,.1,1,2.6]:
     d=1.002004-.01002004/z
     assert np.isclose(.01002004/(1.002004-d),z)
 print('P50_LIGHTING_REFERENCE_OK')
+
+# P83: opposite diagonal samples preserve area and emitter centroid.
+window=np.array([[-.45,1.2,-2.11],[.45,1.2,-2.11],[-.45,1.9,-2.11],[.45,1.9,-2.11]])
+ceiling=np.array([[-.20,2.60,-.15],[.20,2.60,-.15],[-.20,2.60,.15],[.20,2.60,.15]])
+rng=np.random.default_rng(83)
+for points,area in [(window,.63),(ceiling,.12)]:
+    chosen=points[[0,3]]
+    assert np.isclose(len(chosen)*area*2,len(points)*area)
+    assert np.allclose(chosen.mean(axis=0),points.mean(axis=0))
+    for _ in range(1000):
+        # Linear fields integrate identically; nonlinear visibility does not.
+        direction=rng.normal(size=3)
+        field=points@direction+rng.normal()
+        assert np.isclose(2*area*field[[0,3]].sum(),area*field.sum())
+print('P83_LIGHT_QUADRATURE_REFERENCE_OK')
