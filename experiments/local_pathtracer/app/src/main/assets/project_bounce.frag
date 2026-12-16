@@ -2,6 +2,7 @@
 precision highp float;
 in vec3 worldPos,worldNormal,albedo;
 in vec4 lightClip;
+flat in float metallic;
 uniform vec3 eye;
 uniform highp sampler2D shadowMap;
 uniform int shadowEnabled;
@@ -23,7 +24,7 @@ void main(){
             vis=step(q.z-max(.0004,.0018*(1.-max(dot(n,l),0.))),texture(shadowMap,q.xy).r);
     }
     // Linear outgoing diffuse radiance; encode one bounce only, never feedback.
-    vec3 radiance=clamp(albedo*(.14+.76*max(dot(n,l),0.)*vis),0.,1.);
+    vec3 radiance=clamp(albedo*(1.-metallic)*(.14+.76*max(dot(n,l),0.)*vis),0.,1.);
     vec2 code=floor(octEncode(n)*15.+.5);
     bounceGuide=vec4(radiance,(code.x+16.*code.y)/255.);
 }
