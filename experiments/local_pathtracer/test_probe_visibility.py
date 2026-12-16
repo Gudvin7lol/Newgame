@@ -27,6 +27,14 @@ for _ in range(100):
     weights=np.array([np.prod(np.where([x,y,z],f,1-f)) for z in range(2) for y in range(2) for x in range(2)])
     assert abs(weights.sum()-1)<1e-12
     assert np.allclose((weights[:,None]*[.2,.3,.4]).sum(axis=0),[.2,.3,.4])
+# P81: tetrahedral weights retain constant and linear fields.
+for _ in range(5000):
+    f=rng.random(3)
+    corners=np.array([[x,y,z] for z in range(2) for y in range(2) for x in range(2)])
+    weights=np.array([max(0.,min([1.]+list(f[c==1]))-max([0.]+list(f[c==0]))) for c in corners])
+    assert np.count_nonzero(weights)<=4
+    assert np.isclose(weights.sum(),1.)
+    assert np.allclose(weights@corners,f)
 print('GI_VISIBILITY_REFERENCE_OK')
 
 # P75: bounded shading normal preserves the geometric hemisphere.
