@@ -863,7 +863,7 @@ void main(){
             // P68: medium-scale relief bridges scanned surface detail and
             // the sub-millimetre fibres that disappear at normal room distance.
             // Keep the older material presets as an A/B reference.
-            if(gameMaterials>=16){
+            if(gameMaterials>=17){
                 if(textile){
                     float phase=2.*noise2(uv*vec2(19.,23.));
                     slope+=microWave(uv,dx,dy,vec2(360.,0.),.000024,phase);
@@ -887,7 +887,7 @@ void main(){
             float footprint=max(length(dx),length(dy));
             float lost=smoothstep(.00045,.003,footprint);
             float variance=lost*(textile?.012:wood?.008:.015);
-            if(gameMaterials>=16){
+            if(gameMaterials>=17){
                 // Small residual lobe broadening as the medium-scale pattern
                 // becomes subpixel. Never sharpen unresolved microgeometry.
                 variance+=smoothstep(.0012,.012,footprint)*(textile?.004:wood?.002:.004);
