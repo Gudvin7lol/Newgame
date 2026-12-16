@@ -154,6 +154,76 @@ final class ProjectPreviewMesh {
         String layout=f.optString("laminateOffsetMode");
         stagger=tile?0:"half".equals(layout)?.5f:"third".equals(layout)?1f/3f:0;
     }
+    private static float clamp(float value,float lo,float hi){return Math.max(lo,Math.min(hi,value));}
+    // Transform an opening-local box to world space, using the same X/Z
+    // convention as the wall mesh. All arguments here are in metres.
+    private void localBox(float x,float z,float angle,float u,float v,float bottom,
+                          float width,float height,float depth,float[] color){
+        float ca=(float)Math.cos(angle),sa=(float)Math.sin(angle);
+        box(x+ca*u-sa*v,z+sa*u+ca*v,bottom,width,height,depth,angle,color);
+    }
+    private void opening(JSONObject o,double ox,double oz)throws Exception{
+        String type=o.getString("type");
+        boolean window="window".equals(type);
+        if(!window&&!"door".equals(type))return;
+        JSONArray center=o.getJSONArray("center");
+        float x=m(center.getDouble(0)-ox),z=m(center.getDouble(1)-oz);
+        float a=(float)o.getDouble("angleRad");
+        float w=m(o.getDouble("width")),h=m(o.getDouble("height"));
+        float bottom=window?Math.max(0,m(o.getDouble("sillHeight"))):0;
+        float wall=m(o.optDouble("thickness",100));
+        if(!Float.isFinite(w)||!Float.isFinite(h)||!Float.isFinite(wall)||w<.08f||h<.08f||wall<=0)return;
+        // Match the existing Flutter opening metrics without expanding small
+        // measured openings. A door leaf rotates about its actual hinge.
+        float bar=Math.min(clamp(Math.min(w,h)*.055f,.035f,.055f),Math.min(w,h)*.25f);
+        float depth=window?Math.min(wall,Math.max(.025f,wall-.012f)):Math.max(.080f,wall+.018f);
+        float[] frame=rgb(window?0xffeceff2:0xff907050);
+        for(int side:new int[]{-1,1})
+            localBox(x,z,a,side*(w-bar)*.5f,0,bottom,bar,h,depth,frame);
+        localBox(x,z,a,0,0,bottom+h-bar,w-2*bar,bar,depth,frame);
+        float casing=Math.min(clamp(bar*1.45f,.055f,.080f),Math.min(w,h)*.30f);
+        float casingDepth=.014f;
+        for(int side:new int[]{-1,1}){
+            float face=side*(window?Math.max(0,wall*.5f-casingDepth*.5f-.003f):depth*.5f+casingDepth*.5f+.0015f);
+            for(int edge:new int[]{-1,1})
+                localBox(x,z,a,edge*(w-casing)*.5f,face,bottom,casing,h,casingDepth,frame);
+            localBox(x,z,a,0,face,bottom+h-casing,w-2*casing,casing,casingDepth,frame);
+            if(window)localBox(x,z,a,0,face,bottom,w-2*casing,casing,casingDepth,frame);
+        }
+        if(window){
+            localBox(x,z,a,0,0,bottom,w-2*bar,bar,depth,frame);
+            localBox(x,z,a,0,0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
+                h-2*bar,Math.min(depth,Math.max(.035f,depth*.62f)),frame);
+            localBox(x,z,a,0,0,bottom,w+.10f,Math.min(.028f,bar),Math.min(wall,Math.max(.025f,wall-.008f)),frame);
+            // Do not fill the aperture with opaque geometry: the current
+            // shadow/AO passes have no transparent glass material yet.
+            return;
+        }
+        String swing=o.optString("doorSwing","leftIn");
+        float hingeSign=swing.startsWith("right")?1:-1;
+        boolean opensIn=!swing.endsWith("Out");
+        float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
+        float hinge=hingeSign*(w*.5f-bar);
+        float hx=x+ca*hinge,hz=z+sa*hinge;
+        float leafAngle=a-(opensIn?1:-1)*hingeSign*(float)Math.toRadians(42);
+        float leafW=w-2*bar,leafH=h-bar-.008f,leafD=.042f;
+        if(leafW<=.01f||leafH<=.01f)return;
+        float u=-hingeSign*leafW*.5f;
+        float[] leaf=rgb(0xffa66e42),trim=rgb(0xff80512e),metal=rgb(0xffa0a4a4);
+        localBox(hx,hz,leafAngle,u,0,bottom+.008f,leafW,leafH,leafD,leaf);
+        for(int side:new int[]{-1,1}){
+            float face=side*(leafD*.5f+.004f);
+            if(leafW>.20f&&leafH>.30f){
+                localBox(hx,hz,leafAngle,u,face,bottom+.008f+leafH*.48f,leafW*.72f,leafH*.38f,.008f,trim);
+                localBox(hx,hz,leafAngle,u,face,bottom+.008f+leafH*.10f,leafW*.72f,leafH*.30f,.008f,trim);
+            }
+            float latch=-hingeSign*(leafW-Math.min(.105f,leafW*.20f));
+            float handleY=bottom+.008f+Math.min(.98f,leafH*.48f);
+            localBox(hx,hz,leafAngle,latch,side*.038f,handleY,.025f,.025f,.040f,metal);
+            localBox(hx,hz,leafAngle,latch+hingeSign*Math.min(.04f,leafW*.10f),side*.058f,
+                handleY,Math.min(.105f,leafW*.25f),.018f,.018f,metal);
+        }
+    }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height){
@@ -184,6 +254,9 @@ final class ProjectPreviewMesh {
             body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(w.getDouble("length")),h,
                 m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb((int)w.optLong("color",0xffd5c9b8L)),w);
         }
+        JSONArray openings=root.optJSONArray("openings");
+        if(openings!=null)for(int i=0;i<openings.length();i++)
+            body.opening(openings.getJSONObject(i),ox,oz);
         JSONArray objects=root.getJSONArray("objects");
         for(int i=0;i<objects.length();i++){
             JSONObject o=objects.getJSONObject(i);JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
