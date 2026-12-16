@@ -21,6 +21,10 @@ public final class WalkCameraTest {
         check(Math.abs(a-b)<1e-5);
         for(int i=0;i<60;i++)b=WalkCamera.approach(b,0,1f/60f);
         check(b==0);
+        check(WalkCamera.angleDistance(3.13f,-3.13f)<.03);
+        check(WalkCamera.angleDistance(0,.5f)>.30);
+        check(WalkCamera.angleDistance(0,(float)(4*Math.PI))<.00001);
+        check(WalkCamera.angleDistance(.25f,.25f)==0);
         System.out.println("WALK_CAMERA_OK");
     }
 }
