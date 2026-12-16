@@ -30,10 +30,9 @@ vec3 clipHistory(vec3 h,vec3 anchor,vec3 lo,vec3 hi){
     vec3 d=h-anchor;
     vec3 limit=mix(anchor-lo,hi-anchor,greaterThanEqual(d,vec3(0)));
     vec3 t=limit/max(abs(d),vec3(1e-6));
-    float k=clamp(min(t.x,min(t.y,t.z)),0.,1.);
     // A component that is already equal to the anchor must not reduce k.
     t=mix(t,vec3(1.),lessThan(abs(d),vec3(1e-6)));
-    k=clamp(min(t.x,min(t.y,t.z)),0.,1.);
+    float k=clamp(min(t.x,min(t.y,t.z)),0.,1.);
     return anchor+k*d;
 }
 void main(){
@@ -74,20 +73,22 @@ void main(){
         for(int y=0;y<2;y++)for(int x=0;x<2;x++){
             ivec2 q=base+ivec2(x,y);
             if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,sz)))continue;
+            float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);
+            if(w<=0.)continue;
             vec2 depUv=(vec2(q)+.5)/vec2(sz)+depthOffset;
             if(!inside(depUv))continue;
             float dep=texture(depthPrevious,depUv).r;
             if(!matchDepth(dep,sky,expected,tolerance))continue;
-            float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);
             sum+=working(texelFetch(history,q,0).rgb)*w;
             coverage+=w;
         }
         if(coverage<.20)return;
         historyValue=sum/coverage;
     }
-    vec3 center=ycocg(working(c)),lo=center,hi=center,mean=vec3(0),sq=vec3(0);
-    float count=0.,currentZ=zLinear(raw);
+    vec3 center=ycocg(working(c)),lo=center,hi=center,mean=center,sq=center*center;
+    float count=1.,currentZ=zLinear(raw);
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        if(x==0&&y==0)continue;
         ivec2 q=clamp(pixel+ivec2(x,y),ivec2(0),sz-1);
         if(advanced==1){
             float d=texelFetch(depthNow,q,0).r;
@@ -101,6 +102,9 @@ void main(){
     vec3 lower=max(lo,mean-1.6*sigma),upper=min(hi,mean+1.6*sigma);
     vec3 h=ycocg(historyValue);
     float preclip=abs(h.x-center.x)/max(.04,max(h.x,center.x));
+    // P69: equal-luminance surfaces can still differ strongly in colour.
+    // Measure chroma before clipping conceals the stale history.
+    float chroma=length(h.yz-center.yz)/max(.08,max(h.x,center.x));
     if(advanced==1)h=clipHistory(h,clamp(center,lower,upper),lower,upper);
     else h=clamp(h,lower,upper);
     float motion=length((oldUv-uv)*vec2(sz));
@@ -110,6 +114,9 @@ void main(){
         // Reduce history on disocclusion and genuine radiance changes
         // before clamping can hide the difference. Preserve static detail.
         float reactive=max(preclip,diff);
+        // Keep static subpixel convergence; increase chroma rejection
+        // progressively as camera motion makes stale colour more likely.
+        reactive=max(reactive,chroma*smoothstep(.35,4.,motion));
         w=mix(.92,.45,smoothstep(.35,10.,motion));
         w*=smoothstep(.20,.95,coverage)*(1.-.75*smoothstep(.10,.65,reactive));
         if(count<3.)w*=.65;
