@@ -1750,6 +1750,7 @@ public final class MainActivity extends Activity {
             return true;
         }
         private void cameraEffects(int src){
+            cameraReuseSkipped=0;
             cameraAutoActive=cameraBloomActive=false;
             int activeCamera=effectiveCamera();
             if(!aaHdr||activeCamera==0||cameraUnavailable){
@@ -1766,7 +1767,6 @@ public final class MainActivity extends Activity {
             boolean stationary=cameraReuseValid&&key==cameraReuseKey&&!moving&&!touchActive
                 &&yaw==cameraReuseYaw&&pitch==cameraReusePitch&&walk.x==cameraReuseX&&walk.z==cameraReuseZ;
             boolean reuse=mode==1&&autoEffects; // preserve the full reference profile
-            cameraReuseSkipped=0;
             try{
                 if(auto){
                     if(!ensureExposureTargets())throw new IllegalStateException("Exposure framebuffer");
