@@ -4,6 +4,8 @@ in vec3 worldPos;
 in vec3 worldNormal;
 in vec3 albedo;
 uniform vec3 eye;
+uniform highp sampler2DArray baseColorMaps;
+uniform int baseColorEnabled;
 uniform highp sampler2D shadowMap;
 uniform int shadowEnabled;
 uniform highp sampler2D sceneDepth;
@@ -127,7 +129,10 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     vec3 light=normalize(vec3(-.6,1.,.4));
     float rough,relief;
-    vec3 a=floorColor(clamp(albedo,0.,1.),rough,relief);
+    vec3 base=clamp(albedo,0.,1.);
+    if(baseColorEnabled!=0&&surfaceFinish.x< -1.5)
+        base*=texture(baseColorMaps,vec3(surfaceUV,surfaceFinish.w)).rgb;
+    vec3 a=floorColor(base,rough,relief);
     vec3 geom=n;
     // Derivative-based bump mapping in world space; no additional geometry.
     vec3 dx=dFdx(worldPos),dy=dFdy(worldPos);
