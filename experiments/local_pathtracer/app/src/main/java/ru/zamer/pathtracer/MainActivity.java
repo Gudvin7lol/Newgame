@@ -24,6 +24,8 @@ public final class MainActivity extends Activity {
     private TraceRenderer renderer;
     private float lastX,lastY;
     private boolean walkUi=false,projectMode=false;
+    private CashmereProjectChrome projectChrome;
+    private int projectUiMode=0,projectQuality=TestPreset.DEFAULT,projectPhotoQuality=1;
     private android.widget.FrameLayout viewport;
     private WalkControls walkPad;
     private Button walkButton;
@@ -416,8 +418,58 @@ public final class MainActivity extends Activity {
                 return insets;
             });
         }
-        if(projectMode){engineering.setVisibility(android.view.View.GONE);light.setVisibility(android.view.View.GONE);button(simple,"Назад",()->finish());}
+        if(projectMode){
+            simple.setVisibility(android.view.View.GONE);
+            controls.setVisibility(android.view.View.GONE);
+            walkPad.setCashmereStyle(true);
+            getWindow().setStatusBarColor(CashmereProjectChrome.BACKGROUND);
+            getWindow().setNavigationBarColor(CashmereProjectChrome.BACKGROUND);
+            projectChrome=new CashmereProjectChrome(this,root,viewport,status,new CashmereProjectChrome.Actions(){
+                public void back(){finish();}
+                public void quality(){showProjectQuality();}
+                public void center(){submit(()->renderer.homeCamera());}
+                public void pause(){toggleProjectPause();}
+                public void select(int mode){selectProjectMode(mode);}
+            });
+        }
         setContentView(root);
+    }
+    private void selectProjectMode(int selected){
+        if(selected==projectUiMode)return;
+        projectUiMode=selected;viewMode=selected==2?2:1;paused=false;
+        setWalkUi(selected==1);
+        final int nativeMode=viewMode;
+        submit(()->{
+            renderer.mode=nativeMode;renderer.paused=false;renderer.moving=false;
+            renderer.lastGameFrame=0;renderer.frameStats.reset();
+            renderer.adaptivePreview.resetWindow();renderer.adaptiveEffects.resetWindow();
+            renderer.reset();
+        });
+        projectChrome.update(projectUiMode,false);
+    }
+    private void toggleProjectPause(){
+        if(projectUiMode!=2)return;
+        paused=!paused;final boolean stop=paused;
+        submit(()->renderer.paused=stop);
+        projectChrome.update(projectUiMode,paused);
+    }
+    private void showProjectQuality(){
+        final boolean photo=projectUiMode==2;
+        String[] options=photo?new String[]{"Быстро · 640 px / 32 spp","Баланс · 960 px / 64 spp","Детально · 1280 px / 128 spp"}:
+            new String[]{"Быстро · меньше эффектов","Баланс · адаптивное разрешение","Максимум · полное разрешение"};
+        new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(photo?"Качество фото":"Качество 3D")
+            .setSingleChoiceItems(options,photo?projectPhotoQuality:projectQuality,(dialog,which)->{
+                if(photo){
+                    projectPhotoQuality=which;final int[] px={640,960,1280},spp={32,64,128};
+                    paused=false;projectChrome.update(projectUiMode,false);
+                    submit(()->{renderer.paused=false;renderer.requestedWidth=px[which];renderer.requestedSamples=spp[which];renderer.resize();});
+                }else{
+                    projectQuality=which;TestPreset preset=TestPreset.of(which);
+                    submit(()->{renderer.configureTestPreset(preset);renderer.reset();});
+                }
+                dialog.dismiss();
+            }).setNegativeButton("Отмена",null).show();
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void setWalkUi(boolean enabled){
@@ -434,13 +486,23 @@ public final class MainActivity extends Activity {
         surface.requestRender();
     }
     private void showStatus(){
+        if(projectMode&&!fullStatus.contains(" · REALTIME · ")){
+            String compact=fullStatus;
+            if(fullStatus.contains(" spp · ")){
+                String[] parts=fullStatus.split(" · ");
+                for(String part:parts)if(part.contains(" spp")){compact="Фото · "+part;break;}
+            }else if(fullStatus.contains("Кэш геометрии"))compact=fullStatus.substring(fullStatus.indexOf("Кэш геометрии"));
+            else if(fullStatus.startsWith("GPU:"))compact=projectUiMode==2?"Подготовка фото":"Подготовка сцены";
+            status.setText("P91 · "+compact.replaceFirst("^P91 · ",""));
+            return;
+        }
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
         int at=fullStatus.indexOf(" · REALTIME · ");
         String[] parts=fullStatus.substring(at+" · REALTIME · ".length()).split(" · ");
         String shortStatus=(projectMode?"P91 PROJECT · ":"P91 · ")+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
-        status.setText(shortStatus+" · детали ↗");
+        status.setText(projectMode?shortStatus:shortStatus+" · детали ↗");
     }
     private void report(String text){runOnUiThread(()->{fullStatus=text;showStatus();});}
     @Override protected void onPause(){if(walkPad!=null)walkPad.cancelInput();uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.stopWalk();renderer.reset();});super.onPause();surface.onPause();}

@@ -1,0 +1,159 @@
+package ru.zamer.pathtracer;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Native counterpart of the Cashmere design tokens. Only presentation lives here;
+ * the existing P91 renderer owns the camera, modes and GPU settings. */
+final class CashmereProjectChrome {
+    static final int BACKGROUND=0xff181512,SURFACE=0xff28231f,HIGH=0xff362f29,
+        OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
+    interface Actions {
+        void back();void quality();void center();void pause();void select(int mode);
+    }
+    private final Context context;
+    private final Actions actions;
+    private final TextView[] tabs=new TextView[3];
+    private TextView pause;
+    private final TextView quality;
+    private final LinearLayout tools;
+    CashmereProjectChrome(Context c,LinearLayout root,FrameLayout viewport,TextView status,Actions a){
+        context=c;actions=a;
+        root.setBackgroundColor(BACKGROUND);
+        LinearLayout header=new LinearLayout(c);
+        header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(12),dp(8),dp(12),dp(8));
+        header.setBackgroundColor(BACKGROUND);
+        TextView back=iconButton("Назад",Glyph.BACK,a::back);
+        header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        LinearLayout headings=new LinearLayout(c);headings.setOrientation(LinearLayout.VERTICAL);
+        headings.setPadding(dp(12),0,dp(8),0);
+        TextView title=label("3D-проект",20,TEXT,true);
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headings.addView(title,new LinearLayout.LayoutParams(-1,-2));
+        if(status.getParent() instanceof LinearLayout)((LinearLayout)status.getParent()).removeView(status);
+        status.setTextSize(11);status.setTextColor(MUTED);status.setPadding(0,dp(3),0,0);
+        status.setMinHeight(dp(22));status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setContentDescription("Диагностика движка P91, нажмите для подробностей");
+        headings.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
+        quality=iconButton("Настройки качества",Glyph.SETTINGS,a::quality);
+        header.addView(quality,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        root.addView(header,0,new LinearLayout.LayoutParams(-1,-2));
+        View line=new View(c);line.setBackgroundColor(OUTLINE);
+        root.addView(line,1,new LinearLayout.LayoutParams(-1,dp(1)));
+
+        // Controls are placed above the SurfaceView, never on a second viewport.
+        tools=new LinearLayout(c);tools.setOrientation(LinearLayout.VERTICAL);
+        TextView center=iconButton("Вернуть камеру в исходное положение",Glyph.CENTER,a::center);
+        center.setBackground(ripple(0xe628231f,0xff77695b,14,false));
+        tools.addView(center,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        pause=iconButton("Приостановить фоторендер",Glyph.PAUSE,a::pause);
+        pause.setBackground(ripple(0xe628231f,0xff77695b,14,false));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.topMargin=dp(8);
+        tools.addView(pause,p);pause.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
+        dock.setMargins(dp(10),dp(14),dp(12),0);viewport.addView(tools,dock);
+
+        LinearLayout footer=new LinearLayout(c);footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(dp(12),dp(10),dp(12),dp(12));footer.setBackgroundColor(BACKGROUND);
+        LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
+        group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(SURFACE,OUTLINE,16));
+        String[] names={"3D","Прогулка","Фото"};int[] glyphs={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
+        for(int i=0;i<3;i++){
+            final int mode=i;TextView v=label(names[i],12,MUTED,true);
+            v.setGravity(Gravity.CENTER);v.setSingleLine(true);v.setClickable(true);v.setFocusable(true);
+            v.setContentDescription(names[i]);v.setOnClickListener(x->actions.select(mode));
+            tabs[i]=v;
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(0,dp(52),1);
+            if(i>0)item.leftMargin=dp(3);group.addView(v,item);
+            setIcon(v,glyphs[i],MUTED,true);
+        }
+        footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        update(0,false);
+    }
+    void update(int mode,boolean paused){
+        int[] icons={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
+        for(int i=0;i<tabs.length;i++){
+            boolean active=mode==i;TextView v=tabs[i];
+            v.setSelected(active);v.setTextColor(active?INK:MUTED);
+            setIcon(v,icons[i],active?INK:MUTED,true);
+            v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,12,active));
+        }
+        pause.setVisibility(mode==2?View.VISIBLE:View.GONE);
+        setIcon(pause,paused?Glyph.PLAY:Glyph.PAUSE,ACCENT,false);
+        pause.setContentDescription(paused?"Продолжить фоторендер":"Приостановить фоторендер");
+        quality.setContentDescription(mode==2?"Качество фоторендера":"Качество 3D");
+    }
+    private int dp(float x){return Math.round(x*context.getResources().getDisplayMetrics().density);}
+    private TextView label(String text,int sp,int color,boolean bold){
+        TextView v=new TextView(context);v.setText(text);v.setTextSize(sp);v.setTextColor(color);
+        v.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));v.setIncludeFontPadding(false);
+        return v;
+    }
+    private TextView iconButton(String description,int glyph,Runnable callback){
+        TextView v=label("",14,ACCENT,false);v.setGravity(Gravity.CENTER);
+        v.setClickable(true);v.setFocusable(true);v.setContentDescription(description);
+        v.setBackground(ripple(SURFACE,OUTLINE,12,false));v.setOnClickListener(x->callback.run());
+        // A single centered icon using a top compound drawable and no text.
+        setIcon(v,glyph,ACCENT,false);return v;
+    }
+    private void setIcon(TextView v,int kind,int tint,boolean withText){
+        Glyph icon=new Glyph(kind,tint,dp(withText?21:24));
+        v.setCompoundDrawablePadding(withText?dp(3):0);
+        v.setCompoundDrawablesWithIntrinsicBounds(null,icon,null,null);
+    }
+    private GradientDrawable shape(int color,int border,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        if(border!=Color.TRANSPARENT)d.setStroke(dp(1),border);return d;
+    }
+    private Drawable ripple(int color,int border,int radius,boolean light){
+        return new RippleDrawable(ColorStateList.valueOf(light?0x28201c14:0x30e3c5a2),
+            shape(color,border,radius),shape(Color.WHITE,Color.TRANSPARENT,radius));
+    }
+    /** Small resolution-independent line icons matching the Flutter icon weights. */
+    private static final class Glyph extends Drawable{
+        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7;
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int type,size;
+        Glyph(int type,int color,int size){this.type=type;this.size=size;p.setColor(color);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
+        @Override public int getIntrinsicWidth(){return size;}
+        @Override public int getIntrinsicHeight(){return size;}
+        private void line(Canvas c,float a,float b,float d,float e){c.drawLine(a,b,d,e,p);}
+        private void path(Canvas c,float... xy){Path q=new Path();q.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)q.lineTo(xy[i],xy[i+1]);c.drawPath(q,p);}
+        @Override public void draw(Canvas c){
+            Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
+            switch(type){
+                case BACK:path(c,14,5,7,12,14,19);line(c,7,12,20,12);break;
+                case SETTINGS:
+                    line(c,4,6,20,6);line(c,4,12,20,12);line(c,4,18,20,18);
+                    c.drawCircle(9,6,2,p);c.drawCircle(15,12,2,p);c.drawCircle(10,18,2,p);break;
+                case CENTER:
+                    c.drawCircle(12,12,6,p);c.drawCircle(12,12,1.3f,p);
+                    line(c,12,2,12,6);line(c,12,18,12,22);line(c,2,12,6,12);line(c,18,12,22,12);break;
+                case CUBE:
+                    path(c,12,2.5f,21,7.5f,21,16.5f,12,21.5f,3,16.5f,3,7.5f,12,2.5f);
+                    path(c,3,7.5f,12,12.5f,21,7.5f);line(c,12,12.5f,12,21.5f);break;
+                case WALK:
+                    c.drawCircle(13,4,2,p);path(c,9,21,12,15,12,9,8,12,5,12);
+                    path(c,12,9,16,12,19,12);path(c,12,15,17,21);break;
+                case CAMERA:
+                    path(c,3,7,7,7,9,4.5f,15,4.5f,17,7,21,7,21,19,3,19,3,7);
+                    c.drawCircle(12,13,3.8f,p);break;
+                case PAUSE:line(c,9,6,9,18);line(c,15,6,15,18);break;
+                case PLAY:path(c,8,5,19,12,8,19,8,5);break;
+            }c.restore();
+        }
+        @Override public void setAlpha(int a){p.setAlpha(a);invalidateSelf();}
+        @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);invalidateSelf();}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+    }
+}

@@ -18,6 +18,8 @@ final class WalkControls extends View {
     private final float density;
     private int moveId=-1,lookId=-1;
     private float knobX,knobY,lastX,lastY;
+    private boolean cashmereStyle;
+    void setCashmereStyle(boolean value){cashmereStyle=value;invalidate();}
     WalkControls(Context context,Listener listener){
         super(context);this.listener=listener;density=getResources().getDisplayMetrics().density;
         setContentDescription("Прогулка: левый джойстик, справа обзор");
@@ -30,6 +32,14 @@ final class WalkControls extends View {
         super.onDraw(c);
         float r=radius(),x=centerX(),y=centerY();
         if(r<=0)return;
+        if(cashmereStyle){
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0xa628231f);c.drawCircle(x,y,r,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density);paint.setColor(0xbbe3c5a2);c.drawCircle(x,y,r,paint);
+            for(int i=0;i<4;i++){double a=i*Math.PI*.5;float dx=(float)Math.cos(a),dy=(float)Math.sin(a);
+                c.drawLine(x+dx*r*.77f,y+dy*r*.77f,x+dx*r*.88f,y+dy*r*.88f,paint);}
+            paint.setStyle(Paint.Style.FILL);paint.setColor(moveId<0?0xcce3c5a2:0xffe3c5a2);
+            c.drawCircle(x+knobX*r,y+knobY*r,r*.36f,paint);return;
+        }
         paint.setStyle(Paint.Style.FILL);paint.setColor(Color.argb(76,15,20,26));c.drawCircle(x,y,r,paint);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.5f*density);paint.setColor(Color.argb(120,255,255,255));c.drawCircle(x,y,r,paint);
         paint.setStyle(Paint.Style.FILL);paint.setColor(Color.argb(moveId<0?115:190,222,215,203));
