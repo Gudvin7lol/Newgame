@@ -209,6 +209,11 @@ if not PHOTO:
     print('GI_VISIBILITY_OK',visibility_atlas.shape,flush=True)
 assert np.isfinite(vol).all()
 (ROOT/(PREFIX+'gi_probes.rgba16f')).write_bytes(vol.tobytes())
+from combine_gi import combine_gi
+merged=combine_gi(vol)
+(ROOT/(PREFIX+'combined_gi_probes.rgba16f')).write_bytes(merged.tobytes())
+assert (ROOT/(PREFIX+'combined_gi_probes.rgba16f')).stat().st_size==NX*16*NY*NZ*8
+print('P63_COMBINED_GI_OK',PREFIX,merged.shape,flush=True)
 (ROOT/(PREFIX+'gi_probes_qa.json')).write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))
 assert (ROOT/(PREFIX+'gi_probes.rgba16f')).stat().st_size==NX*16*NY*NZ*8
 

@@ -13,7 +13,7 @@ uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
 uniform int atlasReady,softWindow;
 uniform highp sampler3D giVolume;
-uniform int giScene,giVisibilityEnabled;
+uniform int giScene,giVisibilityEnabled,giCombinedMode;
 uniform highp sampler2D giVisibilityMap;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionScene;
@@ -544,7 +544,8 @@ vec2 probeOct(vec3 d){
     return uv*.5+.5;
 }
 vec4 probeAt(ivec3 cell,int k){
-    return texelFetch(giVolume,ivec3(cell.x+(giScene*8+k)*9,cell.y,cell.z),0);
+    int group=giCombinedMode>0?(giCombinedMode-1)*8+giScene*4+k:giScene*8+k;
+    return texelFetch(giVolume,ivec3(cell.x+group*9,cell.y,cell.z),0);
 }
 float probeVisibility(ivec3 cell,vec3 delta){
     float distance=length(delta);
@@ -575,8 +576,11 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
         vec3 delta=p-center;
         w*=probeVisibility(cell,delta);
         if(w<.001)continue;
-        vec3 value=dayScale*(c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb);
-        if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        vec3 value=c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb;
+        if(giCombinedMode==0){
+            value*=dayScale;
+            if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        }
         sum+=w*max(value,vec3(0));total+=w;
     }
     confidence=total;
