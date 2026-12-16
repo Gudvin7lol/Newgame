@@ -21,6 +21,10 @@ public final class GameUpscaleTest {
         float once=GameUpscale.smoothStops(high,moving,.032f);
         float twice=GameUpscale.smoothStops(step,moving,.016f);
         check(Math.abs(once-twice)<.00001f);
+        check(GameUpscale.directInput(false,false,false,false,false));
+        for(int mask=1;mask<32;mask++){
+            check(!GameUpscale.directInput((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0));
+        }
         System.out.println("GAME_UPSCALE_POLICY_OK");
     }
 }
