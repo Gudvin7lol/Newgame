@@ -110,6 +110,9 @@ jobs:
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.GameUpscaleTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/CameraReuse.java experiments/local_pathtracer/tests/CameraReuseTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.CameraReuseTest
+          mkdir -p "$RUNNER_TEMP/stage-profiler-test"
+          javac -d "$RUNNER_TEMP/stage-profiler-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/GpuStageProfiler.java experiments/local_pathtracer/tests/GpuStageProfilerTest.java
+          java -cp "$RUNNER_TEMP/stage-profiler-test" ru.zamer.pathtracer.GpuStageProfilerTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/FrustumCull.java experiments/local_pathtracer/tests/FrustumCullTest.java
           java -cp "$RUNNER_TEMP/preview-test" ru.zamer.pathtracer.FrustumCullTest
           javac -d "$RUNNER_TEMP/preview-test" experiments/local_pathtracer/app/src/main/java/ru/zamer/pathtracer/AdaptiveEffects.java experiments/local_pathtracer/tests/AdaptiveEffectsTest.java
