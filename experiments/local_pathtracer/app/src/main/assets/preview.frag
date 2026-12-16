@@ -445,7 +445,7 @@ float horizonAO(vec3 p,vec3 n){
     ivec2 size=textureSize(aoDepthMap,0);
     vec2 sizeF=vec2(size);
     float visible=0.,full=0.;
-    // Four stable azimuths, two sides, three nonuniform metre-scale taps.
+    // P67: four stable azimuths, two sides, an extra near-contact tap.
     // Nearest actual depth texel is reconstructed at its own center.
     for(int i=0;i<4;i++){
         float angle=(float(i)+.5)*PI*.25;
@@ -463,23 +463,31 @@ float horizonAO(vec3 p,vec3 n){
         for(int side=0;side<2;side++){
             float signSide=side==0?-1.:1.;
             float maxCos=-1.;
-            for(int j=0;j<3;j++){
-                float s=float(j+1)/3.;
-                float stepM=.055+radius*.80*s*s;
+            ivec2 lastPix=ivec2(-1);
+            for(int j=0;j<4;j++){
+                float s=float(j)/3.;
+                float stepM=j==0?.045:.055+radius*.80*s*s;
                 vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
                 if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
                 ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
+                // Quantized taps can collapse at distance. Keep unique
+                // depth samples rather than fetching the same texel twice.
+                if(all(equal(pix,lastPix)))continue;
+                lastPix=pix;
                 float dep=texelFetch(aoDepthMap,pix,0).r;
                 if(dep>=.999999)continue;
                 float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
                 vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
                 vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
                 vec3 delta=hit-p;
-                float dist=length(delta);
-                if(dist<.025||dist>=radius)continue;
+                float dist2=dot(delta,delta);
+                if(dist2<.025*.025||dist2>=radius*radius)continue;
+                float dist=sqrt(dist2);
                 vec3 d=delta/dist;
                 // Reject samples tangent to or below the receiving surface.
-                float normalWeight=smoothstep(.04,.18,dot(n,d));
+                float facing=dot(n,d);
+                if(facing<=.04)continue;
+                float normalWeight=smoothstep(.04,.18,facing);
                 float fade=(1.-smoothstep(.22,radius,dist))*normalWeight;
                 // A finite-distance occluder only partially raises the horizon.
                 float c=mix(-1.,clamp(dot(V,d),-1.,1.),fade);
