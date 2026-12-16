@@ -4,7 +4,7 @@ package ru.zamer.pathtracer;
 final class PreviewQuality {
     private PreviewQuality(){}
     static int dimension(int size,int mode){
-        int percent=mode==2?85:mode==3?70:100;
+        int percent=mode==2?85:mode==3?70:mode==4?55:mode==5?45:100;
         return Math.max(1,(int)Math.round(size*percent/100.0));
     }
     static float jitter(int phase,int base){
