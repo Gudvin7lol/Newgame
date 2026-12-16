@@ -493,7 +493,13 @@ jobs:
           sudo chown "$(id -u)" /dev/kvm
           image='system-images;android-34;google_apis;x86_64'
           sdkmanager --install 'emulator' 'platform-tools' "$image"
-          avdmanager create avd --force --name p182 --package "$image" <<<no
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/zamer-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name p182 --package "$image" --path "$ANDROID_AVD_HOME/p182.avd" <<<no
+          test -s "$ANDROID_AVD_HOME/p182.ini"
+          test -s "$ANDROID_AVD_HOME/p182.avd/config.ini"
+          emulator -list-avds | tee android-proof/avds.log
+          grep -Fxq p182 android-proof/avds.log
           emulator -accel-check
           emulator -avd p182 -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
