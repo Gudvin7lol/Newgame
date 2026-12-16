@@ -53,6 +53,7 @@ vec2 microWave(vec2 uv,vec2 dx,vec2 dy,vec2 frequency,float height,float phase){
     vec2 k=frequency*6.28318530718;
     float footprint=max(abs(dot(dx,k)),abs(dot(dy,k)));
     float fade=1.-smoothstep(.7,3.14159265,footprint);
+    if(fade<=0.)return vec2(0);
     return height*k*cos(dot(uv,k)+phase)*fade;
 }
 // P45: dielectric coat and fibre response. All inputs are linear.
@@ -859,11 +860,39 @@ void main(){
                 slope+=microWave(uv,dx,dy,vec2(137.,93.),.000035,phase);
                 slope+=microWave(uv,dx,dy,vec2(-261.,177.),.000012,phase*.57);
             }
+            // P68: medium-scale relief bridges scanned surface detail and
+            // the sub-millimetre fibres that disappear at normal room distance.
+            // Keep the older material presets as an A/B reference.
+            if(gameMaterials>=16){
+                if(textile){
+                    float phase=2.*noise2(uv*vec2(19.,23.));
+                    slope+=microWave(uv,dx,dy,vec2(360.,0.),.000024,phase);
+                    slope+=microWave(uv,dx,dy,vec2(0.,300.),.000028,phase*.83);
+                }else if(wood){
+                    float phase=4.*noise2(uv*vec2(3.,11.));
+                    slope+=microWave(uv,dx,dy,vec2(1.7,105.),.000045,phase);
+                    slope+=microWave(uv,dx,dy,vec2(3.4,167.),.000022,phase*.73);
+                }else{
+                    float phase=4.*noise2(uv*17.);
+                    slope+=microWave(uv,dx,dy,vec2(43.,29.),.000085,phase);
+                    slope+=microWave(uv,dx,dy,vec2(-73.,51.),.000045,phase*.61);
+                }
+                // Clamp only the combined extreme slopes; avoid destabilizing
+                // the specular response at overlapping microstructure peaks.
+                float slope2=dot(slope,slope);
+                if(slope2>.16)slope*=.4*inversesqrt(slope2);
+            }
             n=normalize(n-t*slope.x-b*slope.y);
             // Approximate normal variance compensation at a distance.
             float footprint=max(length(dx),length(dy));
             float lost=smoothstep(.00045,.003,footprint);
-            rough=clamp(sqrt(rough*rough+lost*(textile?.012:wood?.008:.015)),.08,1.);
+            float variance=lost*(textile?.012:wood?.008:.015);
+            if(gameMaterials>=16){
+                // Small residual lobe broadening as the medium-scale pattern
+                // becomes subpixel. Never sharpen unresolved microgeometry.
+                variance+=smoothstep(.0012,.012,footprint)*(textile?.004:wood?.002:.004);
+            }
+            rough=clamp(sqrt(rough*rough+variance),.08,1.);
         }
     }
     // Authored catalog materials only. Reference GLB PBR channels stay intact.
