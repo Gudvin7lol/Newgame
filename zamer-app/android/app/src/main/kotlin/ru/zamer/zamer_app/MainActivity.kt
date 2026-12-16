@@ -13,11 +13,21 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
             .setMethodCallHandler { call, result ->
-                if (call.method == "prepareProjectScene") {
+                if (call.method == "openProjectPreview" || call.method == "prepareProjectScene") {
                     try {
                         val scene = call.arguments as? String
                             ?: throw IllegalArgumentException("Scene must be JSON")
-                        result.success(NativeProjectScene.prepare(cacheDir, scene))
+                        if (call.method == "openProjectPreview") {
+                            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                            require(Build.VERSION.SDK_INT >= 26 && am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) {
+                                "Нужны Android 8 и OpenGL ES 3.0"
+                            }
+                        }
+                        val counts = NativeProjectScene.prepare(cacheDir, scene)
+                        if (call.method == "openProjectPreview") {
+                            startActivity(Intent(this, ru.zamer.pathtracer.ProjectPreviewActivity::class.java))
+                        }
+                        result.success(counts)
                     } catch (e: Exception) {
                         result.error("PROJECT_SCENE_INVALID", e.message ?: "Не удалось подготовить сцену", null)
                     }

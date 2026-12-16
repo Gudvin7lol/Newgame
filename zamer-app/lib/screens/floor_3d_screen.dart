@@ -90,14 +90,9 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
         ZamerSceneGeometry.fromFloor(widget.floor),
       );
       final counts = await const MethodChannel('ru.zamer/render_lab')
-          .invokeMapMethod<String, int>('prepareProjectScene', packet);
+          .invokeMapMethod<String, int>('openProjectPreview', packet);
       if (!mounted) return;
       if (counts == null) throw StateError('Empty native response');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Сцена передана: стеновых частей ${counts['walls']}, '
-            'помещений ${counts['floors']}, объектов ${counts['objects']}. '
-            'Отрисовка новым движком ещё не подключена.'),
-      ));
     } on PlatformException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -121,15 +116,15 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Новый движок · интеграция'),
-        content: const Text('Можно передать геометрию текущего проекта в Android. '
-            'P51 пока рисует отдельную демонстрационную сцену.'),
+        content: const Text('Просмотр текущей квартиры на нативном GPU: стены, пол, '
+            'упрощённая мебель. Демосцена P51 доступна отдельно.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
-          TextButton(onPressed: () async {
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Демо P51')),
+          FilledButton(onPressed: () async {
             Navigator.pop(context, false);
             await _prepareNativeProject();
-          }, child: const Text('Передать проект')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Открыть тест')),
+          }, child: const Text('Открыть проект')),
         ],
       ),
     );
