@@ -13,6 +13,9 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ;
+    static final int MAX_WINDOWS=8;
+    final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
+    int windowCount;
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
@@ -40,6 +43,22 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                 float angle=(float)o.getDouble("angleRad");
                 blocks.add(new float[]{(float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),w,d,(float)Math.cos(angle),(float)Math.sin(angle)});
             }
+        }
+        // Measured window apertures, not the fixed demo's emitter.
+        JSONArray openings=root.optJSONArray("openings");
+        if(openings!=null)for(int i=0;i<openings.length()&&windowCount<MAX_WINDOWS;i++){
+            JSONObject o=openings.getJSONObject(i);
+            if(!"window".equals(o.optString("type")))continue;
+            JSONArray c=o.getJSONArray("center");
+            float w=(float)(o.getDouble("width")*.001),h=(float)(o.getDouble("height")*.001);
+            if(w<=.12f||h<=.12f)continue;
+            float angle=(float)o.getDouble("angleRad");int k=windowCount++*4;
+            windowCenter[k]=(float)((c.getDouble(0)-ox)*.001);
+            windowCenter[k+1]=(float)(o.getDouble("sillHeight")*.001)+h*.5f;
+            windowCenter[k+2]=(float)((c.getDouble(1)-oz)*.001);
+            windowCenter[k+3]=Math.max(.01f,(float)(o.getDouble("thickness")*.0005));
+            windowAxis[k]=(float)Math.cos(angle);windowAxis[k+1]=(float)Math.sin(angle);
+            windowAxis[k+2]=Math.max(.04f,w*.5f-.045f);windowAxis[k+3]=Math.max(.04f,h*.5f-.045f);
         }
         float hx=0,hz=0;boolean found=clear(hx,hz);
         for(float[] room:rooms){

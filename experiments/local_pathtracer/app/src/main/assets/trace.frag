@@ -18,6 +18,8 @@ uniform highp sampler2D triangleData;
 uniform int nodeCount;
 
 uniform int meshMode,projectMode,projectTexturesReady;
+uniform int projectWindowCount;
+uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform highp sampler2DArray projectBaseMaps;
 #ifdef PRIMARY_PASS
 layout(location=0) out vec4 cachedDepth;
@@ -407,9 +409,18 @@ vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
 }
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
     if(projectMode==1){
-        vec3 l=normalize(vec3(-.6,1.,.4));
-        if(dot(n,l)<=0.||dot(g,l)<=0.||scene(p+g*.002,l,100.,true).id!=0)return vec3(0);
-        float pdf;return evalPbr(n,v,l,albedo,rough,metal,pdf)*max(dot(n,l),0.)*vec3(2.4)*dayScale;
+        if(projectWindowCount<=0)return vec3(0);
+        int i=min(projectWindowCount-1,int(random()*float(projectWindowCount)));
+        vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
+        vec3 axis=vec3(w.x,0.,w.y),wn=vec3(-w.y,0.,w.x);
+        vec3 lp=c.xyz+axis*((random()*2.-1.)*w.z)+vec3(0.,(random()*2.-1.)*w.w,0.);
+        // Sample the inward face of the aperture to avoid the window reveal.
+        lp+=wn*sign(dot(p-c.xyz,wn))*(c.w+.003);
+        vec3 delta=lp-p;float d2=max(dot(delta,delta),.001),dist=sqrt(d2);
+        vec3 l=delta/dist;float nl=max(dot(n,l),0.),cl=abs(dot(wn,l));
+        if(nl<=0.||dot(g,l)<=0.||scene(p+g*.002,l,max(.001,dist-.004),true).id!=0)return vec3(0);
+        float pdf,area=4.*w.z*w.w;
+        return evalPbr(n,v,l,albedo,rough,metal,pdf)*nl*cl*area*float(projectWindowCount)*vec3(6.,7.,8.)*dayScale/d2;
     }
     // Next-event estimation: one uniformly sampled rectangular emitter.
     float lampProbability=lampOn==1?.5:0.;

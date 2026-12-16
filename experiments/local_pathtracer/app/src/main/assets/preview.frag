@@ -11,6 +11,8 @@ in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
 uniform int projectMode,projectTexturesReady;
+uniform int projectWindowCount;
+uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
@@ -725,12 +727,25 @@ void main(){
         float det=dot(dx,r1);
         if(abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
         vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
-        float ao=aoMode==2?1.:aoMode==3?cachedHorizonAO(p,geom):aoMode==1?horizonAO(p,geom):screenAO(p,geom);
+        float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
         vec3 f0=mix(vec3(.04),a,metal);
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
-        vec3 ambient=a*(1.-metal)*mix(.18,.37,n.y*.5+.5)*ao;
-        vec3 spec=max(f0*br.x+br.y,vec3(0))*.24*mix(ao,1.,1.-rough);
-        vec3 lit=dayScale*(ambient+spec+2.4*brdf(n,v,l,a,rough,metal));
+        // Approximate window irradiance in realtime; the photo path below
+        // samples the same apertures with actual BVH visibility.
+        vec3 direct=vec3(0);float windowBounce=0.;
+        for(int i=0;i<8;i++){
+            if(i>=projectWindowCount)break;
+            vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
+            vec3 delta=c.xyz-p;float d2=max(dot(delta,delta),.09);
+            vec3 dir=delta*inversesqrt(d2),wn=vec3(-w.y,0.,w.x);
+            float area=4.*w.z*w.w;
+            float weight=min(2.5,area*abs(dot(wn,dir))/(d2+area*.5));
+            direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight;
+            windowBounce+=weight;
+        }
+        vec3 ambient=a*(1.-metal)*(.17+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao);
+        vec3 spec=max(f0*br.x+br.y,vec3(0))*.22*mix(ao,1.,1.-rough);
+        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?1.2:.22)*brdf(n,v,l,a,rough,metal));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
     }

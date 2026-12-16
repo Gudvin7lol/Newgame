@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
         surface.setEGLConfigChooser(8,8,8,8,16,0);
         renderer=new TraceRenderer();
         renderer.configureTestPreset(TestPreset.of(TestPreset.DEFAULT));
+        if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=64;renderer.reconstruct=false;renderer.fsr=true;}
         surface.setRenderer(renderer);
         surface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         viewport=new android.widget.FrameLayout(this);
@@ -554,6 +555,7 @@ public final class MainActivity extends Activity {
         final WalkCamera walk=new WalkCamera();
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
+        ProjectSceneAdapter projectScene;
         boolean walkEnabled=false,walkFxAuto=true;
         final WalkRenderBudget walkBudget=new WalkRenderBudget();
         boolean walkReduced=false;
@@ -747,11 +749,18 @@ public final class MainActivity extends Activity {
                 initialized=true;
             }catch(Exception e){fail(e);}
         }
+        private void projectLights(int p){
+            if(!projectMode||projectScene==null)return;
+            GLES30.glUniform1i(loc(p,"projectWindowCount"),projectScene.windowCount);
+            GLES30.glUniform4fv(loc(p,"projectWindowCenter[0]"),projectScene.windowCount,projectScene.windowCenter,0);
+            GLES30.glUniform4fv(loc(p,"projectWindowAxis[0]"),projectScene.windowCount,projectScene.windowAxis,0);
+        }
         private void loadProject()throws Exception{
             java.io.File file=new java.io.File(getCacheDir(),"zamer-project-scene-v1.json");
             if(file.length()<=0||file.length()>2*1024*1024)throw new IllegalArgumentException("Project snapshot size");
             byte[] raw;try(java.io.FileInputStream in=new java.io.FileInputStream(file)){raw=in.readAllBytes();}
             ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets());
+            projectScene=scene;
             projectBody=scene.upload(scene.body,scene.bodyCount);projectRoof=scene.upload(scene.roof,scene.roofCount);
             projectMaps=scene.textures.upload();refBase=projectMaps;refNormal=refOrm=0;
             ProjectSceneAdapter.Packed packed=scene.pack();
@@ -1249,7 +1258,7 @@ public final class MainActivity extends Activity {
                 hybridProgram=0;
             }
             GLES30.glUseProgram(primaryProgram);sceneUniforms(primaryProgram);
-            int rows=Math.min(height-cacheY,Math.max(1,320000/width));
+            int rows=Math.min(height-cacheY,Math.max(1,(projectMode?16000:320000)/width));
             GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
             GLES30.glScissor(0,cacheY,width,rows);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
@@ -1289,7 +1298,7 @@ public final class MainActivity extends Activity {
             if(query!=0){GLES30.glDeleteQueries(1,new int[]{query},0);query=0;}
             queryPending=false;earlyDone=false;
             fullReady=false;index=0;current=0;tileY=0;cacheReady=false;hybridReady=false;cacheY=0;completedSeconds=0;start=System.nanoTime();
-            report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
+            if(!projectMode||mode!=1)report("GPU: "+gpu+" · "+width+"×"+height+" · накопление");
             surface.requestRender();
         }
         void fail(Exception e){
@@ -2162,6 +2171,7 @@ public final class MainActivity extends Activity {
                 GLES30.glClearBufferfv(GLES30.GL_COLOR,2,new float[]{0,0,0,0},0);
             }
             GLES30.glUseProgram(previewProgram);
+            projectLights(previewProgram);
             GLES30.glUniform1i(loc(previewProgram,"ssrOutput"),ssrActive?1:0);
             GLES30.glUniform1i(loc(previewProgram,"giOutput"),screenGiActive?1:0);
             eyeUniform(previewProgram);GLES30.glUniform1f(loc(previewProgram,"yaw"),yaw);
@@ -2349,13 +2359,14 @@ public final class MainActivity extends Activity {
                 int limit=precision==0?requestedSamples:48;
                 boolean cached=ensureCache();
                 if(cached&&!cacheReady){
-                    buildCacheStripe();drawPreview();
-                    report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
+                    buildCacheStripe();
+                    drawPreview();
+                    if(!projectMode||cacheY==height||cacheY%(Math.max(1,16000/width)*8)==0)report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
                     surface.requestRender();return;
                 }
                 boolean adapt=adaptive&&precision==0;
                 if(adapt)pollConvergence();
-                int batch=Math.min(limit-index,mode==2?4:2);
+                int batch=Math.min(limit-index,projectMode?1:mode==2?4:2);
                 if(!earlyDone&&(index==0||(!paused&&index<limit))){
                     int next=1-current;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
@@ -2363,6 +2374,7 @@ public final class MainActivity extends Activity {
                     GLES30.glUseProgram(trace);
                     bind(trace,"history",textures[current]);
                     sceneUniforms(trace);
+                    projectLights(trace);
                     GLES30.glUniform1i(loc(trace,"batchCount"),batch);
                     GLES30.glUniform1i(loc(trace,"adaptiveSampling"),adapt?1:0);
                     GLES30.glUniform1i(loc(trace,"usePrimaryCache"),cached?1:0);
@@ -2379,7 +2391,7 @@ public final class MainActivity extends Activity {
                         bindUnit(trace,"primaryAlbedo",textures[current],6);
                     }
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
-                    GLES30.glUniform1i(loc(trace,"bounceLimit"),4);
+                    GLES30.glUniform1i(loc(trace,"bounceLimit"),projectMode?3:4);
                     GLES30.glUniform1i(loc(trace,"photoPbr"),photoMaterialMode);
                     // Reuse the same resident textures as REALTIME, no extra allocation.
                     boolean scanned=fabricScan!=0&&woodScan!=0;
@@ -2396,7 +2408,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
                     GLES30.glUniform1f(loc(trace,"yaw"),yaw);GLES30.glUniform1f(loc(trace,"pitch"),pitch);
-                    int rows=Math.max(1,Math.min(height,(mode==2?320000:160000)/Math.max(1,width)));
+                    int rows=Math.max(1,Math.min(height,(projectMode?8192:mode==2?320000:160000)/Math.max(1,width)));
                     int count=Math.min(rows,height-tileY);
                     GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
                     GLES30.glScissor(0,tileY,width,count);
@@ -2445,7 +2457,7 @@ public final class MainActivity extends Activity {
                 }
                 int error=GLES30.glGetError();if(error!=GLES30.GL_NO_ERROR)throw new IllegalStateException("GL 0x"+Integer.toHexString(error));
                 if(tileY==0&&(earlyDone||index<=4||index%16==0||index>=limit||paused)){
-                    GLES30.glFinish();
+                    if(!projectMode)GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
                     if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
                     if(completedSeconds>0)seconds=completedSeconds;
