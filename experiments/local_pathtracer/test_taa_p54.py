@@ -25,3 +25,27 @@ assert weight(12,1,0)<.5
 assert weight(0,.3,0)<.1
 assert weight(0,1,.8)<.25
 print('P54_TAA_REFERENCE_OK')
+
+# P69: equal-luminance but different-colour history is reactive in motion.
+def ycocg(c):
+    r,g,b=c
+    return np.array([.25*r+.5*g+.25*b,.5*(r-b),.25*(-r+2*g-b)])
+def reactive(current,history,motion):
+    c,h=ycocg(current),ycocg(history)
+    luma=abs(h[0]-c[0])/max(.04,h[0],c[0])
+    chroma=np.linalg.norm(h[1:]-c[1:])/max(.08,h[0],c[0])
+    return max(luma,chroma*smooth(.35,4.,motion))
+red=[1.,0.,0.];blue=[0.,0.,1.]
+assert reactive(red,blue,0)==0
+assert reactive(red,blue,4)>.65
+assert weight(4,1,reactive(red,blue,4))<weight(4,1,0)*.3
+assert reactive(red,red,12)==0
+# Center reuse preserves the old moment calculation.
+for _ in range(500):
+    values=rng.random((9,3))
+    mask=rng.random(9)>.5
+    mask[4]=True
+    rest=values[mask & (np.arange(9)!=4)]
+    assert np.allclose((values[4]+rest.sum(axis=0))/mask.sum(),values[mask].mean(axis=0))
+    assert np.allclose((values[4]**2+(rest**2).sum(axis=0))/mask.sum(),(values[mask]**2).mean(axis=0))
+print('P69_TAA_CHROMA_REFERENCE_OK')
