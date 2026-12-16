@@ -20,3 +20,21 @@ assert weight(2,1,1,.25)==0
 assert weight(2,2,.5,.25)==0
 assert 0<weight(2,2.01,.99,.25)<.25
 print('CACHED_AO_REFERENCE_OK')
+
+# P67: preserve all legacy metre-scale taps and add one near-contact tap.
+radius=.65
+old=[.055+radius*.80*((j+1)/3)**2 for j in range(3)]
+new=[.045]+[.055+radius*.80*(j/3)**2 for j in range(1,4)]
+assert new[1:]==old
+assert .025<new[0]<old[0]
+# Duplicate depth samples cannot change a maximum-horizon reduction.
+for _ in range(500):
+    values=rng.uniform(-1,1,16)
+    indices=np.sort(rng.integers(0,16,4))
+    unique=[i for j,i in enumerate(indices) if j==0 or i!=indices[j-1]]
+    assert max(values[indices])==max(values[unique])
+# Additional taps can only raise the occluding cosine, not lower it.
+for _ in range(500):
+    c=rng.uniform(-1,1,4)
+    assert np.arccos(max(c))<=np.arccos(max(c[1:]))
+print('P67_CONTACT_AO_REFERENCE_OK')

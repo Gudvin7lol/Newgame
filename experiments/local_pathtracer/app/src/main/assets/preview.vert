@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -19,7 +20,7 @@ out vec2 refUV;
 void main(){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
-    vec3 delta=position-vec3(.65,1.55,1.77);
+    vec3 delta=position-cameraEye;
     float z=dot(delta,f);
     gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,1.002002*z-.02002002,z);
     gl_Position.xy+=jitterNdc*gl_Position.w;

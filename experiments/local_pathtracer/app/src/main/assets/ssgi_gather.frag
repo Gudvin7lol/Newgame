@@ -2,8 +2,9 @@
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,guide,history,historyMeta;
-uniform int samples,tracking,phase;
+uniform int samples,tracking,phase,motionBudget;
 uniform vec2 size,angles,jitter,previousAngles;
+uniform vec3 cameraEye,previousEye;
 uniform float aspect;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 metadata;
@@ -19,7 +20,7 @@ mat3 camera(vec2 a){
 }
 vec4 reprojectHistory(vec3 worldNormal,vec3 point,mat3 currentCamera,out float trust){
     trust=0.;
-    vec3 oldPoint=transpose(camera(previousAngles))*currentCamera*point;
+    vec3 oldPoint=transpose(camera(previousAngles))*(currentCamera*point+cameraEye-previousEye);
     if(oldPoint.z<.04)return vec4(0);
     vec2 uv=project(oldPoint);
     if(!inside(uv))return vec4(0);
@@ -33,9 +34,11 @@ vec4 reprojectHistory(vec3 worldNormal,vec3 point,mat3 currentCamera,out float t
         vec4 m=texelFetch(historyMeta,q,0);
         if(m.a<=.04)continue;
         float dz=abs(m.a-oldPoint.z);
-        float nd=max(dot(worldNormal,normalize(m.rgb*2.-1.)),0.);
-        if(dz>max(.04,.025*oldPoint.z)||nd<.9)continue;
+        if(dz>max(.04,.025*oldPoint.z))continue;
         float spatial=(x==0?1.-fraction.x:fraction.x)*(y==0?1.-fraction.y:fraction.y);
+        if(spatial<=0.)continue;
+        float nd=max(dot(worldNormal,normalize(m.rgb*2.-1.)),0.);
+        if(nd<.9)continue;
         float w=spatial*exp(-dz/max(.015,.012*oldPoint.z))*pow(nd,16.);
         vec4 h=texelFetch(history,q,0);
         weighted+=w*vec4(h.rgb*h.a,h.a);
@@ -67,21 +70,29 @@ void main(){
     const float radius=1.05;
     // Local form-factor approximation, 16 samples in two screen-space rings.
     for(int i=0;i<16;i++){
-        float angle=(float(i%8)+.5*float(i/8)+float(phase)*.125)*PI*.25;
-        float metres=i<8?.23:.68;
+        if(motionBudget==1&&i>=8)break;
+        // Four azimuths in each ring, alternate the omitted directions.
+        int tap=motionBudget==1?(i/4)*8+(i%4)*2+phase%2:i;
+        float angle=(float(tap%8)+.5*float(tap/8)+float(phase)*.125)*PI*.25;
+        float metres=tap<8?.23:.68;
         vec2 st=uv+vec2(cos(angle),sin(angle))*metres/(max(z,.12)*vec2(1.26*aspect,1.26));
         if(!inside(st))continue;
         ivec2 q=clamp(ivec2(st*vec2(dims)),ivec2(0),dims-1);
         st=(vec2(q)+.5)/vec2(dims);
         float dep=texelFetch(depthMap,q,0).r;
         vec2 source=st+jitter*.5;
-        if(dep>=.999999||!inside(source)||texture(guide,source).a<.5/255.)continue;
+        if(dep>=.999999||!inside(source))continue;
         vec3 hit=position(st,linearZ(dep)),delta=hit-p;
         float d2=dot(delta,delta);
         if(d2<.0064||d2>radius*radius)continue;
         vec3 dir=delta*inversesqrt(d2);
+        // P66: reject back-facing receivers before fetching source maps.
+        // Both rejected cases previously contributed exactly zero.
+        float receiver=max(dot(n,dir),0.);
+        if(receiver<=0.)continue;
+        if(texture(guide,source).a<.5/255.)continue;
         vec3 qn=normalize(toView*(texelFetch(normalMap,q,0).rgb*2.-1.));
-        float cosines=max(dot(n,dir),0.)*max(dot(qn,-dir),0.);
+        float cosines=receiver*max(dot(qn,-dir),0.);
         if(cosines<.002)continue;
         // Reject blockers across the segment, not just at its midpoint.
         bool blocked=false;
@@ -95,6 +106,7 @@ void main(){
         if(blocked)continue;
         float w=min(.18,cosines*.055/max(d2,.035))*(1.-smoothstep(.65,radius,sqrt(d2)));
         vec3 radiance=clamp(texture(image,source).rgb,vec3(0),vec3(4));
+        if(motionBudget==1)w*=2.;
         sum+=radiance*w;total+=w;
     }
     // Accumulate confidence-premultiplied radiance over up to eight
@@ -104,8 +116,11 @@ void main(){
     vec4 weighted=vec4(estimate*confidence,confidence);
     if(samples>0){
         if(tracking==1){
-            float trust;
-            vec4 old=reprojectHistory(worldNormal,p,currentCamera,trust);
+            // No current support means history cannot be blended.
+            // Avoid all reprojection reads in that case, retain metadata.
+            float trust=0.;
+            vec4 old=vec4(0);
+            if(confidence>.005)old=reprojectHistory(worldNormal,p,currentCamera,trust);
             // Do not carry screen-space light into an area with no current
             // supporting samples. Bound the estimate against current radiance.
             if(trust>0.&&confidence>.005&&old.a>.001){

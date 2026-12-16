@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 uniform highp sampler2D depthMap,shadowAtlas;
@@ -7,7 +8,7 @@ uniform float aspect;
 uniform int quality;
 uniform vec3 daylight;
 out vec4 color;
-const vec3 EYE=vec3(.65,1.55,1.77);
+
 const float PI=3.14159265;
 float linearZ(float d){return .02002002/max(1.002002-(2.*d-1.),1e-6);}
 float visibility(vec3 p,vec3 light,int index){
@@ -41,7 +42,7 @@ void main(){
     // Camera lies inside room. Stop at opaque depth or the room boundary.
     vec3 safe=sign(ray)*max(abs(ray),vec3(1e-5));
     safe=mix(vec3(1e-5),safe,notEqual(safe,vec3(0)));
-    vec3 exitT=max((vec3(-2.5,0,-2.)-EYE)/safe,(vec3(2.5,2.7,2.)-EYE)/safe);
+    vec3 exitT=max((vec3(-2.5,0,-2.)-cameraEye)/safe,(vec3(2.5,2.7,2.)-cameraEye)/safe);
     float roomExit=min(exitT.x,min(exitT.y,exitT.z));
     float z=linearZ(texture(depthMap,uv).r);
     float endT=max(0.,min(roomExit,z/max(dot(ray,f),.01)));
@@ -55,7 +56,7 @@ void main(){
     vec3 L=vec3(0);
     for(int i=0;i<16;i++){
         if(i>=steps)break;
-        vec3 p=EYE+ray*((float(i)+.5)*ds);
+        vec3 p=cameraEye+ray*((float(i)+.5)*ds);
         vec3 incident=vec3(0);
         for(int k=0;k<4;k++){
             vec3 light=vec3(k%2==0?-.45:.45,k<2?1.2:1.9,-2.11);

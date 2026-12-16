@@ -21,3 +21,18 @@ assert resolve([0]*12,2)==(0,4)
 assert resolve([1]*12,4)==(1,12)
 assert resolve([1,0,0,0,1,0,1,0,1,0,1,0],2)==(5/12,12)
 print('SHADOW_FAST_REFERENCE_OK')
+
+# P73: deterministic subsets retain the original penumbra coordinates.
+for full in (8,12):
+    subset=list(range(0,full,2))
+    assert len(subset)==full//2
+    assert len(set(subset))==len(subset)
+    assert all(0<=i<full for i in subset)
+    for constant in (0.,1.):
+        assert np.mean(np.full(full,constant)[subset])==constant
+    for _ in range(500):
+        values=rng.integers(0,2,full)
+        reduced=values[subset].mean()
+        assert 0<=reduced<=1
+        assert abs(reduced-values.mean())<=.5
+print('P73_MOTION_SHADOW_REFERENCE_OK')

@@ -1,16 +1,18 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
 uniform highp sampler2DArray reflectionMap;
-uniform int reflectionScene,lampOn,deltaOnly;
+uniform int reflectionCombinedMode;
+uniform int reflectionScene,lampOn,deltaOnly,motionBudget;
 uniform float dayScale;
 uniform vec2 resolveSize;
 uniform float yaw,pitch,aspect;
 uniform vec2 jitterNdc;
 out vec4 color;
 const float PI=3.14159265;
-const vec3 EYE=vec3(.65,1.55,1.77);
+
 // P51: a single box projection per reflection ray. Day/lamp layers
 // share the exact same projected direction and texture coordinates.
 vec3 probeBoxHit(vec3 p,vec3 r){
@@ -25,6 +27,12 @@ vec3 probeBoxHit(vec3 p,vec3 r){
 vec3 reflectProbeAt(vec3 hit,float lod,int i){
     vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    // Combined mip chains retain the original spatial and roughness
+    // interpolation. The only approximation is FP16 rounding at bake time.
+    if(reflectionCombinedMode>0){
+        float layer=float((reflectionCombinedMode-1)*6+reflectionScene*3+i);
+        return textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    }
     float layer=float(reflectionScene*6+i);
     vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
     if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
@@ -56,20 +64,27 @@ bool inside(vec2 uv){return all(greaterThan(uv,vec2(.005)))&&all(lessThan(uv,vec
 void main(){
     ivec2 size=textureSize(image,0);
     ivec2 pixel=clamp(ivec2(gl_FragCoord.xy/resolveSize*vec2(size)),ivec2(0),size-1);
-    vec3 base=texelFetch(image,pixel,0).rgb;
+    // P65: the half-resolution pass writes only a signed correction.
+    // Its composite reads the original HDR image separately.
+    vec3 base=vec3(0);
+    if(deltaOnly==0)base=texelFetch(image,pixel,0).rgb;
     color=deltaOnly==1?vec4(0):vec4(base,1);
     vec4 mat=texelFetch(normalMap,pixel,0);
     if(mat.a<.5)return;
+    float rough=mat.b;
+    // The existing confidence curve reaches exactly zero at .65.
+    // Keep baked reflections; skip only the invisible SSR correction.
+    float roughConfidence=1.-smoothstep(.38,.65,rough);
+    if(roughConfidence<=0.)return;
     vec3 response=texelFetch(responseMap,pixel,0).rgb;
     if(max(response.r,max(response.g,response.b))<.007)return;
-    float rough=mat.b;
     vec2 uv=(vec2(pixel)+.5)/vec2(size);
     float z=linearDepth(texelFetch(depthMap,pixel,0).r);
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     vec2 ndc=uv*2.-1.-jitterNdc;
     vec3 p=z*vec3(ndc.x*.63*aspect,ndc.y*.63,1.);
-    vec3 world=EYE+right*p.x+up*p.y+f*p.z;
+    vec3 world=cameraEye+right*p.x+up*p.y+f*p.z;
     vec3 n=octDecode(mat.xy);
     vec3 nc=vec3(dot(n,right),dot(n,up),dot(n,f));
     vec3 d=reflect(normalize(p),nc);
@@ -77,8 +92,12 @@ void main(){
     vec3 origin=p+nc*.025;
     float prev=.035;
     bool front=false;
+    // Same maximum distance, fewer coarse samples during motion.
+    int steps=motionBudget==1?12:24;
     for(int i=0;i<24;i++){
-        float t=.055+.035*float(i)+.0045*float(i*i);
+        if(i>=steps)break;
+        float s=float(i)*23./float(steps-1);
+        float t=.055+.035*s+.0045*s*s;
         vec3 q=origin+d*t;
         if(q.z<.035)break;
         vec2 hit=project(q);
@@ -90,6 +109,7 @@ void main(){
         if(!front){prev=t;continue;}
         float lo=prev,hi=t;
         for(int k=0;k<5;k++){
+            if(motionBudget==1&&k>=3)break;
             float mid=(lo+hi)*.5;
             vec3 m=origin+d*mid;
             float depth=linearDepth(texture(depthMap,project(m)).r);
@@ -102,7 +122,9 @@ void main(){
         float separation=length((hit-uv)*vec2(textureSize(image,0)));
         if(error>=-.001&&error<.045+.015*hitDepth&&separation>3.){
             vec2 edge=min(hit,1.-hit);
-            float confidence=smoothstep(.008,.09,min(edge.x,edge.y))*(1.-smoothstep(.38,.65,rough))*(1.-smoothstep(2.,3.2,hi));
+            float confidence=smoothstep(.008,.09,min(edge.x,edge.y))*roughConfidence*(1.-smoothstep(2.,3.2,hi));
+            // No environment or HDR blur samples when the contribution is zero.
+            if(confidence<=0.)break;
             vec3 rayWorld=right*d.x+up*d.y+f*d.z;
             vec3 probe=reflectionRadiance(world,rayWorld,rough);
             // Existing HDR color includes the probe contribution. Replace only

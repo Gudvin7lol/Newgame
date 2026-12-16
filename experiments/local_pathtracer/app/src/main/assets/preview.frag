@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
 in vec3 worldPos;
@@ -10,11 +11,12 @@ in vec2 refUV;
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
-uniform int atlasReady,softWindow;
+uniform int atlasReady,softWindow,motionShadow;
 uniform highp sampler3D giVolume;
-uniform int giScene,giVisibilityEnabled;
+uniform int giScene,giVisibilityEnabled,giCombinedMode,giFast;
 uniform highp sampler2D giVisibilityMap;
 uniform highp sampler2DArray reflectionMap;
+uniform int reflectionCombinedMode;
 uniform int reflectionScene;
 uniform int mapsReady,roomMapsReady,scanMaterials,roomScanReady;
 uniform highp sampler2DArray roomMap;
@@ -47,10 +49,15 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
 }
 // P46: analytic fine relief with explicit screen-footprint filtering.
 // Height derivatives in metres; no extra texture reads or displacement.
+bool microResolved(vec2 dx,vec2 dy,vec2 frequency){
+    vec2 k=frequency*6.28318530718;
+    return max(abs(dot(dx,k)),abs(dot(dy,k)))<3.14159265;
+}
 vec2 microWave(vec2 uv,vec2 dx,vec2 dy,vec2 frequency,float height,float phase){
     vec2 k=frequency*6.28318530718;
     float footprint=max(abs(dot(dx,k)),abs(dot(dy,k)));
     float fade=1.-smoothstep(.7,3.14159265,footprint);
+    if(fade<=0.)return vec2(0);
     return height*k*cos(dot(uv,k)+phase)*fade;
 }
 // P45: dielectric coat and fibre response. All inputs are linear.
@@ -182,13 +189,18 @@ float ceilingShadow(vec3 p,vec3 n){
     float ratio=max(z-avg,0.)/max(avg,.08);
     vec2 radius=clamp(vec2(.4,.3)*ratio/(6.*z)*1024.,vec2(1.5),vec2(32))/1024.;
     float sum=0.;
+    // P73: retain blocker search and penumbra radius; use a subset of
+    // the same disk only while the automatic walk budget is active.
+    int filterCount=motionShadow==1&&softWindow==2?4:8;
     for(int i=0;i<8;i++){
-        float angle=float(i)*2.39996323;
-        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/8.)*radius;
+        if(i>=filterCount)break;
+        int tap=filterCount==4?i*2:i;
+        float angle=float(tap)*2.39996323;
+        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(tap)+.5)/8.)*radius;
         float raw=texture(shadowMap,clamp(uv+offset,vec2(.0005),vec2(.9995))).r;
         sum+=step(depth-bias,raw);
     }
-    return sum*.125;
+    return sum/float(filterCount);
 }
 float meshShadow(vec3 p,vec3 n){
     if(shadowEnabled==0)return 1.;
@@ -281,6 +293,12 @@ float fastPatchShadow(vec2 uv,vec2 tile,float receiver,vec3 n,vec3 lightDir){
     vec2 radius=clamp(patchExtent*penumbra,vec2(1.5/1024.),vec2(42./1024.));
     const vec2 disk[12]=vec2[12](vec2(0.204124145,0.000000000),vec2(0.328594540,0.428593391),vec2(-0.191063596,0.710747050),vec2(-0.822442487,0.339492301),vec2(-0.260699267,0.238821884),vec2(0.039904202,-0.454687792),vec2(-0.603011395,-0.106664226),vec2(0.571225035,-0.363366609),vec2(-0.364378996,-0.701589586),vec2(0.790556672,0.288710031),vec2(0.396471627,-0.847236832),vec2(0.292982443,0.934074206));
     float result=0.;
+    if(motionShadow==1){
+        // Six deterministic taps across the original disk. No per-frame
+        // randomization, no changed blocker bias, and no new textures.
+        for(int i=0;i<6;i++)result+=step(threshold,atlasDepth(uv+disk[i*2]*radius,tile));
+        return result/6.;
+    }
     for(int i=0;i<4;i++)result+=step(threshold,atlasDepth(uv+disk[i]*radius,tile));
     // Heuristic limited to small kernels. Keep P26 as a reference for thin
     // occluders that may not be seen by the first four taps.
@@ -302,12 +320,14 @@ float windowShadow(vec3 p,vec3 n,vec3 light,int index){
     float result=0.;
     // Eight fixed PCF taps; clamp within a tile to avoid cross-light leakage.
     const vec2 taps[8]=vec2[8](vec2(-.5,-1.5),vec2(1.5,-.5),vec2(.5,1.5),vec2(-1.5,.5),vec2(-2.5,-.5),vec2(.5,-2.5),vec2(2.5,.5),vec2(-.5,2.5));
+    int count=giFast==1?4:8;
     for(int k=0;k<8;k++){
+        if(k>=count)break;
         vec2 local=clamp(uv+taps[k]*2./1024.,vec2(.0005),vec2(.9995));
         float z=texture(shadowAtlas,(local+tile)*.5).r;
         result+=step(depth-bias,z);
     }
-    return result*.125;
+    return result/float(count);
 }
 float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise2(vec2 p){
@@ -324,14 +344,56 @@ vec3 bumpNormal(vec3 p,vec3 n,float h){
     vec3 grad=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
     return normalize(max(abs(det),1e-10)*n-grad);
 }
+// P53: decorrelate large-scale repetition without extra texture storage.
+// Both samples use explicit gradients; translations do not influence LOD.
+// Mixing the packed normal XY and roughness uses the same weight as albedo.
+float materialBlend(vec2 uv){
+    return smoothstep(.18,.82,noise2(uv*.37+vec2(13.71,7.19)));
+}
+vec4 variedWood(vec2 uv,vec2 dx,vec2 dy){
+    vec4 a=textureGrad(woodMap,uv,dx,dy);
+    if(gameMaterials<13)return a;
+    // Source grain runs along V. No arbitrary rotation of the grain.
+    const vec2 scale=vec2(.79,.617);
+    float w=materialBlend(uv);
+    if(w<.005)return a;
+    vec4 b=textureGrad(woodMap,uv*scale+vec2(.381,.723),dx*scale,dy*scale);
+    return mix(a,b,w);
+}
+vec4 variedPlaster(vec2 uv,float layer,vec2 dx,vec2 dy){
+    vec4 a=textureGrad(roomMap,vec3(uv,layer),dx,dy);
+    if(gameMaterials<13||layer!=1.)return a;
+    // Rotate secondary isotropic plaster by 90 degrees; transform its
+    // tangent-space normal back to the original surface coordinates.
+    vec2 uv2=vec2(-uv.y,uv.x)*.731+vec2(.293,.817);
+    vec2 dx2=vec2(-dx.y,dx.x)*.731,dy2=vec2(-dy.y,dy.x)*.731;
+    float w=materialBlend(uv*1.7);
+    if(w<.005)return a;
+    vec4 b=textureGrad(roomMap,vec3(uv2,layer),dx2,dy2);
+    vec2 n=b.rg*2.-1.;
+    b.rg=vec2(n.y,-n.x)*.5+.5;
+    return mix(a,b,w);
+}
 // Sample seamless world-space textures with explicit gradients for mip filtering.
 // The three projected normal gradients are blended in world space, then projected
 // onto the surface tangent plane. This avoids dependence on missing GLB UVs.
+// P61: omit tiny triplanar weights continuously, then renormalize.
+// Exactly flat faces sample just one axis. Texture derivatives are supplied
+// by the caller, so divergent branches do not use implicit derivatives.
+vec3 sparseWeights(vec3 n){
+    vec3 w=n*n;w=w*w*w;
+    w/=max(dot(w,vec3(1)),.0001);
+    w*=smoothstep(vec3(.002),vec3(.008),w);
+    return w/max(dot(w,vec3(1)),.0001);
+}
 vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 grad){
-    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
-    vec4 x=textureGrad(map,p.zy,dx.zy,dy.zy);
-    vec4 y=textureGrad(map,p.xz,dx.xz,dy.xz);
-    vec4 z=textureGrad(map,p.xy,dx.xy,dy.xy);
+    vec3 w;
+    if(gameMaterials>=14)w=sparseWeights(n);
+    else{w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);}
+    vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
+    if(gameMaterials<14||w.x>0.)x=textureGrad(map,p.zy,dx.zy,dy.zy);
+    if(gameMaterials<14||w.y>0.)y=textureGrad(map,p.xz,dx.xz,dy.xz);
+    if(gameMaterials<14||w.z>0.)z=textureGrad(map,p.xy,dx.xy,dy.xy);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.x,0.,ny.y)+w.z*vec3(nz.x,nz.y,0.);
     return w.x*x+w.y*y+w.z*z;
@@ -339,12 +401,15 @@ vec4 sampleMaterial(highp sampler2D map,vec3 p,vec3 n,vec3 dx,vec3 dy,out vec3 g
 // Scanned veneer grain runs along source V; align it with table length
 // or cabinet height. Explicit derivatives keep mip selection stable.
 vec4 sampleScannedWood(vec3 p,vec3 n,vec3 dx,vec3 dy,bool vertical,out vec3 grad){
-    vec3 w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);
+    vec3 w;
+    if(gameMaterials>=14)w=sparseWeights(n);
+    else{w=pow(abs(n),vec3(6.));w/=max(dot(w,vec3(1.)),.0001);}
     vec2 uvX=p.zy,uvY=p.zx,uvZ=vertical?p.xy:p.yx;
     vec2 dxZ=vertical?dx.xy:dx.yx,dyZ=vertical?dy.xy:dy.yx;
-    vec4 x=textureGrad(woodMap,uvX,dx.zy,dy.zy);
-    vec4 y=textureGrad(woodMap,uvY,dx.zx,dy.zx);
-    vec4 z=textureGrad(woodMap,uvZ,dxZ,dyZ);
+    vec4 x=vec4(.5,.5,0.,0.),y=x,z=x;
+    if(gameMaterials<14||w.x>0.)x=variedWood(uvX,dx.zy,dy.zy);
+    if(gameMaterials<14||w.y>0.)y=variedWood(uvY,dx.zx,dy.zx);
+    if(gameMaterials<14||w.z>0.)z=variedWood(uvZ,dxZ,dyZ);
     vec2 nx=x.rg*2.-1.,ny=y.rg*2.-1.,nz=z.rg*2.-1.;
     grad=w.x*vec3(0.,nx.y,nx.x)+w.y*vec3(ny.y,0.,ny.x)+w.z*(vertical?vec3(nz.x,nz.y,0.):vec3(nz.y,nz.x,0.));
     return w.x*x+w.y*y+w.z*z;
@@ -354,7 +419,7 @@ float screenAO(vec3 p,vec3 n){
     if(aoEnabled==0)return 1.;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),u=cross(r,f);
-    float z=dot(p-vec3(.65,1.55,1.77),f);
+    float z=dot(p-cameraEye,f);
     vec2 uv=gl_FragCoord.xy/viewportSize-jitterNdc*.5;
     float occ=0.,count=0.;
     for(int i=0;i<8;i++){
@@ -367,7 +432,7 @@ float screenAO(vec3 p,vec3 n){
             if(dep>=.999999)continue;
             float qz=.02002002/(1.002002-(dep*2.-1.));
             vec2 ndc=q*2.-1.;
-            vec3 hit=vec3(.65,1.55,1.77)+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
+            vec3 hit=cameraEye+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
             vec3 d=hit-p;float dist=length(d);
             if(dist>.025&&dist<.65)occ+=max(dot(n,d/max(dist,.001))-.12,0.)*(1.-smoothstep(.15,.65,dist));
             count+=1.;
@@ -389,7 +454,7 @@ float aoArc(float horizon,float gamma){
 }
 float horizonAO(vec3 p,vec3 n){
     if(aoEnabled==0)return 1.;
-    const vec3 eye=vec3(.65,1.55,1.77);
+    vec3 eye=cameraEye;
     const float radius=.65;
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
@@ -400,7 +465,7 @@ float horizonAO(vec3 p,vec3 n){
     ivec2 size=textureSize(aoDepthMap,0);
     vec2 sizeF=vec2(size);
     float visible=0.,full=0.;
-    // Four stable azimuths, two sides, three nonuniform metre-scale taps.
+    // P67: four stable azimuths, two sides, an extra near-contact tap.
     // Nearest actual depth texel is reconstructed at its own center.
     for(int i=0;i<4;i++){
         float angle=(float(i)+.5)*PI*.25;
@@ -418,23 +483,31 @@ float horizonAO(vec3 p,vec3 n){
         for(int side=0;side<2;side++){
             float signSide=side==0?-1.:1.;
             float maxCos=-1.;
-            for(int j=0;j<3;j++){
-                float s=float(j+1)/3.;
-                float stepM=.055+radius*.80*s*s;
+            ivec2 lastPix=ivec2(-1);
+            for(int j=0;j<4;j++){
+                float s=float(j)/3.;
+                float stepM=j==0?.045:.055+radius*.80*s*s;
                 vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
                 if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
                 ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
+                // Quantized taps can collapse at distance. Keep unique
+                // depth samples rather than fetching the same texel twice.
+                if(all(equal(pix,lastPix)))continue;
+                lastPix=pix;
                 float dep=texelFetch(aoDepthMap,pix,0).r;
                 if(dep>=.999999)continue;
                 float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
                 vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
                 vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
                 vec3 delta=hit-p;
-                float dist=length(delta);
-                if(dist<.025||dist>=radius)continue;
+                float dist2=dot(delta,delta);
+                if(dist2<.025*.025||dist2>=radius*radius)continue;
+                float dist=sqrt(dist2);
                 vec3 d=delta/dist;
                 // Reject samples tangent to or below the receiving surface.
-                float normalWeight=smoothstep(.04,.18,dot(n,d));
+                float facing=dot(n,d);
+                if(facing<=.04)continue;
+                float normalWeight=smoothstep(.04,.18,facing);
                 float fade=(1.-smoothstep(.22,radius,dist))*normalWeight;
                 // A finite-distance occluder only partially raises the horizon.
                 float c=mix(-1.,clamp(dot(V,d),-1.,1.),fade);
@@ -456,7 +529,7 @@ float cachedHorizonAO(vec3 p,vec3 n){
     vec2 texel=uv*vec2(sz)-.5,fraction=fract(texel);
     ivec2 base=ivec2(floor(texel));
     vec3 forward=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
-    float z=dot(p-vec3(.65,1.55,1.77),forward);
+    float z=dot(p-cameraEye,forward);
     float sum=0.,total=0.;
     for(int y=0;y<2;y++)for(int x=0;x<2;x++){
         ivec2 q=clamp(base+ivec2(x,y),ivec2(0),sz-1);
@@ -500,7 +573,8 @@ vec2 probeOct(vec3 d){
     return uv*.5+.5;
 }
 vec4 probeAt(ivec3 cell,int k){
-    return texelFetch(giVolume,ivec3(cell.x+(giScene*8+k)*9,cell.y,cell.z),0);
+    int group=giCombinedMode>0?(giCombinedMode-1)*8+giScene*4+k:giScene*8+k;
+    return texelFetch(giVolume,ivec3(cell.x+group*9,cell.y,cell.z),0);
 }
 float probeVisibility(ivec3 cell,vec3 delta){
     float distance=length(delta);
@@ -515,6 +589,16 @@ float probeVisibility(ivec3 cell,vec3 delta){
     float probability=variance/(variance+excess*excess);
     return probability*probability*probability;
 }
+// P81 tetrahedral interpolation: at most four nonzero vertices,
+ // preserves affine fields and continuous weights across cell boundaries.
+float tetraWeight(vec3 f,ivec3 corner){
+    float lower=1.,upper=0.;
+    for(int k=0;k<3;k++){
+        if(corner[k]==1)lower=min(lower,f[k]);
+        else upper=max(upper,f[k]);
+    }
+    return max(lower-upper,0.);
+}
 vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
     const vec3 lo=vec3(-2.30,.18,-1.78),span=vec3(4.60,2.34,3.56),steps=vec3(8,4,6);
     vec3 q=clamp((p-lo)/span,0.,1.)*steps;
@@ -523,7 +607,7 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
     vec3 sum=vec3(0);float total=0.;
     for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){
         ivec3 cell=base+ivec3(x,y,z);
-        float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
+        float w=giFast==1?tetraWeight(f,ivec3(x,y,z)):(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)*(z==0?1.-f.z:f.z);
         if(w<.001)continue;
         vec4 c=probeAt(cell,0);
         if(c.a<.5)continue;
@@ -531,8 +615,11 @@ vec3 visibleProbeGI(vec3 p,vec3 n,out float confidence){
         vec3 delta=p-center;
         w*=probeVisibility(cell,delta);
         if(w<.001)continue;
-        vec3 value=dayScale*(c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb);
-        if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        vec3 value=c.rgb+n.x*probeAt(cell,1).rgb+n.y*probeAt(cell,2).rgb+n.z*probeAt(cell,3).rgb;
+        if(giCombinedMode==0){
+            value*=dayScale;
+            if(lampOn==1)value+=probeAt(cell,4).rgb+n.x*probeAt(cell,5).rgb+n.y*probeAt(cell,6).rgb+n.z*probeAt(cell,7).rgb;
+        }
         sum+=w*max(value,vec3(0));total+=w;
     }
     confidence=total;
@@ -554,6 +641,12 @@ vec3 probeBoxHit(vec3 p,vec3 r){
 vec3 reflectProbeAt(vec3 hit,float lod,int i){
     vec3 d=normalize(hit-vec3(float(i)*1.5-1.5,1.3,.4));
     vec2 uv=vec2(atan(d.x,d.z)/(2.*PI)+.5,acos(clamp(d.y,-1.,1.))/PI);
+    // Combined mip chains retain the original spatial and roughness
+    // interpolation. The only approximation is FP16 rounding at bake time.
+    if(reflectionCombinedMode>0){
+        float layer=float((reflectionCombinedMode-1)*6+reflectionScene*3+i);
+        return textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
+    }
     float layer=float(reflectionScene*6+i);
     vec3 result=dayScale*textureLod(reflectionMap,vec3(uv,layer),lod).rgb;
     if(lampOn==1)result+=textureLod(reflectionMap,vec3(uv,layer+3.),lod).rgb;
@@ -586,7 +679,7 @@ void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(!gl_FrontFacing)n=-n;
-    if(dot(n,vec3(.65,1.55,1.77)-p)<0.)n=-n;
+    if(dot(n,cameraEye-p)<0.)n=-n;
     // The catalog GLBs contain positions but no authored vertex normals.
     // Trimesh's generated smooth normals round off the sides of hard boxes.
     // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
@@ -595,7 +688,7 @@ void main(){
         float len2=dot(face,face);
         if(len2>1e-20){
             face*=inversesqrt(len2);
-            if(dot(face,vec3(.65,1.55,1.77)-p)<0.)face=-face;
+            if(dot(face,cameraEye-p)<0.)face=-face;
             n=face;
         }
     }
@@ -650,7 +743,7 @@ void main(){
         }
     }
     n=bumpNormal(p,geometricNormal,heightField);
-    vec3 v=normalize(vec3(.65,1.55,1.77)-p);
+    vec3 v=normalize(cameraEye-p);
     float rough=clamp((kind==1?.38:kind==3?.88:kind==6?.62:.78)+roughnessOffset,.15,.95);
     float metal=0.;
     if(gameMaterials!=0){
@@ -667,6 +760,7 @@ void main(){
         vec2 uv,dx,dy;
         vec3 t,b;
         float layer;
+        vec2 normalSign=vec2(1.);
         if(kind==1){
             // 1.2m by 190mm staggered planks. Each plank has a stable texture
             // offset, but explicit derivatives do not include the discontinuity.
@@ -676,6 +770,15 @@ void main(){
             float variation=hash21(id);
             uv=p.xz/vec2(.60,.19)+vec2(variation,hash21(id+vec2(19.,7.)));
             dx=dpdx.xz/vec2(.60,.19);dy=dpdy.xz/vec2(.60,.19);
+            if(gameMaterials>=13){
+                // One nonrepeating sample span per plank, stable under
+                // camera movement. Only axial flips, never cross-grain rotation.
+                vec2 scale=vec2(mix(.69,.94,hash21(id+vec2(31.,11.))),mix(.68,.92,hash21(id+vec2(9.,53.))));
+                normalSign=mix(vec2(-1.),vec2(1.),greaterThan(vec2(hash21(id+vec2(3.,41.)),hash21(id+vec2(17.,29.))),vec2(.5)));
+                uv=fract(board)*scale*normalSign+vec2(variation,hash21(id+vec2(19.,7.)));
+                dx=dpdx.xz/vec2(1.2,.19)*scale*normalSign;
+                dy=dpdy.xz/vec2(1.2,.19)*scale*normalSign;
+            }
             t=vec3(1,0,0);b=vec3(0,0,1);layer=0.;
             vec2 dims=vec2(1.2,.19);
             vec2 f=fract(board);
@@ -684,6 +787,11 @@ void main(){
             vec2 bevel=clamp(edge/width,0.,1.);
             vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
             a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            if(gameMaterials>=13){
+                // Subtle plank-to-plank color variation, in linear light.
+                float tint=hash21(id+vec2(23.,71.))-.5;
+                a*=vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+            }
             // 0.45 mm recess, footprint-filtered bevel gradient.
             vec2 slope=.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)));
             n=normalize(n-t*slope.x*smoothEdge.y-b*slope.y*smoothEdge.x);
@@ -705,13 +813,19 @@ void main(){
             float binding=1.-smoothstep(.018-aa,.018+aa,seam);
             a*=mix(1.,.79,binding);
         }
-        vec4 finish=textureGrad(roomMap,vec3(uv,layer),dx,dy);
-        vec2 tangentN=finish.rg*2.-1.;
+        vec4 finish=variedPlaster(uv,layer,dx,dy);
+        vec2 tangentN=(finish.rg*2.-1.)*normalSign;
         float normalZ=sqrt(max(1.-dot(tangentN,tangentN),.01));
         n=normalize(n*normalZ+t*tangentN.x+b*tangentN.y);
         a*=roomScanReady==1&&kind!=4?(.5+finish.b):mix(.65,1.35,finish.b);
         // Normal variance lost in the mips widens the specular lobe.
         rough=clamp(finish.a+.10*(1.-normalZ),.28,.98);
+        if(gameMaterials>=13&&kind==2){
+            // Low-amplitude broad mottling, not a second high-frequency bump.
+            float broad=noise2(uv*.51+vec2(7.7,11.3));
+            a*=mix(.965,1.035,broad);
+            rough=clamp(rough+.025*(broad-.5),.28,.98);
+        }
         metal=0.;
     }
     if(mapped){
@@ -763,23 +877,51 @@ void main(){
             vec2 dx=vec2(dot(dpdx,t),dot(dpdx,b)),dy=vec2(dot(dpdy,t),dot(dpdy,b));
             vec2 slope=vec2(0);
             if(textile){
-                float phase=3.*noise2(uv*37.);
+                float phase=(microResolved(dx,dy,vec2(920.,0.))||microResolved(dx,dy,vec2(0.,780.)))?3.*noise2(uv*37.):0.;
                 slope+=microWave(uv,dx,dy,vec2(920.,0.),.000011,phase);
                 slope+=microWave(uv,dx,dy,vec2(0.,780.),.000014,phase*.63);
             }else if(wood){
-                float phase=5.*noise2(uv*vec2(7.,23.));
+                float phase=(microResolved(dx,dy,vec2(3.1,310.))||microResolved(dx,dy,vec2(8.7,580.)))?5.*noise2(uv*vec2(7.,23.)):0.;
                 slope+=microWave(uv,dx,dy,vec2(3.1,310.),.000022,phase);
                 slope+=microWave(uv,dx,dy,vec2(8.7,580.),.000008,phase*.71);
             }else{
-                float phase=6.*noise2(uv*42.);
+                float phase=(microResolved(dx,dy,vec2(137.,93.))||microResolved(dx,dy,vec2(-261.,177.)))?6.*noise2(uv*42.):0.;
                 slope+=microWave(uv,dx,dy,vec2(137.,93.),.000035,phase);
                 slope+=microWave(uv,dx,dy,vec2(-261.,177.),.000012,phase*.57);
+            }
+            // P68: medium-scale relief bridges scanned surface detail and
+            // the sub-millimetre fibres that disappear at normal room distance.
+            // Keep the older material presets as an A/B reference.
+            if(gameMaterials>=17){
+                if(textile){
+                    float phase=(microResolved(dx,dy,vec2(360.,0.))||microResolved(dx,dy,vec2(0.,300.)))?2.*noise2(uv*vec2(19.,23.)):0.;
+                    slope+=microWave(uv,dx,dy,vec2(360.,0.),.000024,phase);
+                    slope+=microWave(uv,dx,dy,vec2(0.,300.),.000028,phase*.83);
+                }else if(wood){
+                    float phase=(microResolved(dx,dy,vec2(1.7,105.))||microResolved(dx,dy,vec2(3.4,167.)))?4.*noise2(uv*vec2(3.,11.)):0.;
+                    slope+=microWave(uv,dx,dy,vec2(1.7,105.),.000045,phase);
+                    slope+=microWave(uv,dx,dy,vec2(3.4,167.),.000022,phase*.73);
+                }else{
+                    float phase=(microResolved(dx,dy,vec2(43.,29.))||microResolved(dx,dy,vec2(-73.,51.)))?4.*noise2(uv*17.):0.;
+                    slope+=microWave(uv,dx,dy,vec2(43.,29.),.000085,phase);
+                    slope+=microWave(uv,dx,dy,vec2(-73.,51.),.000045,phase*.61);
+                }
+                // Clamp only the combined extreme slopes; avoid destabilizing
+                // the specular response at overlapping microstructure peaks.
+                float slope2=dot(slope,slope);
+                if(slope2>.16)slope*=.4*inversesqrt(slope2);
             }
             n=normalize(n-t*slope.x-b*slope.y);
             // Approximate normal variance compensation at a distance.
             float footprint=max(length(dx),length(dy));
             float lost=smoothstep(.00045,.003,footprint);
-            rough=clamp(sqrt(rough*rough+lost*(textile?.012:wood?.008:.015)),.08,1.);
+            float variance=lost*(textile?.012:wood?.008:.015);
+            if(gameMaterials>=17){
+                // Small residual lobe broadening as the medium-scale pattern
+                // becomes subpixel. Never sharpen unresolved microgeometry.
+                variance+=smoothstep(.0012,.012,footprint)*(textile?.004:wood?.002:.004);
+            }
+            rough=clamp(sqrt(rough*rough+variance),.08,1.);
         }
     }
     // Authored catalog materials only. Reference GLB PBR channels stay intact.
@@ -789,10 +931,10 @@ void main(){
     float coat=timber?(kind==1?.28:m==5?.48:.35):0.;
     float coatRough=clamp(.17+.18*rough,.18,.37);
     float anisotropy=timber?(kind==1?.22:.35):0.;
-    vec3 grainT=woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0));
+    vec3 grainT=timber?woodTangent(n,m==8&&kind!=1?vec3(0,1,0):vec3(1,0,0)):vec3(1,0,0);
     // Broad coat uses the less perturbed geometry normal; it is not a second
     // normal map. View-dependent IBL lobe width is a mobile approximation.
-    vec3 coatN=normalize(mix(geometricNormal,n,.35));
+    vec3 coatN=timber?normalize(mix(geometricNormal,n,.35)):geometricNormal;
     float coatNv=max(dot(coatN,v),.001);
     float baseTransmission=coatTransmission(coat,coatNv,.5)*(fibre?.94:1.);
     float iblRough=rough;
@@ -814,8 +956,10 @@ void main(){
         float d2=max(dot(delta,delta),.01);vec3 l=delta*inversesqrt(d2);
         // No daylight contribution on a back-facing material normal or
         // for a fully metallic probe-lit surface. Avoid shadow taps entirely.
-        if(softWindow==2&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
+        if((softWindow==2||giFast==1)&&(dot(n,l)<=0.||-l.z<=0.||(reflectionScene>=0&&metal>=1.)))continue;
+        if(gameMaterials>=14&&l.z>=0.)continue;
         float vis=atlasReady==1?windowShadow(p,geometricNormal,light,i):shadow*visibility(p,n,light);
+        if(gameMaterials>=14&&vis<=0.)continue;
         vec3 directTerm;
         if(reflectionScene>=0){
             // Daylight sky is already included in the reflection probes.
@@ -873,11 +1017,23 @@ void main(){
     if(giScene>=0){
         float confidence,extra;
         vec3 q=p+geometricNormal*.16;
+        // P75: evaluate the existing directional irradiance on a bounded
+        // shading normal. Keep visibility and probe lookup position tied
+        // to geometry, not the normal map. No extra light or probe reads.
+        vec3 diffuseN=geometricNormal;
+        if(gameMaterials>=18){
+            vec3 tangent=n-geometricNormal*dot(n,geometricNormal);
+            float slope=length(tangent);
+            if(slope>1e-5){
+                float amount=min(slope*.65,.35);
+                diffuseN=normalize(geometricNormal+tangent*(amount/slope));
+            }
+        }
         vec3 gi;
-        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,geometricNormal,confidence);
+        if(giVisibilityEnabled==1)gi=visibleProbeGI(q,diffuseN,confidence);
         else{
-            gi=dayScale*probeGroup(q,geometricNormal,0,confidence);
-            if(lampOn==1)gi+=probeGroup(q,geometricNormal,1,extra);
+            gi=dayScale*probeGroup(q,diffuseN,0,confidence);
+            if(lampOn==1)gi+=probeGroup(q,diffuseN,1,extra);
         }
         // Embedded probes have zero weight; near uncertain cells blend into
         // a low ambient floor. Contact AO remains a conservative correction.

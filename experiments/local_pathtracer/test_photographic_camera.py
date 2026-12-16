@@ -42,3 +42,29 @@ assert abs(meter(room,np.ones(100),True)-meter(with_window,np.ones(100),True))<1
 assert meter(with_window,np.ones(100),False)<meter(room,np.ones(100),False)
 assert np.isclose(meter(np.full(96,.25),np.ones(96),True),1)
 print('PHOTOGRAPHIC_CAMERA_OK')
+
+# P71: soft gamut compression preserves luminance and chromatic direction.
+def soft_display(x):
+    l=x@W;m=curve(l)
+    hue=x*m[...,None]/np.maximum(l[...,None],1e-7)
+    excursion=np.maximum(hue.max(axis=-1)-m,0)
+    headroom=np.maximum(1-m,0);knee=.8*headroom;tail=headroom-knee
+    excess=np.maximum(excursion-knee,0)
+    compressed=knee+tail*excess/np.maximum(tail+excess,1e-7)
+    sat=np.where(excursion>knee,np.clip(compressed/np.maximum(excursion,1e-7),0,1),1)
+    return np.clip(m[...,None]+(hue-m[...,None])*sat[...,None],0,1)
+d=soft_display(rgb)
+assert np.all(np.isfinite(d)) and np.all((d>=0)&(d<=1))
+assert np.allclose(d@W,curve(rgb@W),atol=1e-6)
+assert np.allclose(soft_display(gray),np.tile(m[:,None],(1,3)))
+assert np.allclose(soft_display(np.array([[.2,.15,.1]])),[[.2,.15,.1]])
+def adapt_p71(old,target,dt):
+    change=np.log2(target/old)
+    t=np.clip((abs(change)-.025)/.095,0,1)
+    a=(1-np.exp(-dt/(.35 if target<old else 1.1)))*t*t*(3-2*t)
+    return old*2**(a*change)
+assert adapt_p71(1,2**.02,1/60)==1
+assert 1<adapt_p71(1,2**.08,1/60)<2**.08
+assert .25<adapt_p71(1,.25,1/60)<1
+assert 1<adapt_p71(1,4,1/60)<4
+print('P71_GAMUT_EXPOSURE_REFERENCE_OK')

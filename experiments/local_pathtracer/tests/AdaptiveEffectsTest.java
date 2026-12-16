@@ -17,6 +17,19 @@ public final class AdaptiveEffectsTest {
         check(AdaptiveEffects.volume(1)&&!AdaptiveEffects.volume(2));
         eq(1,AdaptiveEffects.camera(3,3));eq(0,AdaptiveEffects.camera(3,2));
         eq(3,AdaptiveEffects.camera(2,3));eq(0,AdaptiveEffects.shadow(3,2));
+        a.reset();
+        for(int i=0;i<120;i++)a.observe(i%5==0?60:20,false);
+        eq(0,a.stage());
+        for(int i=0;i<120;i++)a.observe(i%5==0?60:20,true);
+        check(a.stage()>0);
+        a.reset();feed(a,30,30,true);a.observe(70,true);feed(a,30,100,true);eq(0,a.stage());
+        a.reset();feed(a,45,36,true);eq(1,a.stage());
+        for(int i=0;i<600;i++)a.observe(i%10==0?60:16,true);
+        eq(1,a.stage());
+        feed(a,16,1200,true);eq(0,a.stage());
+        a.reset();feed(a,110,5,true);eq(2,a.stage());
+        feed(a,110,40,true);eq(3,a.stage());
+        eq(2,AdaptiveEffects.ao(3,3));eq(3,AdaptiveEffects.ao(2,3));
         System.out.println("ADAPTIVE_EFFECTS_OK");
     }
 }

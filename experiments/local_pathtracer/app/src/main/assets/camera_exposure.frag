@@ -42,5 +42,9 @@ void main(){
     // Faster adaptation toward a bright scene than toward a dark one.
     float tau=target<prev?.35:1.1;
     float a=1.-exp(-clamp(dt,.001,.1)/tau);
-    color=vec4(exp2(mix(log2(prev),log2(target),a)),0,0,1);
+    // P71: suppress small metering fluctuations without delaying large
+    // exposure changes. Operate in stops so the threshold is relative.
+    float change=log2(target)-log2(prev);
+    if(photographic==1&&valid==1)a*=smoothstep(.025,.12,abs(change));
+    color=vec4(exp2(log2(prev)+a*change),0,0,1);
 }

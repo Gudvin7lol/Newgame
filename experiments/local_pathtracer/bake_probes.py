@@ -209,6 +209,11 @@ if not PHOTO:
     print('GI_VISIBILITY_OK',visibility_atlas.shape,flush=True)
 assert np.isfinite(vol).all()
 (ROOT/(PREFIX+'gi_probes.rgba16f')).write_bytes(vol.tobytes())
+from combine_gi import combine_gi
+merged=combine_gi(vol)
+(ROOT/(PREFIX+'combined_gi_probes.rgba16f')).write_bytes(merged.tobytes())
+assert (ROOT/(PREFIX+'combined_gi_probes.rgba16f')).stat().st_size==NX*16*NY*NZ*8
+print('P63_COMBINED_GI_OK',PREFIX,merged.shape,flush=True)
 (ROOT/(PREFIX+'gi_probes_qa.json')).write_text(json.dumps({'grid':[NX,NY,NZ],'bounds':[LO.tolist(),HI.tolist()],'reflected_bounces':2,'scenes':report,'gpu_tested':False},indent=2))
 assert (ROOT/(PREFIX+'gi_probes.rgba16f')).stat().st_size==NX*16*NY*NZ*8
 
@@ -289,6 +294,10 @@ for level in range(LEVELS):
     assert np.isfinite(pixels).all() and (pixels>=0).all()
     assert pixels[:3,:,:,:3].max()>.1
     (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).write_bytes(pixels.tobytes())
+    from combine_reflections import combine_reflections
+    merged=combine_reflections(pixels)
+    (ROOT/(PREFIX+f'combined_reflections_{level}.rgba16f')).write_bytes(merged.tobytes())
+    assert (ROOT/(PREFIX+f'combined_reflections_{level}.rgba16f')).stat().st_size==12*w*h*8
     assert (ROOT/(PREFIX+f'reflections_{level}.rgba16f')).stat().st_size==12*w*h*8
 (ROOT/(PREFIX+'reflection_qa.json')).write_text(json.dumps({'centers':CENTERS.tolist(),'size':[RW,RH],'layers':12,'mips':LEVELS,'ggx_samples':64,'static_scenes':['HD','REF'],'gpu_tested':False},indent=2))
 print('REFLECTION_PROBES_OK',len(reflection_layers),LEVELS,flush=True)
