@@ -28,8 +28,19 @@ vec3 photographicColor(vec3 x){
     float mapped=photographicCurve(l);
     vec3 hue=x*(mapped/l);
     float hi=max(hue.r,max(hue.g,hue.b));
-    // Preserve luminance while bringing bright colors into display gamut.
-    float sat=hi>1.?clamp((1.-mapped)/max(hi-mapped,1e-6),0.,1.):1.;
+    // P71: soft gamut shoulder. Compress only the chromatic excursion
+    // near the display limit, retaining luminance and hue direction.
+    // The knee is relative to the available headroom, not a fixed RGB cap.
+    float headroom=max(1.-mapped,0.);
+    float excursion=max(hi-mapped,0.);
+    float knee=.80*headroom;
+    float tail=headroom-knee;
+    float sat=1.;
+    if(excursion>knee){
+        float excess=excursion-knee;
+        float compressed=knee+tail*excess/max(tail+excess,1e-7);
+        sat=clamp(compressed/max(excursion,1e-7),0.,1.);
+    }
     return clamp(mix(vec3(mapped),hue,sat),0.,1.);
 }
 // Luminance-based filmic shoulder preserves relative hue in bright materials.
