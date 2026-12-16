@@ -204,9 +204,8 @@ for h in range(23):
         # Stitching pulls the upper edge inward while the lower edge remains
         # lightly rounded. The correction is zero at the actual welded seams.
         bulge-=.0024*math.sin(pi*t)**2 * math.exp(-((t-.12)/.12)**2)
-        # Settled side fabric forms a few non-uniform tension bands.
-        bulge+=SHAPE_LOOSENESS*.0032*math.sin(8*ang+3.1*t+.7)*math.sin(pi*t)**1.35
-        bulge+=SHAPE_LOOSENESS*.0014*math.sin(13*ang-5*t)*math.sin(pi*t)**1.8
+        # No high-frequency circumferential sine waves: they produced repeated
+        # scallops on the rendered side wall. Local seam creases below replace them.
         xx=x+bulge*x/(math.hypot(x,y)+.0001)
         yy=y+bulge*y/(math.hypot(x,y)+.0001)
         z=top_height(x,y)*(1-t) + (-.051)*t
@@ -214,18 +213,23 @@ for h in range(23):
         for ai,atk in [(44,.0030),(68,.0025),(150,.0035),(265,.0020),(328,.0028)]:
             d=min(abs(k-ai),count-abs(k-ai))
             z+=SHAPE_LOOSENESS*atk*math.exp(-(d/7.5)**2)*math.sin(2*pi*t)*math.exp(-((t-.24)/.25)**2)
-        # Localized seam puckers on the gusset follow nonuniform sewn tension:
-        # no repeated sine grid and no geometry added to the top/bottom seam.
-        for anchor, sign, extent, amp in (
-            (23,1,.24,.0075),(70,-1,.20,.009),(141,1,.34,.008),
-            (191,-1,.21,.010),(258,1,.26,.007),(327,-1,.30,.009)):
-            d=min(abs(k-anchor),count-abs(k-anchor))
-            lateral=math.exp(-(d/(13.0*SHAPE_LOOSENESS))**2)
-            vertical=math.sin(pi*t)**1.7
-            wave=math.sin(pi*(t-extent)*1.5)
-            z+=sign*amp*SHAPE_LOOSENESS*lateral*vertical*wave
-            # Woven fabric wrinkles also push inward/outward, not only up/down.
-            wrinkle=sign*.007*SHAPE_LOOSENESS*lateral*vertical*math.cos(3.4*pi*t)
+        # Seam-rooted, tapered diagonal creases rather than stacked U-shaped waves.
+        # Each crease has a distinct width, length, direction and signed amplitude.
+        for anchor, drift, length, width, amp in (
+            (23, 8,.43,4.0,.0038),(70,-5,.30,3.2,.0027),
+            (141,11,.58,5.1,.0042),(191,-7,.35,3.8,.0031),
+            (258, 5,.48,4.4,.0035),(327,-9,.39,3.5,.0030)):
+            q=t/length
+            if q>=1.0:
+                continue
+            center=anchor+drift*q
+            delta=(k-center+count/2)%count-count/2
+            w=width*(1+.65*q)
+            u=delta/w
+            envelope=math.sin(pi*q)**1.4
+            # Narrow inward crease with a softer adjacent raised shoulder.
+            wrinkle=amp*SHAPE_LOOSENESS*envelope*(
+                -.85*math.exp(-u*u)+.42*math.exp(-((u-1.25)/1.6)**2))
             xx+=wrinkle*x/(math.hypot(x,y)+.0001)
             yy+=wrinkle*y/(math.hypot(x,y)+.0001)
         verts.append((xx,yy,z))
@@ -778,7 +782,7 @@ import json as _json
 (OUT/"candidate_settings.json").write_text(_json.dumps({
     "normal_strength":NORMAL_STRENGTH,
     "shape_looseness":SHAPE_LOOSENESS,
-    "sculpt_method":"broad asymmetric foam pockets, 8 radial seam folds, 6 nonuniform gusset puckers plus 384 top-to-gusset sewing springs",
+    "sculpt_method":"broad asymmetric foam pockets, 8 radial seam folds, 6 tapered diagonal seam-rooted gusset creases plus 384 top-to-gusset sewing springs",
     "quality_note":"Blender Cloth sewing springs close the top-to-gusset seam; the lower gusset ring is anchored to the underside. This is a constrained upholstery prototype, not a complete fabric-tailoring solver or proof of photorealism.",
     "texture_tile_m":TEXTURE_TILE_M,
     "render_samples":RENDER_SAMPLES,
