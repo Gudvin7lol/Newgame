@@ -241,7 +241,10 @@ final class ProjectPreviewMesh {
             if(!Double.isFinite(len)||len<=0||!Float.isFinite(point[0])||!Float.isFinite(point[1])||!Float.isFinite(point[2])){used=start;return false;}
             normal[0]=(float)((ca*nx-sa*nz)/len);normal[1]=(float)(ny/len);normal[2]=(float)((sa*nx+ca*nz)/len);
             for(int j=0;j<3;j++)color[j]=model.get(i,6+j);
+            // Negative finish tag is GLB PBR; Y/Z carry scalar factors instead of tile dimensions.
+            finish=-1;moduleX=model.get(i,9);moduleY=model.get(i,10);
             vertex(point,normal,color);
+            finish=0;moduleX=moduleY=1;
         }
         return true;
     }
