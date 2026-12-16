@@ -5,7 +5,7 @@ precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,responseMap;
 uniform highp sampler2DArray reflectionMap;
 uniform int reflectionCombinedMode;
-uniform int reflectionScene,lampOn,deltaOnly,motionBudget;
+uniform int reflectionScene,lampOn,deltaOnly,motionBudget,projectMode;
 uniform float dayScale;
 uniform vec2 resolveSize;
 uniform float yaw,pitch,aspect;
@@ -79,7 +79,9 @@ void main(){
     vec3 response=texelFetch(responseMap,pixel,0).rgb;
     if(max(response.r,max(response.g,response.b))<.007)return;
     vec2 uv=(vec2(pixel)+.5)/vec2(size);
-    float z=linearDepth(texelFetch(depthMap,pixel,0).r);
+    float rawDepth=texelFetch(depthMap,pixel,0).r;
+    if(rawDepth>=.999999)return;
+    float z=linearDepth(rawDepth);
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     vec2 ndc=uv*2.-1.-jitterNdc;
@@ -126,7 +128,9 @@ void main(){
             // No environment or HDR blur samples when the contribution is zero.
             if(confidence<=0.)break;
             vec3 rayWorld=right*d.x+up*d.y+f*d.z;
-            vec3 probe=reflectionRadiance(world,rayWorld,rough);
+            // Measured apartments have no demo-room baked probes. Match the
+            // base ambient specular term exactly instead of sampling them.
+            vec3 probe=projectMode==1?vec3(.22*dayScale):reflectionRadiance(world,rayWorld,rough);
             // Existing HDR color includes the probe contribution. Replace only
             // that contribution when a reliable screen-space intersection exists.
             vec2 px=1./vec2(textureSize(image,0));

@@ -857,7 +857,14 @@ void main(){
             windowBounce+=weight*mix(.18,1.,visible);
         }
         vec3 ambient=a*(1.-metal)*(.095+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao)*materialAO;
-        vec3 spec=max(f0*br.x+br.y,vec3(0))*.22*mix(ao,1.,1.-rough);
+        // Store the very same indirect BRDF response used in the HDR base.
+        // The shared SSR pass replaces only this term, never direct lighting.
+        vec3 response=clamp(max(f0*br.x+br.y,vec3(0))*mix(ao,1.,1.-rough),0.,1.);
+        vec3 spec=response*.22;
+        if(ssrOutput==1&&rough<.65){
+            ssrNormal=vec4(octEncode(n),rough,1.);
+            ssrResponse=vec4(response,1.);
+        }
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
