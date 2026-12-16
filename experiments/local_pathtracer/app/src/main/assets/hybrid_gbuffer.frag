@@ -23,7 +23,8 @@ void main(){
     float coarse=floor(t*128.)/128.;
     int m=materialKind>0?materialKind%10:kind;
     int id=kind==9&&m==6?11:kind;
-    cachedDepth=vec4(coarse,t-coarse,float(id),0.);
+    // P77: material ID in the unused depth channel for edge classification.
+    cachedDepth=vec4(coarse,t-coarse,float(id),float(m));
     cachedNormal=vec4(n,0.);
     cachedGeometric=vec4(g,0.);
     cachedAlbedo=vec4(albedo,float(m));
