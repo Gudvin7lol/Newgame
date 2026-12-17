@@ -131,6 +131,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   double _pinchStartDistance = 1;
   double _pinchStartScale = .1;
   bool _pinchingCamera = false;
+  bool _labCameraPan = false;
+  bool _labSuppressTap = false;
+  String? _labDragBefore;
 
   @override
   void initState() {
@@ -205,6 +208,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   void _touchDown(PointerDownEvent e) {
+    if (widget.labCompactUi && _touches.isEmpty) _labSuppressTap = false;
     _touches[e.pointer] = e.localPosition;
     if (_touches.length != 2 || _viewportSize.isEmpty) return;
     final points = _touches.values.toList();
@@ -217,6 +221,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     _pinchStartScale = tx.scale;
     _pinchStartDistance = math.max(1, (points[1] - points[0]).distance);
     _pinchingCamera = true;
+    if (widget.labCompactUi) {
+      _labSuppressTap = true;
+      _cancelLabGesture();
+      return;
+    }
     // If a second finger arrives during electrical-point dragging, restore
     // the point's previous geometry before turning this into camera pinch.
     // Otherwise a half-dragged socket can survive without an undo/save.
@@ -303,7 +312,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   _Tx _tx(Size size) {
-    final linked = widget.embedded ? (_camera ?? widget.sharedViewport?.value) : null;
+    final linked = widget.embedded ? (_camera ?? widget.sharedViewport?.value)
+        : widget.labCompactUi ? _camera : null;
     if (linked != null && linked.valid) {
       final scale = linked.pixelsPerMm;
       return _Tx(scale: scale, origin: Offset(
@@ -528,6 +538,68 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         : (cross > 0 ? 1 : -1);
   }
 
+  void _cancelLabGesture() {
+    final snapshot = _labDragBefore;
+    if (snapshot != null) {
+      widget.floor.restoreFrom(FloorPlan.fromJson(
+        Map<String, dynamic>.from(jsonDecode(snapshot) as Map)));
+    }
+    setState(() {
+      _labDragBefore = null;
+      _labCameraPan = false;
+      _dragPointId = null;
+      _dragUndoPushed = false;
+      _dragProblem = null;
+      _placingAt = null;
+    });
+  }
+
+  void _labPanStart(DragStartDetails d, Size size) {
+    if (_pinchingCamera || _touches.length > 1 || _labSuppressTap) return;
+    final tx = _tx(size);
+    final hit = _near(_screenToMm(d.localPosition, size), 20 / tx.scale);
+    final movingSelected = _mode == ElectricalMode.select &&
+        hit != null && hit.id == _selectedId;
+    setState(() {
+      _camera = PlanViewportSnapshot(
+        centerXMm: (size.width / 2 - tx.origin.dx) / tx.scale,
+        centerYMm: (size.height / 2 - tx.origin.dy) / tx.scale,
+        pixelsPerMm: tx.scale);
+      _labCameraPan = !movingSelected;
+      _dragPointId = movingSelected ? hit?.id : null;
+      _labDragBefore = null;
+      _dragProblem = null;
+      _dragUndoPushed = false;
+    });
+  }
+
+  void _labPanUpdate(DragUpdateDetails d, Size size) {
+    if (_pinchingCamera || _touches.length > 1 || _labSuppressTap) return;
+    if (!_labCameraPan) {
+      _dragUpdate(d, size);
+      return;
+    }
+    final camera = _camera;
+    if (camera == null || !camera.valid) return;
+    setState(() => _camera = PlanViewportSnapshot(
+      centerXMm: camera.centerXMm - d.delta.dx / camera.pixelsPerMm,
+      centerYMm: camera.centerYMm - d.delta.dy / camera.pixelsPerMm,
+      pixelsPerMm: camera.pixelsPerMm));
+    _publishCamera();
+  }
+
+  Future<void> _labPanEnd(DragEndDetails d) async {
+    if (_labCameraPan) {
+      setState(() => _labCameraPan = false);
+      return;
+    }
+    if (_labSuppressTap || _pinchingCamera) {
+      _cancelLabGesture();
+      return;
+    }
+    await _dragEnd(d);
+  }
+
   void _dragStart(DragStartDetails d, Size size) {
     if (_pinchingCamera || _touches.length > 1) return;
     if (_mode != ElectricalMode.select) return;
@@ -568,7 +640,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       return;
     }
     if (!_dragUndoPushed) {
-      _pushUndo();
+      if (widget.labCompactUi) {
+        _labDragBefore = jsonEncode(widget.floor.toJson());
+      } else {
+        _pushUndo();
+      }
       _dragUndoPushed = true;
     }
     point.xMm = proposed.xMm;
@@ -576,12 +652,39 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     point.wallId = proposed.wallId;
     point.wallOffsetMm = proposed.wallOffsetMm;
     point.wallSide = proposed.wallSide;
+    if (widget.labCompactUi) {
+      point.mounting = null;
+      point.datumAssignment = null;
+    }
     setState(() => _dragProblem = null);
   }
 
   Future<void> _dragEnd(DragEndDetails d) async {
     if (_mode != ElectricalMode.select || _dragPointId == null) return;
     final error = _dragProblem;
+    if (widget.labCompactUi) {
+      final before = _labDragBefore;
+      if (error != null) {
+        _cancelLabGesture();
+      } else {
+        _labDragBefore = null;
+        _dragPointId = null;
+        _dragUndoPushed = false;
+        _dragProblem = null;
+        if (before != null && before != jsonEncode(widget.floor.toJson())) {
+          _undo.add(before);
+          if (_undo.length > 50) _undo.removeAt(0);
+          _redo.clear();
+          await widget.onChanged();
+        }
+        if (mounted) setState(() {});
+      }
+      if (mounted && error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Перемещение отменено: $error')));
+      }
+      return;
+    }
     if (error != null && _dragUndoPushed && _undo.isNotEmpty) {
       final snapshot = jsonDecode(_undo.removeLast()) as Map;
       widget.floor.restoreFrom(
@@ -646,7 +749,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       };
 
   Future<void> _tap(TapUpDetails d, Size size) async {
-    if (_pinchingCamera) return;
+    if (_pinchingCamera || (widget.labCompactUi && _labSuppressTap)) return;
     if (_mode == ElectricalMode.select) {
       for (final label in _dimensionPainter(size).dimensionLayouts(size)) {
         final heightHit = label.heightRect != Rect.zero && label.heightRect.contains(d.localPosition);
@@ -1878,6 +1981,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       _type = type;
       _mode = ElectricalMode.add;
       _addArcOpen = false;
+      _labSuppressTap = false;
     });
     _tap(TapUpDetails(kind: PointerDeviceKind.touch,
         localPosition: local), _viewportSize);
@@ -2793,8 +2897,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 tooltip: 'Вперёд', onPressed: _redo.isEmpty ? null : _redoAction,
                 icon: const Icon(Icons.redo_rounded)),
               const Spacer(),
-              IconButton(
-                tooltip: 'Высоты по умолчанию',
+               if (widget.labCompactUi) IconButton(
+                 key: const ValueKey('electrical-lab-fit-plan'),
+                 tooltip: 'Вписать план',
+                 onPressed: () => setState(() => _camera = null),
+                 icon: const Icon(Icons.fit_screen_outlined)),
+               IconButton(
+                 tooltip: 'Высоты по умолчанию',
                 onPressed: _heightDefaults, icon: const Icon(Icons.height)),
             ],
           ),
@@ -2822,19 +2931,26 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 onPointerDown: _touchDown,
                 onPointerMove: _touchMove,
                 onPointerUp: _touchEnd,
-                onPointerCancel: _touchEnd,
+                onPointerCancel: (event) {
+                  if (widget.labCompactUi) _cancelLabGesture();
+                  _touchEnd(event);
+                },
                 child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (d) => _tap(d, size),
-                onPanStart: _mode == ElectricalMode.select
-                    ? (d) => _dragStart(d, size)
+                dragStartBehavior: widget.labCompactUi
+                    ? DragStartBehavior.down : DragStartBehavior.start,
+                 onPanStart: widget.labCompactUi ? (d) => _labPanStart(d, size)
+                    : _mode == ElectricalMode.select ? (d) => _dragStart(d, size)
                     : _mode == ElectricalMode.add ? _placePanStart : null,
-                onPanUpdate: _mode == ElectricalMode.select
-                    ? (d) => _dragUpdate(d, size)
+                 onPanUpdate: widget.labCompactUi ? (d) => _labPanUpdate(d, size)
+                    : _mode == ElectricalMode.select ? (d) => _dragUpdate(d, size)
                     : _mode == ElectricalMode.add ? _placePanUpdate : null,
-                onPanEnd: _mode == ElectricalMode.select ? _dragEnd
+                 onPanEnd: widget.labCompactUi ? _labPanEnd
+                    : _mode == ElectricalMode.select ? _dragEnd
                     : _mode == ElectricalMode.add ? (_) => _placePanEnd(size)
                     : null,
+                 onPanCancel: widget.labCompactUi ? _cancelLabGesture : null,
                 child: CustomPaint(
                   painter: widget.embedded ? CadPlanPainter(
                     floor: widget.floor,

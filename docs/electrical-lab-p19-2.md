@@ -1,0 +1,2 @@
+# P19.2 — gesture arbitration
+Lab only: tap selects or places; pan on free space or unselected point moves camera in all modes; drag selected point in select mode edits it. Pinch works in standalone via camera transform. Cancel and second finger restore pending drag without modifying undo/redo history; successful edit records one snapshot. Moving invalidates old named mounting data; fit button resets camera. Tests exercise pan, pinch, fit and add-mode safety; device gesture verification and complete cancellation/undo test coverage still pending.
