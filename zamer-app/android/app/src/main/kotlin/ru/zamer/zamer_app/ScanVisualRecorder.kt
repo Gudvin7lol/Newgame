@@ -37,7 +37,7 @@ internal class ScanVisualRecorder(context:Context) {
     @Volatile var issue=""
         private set
     private data class Depth(val width:Int,val height:Int,val timestamp:Long,
-        val raw:ByteArray,val confidence:ByteArray,val cpuCoords:FloatArray,val fresh:Boolean)
+        val raw:ByteArray,val confidence:ByteArray,val cpuCoords:FloatArray,val fresh:Boolean,val dense:ByteArray?)
     private data class Sample(val width:Int,val height:Int,val timestamp:Long,val nv21:ByteArray,
         val pose:Pose,val focal:FloatArray,val principal:FloatArray,val depth:Depth?)
     data class Result(val path:String?,val count:Int,val depthCount:Int,val error:String?)
@@ -64,8 +64,15 @@ internal class ScanVisualRecorder(context:Context) {
                         Coordinates2d.IMAGE_PIXELS,output)
                     val fresh=d.timestamp!=previousDepthTimestamp
                     previousDepthTimestamp=d.timestamp
+                    val dense=try{
+                        frame.acquireDepthImage16Bits().use{full->
+                            if(full.width==d.width&&full.height==d.height&&
+                                abs(full.timestamp-frame.timestamp)<=100_000_000L)
+                                copyPlane(full,0,full.width,full.height,2)else null
+                        }
+                    }catch(_:Exception){null}
                     Depth(d.width,d.height,d.timestamp,copyPlane(d,0,d.width,d.height,2),
-                        copyPlane(c,0,c.width,c.height,1),output,fresh)
+                        copyPlane(c,0,c.width,c.height,1),output,fresh,dense)
                 }
             }
         }catch(_:Exception){null}
@@ -73,7 +80,7 @@ internal class ScanVisualRecorder(context:Context) {
     fun capture(frame:Frame,origin:Anchor,depthEnabled:Boolean){
         if(sealed||count>=160||bytes>=120_000_000L||pending.get()||
             origin.trackingState!=TrackingState.TRACKING||frame.camera.trackingState!=TrackingState.TRACKING)return
-        if(frame.timestamp-lastAttempt<650_000_000L)return
+        if(frame.timestamp-lastAttempt<450_000_000L)return
         lastAttempt=frame.timestamp
         if(root.usableSpace<250_000_000L){issue="Мало памяти для фото";return}
         val pose=origin.pose.inverse().compose(frame.camera.pose)
@@ -82,7 +89,7 @@ internal class ScanVisualRecorder(context:Context) {
             val dist=sqrt((pose.tx()-old.tx()).pow(2)+(pose.ty()-old.ty()).pow(2)+(pose.tz()-old.tz()).pow(2))
             val a=pose.rotationQuaternion;val b=old.rotationQuaternion
             val angle=2*acos(abs(a.indices.sumOf{(a[it]*b[it]).toDouble()}).coerceIn(0.0,1.0))
-            if(dist<0.12f&&angle<Math.toRadians(12.0))return
+            if(dist<0.09f&&angle<Math.toRadians(9.0))return
         }
         if(!pending.compareAndSet(false,true))return
         try{
@@ -114,7 +121,7 @@ internal class ScanVisualRecorder(context:Context) {
         try{
             jpg.outputStream().use{
                 if(!YuvImage(s.nv21,ImageFormat.NV21,s.width,s.height,null)
-                    .compressToJpeg(Rect(0,0,s.width,s.height),88,it))throw IllegalStateException("JPEG")
+                    .compressToJpeg(Rect(0,0,s.width,s.height),92,it))throw IllegalStateException("JPEG")
             }
             val row=JSONObject().put("rgb",jpg.name).put("timestampNs",s.timestamp)
                 .put("width",s.width).put("height",s.height)
@@ -127,9 +134,15 @@ internal class ScanVisualRecorder(context:Context) {
                 val raw=File(work,"$stem.depth16");val conf=File(work,"$stem.conf8")
                 raw.writeBytes(d.raw);conf.writeBytes(d.confidence)
                 size+=raw.length()+conf.length()
-                row.put("depth",JSONObject().put("file",raw.name).put("confidence",conf.name)
+                val meta=JSONObject().put("file",raw.name).put("confidence",conf.name)
                     .put("width",d.width).put("height",d.height).put("timestampNs",d.timestamp)
-                    .put("fresh",d.fresh).put("textureCornersToImagePixels",JSONArray(d.cpuCoords.toList())))
+                    .put("fresh",d.fresh).put("textureCornersToImagePixels",JSONArray(d.cpuCoords.toList()))
+                d.dense?.let{
+                    val file=File(work,"$stem.full16")
+                    file.writeBytes(it);size+=file.length()
+                    meta.put("denseFile",file.name)
+                }
+                row.put("depth",meta)
             }
             if(bytes+size>120_000_000L)throw IllegalStateException("Scan limit")
             frames.put(row);bytes+=size;count++

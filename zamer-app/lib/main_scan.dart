@@ -241,7 +241,7 @@ class _ScanLabState extends State<ScanLab> {
       final r=await channel.invokeMapMethod<String,dynamic>('meshVisual',{'path':path});
       if(!mounted||r==null)return;
       setState((){meshPath=r['path'] as String;meshFaces=(r['faces'] as num).toInt();});
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Сетка: $meshFaces граней')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Сетка: $meshFaces граней · плотная глубина: ${r['denseFrames']} кадров')));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>fusing=false);}
   }
@@ -261,7 +261,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S9'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S9.1'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),

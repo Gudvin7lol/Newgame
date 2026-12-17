@@ -48,7 +48,7 @@ internal object ScanColorFusion {
         val faces=ArrayList<Face>()
         val faceKeys=HashSet<FaceKey>()
         val vertices=ArrayList<Cell>()
-        var used=0;var skipped=0;var saturated=false
+        var used=0;var skipped=0;var saturated=false;var denseFrames=0;var estimatedSamples=0
         ZipFile(source).use{zip->
             val manifest=JSONObject(String(read(zip,"manifest.json",4_000_000),Charsets.UTF_8))
             require(manifest.getInt("schemaVersion")==1)
@@ -64,6 +64,35 @@ internal object ScanColorFusion {
                 val raw=read(zip,d.getString("file"),w*h*2)
                 val conf=read(zip,d.getString("confidence"),w*h)
                 require(raw.size==w*h*2&&conf.size==w*h)
+                val full=if(mesh&&d.has("denseFile"))read(zip,d.getString("denseFile"),w*h*2)else null
+                if(full!=null)require(full.size==w*h*2)
+                if(full!=null)denseFrames++
+                fun mmAt(data:ByteArray,j:Int)=(data[j*2].toInt() and 255) or ((data[j*2+1].toInt() and 255) shl 8)
+                // Dense depth is a visual estimate. Reject samples with local discontinuities
+                // or contradictory high-confidence raw measurements.
+                fun visualDepth(x:Int,y:Int):Int{
+                    val j=y*w+x;val rawMm=mmAt(raw,j)
+                    if((conf[j].toInt() and 255)>=96&&rawMm in 250..6000)return rawMm
+                    val dense=full?:return 0
+                    val mm=mmAt(dense,j)
+                    if(mm !in 250..6000)return 0
+                    var smooth=0;var support=0;var contradictory=0
+                    val tolerance=maxOf(55,mm/25).coerceAtMost(120)
+                    for(yy in maxOf(0,y-3)..minOf(h-1,y+3) step 2)
+                        for(xx in maxOf(0,x-3)..minOf(w-1,x+3) step 2){
+                            val k=yy*w+xx;val v=mmAt(dense,k)
+                            if(v in 250..6000&&abs(v-mm)<=tolerance)smooth++
+                            val r=mmAt(raw,k)
+                            if((conf[k].toInt() and 255)>=96&&r in 250..6000){
+                                if(abs(r-mm)<=tolerance)support++ else contradictory++
+                            }
+                        }
+                    if(smooth<4||contradictory>support)return 0
+                    // No raw support nearby: retain only smooth dense visual surface,
+                    // never feed these estimates into measurement geometry.
+                    estimatedSamples++
+                    return mm
+                }
                 val rgb=read(zip,f.getString("rgb"),12_000_000)
                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
                 BitmapFactory.decodeByteArray(rgb,0,rgb.size,bounds)
@@ -82,15 +111,15 @@ internal object ScanColorFusion {
                     val m=d.getJSONArray("textureCornersToImagePixels")
                     val uv=DoubleArray(8){m.getDouble(it)}
                     require(uv.all{it.isFinite()})
-                    val step=maxOf(1,ceil(sqrt(w*h/10000.0)).toInt())
+                    val step=maxOf(1,ceil(sqrt(w*h/(if(mesh)30000.0 else 10000.0))).toInt())
                     var accepted=0
                     val gw=(w+step-1)/step;val gh=(h+step-1)/step
                     val ids=if(mesh)IntArray(gw*gh){-1}else IntArray(0)
                     val depths=if(mesh)IntArray(gw*gh)else IntArray(0)
                     for(y in 0 until h step step)for(x in 0 until w step step){
                         val j=y*w+x;val confidence=conf[j].toInt() and 255
-                        if(confidence<96)continue
-                        val mm=(raw[j*2].toInt() and 255) or ((raw[j*2+1].toInt() and 255) shl 8)
+                        if(!mesh&&confidence<96)continue
+                        val mm=if(mesh)visualDepth(x,y)else mmAt(raw,j)
                         if(mm !in 250..6000)continue
                         val u=(x+0.5)/w;val v=(y+0.5)/h
                         fun coord(k:Int)=uv[k]*(1-u)*(1-v)+uv[k+2]*u*(1-v)+uv[k+4]*(1-u)*v+uv[k+6]*u*v
@@ -169,6 +198,6 @@ internal object ScanColorFusion {
             if(!temp.renameTo(output))throw IllegalStateException("PLY rename")
         }finally{temp.delete()}
         return mapOf("path" to output.absolutePath,"points" to cells.size,"frames" to used,
-            "skipped" to skipped,"saturated" to saturated,"faces" to validFaces.size)
+            "skipped" to skipped,"saturated" to saturated,"faces" to validFaces.size,"denseFrames" to denseFrames,"estimatedSamples" to estimatedSamples)
     }
 }

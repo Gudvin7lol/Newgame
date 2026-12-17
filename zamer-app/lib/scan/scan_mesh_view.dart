@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -29,12 +30,12 @@ ScanMesh parseScanMesh(Uint8List bytes){
     points.add(ColorPoint(x,y,z,0xff000000|(bytes[p+12]<<16)|(bytes[p+13]<<8)|bytes[p+14]));
   }
   final faces=<(int,int,int)>[];
-  final stride=math.max(1,(m/30000).ceil());
+  // Retain every face; subsampling individual triangles creates artificial holes.
   for(var i=0;i<m;i++){
     final p=offset+n*15+i*13;
     final a=d.getInt32(p+1,Endian.little),b=d.getInt32(p+5,Endian.little),c=d.getInt32(p+9,Endian.little);
     if(bytes[p]!=3||[a,b,c].any((j)=>j<0||j>=n)||a==b||b==c||a==c)throw const FormatException('Неверный треугольник');
-    if(i%stride==0)faces.add((a,b,c));
+    faces.add((a,b,c));
   }
   return ScanMesh(points,faces,m);
 }
@@ -65,7 +66,7 @@ class _ScanMeshViewState extends State<ScanMeshView>{
       if(!snap.hasData)return const Center(child:CircularProgressIndicator());
       final data=snap.data!;
       return Column(children:[
-        Padding(padding:const EdgeInsets.all(12),child:Text('${data.vertices.length} вершин · ${data.fullFaceCount} граней\nПредпросмотр: ${data.faces.length} граней',textAlign:TextAlign.center)),
+        Padding(padding:const EdgeInsets.all(12),child:Text('${data.vertices.length} вершин · ${data.fullFaceCount} граней\nВсе грани · цвет вершин',textAlign:TextAlign.center)),
         Expanded(child:GestureDetector(behavior:HitTestBehavior.opaque,
           onScaleStart:(_)=>baseZoom=zoom,
           onScaleUpdate:(d)=>setState((){
@@ -96,15 +97,36 @@ class _MeshPainter extends CustomPainter{
     }
     double depth((int,int,int) f)=>projected[f.$1].$2+projected[f.$2].$2+projected[f.$3].$2;
     final faces=List<(int,int,int)>.of(mesh.faces)..sort((a,b)=>depth(a).compareTo(depth(b)));
-    final paint=Paint()..style=wire?PaintingStyle.stroke:PaintingStyle.fill..strokeWidth=0.7;
+    final paint=Paint()..strokeWidth=0.7;
     canvas.save();canvas.clipRect(Offset.zero&size);
-    final path=Path();
-    for(final f in faces){
-      final a=projected[f.$1].$1,b=projected[f.$2].$1,c=projected[f.$3].$1;
-      int channel(int shift)=>(((p[f.$1].rgb>>shift)&255)+((p[f.$2].rgb>>shift)&255)+((p[f.$3].rgb>>shift)&255))~/3;
-      paint.color=Color.fromARGB(255,channel(16),channel(8),channel(0));
-      path.reset();path.moveTo(a.dx,a.dy);path.lineTo(b.dx,b.dy);path.lineTo(c.dx,c.dy);path.close();
+    if(wire){
+      paint.style=PaintingStyle.stroke;paint.color=const Color(0xff83cbb9);
+      final path=Path();
+      final step=math.max(1,(faces.length/30000).ceil());
+      for(var i=0;i<faces.length;i+=step){
+        final f=faces[i],a=projected[f.$1].$1,b=projected[f.$2].$1,c=projected[f.$3].$1;
+        path.moveTo(a.dx,a.dy);path.lineTo(b.dx,b.dy);path.lineTo(c.dx,c.dy);path.close();
+      }
       canvas.drawPath(path,paint);
+    }else{
+      // Batch rasterization with interpolated vertex RGB, instead of flat
+      // triangle averages and 30k individual drawPath calls.
+      for(var start=0;start<faces.length;start+=16000){
+        final end=math.min(faces.length,start+16000),n=(end-start)*3;
+        final xy=Float32List(n*2),colors=Int32List(n);
+        var index=0;
+        for(var i=start;i<end;i++){
+          final f=faces[i];
+          for(final j in [f.$1,f.$2,f.$3]){
+            final pos=projected[j].$1;
+            xy[index*2]=pos.dx;xy[index*2+1]=pos.dy;colors[index]=p[j].rgb;
+            index++;
+          }
+        }
+        final batch=ui.Vertices.raw(ui.VertexMode.triangles,xy,colors:colors);
+        canvas.drawVertices(batch,BlendMode.src,paint);
+        batch.dispose();
+      }
     }
     canvas.restore();
   }
