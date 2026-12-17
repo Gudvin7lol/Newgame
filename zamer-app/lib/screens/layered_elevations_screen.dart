@@ -1,5 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../renderer3d/native_project_scene.dart';
+import '../renderer3d/zamer_scene_geometry.dart';
+import '../renderer3d/native_elevation_view.dart';
+import 'native_project_screen.dart';
 
 import '../widgets/elevation_scale.dart';
 
@@ -49,6 +54,21 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _showObjects = true;
   bool _showMaterials = true;
   bool _visualFinish = false;
+  bool _openingProjection = false;
+
+  Future<void> _openProjection(RoomFace face, ElevationRun run, double height) async {
+    if (_openingProjection) return;
+    setState(() => _openingProjection = true);
+    try {
+      final view = NativeElevationView.fromWall(widget.floor, face, run, height);
+      final packet = NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(_displayFloor()), elevation: view);
+      await const MethodChannel('ru.zamer/render_lab').invokeMethod<dynamic>('openProjectElevation', packet);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Не удалось открыть проекцию: $e')));
+    } finally {
+      if (mounted) setState(() => _openingProjection = false);
+    }
+  }
 
   Future<void> _changed() async {
     GeometryService.syncRoomMetadata(widget.floor);
@@ -396,6 +416,15 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                             color: _visualFinish == visual ? ZamerColors.accentInk : ZamerColors.textSecondary)),
                         ])),
                     ),
+                  )),
+                ],
+                if (NativeProjectScreen.enabled && !sourceRun.isCurved) ...[
+                  const SizedBox(width: 6),
+                  Expanded(child: OutlinedButton.icon(
+                    onPressed: _openingProjection ? null : () => _openProjection(sourceFace, sourceRun, sourceHeight),
+                    icon: const Icon(Icons.view_in_ar_outlined, size: 15),
+                    label: const Text('3D-вид'),
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                   )),
                 ],
               ]),

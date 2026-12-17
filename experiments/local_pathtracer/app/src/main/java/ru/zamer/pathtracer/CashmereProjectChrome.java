@@ -25,7 +25,7 @@ final class CashmereProjectChrome {
     private final Actions actions;
     private final TextView[] tabs=new TextView[3];
     private TextView pause;
-    private final TextView quality;
+    private final TextView quality,title;
     private final LinearLayout tools,header,footer;
     private final TextView roof,fullscreen,photoButton,center,photoSecondary,walls,freeWalk,lights,top;
     private final LinearLayout photoActions;
@@ -44,7 +44,7 @@ final class CashmereProjectChrome {
         header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout headings=new LinearLayout(c);headings.setOrientation(LinearLayout.VERTICAL);
         headings.setPadding(dp(12),0,dp(8),0);
-        TextView title=label("3D-проект",20,TEXT,true);
+        title=label("3D-проект",20,TEXT,true);
         title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         headings.addView(title,new LinearLayout.LayoutParams(-1,-2));
         if(status.getParent() instanceof LinearLayout)((LinearLayout)status.getParent()).removeView(status);
@@ -116,6 +116,7 @@ final class CashmereProjectChrome {
         footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         update(0,false);roofState(false);wallState(true);walkState(false);lightState(true);topState(false);
     }
+    void elevationOnly(){title.setText("Развёртка · 3D");footer.setVisibility(View.GONE);quality.setVisibility(View.GONE);for(TextView v:new TextView[]{roof,fullscreen,top,walls,freeWalk,lights,pause})v.setVisibility(View.GONE);}
     boolean isExpanded(){return expanded;}
     void toggleFullscreen(){
         expanded=!expanded;

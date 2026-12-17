@@ -21,7 +21,8 @@ class NativeProjectScene {
   static double nativeModelYaw(ZamerModelAsset model) =>
       model.catalogId == 'bed-160' ? 0 : model.yawCorrectionRad;
 
-  static String encode(ZamerSceneGeometry scene) => jsonEncode({
+  static String encode(ZamerSceneGeometry scene, {Map<String, dynamic>? elevation}) => jsonEncode({
+    if (elevation != null) 'elevationView': elevation,
     'version': schemaVersion,
     'units': 'mm',
     'axes': 'planXZ_heightY',

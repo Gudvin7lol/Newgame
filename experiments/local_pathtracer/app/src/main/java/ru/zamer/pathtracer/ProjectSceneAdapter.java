@@ -14,6 +14,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ,radius,height,planWidth,planDepth;
+    final float[] elevation;
     static final int MAX_WINDOWS=8;
     final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
     int windowCount;
@@ -37,6 +38,16 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
         planDepth=Math.max(.1f,(float)((bounds.getDouble(3)-bounds.getDouble(1))*.001));
         double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5,oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
+        JSONObject ev=root.optJSONObject("elevationView");
+        if(ev==null)elevation=null;
+        else{
+            JSONArray c=ev.getJSONArray("center"),r=ev.getJSONArray("right"),n=ev.getJSONArray("inward");
+            elevation=new float[]{(float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),
+                (float)r.getDouble(0),(float)r.getDouble(1),(float)(ev.getDouble("width")*.001),(float)(ev.getDouble("height")*.001),
+                (float)n.getDouble(0),(float)n.getDouble(1),(float)(ev.getDouble("cutDepth")*.001),(float)(ev.getDouble("backDepth")*.001)};
+            for(float v:elevation)if(!Float.isFinite(v))throw new IllegalArgumentException("Invalid elevation frame");
+            if(elevation[4]<=0||elevation[5]<=0||elevation[8]<=0||elevation[9]<=0||Math.abs(Math.hypot(elevation[2],elevation[3])-1)>.001||Math.abs(Math.hypot(elevation[6],elevation[7])-1)>.001||Math.abs(elevation[2]*elevation[6]+elevation[3]*elevation[7])>.001)throw new IllegalArgumentException("Invalid elevation dimensions");
+        }
         JSONArray floors=root.getJSONArray("floors");
         for(int i=0;i<floors.length();i++){
             JSONArray p=floors.getJSONObject(i).getJSONArray("polygon");float[] room=new float[p.length()*2];

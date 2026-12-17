@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
     private boolean pinching,photoStarted;
     private float scaleFocusX,scaleFocusY;
     private android.view.ScaleGestureDetector projectScale;
-    private boolean walkUi=false,projectMode=false;
+    private boolean walkUi=false,projectMode=false,elevationMode=false;
     private CashmereProjectChrome projectChrome;
     private int projectUiMode=0,projectQuality=TestPreset.DEFAULT,projectPhotoQuality=1;
     private android.widget.FrameLayout viewport;
@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         projectMode=getIntent().getBooleanExtra("zamer.project.scene",false);
+        elevationMode=projectMode&&getIntent().getBooleanExtra("zamer.project.elevation",false);
         setRequestedOrientation(projectMode?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout root=new LinearLayout(this);
@@ -456,7 +457,7 @@ public final class MainActivity extends Activity {
             projectChrome=new CashmereProjectChrome(this,root,viewport,status,new CashmereProjectChrome.Actions(){
                 public void back(){finish();}
                 public void quality(){showProjectQuality();}
-                public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->{projectChrome.roofState(false);projectChrome.wallState(true);});});}
+                public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->{if(!elevationMode){projectChrome.roofState(false);projectChrome.wallState(true);}});});}
                 public void pause(){toggleProjectPause();}
                 public void roof(){submit(()->{renderer.togglePlanRoof();boolean visible=renderer.planRoof;runOnUiThread(()->projectChrome.roofState(visible));});}
                 public void top(){submit(()->{renderer.toggleTop();boolean top=renderer.topView();runOnUiThread(()->projectChrome.topState(top));});}
@@ -466,8 +467,9 @@ public final class MainActivity extends Activity {
                 public void photo(){startOrEditPhoto();}
                 public void save(){submit(()->renderer.exportProjectPhoto());}
                 public void fullscreen(){projectChrome.toggleFullscreen();}
-                public void select(int mode){selectProjectMode(mode);}
+                public void select(int mode){if(!elevationMode)selectProjectMode(mode);}
             });
+            if(elevationMode)projectChrome.elevationOnly();
         }
         setContentView(root);
     }
@@ -556,7 +558,7 @@ public final class MainActivity extends Activity {
         String shortStatus=(projectMode?"P91 PROJECT · ":"P91 · ")+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
-        status.setText(projectMode?(projectUiMode==0?"План квартиры":projectUiMode==1?"Прогулка · "+(parts.length>0?parts[0]:""):"Настройка кадра"):shortStatus+" · детали ↗");
+        status.setText(projectMode?(projectUiMode==0?(elevationMode?"Ортографическая проекция":"План квартиры"):projectUiMode==1?"Прогулка · "+(parts.length>0?parts[0]:""):"Настройка кадра"):shortStatus+" · детали ↗");
     }
     private void report(String text){runOnUiThread(()->{fullStatus=text;showStatus();});}
     @Override protected void onPause(){if(walkPad!=null)walkPad.cancelInput();uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.stopWalk();renderer.reset();});super.onPause();surface.onPause();}
@@ -683,15 +685,17 @@ public final class MainActivity extends Activity {
             if(planView()){yaw=planYaw;pitch=planPitch;}else{yaw=interiorYaw;pitch=interiorPitch;}
             taaValid=false;screenGiSamples=0;exposureValid=false;cameraTranslated();
         }
+        boolean elevationView(){return elevationMode&&projectScene!=null&&projectScene.elevation!=null;}
         void rotatePlan(float dx,float dy){
-            if(topView()){float density=Math.max(1f,getResources().getDisplayMetrics().density);panPlan(dx*density,dy*density);return;}
+            if(topView()||elevationView()){float density=Math.max(1f,getResources().getDisplayMetrics().density);panPlan(dx*density,dy*density);return;}
             planYaw=(float)Math.IEEEremainder(planYaw+dx*.009,2*Math.PI);
             planPitch=Math.max(-1.48f,Math.min(-.20f,planPitch+dy*.009f));
             yaw=planYaw;pitch=planPitch;cameraTranslated();reset();
         }
         void zoomPlan(float scale){planZoom=Math.max(.012f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
         void panPlan(float dx,float dy){
-            float units=(topView()?2f*topHalfHeight():1.26f*planDistance())/Math.max(1,screenH);
+            float units=(elevationView()?2f*elevationHalf():topView()?2f*topHalfHeight():1.26f*planDistance())/Math.max(1,screenH);
+            if(elevationView()){float[] e=projectScene.elevation;planTargetX=Math.max(-e[4],Math.min(e[4],planTargetX-dx*units));planTargetZ=Math.max(-e[5],Math.min(e[5],planTargetZ+dy*units));cameraTranslated();reset();return;}
             float r=projectScene==null?2:projectScene.radius+1;
             if(topView()){planTargetX=Math.max(-r,Math.min(r,planTargetX-dx*units));planTargetZ=Math.max(-r,Math.min(r,planTargetZ-dy*units));cameraTranslated();reset();return;}
             planTargetX=Math.max(-r,Math.min(r,planTargetX-(float)Math.cos(yaw)*dx*units+(float)Math.sin(yaw)*dy*units));
@@ -711,9 +715,10 @@ public final class MainActivity extends Activity {
             // Allow wall thickness and a margin for the control dock.
             return Math.max(.11f,Math.max((width+.35f)/(2f*aspect*.80f),(depth+.35f)/(2f*.88f))*planZoom);
         }
-        float eyeX(){if(topView())return planTargetX;return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
-        float eyeY(){if(topView())return (projectScene==null?3:projectScene.height)+5;return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
-        float eyeZ(){if(topView())return planTargetZ;return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
+        float elevationHalf(){float[] e=projectScene.elevation;float aspect=Math.max(.1f,(float)screenW/Math.max(1,screenH));return Math.max(.05f,Math.max(e[4]/(1.7f*aspect),e[5]/1.7f)*planZoom);}
+        float eyeX(){if(elevationView()){float[] e=projectScene.elevation;return e[0]+e[2]*planTargetX+e[6]*e[8];}if(topView())return planTargetX;return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
+        float eyeY(){if(elevationView())return projectScene.elevation[5]*.5f+planTargetZ;if(topView())return (projectScene==null?3:projectScene.height)+5;return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
+        float eyeZ(){if(elevationView()){float[] e=projectScene.elevation;return e[1]+e[3]*planTargetX+e[7]*e[8];}if(topView())return planTargetZ;return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
         final WalkCamera walk=new WalkCamera();
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
@@ -732,7 +737,14 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
             GLES30.glUniform1i(loc(program,"projectPlanView"),planView()?1:0);
             GLES30.glUniform1i(loc(program,"projectTopView"),topView()?1:0);
-            GLES30.glUniform1f(loc(program,"projectOrthoHalf"),topView()?topHalfHeight():.63f*planDistance());
+            GLES30.glUniform1i(loc(program,"projectElevationView"),elevationView()?1:0);
+            if(elevationView()){
+                float[] e=projectScene.elevation;
+                GLES30.glUniform4f(loc(program,"elevationFrame"),e[0],e[1],e[2],e[3]);
+                GLES30.glUniform4f(loc(program,"elevationBounds"),e[4],e[5],e[6],e[7]);
+                GLES30.glUniform1f(loc(program,"elevationDepth"),e[8]+e[9]);
+            }
+            GLES30.glUniform1f(loc(program,"projectOrthoHalf"),elevationView()?elevationHalf():topView()?topHalfHeight():.63f*planDistance());
             GLES30.glUniform1i(loc(program,"projectTexturesReady"),projectMaps!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectNormalReady"),projectMode&&refNormal!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);
@@ -1548,7 +1560,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!planView()||planRoof&&!topView())ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
@@ -1829,7 +1841,7 @@ public final class MainActivity extends Activity {
         private int effectiveVolume(){return projectMode?0:WalkRenderBudget.volume(walkReduced,AdaptiveEffects.volume(fxStage())?volumeMode:0);}
         private int effectiveCamera(){return planView()?0:AdaptiveEffects.camera(fxStage(),cameraMode);}
         private boolean depthReadyLabel(){return aoKey>=0&&(effectiveAo()!=2||effectiveVolume()!=0);}
-        private int effectiveAo(){return topView()?2:planView()?1:AdaptiveEffects.ao(fxStage(),aoMode);}
+        private int effectiveAo(){return topView()||elevationView()?2:planView()?1:AdaptiveEffects.ao(fxStage(),aoMode);}
         private boolean fastGi(){return fxStage()>=2||(mode==1&&previewQuality==3&&!screenGiRequested&&!ssrRequested);}
         private int effectiveShadow(){return AdaptiveEffects.shadow(fxStage(),softWindow?(fastShadow?2:1):0);}
         private boolean ensureSsrTargets(){
@@ -2405,7 +2417,7 @@ public final class MainActivity extends Activity {
             }
             stageProfiler.phase(1);
             if((effectiveAo()!=3||mode!=1)&&aoGeometryTex!=0)deleteCachedAo();
-            boolean depthReady=!topView()&&(effectiveAo()!=2||effectiveVolume()!=0)&&aoDepth();
+            boolean depthReady=!topView()&&!elevationView()&&(effectiveAo()!=2||effectiveVolume()!=0)&&aoDepth();
             boolean aoReady=effectiveAo()!=2&&depthReady;
             cachedAoActive=mode==1&&updateCachedAo(depthReady);
             horizonActive=aoReady&&(effectiveAo()==1||effectiveAo()==3);

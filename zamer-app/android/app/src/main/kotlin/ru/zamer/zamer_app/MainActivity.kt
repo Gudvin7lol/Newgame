@@ -28,24 +28,26 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
             .setMethodCallHandler { call, result ->
-                if (call.method == "openProjectPreview" || call.method == "prepareProjectScene") {
+                if (call.method == "openProjectPreview" || call.method == "openProjectElevation" || call.method == "prepareProjectScene") {
+                    val open = call.method != "prepareProjectScene"
                     try {
                         val scene = call.arguments as? String
                             ?: throw IllegalArgumentException("Scene must be JSON")
-                        if (call.method == "openProjectPreview") {
+                        if (open) {
                             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                             require(Build.VERSION.SDK_INT >= 26 && am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) {
                                 "Нужны Android 8 и OpenGL ES 3.0"
                             }
                         }
                         val counts = NativeProjectScene.prepare(cacheDir, scene)
-                        if (call.method == "openProjectPreview") {
+                        if (open) {
                             check(projectResult == null) { "3D уже открыт" }
                             projectResult = result
                             projectCounts = counts
                             try {
                                 startActivityForResult(Intent(this, ru.zamer.pathtracer.MainActivity::class.java)
-                                    .putExtra("zamer.project.scene", true), projectRequest)
+                                    .putExtra("zamer.project.scene", true)
+                                    .putExtra("zamer.project.elevation", call.method == "openProjectElevation"), projectRequest)
                             } catch (e: Exception) {
                                 projectResult = null
                                 projectCounts = null

@@ -10,7 +10,8 @@ flat in int materialKind;
 in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
-uniform int projectPlanView,projectTopView;
+uniform int projectPlanView,projectTopView,projectElevationView;
+uniform vec4 elevationFrame,elevationBounds;
 float cameraDepthA(){return projectPlanView==1?150.01/149.99:1.002002;}
 float cameraDepthB(){return projectPlanView==1?3./149.99:.02002002;}
 uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
@@ -818,6 +819,10 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
 void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
+    if(projectElevationView==1){
+        float u=dot(p.xz-elevationFrame.xy,elevationFrame.zw);
+        if(abs(u)>elevationBounds.x*.5||p.y<-.001||p.y>elevationBounds.y+.001)discard;
+    }
     if(!gl_FrontFacing)n=-n;
     if(dot(n,cameraEye-p)<0.)n=-n;
     if(projectMode==1){
@@ -901,7 +906,7 @@ void main(){
                 rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
             }
         }
-        vec3 v=projectTopView==1?vec3(0,1,0):normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
+        vec3 v=projectElevationView==1?vec3(elevationBounds.z,0,elevationBounds.w):projectTopView==1?vec3(0,1,0):normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
         vec3 face=cross(dx,dy);
         vec3 planeNormal=dot(face,face)>1e-14?normalize(face):geom;
         if(dot(planeNormal,geom)<0.)planeNormal=-planeNormal;

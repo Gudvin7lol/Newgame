@@ -14,7 +14,9 @@ flat out float projectStagger;
 uniform float yaw;
 uniform float pitch;
 uniform float aspect;
-uniform int projectPlanView,projectTopView;
+uniform int projectPlanView,projectTopView,projectElevationView;
+uniform vec4 elevationFrame,elevationBounds;
+uniform float elevationDepth;
 uniform float projectOrthoHalf;
 uniform vec2 jitterNdc;
 out vec3 worldPos;
@@ -31,7 +33,11 @@ void main(){
     // Orbit camera can be tens of metres from a measured apartment.
     float farPlane=projectPlanView==1?150.:10.;
     float depthA=(farPlane+.01)/(farPlane-.01),depthB=2.*farPlane*.01/(farPlane-.01);
-    if(projectTopView==1){
+    if(projectElevationView==1){
+        float halfHeight=max(.02,projectOrthoHalf);
+        float d=-dot(delta.xz,elevationBounds.zw);
+        gl_Position=vec4(dot(delta.xz,elevationFrame.zw)/(halfHeight*aspect),delta.y/halfHeight,2.*d/elevationDepth-1.,1.);
+    }else if(projectTopView==1){
         // Fixed north-up plan: parallel rays, no perspective distortion.
         float halfHeight=max(.02,projectOrthoHalf);
         gl_Position=vec4(delta.x/(halfHeight*aspect),-delta.z/halfHeight,(-delta.y)*2./150.-1.,1.);
