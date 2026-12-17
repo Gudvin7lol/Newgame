@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/electrical_frame_geometry.dart';
 import '../services/electrical_device_catalog.dart';
+import '../services/electrical_mechanism_edit.dart';
 
 /// Edits a detached point. The caller owns persistence and undo.
 class ElectricalPointProperties extends StatefulWidget {
@@ -24,6 +25,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
   late final ElectricalPoint draft;
   late final TextEditingController label, circuit, power, height, pitch;
   String? error;
+  bool get useMechanisms => widget.floor != null || draft.mechanismRecords.isNotEmpty;
   bool get canMount =>
       draft.isWallDevice || draft.type == ElectricalPointType.junctionBox;
   bool get canFrame => const {
@@ -50,6 +52,9 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
         ElectricalPointType.dataSocket => ElectricalModuleType.data,
         _ => ElectricalModuleType.socket220,
       });
+    }
+    if(canFrame && useMechanisms){
+      try{ElectricalMechanismEdit.initialize(draft);} on FormatException catch(e){error=e.message;}
     }
   }
 
@@ -98,6 +103,16 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
               ElectricalModuleType.data => ElectricalPointType.dataSocket,
               _ => ElectricalPointType.socket,
             };
+    }
+    if(canFrame && useMechanisms){
+      final issue=ElectricalMechanismEdit.problem(draft);
+      if(issue!=null){setState(()=>error=issue);return;}
+      if(draft.modules.length==1 && draft.mechanismRecords.isNotEmpty){
+        final r=draft.mechanismRecords.single;
+        draft.deviceCatalogId=r.catalogId;
+      }else if(draft.modules.length>1){
+        draft.deviceCatalogId=null;
+      }
     }
     final variant = ElectricalDeviceCatalog.byId(draft.deviceCatalogId);
     if (variant != null && !variant.matches(draft)) {
@@ -202,10 +217,58 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
       draft.deviceCatalogId = choice.isEmpty ? null : choice;
       final v = ElectricalDeviceCatalog.byId(draft.deviceCatalogId);
       if (v?.module != null && draft.modules.length == 1) {
-        draft.modules[0] = v!.module!;
+        if(useMechanisms){ElectricalMechanismEdit.replace(draft,0,v!.module!);}
+        else{draft.modules[0] = v!.module!;}
+      }
+      if(canFrame && useMechanisms && draft.modules.length==1 &&
+          ElectricalMechanismEdit.problem(draft)==null){
+        final old=draft.mechanismRecords.single;
+        ElectricalMechanismEdit.update(draft,0,catalogId:draft.deviceCatalogId,label:old.label,group:old.group);
       }
       error = null;
     });
+  }
+
+  Future<void> _editMechanism(int index) async {
+    final old=draft.mechanismRecords[index];
+    final labelCtrl=TextEditingController(text:old.label);
+    final groupCtrl=TextEditingController(text:old.group);
+    String? variant=old.catalogId;
+    final available=ElectricalDeviceCatalog.variants.where((v)=>v.module==old.module).toList();
+    bool? accepted;
+    final route=DialogRoute<bool>(context:context,builder:(dialog)=>StatefulBuilder(
+      builder:(context,update)=>AlertDialog(
+        title:Text('Механизм ${index+1} · ${old.id}'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text(old.module.label),
+          TextField(controller:labelCtrl,key:const ValueKey('mechanism-label'),decoration:const InputDecoration(labelText:'Назначение',hintText:'Например, свет кухни')),
+          TextField(controller:groupCtrl,key:const ValueKey('mechanism-group'),decoration:const InputDecoration(labelText:'Метка группы',helperText:'Не создаёт электрическое соединение')),
+          DropdownButtonFormField<String>(key:const ValueKey('mechanism-catalog'),
+            initialValue:variant??'',isExpanded:true,decoration:const InputDecoration(labelText:'Разновидность'),
+            items:[
+              const DropdownMenuItem(value:'',child:Text('Не указана')),
+              if(variant!=null&&!available.any((v)=>v.id==variant))
+                DropdownMenuItem(value:variant!,child:const Text('Сохранённый тип')),
+              for(final v in available)DropdownMenuItem(value:v.id,child:Text(v.title,overflow:TextOverflow.ellipsis)),
+            ],
+            onChanged:(v)=>update(()=>variant=v==null||v.isEmpty?null:v)),
+          const SizedBox(height:8),
+          const Text('Тип, назначение и метка сохраняются отдельно от рамки.'),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Отмена')),
+          FilledButton(key:const ValueKey('mechanism-save'),onPressed:()=>Navigator.pop(dialog,true),child:const Text('Готово')),
+        ],
+      )));
+    try{accepted=await Navigator.of(context).push(route);await route.completed;
+      if(mounted&&accepted==true){
+        setState((){
+          ElectricalMechanismEdit.update(draft,index,catalogId:variant,label:labelCtrl.text,group:groupCtrl.text);
+          if(draft.modules.length==1)draft.deviceCatalogId=variant;
+          error=null;
+        });
+      }
+    } finally {labelCtrl.dispose();groupCtrl.dispose();}
   }
 
   @override
@@ -352,6 +415,10 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                             onChanged: (n) {
                               if (n == null) return;
                               setState(() {
+                                if(useMechanisms){
+                                  try{ElectricalMechanismEdit.resize(draft,n);error=null;} on FormatException catch(e){error=e.message;}
+                                  return;
+                                }
                                 while (draft.modules.length < n) {
                                   draft.modules.add(
                                     ElectricalModuleType.socket220,
@@ -367,7 +434,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                             Padding(
                               key: ValueKey('point-module-row-$i-${draft.modules[i].name}'),
                               padding: const EdgeInsets.only(top: 12),
-                              child:
+                              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                                   DropdownButtonFormField<ElectricalModuleType>(
                                     key: ValueKey('point-module-$i'),
                                     initialValue: draft.modules[i],
@@ -384,10 +451,29 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                                         ),
                                     ],
                                     onChanged: (v) {
-                                      if (v != null)
-                                        setState(() => draft.modules[i] = v);
+                                      if (v != null) setState(() {
+                                        if(useMechanisms){try{ElectricalMechanismEdit.replace(draft,i,v);error=null;}on FormatException catch(e){error=e.message;}}
+                                        else{draft.modules[i]=v;}
+                                      });
                                     },
                                   ),
+                                  if(useMechanisms && ElectricalMechanismEdit.problem(draft)==null &&
+                                      draft.mechanismRecords.length==draft.modules.length)
+                                    Row(children:[
+                                      Expanded(child:TextButton.icon(
+                                        key:ValueKey('mechanism-edit-$i'),
+                                        onPressed:()=>_editMechanism(i),icon:const Icon(Icons.tune,size:16),
+                                        label:Text(draft.mechanismRecords[i].label.isEmpty
+                                          ?'Параметры · ${draft.mechanismRecords[i].id}'
+                                          :draft.mechanismRecords[i].label,maxLines:1,overflow:TextOverflow.ellipsis))),
+                                      IconButton(tooltip:'Переместить раньше',key:ValueKey('mechanism-up-$i'),
+                                        onPressed:i==0?null:()=>setState(()=>ElectricalMechanismEdit.move(draft,i,i-1)),
+                                        icon:const Icon(Icons.keyboard_arrow_up)),
+                                      IconButton(tooltip:'Переместить позже',key:ValueKey('mechanism-down-$i'),
+                                        onPressed:i==draft.modules.length-1?null:()=>setState(()=>ElectricalMechanismEdit.move(draft,i,i+1)),
+                                        icon:const Icon(Icons.keyboard_arrow_down)),
+                                    ]),
+                              ]),
                             ),
                           if (draft.modules.length > 1)
                             SwitchListTile(

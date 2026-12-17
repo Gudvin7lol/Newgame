@@ -15,6 +15,7 @@ import '../services/electrical_frame_geometry.dart';
 import '../services/electrical_device_catalog.dart' as variants;
 import '../services/electrical_room_geometry.dart';
 import '../services/electrical_batch_edit.dart';
+import '../services/electrical_mechanism_edit.dart';
 import '../services/electrical_snap_service.dart';
 import '../widgets/electrical_mounting_editor.dart';
 import '../widgets/electrical_point_properties.dart';
@@ -1357,6 +1358,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     point.modulePitchMm = next.modulePitchMm;
     point.type = next.type;
     point.deviceCatalogId = next.deviceCatalogId;
+    point.mechanismRecords..clear()..addAll(next.mechanismRecords);
+    point.mechanismSequence=next.mechanismSequence;
     await widget.onChanged();
     if (!mounted) return;
     setState(() => _selectedId = point.id);
@@ -2280,6 +2283,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ..['mounting'] = null
       ..remove('datumAssignment');
     final copy = ElectricalPoint.fromJson(raw);
+    ElectricalMechanismEdit.clearAssignments(copy);
     final wallId = original.wallId;
     if (wallId != null && original.wallOffsetMm != null) {
       final wall = widget.floor.wallById(wallId);

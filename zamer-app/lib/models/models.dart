@@ -1458,6 +1458,24 @@ extension ElectricalPointTypeLabel on ElectricalPointType {
   };
 }
 
+/// Identity is the pair (owning point ID, local mechanism ID).
+/// Records are immutable and contain planning metadata, not wiring.
+class ElectricalMechanismRecord {
+  const ElectricalMechanismRecord({required this.id,required this.module,
+    this.catalogId,this.label='',this.group=''});
+  final String id;
+  final ElectricalModuleType module;
+  final String? catalogId;
+  final String label,group;
+  Map<String,dynamic> toJson()=>{'id':id,'module':module.name,
+    if(catalogId!=null)'catalogId':catalogId,'label':label,'group':group};
+  factory ElectricalMechanismRecord.fromJson(Map<String,dynamic> json)=>
+    ElectricalMechanismRecord(id:json['id'] as String,
+      module:ElectricalModuleType.values.byName(json['module'] as String),
+      catalogId:json['catalogId'] as String?,label:json['label'] as String? ?? '',
+      group:json['group'] as String? ?? '');
+}
+
 class ElectricalPoint {
   ElectricalPoint({
     required this.id,
@@ -1477,7 +1495,10 @@ class ElectricalPoint {
     this.mounting,
     this.datumAssignment,
     this.deviceCatalogId,
-  }) : modules = modules ?? [_defaultModuleFor(type)];
+    List<ElectricalMechanismRecord>? mechanismRecords,
+    this.mechanismSequence = 0,
+  }) : modules = modules ?? [_defaultModuleFor(type)],
+       mechanismRecords = mechanismRecords ?? [];
 
   final String id;
   ElectricalPointType type;
@@ -1500,6 +1521,9 @@ class ElectricalPoint {
   ElectricalDatumAssignment? datumAssignment;
   /// Optional generic device variant; absence means unspecified, not a default product.
   String? deviceCatalogId;
+  final List<ElectricalMechanismRecord> mechanismRecords;
+  /// Monotonic within a point; deleted mechanism IDs are never reused.
+  int mechanismSequence;
 
   bool get isWallDevice => <ElectricalPointType>{
     ElectricalPointType.wallLight,
@@ -1538,6 +1562,10 @@ class ElectricalPoint {
     'modulePitchMm': modulePitchMm,
     'mounting': mounting?.toJson(),
     if (deviceCatalogId != null) 'deviceCatalogId': deviceCatalogId,
+    if (mechanismRecords.isNotEmpty || mechanismSequence != 0) ...{
+      'mechanismRecords': mechanismRecords.map((r)=>r.toJson()).toList(),
+      'mechanismSequence': mechanismSequence,
+    },
     if (datumAssignment != null)
       'datumAssignment': datumAssignment!.toJson(),
   };
@@ -1574,6 +1602,8 @@ class ElectricalPoint {
       frameVertical: json['frameVertical'] as bool? ?? false,
       modulePitchMm: (json['modulePitchMm'] as num?)?.toDouble() ?? 71,
       deviceCatalogId: json['deviceCatalogId'] is String ? json['deviceCatalogId'] as String : null,
+      mechanismRecords: (json['mechanismRecords'] as List?)?.map((e)=>ElectricalMechanismRecord.fromJson(Map<String,dynamic>.from(e as Map))).toList(),
+      mechanismSequence: (json['mechanismSequence'] as num?)?.toInt() ?? 0,
       mounting: json['mounting'] is Map
           ? ElectricalMounting.fromJson(Map<String, dynamic>.from(json['mounting'] as Map))
           : null,

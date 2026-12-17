@@ -3,6 +3,7 @@ import '../models/electrical_mounting.dart';
 import 'electrical_mounting_service.dart';
 import 'electrical_datum_assignment_service.dart';
 import 'electrical_frame_geometry.dart';
+import 'electrical_mechanism_edit.dart';
 
 /// Atomic proposal on a detached floor. All target positions are changed
 /// before checking collisions; no intermediate arrangement is validated.
@@ -157,6 +158,7 @@ class ElectricalBatchEdit {
         ..['circuit']=''
         ..['powerW']=0.0;
       final p=ElectricalPoint.fromJson(raw);
+      ElectricalMechanismEdit.clearAssignments(p);
       _move(copy,p,ElectricalFrameGeometry.stationFor(copy,original)!+offsetMm);
       copy.electricalPoints.add(p);
       created.add(p);
