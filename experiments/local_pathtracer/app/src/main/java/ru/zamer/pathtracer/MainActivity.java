@@ -676,8 +676,9 @@ public final class MainActivity extends Activity {
         float planYaw=.75f,planPitch=-.85f,planZoom=1f,interiorYaw=-.18f,interiorPitch=-.12f;
         float planTargetX=0,planTargetZ=0;
         boolean planRoof=false,planWalls=true,projectLamps=true,planTop=false;
-        boolean topView(){return planView()&&planTop;}
-        void toggleTop(){if(!planView())return;planTop=!planTop;if(planTop){planRoof=false;planTargetX=planTargetZ=0;planZoom=1;}cameraTranslated();reset();}
+        boolean suppliedTopPlan(){return projectScene!=null&&projectScene.topPlan!=null&&!elevationView();}
+        boolean topView(){return planView()&&(planTop||suppliedTopPlan());}
+        void toggleTop(){if(!planView()||suppliedTopPlan())return;planTop=!planTop;if(planTop){planRoof=false;planTargetX=planTargetZ=0;planZoom=1;}cameraTranslated();reset();}
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
@@ -709,6 +710,7 @@ public final class MainActivity extends Activity {
             return Math.max(.22f,Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect)));
         }
         float topHalfHeight(){
+            if(suppliedTopPlan())return projectScene.topPlan[3]*.5f*planZoom;
             float aspect=Math.max(.1f,(float)screenW/Math.max(1,screenH));
             float width=projectScene==null?4:projectScene.planWidth,depth=projectScene==null?4:projectScene.planDepth;
             // Fit measured extents, rather than a perspective bounding sphere.
@@ -716,9 +718,9 @@ public final class MainActivity extends Activity {
             return Math.max(.11f,Math.max((width+.35f)/(2f*aspect*.80f),(depth+.35f)/(2f*.88f))*planZoom);
         }
         float elevationHalf(){float[] e=projectScene.elevation;float aspect=Math.max(.1f,(float)screenW/Math.max(1,screenH));return Math.max(.05f,Math.max(e[4]/(1.7f*aspect),e[5]/1.7f)*planZoom);}
-        float eyeX(){if(elevationView()){float[] e=projectScene.elevation;return e[0]+e[2]*planTargetX+e[6]*e[8];}if(topView())return planTargetX;return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
+        float eyeX(){if(elevationView()){float[] e=projectScene.elevation;return e[0]+e[2]*planTargetX+e[6]*e[8];}if(topView())return planTargetX+(suppliedTopPlan()?projectScene.topPlan[0]:0);return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
         float eyeY(){if(elevationView())return projectScene.elevation[5]*.5f+planTargetZ;if(topView())return (projectScene==null?3:projectScene.height)+5;return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
-        float eyeZ(){if(elevationView()){float[] e=projectScene.elevation;return e[1]+e[3]*planTargetX+e[7]*e[8];}if(topView())return planTargetZ;return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
+        float eyeZ(){if(elevationView()){float[] e=projectScene.elevation;return e[1]+e[3]*planTargetX+e[7]*e[8];}if(topView())return planTargetZ+(suppliedTopPlan()?projectScene.topPlan[1]:0);return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
         final WalkCamera walk=new WalkCamera();
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
