@@ -11,10 +11,7 @@ abstract final class NativeElevationView {
       throw ArgumentError('Для криволинейной стены нужна развёртка по дуге');
     }
     final edge = run.edges.single;
-    final i = face.edges.indexWhere((candidate) =>
-        candidate.wallId == edge.wallId &&
-        candidate.fromNodeId == edge.fromNodeId &&
-        candidate.toNodeId == edge.toNodeId);
+    final i = GeometryService.wallFaceEdgeIndex(face, edge);
     final polygon = face.innerPolygon;
     if (i < 0 || polygon.length < 3 || polygon.length != face.edges.length ||
         !height.isFinite || height <= 0 ||
