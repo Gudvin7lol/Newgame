@@ -28,7 +28,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var status: TextView
     private var session: Session? = null
     private var installRequested = false
-    private var running = false
+    @Volatile private var running = false
     private var depthEnabled = false
     private val anchors = mutableListOf<Anchor>() // GL thread only while running
     private val action = AtomicReference<String?>(null)
@@ -133,6 +133,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private fun fail(message: String) {
         status.text = message
         setResult(RESULT_CANCELED, Intent().putExtra("error",message))
+        finish()
     }
     private fun showStatus(message: String) {
         if (lastStatus == message) return
