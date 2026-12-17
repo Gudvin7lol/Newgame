@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/material_catalog.dart';
+import 'package:zamer_app/services/electrical_wall_elevation_service.dart';
 import 'package:zamer_app/renderer3d/native_project_scene.dart';
 import 'package:zamer_app/renderer3d/zamer_scene_geometry.dart';
 
@@ -56,5 +57,28 @@ void main() {
       }
     }
     expect(data['objects'], isEmpty);
+
+    // Both drawing views consume the same mutable floor. Verify that a change
+    // to the elevation height and to a plan point is seen on the next 3D open.
+    final point = ElectricalPoint(id: 'light', type: ElectricalPointType.wallLight,
+      xMm: 650, yMm: 25, wallId: 'w1', wallSide: 1, heightMm: 1800, powerW: 8);
+    floor.electricalPoints.add(point);
+    floor.electricalPoints.add(ElectricalPoint(id: 'ceiling', type: ElectricalPointType.ceilingLight,
+      xMm: 2000, yMm: 1500));
+    final room = floor.roomMetas.single;
+    room.ceilingHeightMm = 2850;
+    final updated = jsonDecode(NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(floor))) as Map<String,dynamic>;
+    final points = (updated['electrical'] as List).cast<Map<String,dynamic>>();
+    final light = points.firstWhere((e) => e['id'] == 'light');
+    final elevation = ElectricalWallElevationService.build(floor, 'w1', wallSide: 1).points.single;
+    expect(light['center'], [elevation.uMm, 0]);
+    expect(light['height'], elevation.zMm);
+    expect(light['powerW'], 8);
+    expect(points.firstWhere((e) => e['id'] == 'ceiling')['height'], 2815);
+    point.xMm = 800; point.heightMm = 1950;
+    final revised = jsonDecode(NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(floor))) as Map<String,dynamic>;
+    final moved = (revised['electrical'] as List).firstWhere((e) => e['id'] == 'light');
+    expect(moved['center'], [800, 0]);
+    expect(moved['height'], 1950);
   });
 }

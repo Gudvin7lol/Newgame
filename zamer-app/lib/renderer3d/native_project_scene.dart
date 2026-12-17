@@ -79,7 +79,7 @@ class NativeProjectScene {
       'angleRad': e.rotationRad, 'wallSide': e.wallSide,
       'thickness': e.wallThicknessMm,
       'modules': e.modules.map((m) => m.name).toList(),
-      'frameVertical': e.frameVertical,
+      'frameVertical': e.frameVertical, 'modulePitch': e.modulePitchMm, 'powerW': e.powerW,
     }).toList(),
   });
 }

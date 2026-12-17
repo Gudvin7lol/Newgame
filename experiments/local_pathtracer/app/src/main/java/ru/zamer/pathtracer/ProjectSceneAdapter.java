@@ -85,12 +85,14 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             if(!"ceilingLight".equals(type)&&!"wallLight".equals(type))continue;
             JSONArray c=e.getJSONArray("center");
             float x=(float)((c.getDouble(0)-ox)*.001),z=(float)((c.getDouble(1)-oz)*.001),y=(float)(e.getDouble("height")*.001);
-            if("ceilingLight".equals(type))addLamp(x,y-.07f,z,4f,0,-1,0);
+            float watts=(float)e.optDouble("powerW",0);
+            float power=watts>0?Math.max(.5f,Math.min(30f,watts*.4f)):4f;
+            if("ceilingLight".equals(type))addLamp(x,y-.07f,z,power,0,-1,0);
             else{
                 float side=e.optInt("wallSide",1)==-1?-1:1,angle=(float)e.optDouble("angleRad",0);
                 float nx=-(float)Math.sin(angle)*side,nz=(float)Math.cos(angle)*side;
                 float offset=(float)e.optDouble("thickness",100)*.0005f+.11f;
-                addLamp(x+nx*offset,y,z+nz*offset,2.4f,nx,0,nz);
+                addLamp(x+nx*offset,y,z+nz*offset,watts>0?power:2.4f,nx,0,nz);
             }
         }
         float hx=0,hz=0;boolean found=clear(hx,hz);

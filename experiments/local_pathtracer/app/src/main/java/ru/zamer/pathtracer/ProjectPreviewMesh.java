@@ -338,12 +338,37 @@ final class ProjectPreviewMesh {
         JSONArray electrical=root.optJSONArray("electrical");
         if(electrical!=null)for(int i=0;i<electrical.length()&&body.count()+36<=MAX;i++){
             JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
-            if(!type.equals("ceilingLight")&&!type.equals("wallLight"))continue;
+            if(!type.equals("ceilingLight")&&!type.equals("wallLight")&&e.isNull("wallId"))continue;
             JSONArray c=e.getJSONArray("center");float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),y=m(e.getDouble("height"));
             float angle=(float)e.optDouble("angleRad",0);
             if(type.equals("ceilingLight"))body.box(x,z,y-.045f,.16f,.045f,.16f,0,rgb(0xfff5f1e8));
-            else{float side=e.optInt("wallSide",1)==-1?-1:1,offset=m(e.optDouble("thickness",100))*.5f+.045f;
-                body.box(x-(float)Math.sin(angle)*side*offset,z+(float)Math.cos(angle)*side*offset,y-.06f,.14f,.12f,.09f,angle,rgb(0xfff5f1e8));}
+            else{
+                float side=e.optInt("wallSide",1)==-1?-1:1;
+                float nx=-(float)Math.sin(angle)*side,nz=(float)Math.cos(angle)*side;
+                if(type.equals("wallLight")){
+                    float offset=m(e.optDouble("thickness",100))*.5f+.051f;
+                    body.box(x+nx*offset,z+nz*offset,y-.06f,.14f,.12f,.09f,angle,rgb(0xfff5f1e8));
+                }else{
+                    // Keep the frame aligned with the elevation's module count
+                    // and pitch. Device geometry is a simple physical proxy.
+                    JSONArray modules=e.optJSONArray("modules");
+                    int count=Math.max(1,Math.min(5,modules==null?1:modules.length()));
+                    float pitch=Math.max(.045f,Math.min(.12f,m(e.optDouble("modulePitch",71))));
+                    boolean vertical=e.optBoolean("frameVertical",false);
+                    float span=.082f+(count-1)*pitch,w=vertical?.082f:span,h=vertical?span:.082f;
+                    if(type.equals("panel")){w=.32f;h=.40f;}
+                    float depth=type.equals("panel")?.07f:.018f;
+                    float offset=m(e.optDouble("thickness",100))*.5f+depth*.5f+.006f;
+                    body.box(x+nx*offset,z+nz*offset,y-h*.5f,w,h,depth,angle,rgb(0xffeeeae1));
+                    if(!type.equals("panel"))for(int k=0;k<count&&body.count()+36<=MAX;k++){
+                        float pos=(k-(count-1)*.5f)*pitch;
+                        float xx=x+nx*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.cos(angle)*pos);
+                        float zz=z+nz*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.sin(angle)*pos);
+                        float yy=y+(vertical?pos:0);
+                        body.box(xx,zz,yy-.026f,.052f,.052f,.004f,angle,rgb(0xffd5d0c7));
+                    }
+                }
+            }
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
         return new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);

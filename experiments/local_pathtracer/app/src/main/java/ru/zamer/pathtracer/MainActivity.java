@@ -24,6 +24,7 @@ public final class MainActivity extends Activity {
     private TraceRenderer renderer;
     private float lastX,lastY;
     private boolean pinching,photoStarted;
+    private float scaleFocusX,scaleFocusY;
     private android.view.ScaleGestureDetector projectScale;
     private boolean walkUi=false,projectMode=false;
     private CashmereProjectChrome projectChrome;
@@ -399,10 +400,13 @@ public final class MainActivity extends Activity {
         // Reset camera without opening the engineer panel.
         mode.setOnLongClickListener(v->{submit(()->renderer.homeCamera());return true;});
         projectScale=new android.view.ScaleGestureDetector(this,new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScaleBegin(android.view.ScaleGestureDetector detector){scaleFocusX=detector.getFocusX();scaleFocusY=detector.getFocusY();return projectMode&&projectUiMode==0;}
             @Override public boolean onScale(android.view.ScaleGestureDetector detector){
                 if(!projectMode||projectUiMode!=0)return false;
                 final float factor=detector.getScaleFactor();
-                if(Float.isFinite(factor)&&factor>0)submit(()->renderer.zoomPlan(factor));
+                final float dx=detector.getFocusX()-scaleFocusX,dy=detector.getFocusY()-scaleFocusY;
+                scaleFocusX=detector.getFocusX();scaleFocusY=detector.getFocusY();
+                if(Float.isFinite(factor)&&factor>0)submit(()->{renderer.zoomPlan(factor);renderer.panPlan(dx,dy);});
                 return true;
             }
         });
@@ -667,6 +671,7 @@ public final class MainActivity extends Activity {
         float yaw=-.18f,pitch=-.12f;
         int projectView=0;
         float planYaw=.75f,planPitch=-.85f,planZoom=1f,interiorYaw=-.18f,interiorPitch=-.12f;
+        float planTargetX=0,planTargetZ=0;
         boolean planRoof=false,planWalls=true,projectLamps=true;
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
@@ -681,15 +686,22 @@ public final class MainActivity extends Activity {
             yaw=planYaw;pitch=planPitch;cameraTranslated();reset();
         }
         void zoomPlan(float scale){planZoom=Math.max(.012f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
+        void panPlan(float dx,float dy){
+            float units=1.26f*planDistance()/Math.max(1,screenH);
+            float r=projectScene==null?2:projectScene.radius+1;
+            planTargetX=Math.max(-r,Math.min(r,planTargetX-(float)Math.cos(yaw)*dx*units+(float)Math.sin(yaw)*dy*units));
+            planTargetZ=Math.max(-r,Math.min(r,planTargetZ-(float)Math.sin(yaw)*dx*units-(float)Math.cos(yaw)*dy*units));
+            cameraTranslated();reset();
+        }
         void togglePlanRoof(){if(planView()){planRoof=!planRoof;cameraTranslated();reset();}}
         float planDistance(){
             float r=projectScene==null?2:projectScene.radius+projectScene.height*.5f;
             float aspect=Math.max(.2f,(float)screenW/Math.max(1,screenH));
             return Math.max(.22f,Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect)));
         }
-        float eyeX(){return planView()?(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
+        float eyeX(){return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
         float eyeY(){return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
-        float eyeZ(){return planView()?(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
+        float eyeZ(){return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
         final WalkCamera walk=new WalkCamera();
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
@@ -712,7 +724,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);
         }
         void homeCamera(){
-            if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
+            if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planTargetX=planTargetZ=0;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
             walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
             taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }

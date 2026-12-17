@@ -294,11 +294,26 @@ class ZamerSceneGeometry {
       return false;
     }
 
+    // Resolve ceiling fixtures against the same room height used by elevations.
+    double ceilingAt(double x, double y) {
+      for (final surface in floorSurfaces) {
+        final p = surface.polygonMm;
+        var inside = false;
+        for (int i = 0, j = p.length - 1; i < p.length; j = i++) {
+          final a = p[i], b = p[j];
+          if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        }
+        if (inside) return surface.ceilingHeightMm;
+      }
+      return floor.defaultHeightMm;
+    }
+
     final electrical = floor.electricalPoints
         .where((point) => !isRepresentedByLightingObject(point))
         .map((point) {
           var angle = 0.0;
           var wallThickness = 100.0;
+          var x = point.xMm, y = point.yMm;
           if (point.wallId != null) {
             PlanWall? wall;
             for (final candidate in floor.walls) {
@@ -313,6 +328,13 @@ class ZamerSceneGeometry {
               final b = floor.nodeById(wall.endNodeId);
               if (a != null && b != null) {
                 angle = math.atan2(b.yMm - a.yMm, b.xMm - a.xMm);
+                // Match the wall elevation projection: use the same axial
+                // station, then let the renderer apply the chosen wall side.
+                if (!wall.isCurved) {
+                  final ux = math.cos(angle), uy = math.sin(angle);
+                  final u = (x - a.xMm) * ux + (y - a.yMm) * uy;
+                  x = a.xMm + u * ux; y = a.yMm + u * uy;
+                }
               }
             }
           }
@@ -320,16 +342,18 @@ class ZamerSceneGeometry {
             id: point.id,
             wallId: point.wallId,
             type: point.type,
-            xMm: point.xMm,
-            yMm: point.yMm,
+            xMm: x,
+            yMm: y,
             heightMm: point.type == ElectricalPointType.ceilingLight
-                ? floor.defaultHeightMm - 35
+                ? ceilingAt(x, y) - 35
                 : point.heightMm,
             rotationRad: angle,
             wallSide: point.wallSide,
             wallThicknessMm: wallThickness,
             modules: List<ElectricalModuleType>.unmodifiable(point.modules),
             frameVertical: point.frameVertical,
+            modulePitchMm: point.modulePitchMm,
+            powerW: point.powerW,
           );
         })
         .toList(growable: false);
@@ -619,6 +643,8 @@ class ZamerElectricalPlacement {
     required this.wallThicknessMm,
     required this.modules,
     required this.frameVertical,
+    this.modulePitchMm = 71,
+    this.powerW = 0,
   });
 
   final String id;
@@ -628,6 +654,7 @@ class ZamerElectricalPlacement {
   final int wallSide;
   final List<ElectricalModuleType> modules;
   final bool frameVertical;
+  final double modulePitchMm, powerW;
 }
 
 class ZamerObjectPlacement {
