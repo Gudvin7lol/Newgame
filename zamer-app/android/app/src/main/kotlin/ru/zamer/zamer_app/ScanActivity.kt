@@ -70,7 +70,8 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 if (running) action.compareAndSet(null,cmd)
             }
         }
-        controls.addView(button("Зафиксировать угол пола","add"))
+        controls.addView(button("Зафиксировать точку пола / угол","add"))
+        controls.addView(button("Автоматический контур","auto"))
         val row = LinearLayout(this)
         row.addView(button("Отменить угол","undo"), LinearLayout.LayoutParams(0,-2,1f))
         row.addView(button("Завершить","finish"), LinearLayout.LayoutParams(0,-2,1f))
@@ -198,9 +199,12 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     else if (anchors.size >= 64) notice = "Лимит 64 угла."
                     else anchors.add(hit.createAnchor())
                 }
-            } else if (cmd == "finish") {
-                if (anchors.size < 3 || anchors.any { it.trackingState != TrackingState.TRACKING }) {
-                    notice = "Нужно минимум 3 отслеживаемых угла."
+            } else if (cmd == "finish" || cmd == "auto") {
+                val automatic = cmd == "auto"
+                if (anchors.size < (if (automatic) 1 else 3) || anchors.any { it.trackingState != TrackingState.TRACKING }) {
+                    notice = if (automatic) "Зафиксируйте точку пола." else "Нужно минимум 3 отслеживаемых угла."
+                } else if (automatic && (!depthEnabled || cloud.size < 300)) {
+                    notice = "Недостаточно данных глубины. Осмотрите стены или используйте ручной режим."
                 } else {
                     val origin = anchors.first().pose.inverse()
                     val result = DoubleArray(anchors.size*2)
@@ -220,6 +224,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     runOnUiThread {
                         setResult(RESULT_OK,Intent().putExtra("corners",result)
                             .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
+                            .putExtra("automatic",automatic)
                             .putExtra("depthEnabled",depthEnabled))
                         finish()
                     }
@@ -227,7 +232,8 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
             }
             showStatus("Углы: ${anchors.size} · Точки: ${cloud.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
                 if (!tracked) "Медленно двигайте камерой" else if (notice.isNotEmpty()) notice
-                else "Наведите + на угол пола. Идите по контуру.")
+                else if (anchors.isEmpty()) "Наведите + на видимый пол, зафиксируйте точку."
+                else "Осмотрите стены и потолок. Для ручного режима отмечайте углы.")
         } catch (e: Exception) { showStatus("Ошибка AR: ${e.javaClass.simpleName}") }
     }
     private fun drawBackground(frame: Frame) {
