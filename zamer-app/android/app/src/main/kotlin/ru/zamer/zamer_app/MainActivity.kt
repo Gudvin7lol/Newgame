@@ -1,5 +1,38 @@
 package ru.zamer.zamer_app
 
+import android.app.Activity
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var scanResult: MethodChannel.Result? = null
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"zamer/scan").setMethodCallHandler { call,result ->
+            if (call.method != "captureRoom") { result.notImplemented(); return@setMethodCallHandler }
+            if (scanResult != null) { result.error("busy","Scanner already open",null); return@setMethodCallHandler }
+            scanResult = result
+            try {
+                startActivityForResult(Intent(this,ScanActivity::class.java),731)
+            } catch (e: Exception) {
+                scanResult = null
+                result.error("launch",e.message,null)
+            }
+        }
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode != 731) return
+        val result = scanResult ?: return
+        scanResult = null
+        val corners = data?.getDoubleArrayExtra("corners")
+        val error = data?.getStringExtra("error")
+        if (resultCode == Activity.RESULT_OK && corners != null) {
+            result.success(mapOf("corners" to corners.toList(),
+                "depthEnabled" to data.getBooleanExtra("depthEnabled",false)))
+        } else if (error != null) result.error("ar",error,null)
+        else result.success(null)
+    }
+}
