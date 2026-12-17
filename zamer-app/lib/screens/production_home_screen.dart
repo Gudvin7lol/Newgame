@@ -10,6 +10,7 @@ import '../design_system/zamer_press_effect.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/workspace_resume.dart';
+import '../services/home_repair_summary.dart';
 import '../services/demo_project_factory.dart';
 import '../services/geometry_service.dart';
 import '../services/project_backup_service.dart';
@@ -971,26 +972,11 @@ class _RenovationOverview extends StatelessWidget {
   final MeasureProject project;
   final VoidCallback onProgress, onBudget, onQuality;
 
-  String _rubles(double value) {
-    final raw = value.round().toString();
-    return '${raw.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ' ')} ₽';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final board = project.workBoard;
-    final tasks = board.tasks;
-    final done = tasks.where((t) => t.complete).length;
-    final waiting = tasks.where((t) => t.complete && !t.fullyAccepted).length;
-    final issues = board.issues.where((e) => e.open).length;
-    final progress = board.actualProgress.clamp(0.0, 1.0).toDouble();
-    final pending = tasks.where((t) => !t.complete && !t.paused).toList()
-      ..sort((a, b) => a.start.compareTo(b.start));
-    final now = DateTime.now();
-    final active = pending.where((t) => t.progress > 0 ||
-      (!t.start.isAfter(now) && !t.finish.isBefore(DateTime(now.year, now.month, now.day)))).firstOrNull;
-    final next = active ?? pending.firstOrNull;
-    final spent = project.costEntries.fold<double>(0, (s, e) => s + e.signedAmount);
+    final summary = HomeRepairSummary.fromProject(project, DateTime.now());
+    final progress = summary.progress;
+    final next = summary.next;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text('Ход ремонта', style: ZamerTypography.h3)),
@@ -1007,10 +993,10 @@ class _RenovationOverview extends StatelessWidget {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Готовность объекта', style: ZamerTypography.bodySmall),
                 const SizedBox(height: 3),
-                Text(tasks.isEmpty ? '—' : '${(progress*100).round()}%',
+                Text(summary.total == 0 ? '—' : '${(progress*100).round()}%',
                   style: ZamerTypography.h1.copyWith(color: ZamerColors.accent, fontSize: 34, height: 1.1)),
                 const SizedBox(height: 4),
-                Text(tasks.isEmpty ? 'Работы пока не добавлены' : '$done из ${tasks.length} работ выполнено',
+                Text(summary.total == 0 ? 'Работы пока не добавлены' : '${summary.completed} из ${summary.total} работ выполнено',
                   style: ZamerTypography.caption),
               ])),
               SizedBox(width: 62, height: 62, child: Stack(alignment: Alignment.center, children: [
@@ -1025,9 +1011,9 @@ class _RenovationOverview extends StatelessWidget {
               const Icon(Icons.handyman_outlined, color: ZamerColors.accent, size: 20),
               const SizedBox(width: 9),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(next?.title ?? (tasks.isEmpty ? 'Составить план работ' : 'Нет активных работ'),
+                Text(next?.title ?? (summary.total == 0 ? 'Составить план работ' : 'Нет активных работ'),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.h5),
-                Text(active != null ? 'Текущая работа' : next != null ? 'Следующая работа' : 'Календарь и контроль',
+                Text(summary.active != null ? 'Текущая работа' : next != null ? 'Следующая работа' : 'Календарь и контроль',
                   style: ZamerTypography.caption),
               ])),
               const Icon(Icons.chevron_right_rounded, color: ZamerColors.accent),
@@ -1037,11 +1023,11 @@ class _RenovationOverview extends StatelessWidget {
       const SizedBox(height: 8),
       Row(children: [
         Expanded(child: _RepairMetric(title: 'Смета и расходы',
-          value: _rubles(spent), detail: project.costEntries.isEmpty ? 'Расходов пока нет' : 'Фактические расходы',
+          value: HomeRepairSummary.rubles(summary.spent), detail: project.costEntries.isEmpty ? 'Расходов пока нет' : 'Фактические расходы',
           icon: Icons.account_balance_wallet_outlined, onTap: onBudget)),
         const SizedBox(width: 8),
         Expanded(child: _RepairMetric(title: 'Контроль работ',
-          value: '$waiting на приёмке', detail: 'Открытые замечания: $issues',
+          value: '${summary.awaitingAcceptance} на приёмке', detail: 'Открытые замечания: ${summary.openIssues}',
           icon: Icons.fact_check_outlined, onTap: onQuality)),
       ]),
     ]);
