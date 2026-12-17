@@ -8,7 +8,8 @@ import java.util.*;
 
 /** One project geometry source for P82 raster, BVH and camera navigation. */
 final class ProjectSceneAdapter implements WalkCamera.Navigation {
-    final FloatBuffer body,roof;
+    // CPU vertex storage is needed only during initial GPU upload and BVH packing.
+    FloatBuffer body,roof;
     final int bodyCount,roofCount,triangles;
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
@@ -93,6 +94,11 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         return true;
     }
     public float homeX(){return homeX;}public float homeZ(){return homeZ;}
+    long releaseCpuGeometry(){
+        long bytes=4L*STRIDE*(bodyCount+roofCount);
+        body=roof=null;
+        return bytes;
+    }
     private float v(int vertex,int field){
         return vertex<bodyCount?body.get(vertex*STRIDE+field):roof.get((vertex-bodyCount)*STRIDE+field);
     }
@@ -139,13 +145,14 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         nodes[off+3]=nodeCount;
     }
     private static int rows(int texels){return (texels+WIDTH-1)/WIDTH;}
-    private static ByteBuffer bytes(int rows){return ByteBuffer.allocate(rows*WIDTH*16).order(ByteOrder.nativeOrder());}
+    private static ByteBuffer bytes(int rows){return ByteBuffer.allocateDirect(rows*WIDTH*16).order(ByteOrder.nativeOrder());}
     Packed pack(){
         order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*16];nodeCount=0;
         for(int i=0;i<triangles;i++){order[i]=i;for(int d=0;d<3;d++)centers[i*3+d]=(v(i*3,d)+v(i*3+1,d)+v(i*3+2,d))/3;}
         build(0,triangles);
         int nr=rows(nodeCount*2),tr=rows(triangles*8);
         ByteBuffer n=bytes(nr),t=bytes(tr);for(int i=0;i<nodeCount*8;i++)n.putFloat(nodes[i]);
+        float[] uv=new float[6];
         for(int i=0;i<triangles;i++){
             int b=order[i]*3;
             float finish=v(b,11);
@@ -153,7 +160,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             float metal=finish<-.5f?v(b,13):0;
             int material=Math.round(Math.max(0,Math.min(1,rough))*31)+32*Math.round(Math.max(0,Math.min(1,metal))*31);
             int layer=finish< -1.5f?(int)v(b,14):-1;
-            float[] uv={v(b,9),v(b,10),v(b+1,9),v(b+1,10),v(b+2,9),v(b+2,10)};
+            for(int k=0;k<3;k++){uv[k*2]=v(b+k,9);uv[k*2+1]=v(b+k,10);}
             for(int k=0;k<3;k++){for(int d=0;d<3;d++)t.putFloat(v(b+k,d)-(k==0?0:v(b,d)));t.putFloat(uv[k]);}
             for(int k=0;k<3;k++){for(int d=3;d<6;d++)t.putFloat(v(b+k,d));t.putFloat(uv[k+3]);}
             for(int d=6;d<9;d++)t.putFloat(v(b,d));

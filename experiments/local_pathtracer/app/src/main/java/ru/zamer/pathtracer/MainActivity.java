@@ -845,6 +845,8 @@ public final class MainActivity extends Activity {
             int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
             if(Math.max(dataWidth,Math.max(packed.nodeRows,packed.triangleRows))>cap[0])throw new IllegalStateException("Project BVH exceeds GPU limits");
             bvhTexture=uploadData(packed.nodes,packed.nodeRows);triangleTexture=uploadData(packed.triangles,packed.triangleRows);
+            long cpuGeometryBytes=scene.releaseCpuGeometry();
+            android.util.Log.i("ZAMER_PT","Released project CPU geometry references: "+cpuGeometryBytes+" bytes");
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
             preview=new PreviewMesh();walk.navigation=scene;walk.home();
             report("P91 · проект · "+triangleCount+" tri · "+nodeCount+" BVH");
@@ -1110,9 +1112,19 @@ public final class MainActivity extends Activity {
         }
         private int uploadData(ByteBuffer source,int rows){
             int count=dataWidth*rows*4;
-            ByteBuffer bytes=ByteBuffer.allocateDirect(count*4).order(ByteOrder.nativeOrder());
-            for(int i=0;i<count;i++)bytes.putFloat(source.getFloat());
-            bytes.flip();
+            if(source.remaining()<count*4)throw new IllegalArgumentException("BVH payload size");
+            ByteBuffer bytes;
+            if(source.isDirect()&&source.order().equals(ByteOrder.nativeOrder())){
+                // Project pack already owns a native-order direct buffer.
+                // Preserve the legacy upload contract of consuming the payload.
+                bytes=source.slice().order(ByteOrder.nativeOrder());
+                bytes.limit(count*4);
+                source.position(source.position()+count*4);
+            }else{
+                bytes=ByteBuffer.allocateDirect(count*4).order(ByteOrder.nativeOrder());
+                for(int i=0;i<count;i++)bytes.putFloat(source.getFloat());
+                bytes.flip();
+            }
             int[] tex=new int[1];
             GLES30.glGenTextures(1,tex,0);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex[0]);
@@ -1122,7 +1134,7 @@ public final class MainActivity extends Activity {
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
             GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA32F,dataWidth,rows,0,GLES30.GL_RGBA,GLES30.GL_FLOAT,bytes.asFloatBuffer());
             int err=GLES30.glGetError();
-            if(err!=GLES30.GL_NO_ERROR)throw new IllegalStateException("BVH texture GL 0x"+Integer.toHexString(err));
+            if(err!=GLES30.GL_NO_ERROR){GLES30.glDeleteTextures(1,tex,0);throw new IllegalStateException("BVH texture GL 0x"+Integer.toHexString(err));}
             return tex[0];
         }
         void bindUnit(int program,String name,int tex,int unit){
