@@ -7,10 +7,24 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var fusionRunning=false
     private var scanResult: MethodChannel.Result? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"zamer/scan").setMethodCallHandler { call,result ->
+            if(call.method=="fuseVisual"){
+                val path=call.argument<String>("path")
+                if(path==null){result.error("input","Нет RGB-D архива",null);return@setMethodCallHandler}
+                if(fusionRunning){result.error("busy","Обработка уже запущена",null);return@setMethodCallHandler}
+                fusionRunning=true
+                Thread{
+                    try{
+                        val data=ScanColorFusion.build(java.io.File(filesDir,"visual_scans"),path)
+                        runOnUiThread{fusionRunning=false;result.success(data)}
+                    }catch(e:Exception){runOnUiThread{fusionRunning=false;result.error("fusion",e.message,null)}}
+                }.start()
+                return@setMethodCallHandler
+            }
             if (call.method != "captureRoom") { result.notImplemented(); return@setMethodCallHandler }
             if (scanResult != null) { result.error("busy","Scanner already open",null); return@setMethodCallHandler }
             scanResult = result

@@ -11,6 +11,7 @@ import 'scan/scan_opening.dart';
 import 'scan/scan_calibration.dart';
 import 'scan/scan_refine.dart';
 import 'scan/scan_apartment_screen.dart';
+import 'scan/scan_color_view.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -51,6 +52,9 @@ class _ScanLabState extends State<ScanLab> {
   bool visualCapture = false;
   String? visualPath,visualError;
   int visualFrames=0,visualDepthFrames=0;
+  bool fusing=false;
+  String? plyPath;
+  int plyCount=0;
   String? error;
 
   Future<void> capture() async {
@@ -69,7 +73,7 @@ class _ScanLabState extends State<ScanLab> {
       }
       if(!mounted)return;
       setState((){
-        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;}
+        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;plyPath=null;plyCount=0;}
         visualError=result['visualError'] as String?;
       });
       final raw = result['corners'] as List;
@@ -213,6 +217,19 @@ class _ScanLabState extends State<ScanLab> {
       });
     }catch(_){}
   }
+  Future<void> fuseVisual()async{
+    final path=visualPath;
+    if(path==null||fusing||busy)return;
+    setState(()=>fusing=true);
+    try{
+      final r=await channel.invokeMapMethod<String,dynamic>('fuseVisual',{'path':path});
+      if(!mounted||r==null)return;
+      setState((){plyPath=r['path'] as String;plyCount=(r['points'] as num).toInt();});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        'Объединено ${r['frames']} кадров · ${r['points']} точек'+(r['saturated']==true?' · достигнут лимит':'') )));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>fusing=false);}
+  }
   Future<void> shareVisual()async{
     final p=visualPath;
     if(p==null||!await File(p).exists()||!mounted)return;
@@ -229,7 +246,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S7'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S8'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -246,8 +263,14 @@ class _ScanLabState extends State<ScanLab> {
           value:visualCapture,onChanged:busy?null:(v)=>setState(()=>visualCapture=v)),
         if(visualPath!=null)OutlinedButton.icon(onPressed:busy?null:shareVisual,
           icon:const Icon(Icons.archive_outlined),label:Text('Экспорт RGB-D · $visualFrames фото / $visualDepthFrames глубина')),
+        if(visualPath!=null)FilledButton.icon(onPressed:busy||fusing||visualDepthFrames==0?null:fuseVisual,
+          icon:const Icon(Icons.bubble_chart),label:Text(fusing?'Обработка RGB-D…':'Построить цветное облако')),
+        if(fusing)const LinearProgressIndicator(),
+        if(plyPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
+          builder:(_)=>ScanColorView(path:plyPath!,count:plyCount))),
+          icon:const Icon(Icons.view_in_ar),label:Text('Открыть цветной скан · $plyCount точек')),
         if(visualError!=null)Text(visualError!,style:const TextStyle(color:Colors.orangeAccent)),
-        FilledButton.icon(onPressed: busy ? null : capture,
+        FilledButton.icon(onPressed: busy || fusing ? null : capture,
           icon: const Icon(Icons.view_in_ar), label: Text(busy ? 'Камера открыта' : 'Сканировать камерой')),
         if (error != null) Padding(padding: const EdgeInsets.all(8),
           child: Text(error!, style: const TextStyle(color: Colors.orangeAccent))),
