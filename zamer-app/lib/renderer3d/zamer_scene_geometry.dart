@@ -332,7 +332,13 @@ class ZamerSceneGeometry {
                 // station, then let the renderer apply the chosen wall side.
                 if (!wall.isCurved) {
                   final ux = math.cos(angle), uy = math.sin(angle);
-                  final u = (x - a.xMm) * ux + (y - a.yMm) * uy;
+                  final projected = (x - a.xMm) * ux + (y - a.yMm) * uy;
+                  final station = point.wallOffsetMm;
+                  final length = GeometryService.distance(a, b);
+                  final u = (station != null && station.isFinite
+                          ? station
+                          : projected)
+                      .clamp(0.0, length).toDouble();
                   x = a.xMm + u * ux; y = a.yMm + u * uy;
                 }
               }
