@@ -31,6 +31,8 @@ class MainActivity : FlutterActivity() {
         val error = data?.getStringExtra("error")
         if (resultCode == Activity.RESULT_OK && corners != null) {
             result.success(mapOf("corners" to corners.toList(),
+                "cloud" to (data?.getFloatArrayExtra("cloud")?.map { it.toDouble() } ?: emptyList<Double>()),
+                "ceilingMm" to (data?.getFloatExtra("ceilingMm",-1f)?.toDouble() ?: -1.0),
                 "depthEnabled" to (data?.getBooleanExtra("depthEnabled",false) ?: false)))
         } else if (error != null) result.error("ar",error,null)
         else result.success(null)
