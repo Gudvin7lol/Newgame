@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'scan/scan_room.dart';
 import 'scan/scan_wall_fit.dart';
 import 'scan/scan_contour.dart';
+import 'scan/scan_opening.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -22,6 +23,8 @@ class _ScanLabState extends State<ScanLab> {
   final height = TextEditingController();
   List<ScanPoint> points = [];
   ScanRoom? room;
+  List<OpeningObservation> observations = [];
+  OpeningFit openingFit = const OpeningFit([],0);
   List<DepthSample> cloud = [];
   List<WallCandidate> candidates = [];
   double? detectedCeiling;
@@ -51,12 +54,22 @@ class _ScanLabState extends State<ScanLab> {
         final z = (rawCloud[i+2] as num).toDouble();
         if (x.isFinite && y.isFinite && z.isFinite) samples.add(DepthSample(x,y,z));
       }
+      final rawOpenings = (result['openings'] as List?) ?? [];
+      final capturedOpenings = <OpeningObservation>[];
+      for (var i=0; i+6<rawOpenings.length && capturedOpenings.length<24; i+=7) {
+        double n(int j)=>(rawOpenings[i+j] as num).toDouble();
+        if (n(0)!=0 && n(0)!=1) continue;
+        capturedOpenings.add(OpeningObservation(n(0)==0?OpeningKind.door:OpeningKind.window,
+          DepthSample(n(1),n(2),n(3)),DepthSample(n(4),n(5),n(6))));
+      }
       final walls = await compute(findWallCandidates, samples);
       final proposed = await compute(proposeContour, walls);
       if (!mounted) return;
       final auto = result['automatic'] == true;
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
+        observations = capturedOpenings;
+        openingFit = const OpeningFit([],0);
         manualPoints = captured.length >= 3 ? captured : [];
         proposal = proposed; automatic = auto; hasCapture = true;
         points = auto ? (proposed?.corners ?? []) : manualPoints;
@@ -83,7 +96,7 @@ class _ScanLabState extends State<ScanLab> {
         throw const FormatException('Укажите измеренную высоту потолка, мм');
       }
       final next = ScanRoom(points, heightMm: h);
-      setState(() { room = next; error = null; });
+      setState(() { room = next; openingFit = fitOpenings(next,observations); error = null; });
     } catch (e) {
       setState(() { room = null; error = e.toString(); });
     }
@@ -99,13 +112,13 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S4')),
+      appBar: AppBar(title: const Text('Замер Scan · S5')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         const Text('Зафиксируйте точку видимого пола для автоматического режима. '
-          'Медленно осмотрите все стены и потолок. В ручном режиме отметьте углы по порядку.'),
+          'Медленно осмотрите все стены и потолок. Для проёмов отметьте два противоположных угла на плоскости стены.'),
         const SizedBox(height: 16),
         TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Измеренная высота потолка, мм',
@@ -148,12 +161,18 @@ class _ScanLabState extends State<ScanLab> {
             ButtonSegment(value: false, label: Text('План')),
             ButtonSegment(value: true, label: Text('3D')),
           ], selected: {is3d}, onSelectionChanged: (v) => setState(() => is3d = v.first)),
-          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d, showCloud ? cloud : const [], showWalls ? candidates : const []))),
+          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d, showCloud ? cloud : const [], showWalls ? candidates : const [], openingFit.accepted))),
           Text('Площадь: ${room!.areaM2.toStringAsFixed(2)} м² · '
             'Объём: ${room!.volumeM3.toStringAsFixed(2)} м³'),
           for (var i = 0; i < room!.walls.length; i++)
             ListTile(dense: true, title: Text('Стена ${i+1}'),
               trailing: Text('${room!.walls[i].lengthMm.round()} мм')),
+          Text('Проёмы: ${openingFit.accepted.length} · отклонено: ${openingFit.rejected}'),
+          for (final o in openingFit.accepted)
+            ListTile(dense: true,
+              title: Text('${o.kind==OpeningKind.door?"Дверь":"Окно"} · стена ${o.wallIndex+1}'),
+              subtitle: Text('От угла ${o.offsetMm.round()} мм · низ ${o.bottomMm.round()} мм'),
+              trailing: Text('${o.widthMm.round()} × ${o.heightMm.round()}')),
           const Text('Контур требует проверки рулеткой или дальномером.'),
         ],
       ])),
@@ -166,7 +185,8 @@ class _RoomPainter extends CustomPainter {
   final bool is3d;
   final List<DepthSample> cloud;
   final List<WallCandidate> candidates;
-  _RoomPainter(this.room, this.is3d, this.cloud, this.candidates);
+  final List<ScanOpening> openings;
+  _RoomPainter(this.room, this.is3d, this.cloud, this.candidates,this.openings);
   @override
   void paint(Canvas canvas, Size size) {
     Offset project(ScanPoint p, double y) => is3d
@@ -191,8 +211,31 @@ class _RoomPainter extends CustomPainter {
       for (var i=0;i<floor.length;i++) {
         final j=(i+1)%floor.length;
         final wall=polygon([floor[i],floor[j],top[j],top[i]]);
-        canvas.drawPath(wall,Paint()..color=const Color(0x3378d8b7));
-        canvas.drawPath(wall,edge);
+        final length=room.walls[i].lengthMm;
+        Offset at(double along,double y){
+          final t=along/length;
+          final a=room.corners[i], b=room.corners[j];
+          return project(ScanPoint(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t),y);
+        }
+        final holes=openings.where((o)=>o.wallIndex==i);
+        var solid=wall;
+        for(final o in holes){
+          final hole=polygon([at(o.offsetMm,o.bottomMm),at(o.endMm,o.bottomMm),
+            at(o.endMm,o.topMm),at(o.offsetMm,o.topMm)]);
+          solid=Path.combine(PathOperation.difference,solid,hole);
+        }
+        canvas.drawPath(solid,Paint()..color=const Color(0x3378d8b7));
+        canvas.drawPath(solid,edge);
+      }
+    }
+    if(!is3d){
+      for(final o in openings){
+        final w=room.walls[o.wallIndex], l=w.lengthMm;
+        Offset at(double t)=>fit(project(ScanPoint(w.start.x+(w.end.x-w.start.x)*t/l,
+          w.start.z+(w.end.z-w.start.z)*t/l),0));
+        canvas.drawLine(at(o.offsetMm),at(o.endMm),Paint()
+          ..color=o.kind==OpeningKind.door?const Color(0xffedb36f):const Color(0xff75bfff)
+          ..strokeWidth=5);
       }
     }
     final dot = Paint()..color=const Color(0x8878D8B7);
@@ -213,5 +256,5 @@ class _RoomPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RoomPainter oldDelegate) =>
     oldDelegate.room != room || oldDelegate.is3d != is3d ||
-    oldDelegate.cloud != cloud || oldDelegate.candidates != candidates;
+    oldDelegate.cloud != cloud || oldDelegate.candidates != candidates || oldDelegate.openings != openings;
 }

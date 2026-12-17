@@ -32,6 +32,15 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private var depthEnabled = false
     private val cloud = ScanDepthCloud()
     private val anchors = mutableListOf<Anchor>() // GL thread only while running
+    private data class Opening(val kind: String, val a: Anchor, val b: Anchor)
+    private val openings = mutableListOf<Opening>()
+    private var pendingOpening: Pair<String,Anchor>? = null
+    private fun clearOpenings() {
+        pendingOpening?.second?.detach()
+        pendingOpening = null
+        openings.forEach { it.a.detach(); it.b.detach() }
+        openings.clear()
+    }
     private val action = AtomicReference<String?>(null)
     private var texture = 0
     private var program = 0
@@ -72,6 +81,11 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
         }
         controls.addView(button("Зафиксировать точку пола / угол","add"))
         controls.addView(button("Автоматический контур","auto"))
+        val openingRow = LinearLayout(this)
+        openingRow.addView(button("Дверь: угол","door"), LinearLayout.LayoutParams(0,-2,1f))
+        openingRow.addView(button("Окно: угол","window"), LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(openingRow)
+        controls.addView(button("Отменить проём","undoOpening"))
         val row = LinearLayout(this)
         row.addView(button("Отменить угол","undo"), LinearLayout.LayoutParams(0,-2,1f))
         row.addView(button("Завершить","finish"), LinearLayout.LayoutParams(0,-2,1f))
@@ -126,6 +140,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
         super.onPause()
     }
     override fun onDestroy() {
+        clearOpenings()
         anchors.forEach { it.detach() }
         anchors.clear()
         session?.close()
@@ -175,10 +190,41 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
             val cmd = action.getAndSet(null)
             if (cmd == "undo") {
                 if (anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
-                if (anchors.isEmpty()) cloud.clear()
+                if (anchors.isEmpty()) { cloud.clear(); clearOpenings() }
+                notice = ""
+            } else if (cmd == "undoOpening") {
+                val pending = pendingOpening
+                if (pending != null) { pending.second.detach(); pendingOpening = null }
+                else if (openings.isNotEmpty()) {
+                    val o = openings.removeAt(openings.lastIndex)
+                    o.a.detach(); o.b.detach()
+                }
                 notice = ""
             } else if (cmd != null && !tracked) notice = "Потеряно отслеживание. Повторите."
-            else if (cmd == "add") {
+            else if (cmd == "door" || cmd == "window") {
+                val pending = pendingOpening
+                if (anchors.isEmpty()) notice = "Сначала зафиксируйте пол."
+                else if (pending != null && pending.first != cmd) notice = "Завершите или отмените текущий проём."
+                else if (openings.size >= 24) notice = "Лимит 24 проёма."
+                else {
+                    val hit = frame.hitTest(width/2f,height/2f).firstOrNull {
+                        val p = it.trackable as? Plane
+                        p != null && p.trackingState == TrackingState.TRACKING &&
+                            p.type == Plane.Type.VERTICAL && p.isPoseInPolygon(it.hitPose)
+                    }
+                    if (hit == null) notice = "Наведите на край проёма на плоскости стены, не на стекло."
+                    else if (pending == null) {
+                        pendingOpening = Pair(cmd,hit.createAnchor())
+                        notice = "Наведите на противоположный угол и нажмите ту же кнопку."
+                    } else if (pending.second.trackingState != TrackingState.TRACKING) {
+                        notice = "Первый угол потерян. Отмените проём."
+                    } else {
+                        openings.add(Opening(cmd,pending.second,hit.createAnchor()))
+                        pendingOpening = null
+                        notice = "Проём записан. Привязка будет проверена после сканирования."
+                    }
+                }
+            } else if (cmd == "add") {
                 notice = ""
                 val hit = frame.hitTest(width/2f,height/2f).firstOrNull {
                     val p = it.trackable as? Plane
@@ -203,6 +249,10 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 val automatic = cmd == "auto"
                 if (anchors.size < (if (automatic) 1 else 3) || anchors.any { it.trackingState != TrackingState.TRACKING }) {
                     notice = if (automatic) "Зафиксируйте точку пола." else "Нужно минимум 3 отслеживаемых угла."
+                } else if (pendingOpening != null) {
+                    notice = "Завершите или отмените незаконченный проём."
+                } else if (openings.any { it.a.trackingState != TrackingState.TRACKING || it.b.trackingState != TrackingState.TRACKING }) {
+                    notice = "Потеряно отслеживание проёма. Восстановите его или отмените."
                 } else if (automatic && (!depthEnabled || cloud.size < 300)) {
                     notice = "Недостаточно данных глубины. Осмотрите стены или используйте ручной режим."
                 } else {
@@ -212,6 +262,14 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                         val local = origin.transformPoint(a.pose.translation)
                         result[i*2] = local[0].toDouble()*1000
                         result[i*2+1] = local[2].toDouble()*1000
+                    }
+                    val openingData = DoubleArray(openings.size*7)
+                    openings.forEachIndexed { i,o ->
+                        openingData[i*7] = if (o.kind == "door") 0.0 else 1.0
+                        listOf(o.a,o.b).forEachIndexed { j,anchor ->
+                            val local = origin.transformPoint(anchor.pose.translation)
+                            for (k in 0..2) openingData[i*7+1+j*3+k] = local[k].toDouble()*1000
+                        }
                     }
                     val snapshot = cloud.snapshot()
                     val ceilings = s.getAllTrackables(Plane::class.java).filter {
@@ -224,13 +282,13 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     runOnUiThread {
                         setResult(RESULT_OK,Intent().putExtra("corners",result)
                             .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
-                            .putExtra("automatic",automatic)
+                            .putExtra("automatic",automatic).putExtra("openings",openingData)
                             .putExtra("depthEnabled",depthEnabled))
                         finish()
                     }
                 }
             }
-            showStatus("Углы: ${anchors.size} · Точки: ${cloud.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
+            showStatus("Углы: ${anchors.size} · Проёмы: ${openings.size} · Точки: ${cloud.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
                 if (!tracked) "Медленно двигайте камерой" else if (notice.isNotEmpty()) notice
                 else if (anchors.isEmpty()) "Наведите + на видимый пол, зафиксируйте точку."
                 else "Осмотрите стены и потолок. Для ручного режима отмечайте углы.")
