@@ -103,7 +103,7 @@ final class CashmereProjectChrome {
         expanded=!expanded;
         header.setVisibility(expanded?View.GONE:View.VISIBLE);footer.setVisibility(expanded?View.GONE:View.VISIBLE);line.setVisibility(expanded?View.GONE:View.VISIBLE);
     }
-    void photoReady(boolean ready){saveButton.setVisibility(currentMode==2&&rendering&&ready?View.VISIBLE:View.GONE);}
+    void photoReady(boolean ready){saveButton.setVisibility(currentMode!=2?View.GONE:rendering&&ready?View.VISIBLE:View.INVISIBLE);}
     void photoState(boolean active){rendering=active;photoButton.setText(active?"Вернуться к кадру":"Рендер");grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);pause.setVisibility(currentMode==2&&active?View.VISIBLE:View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);photoReady(false);}
     void update(int mode,boolean paused){
         currentMode=mode;
