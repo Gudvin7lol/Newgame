@@ -495,11 +495,12 @@ public final class MainActivity extends Activity {
     }
     private void showProjectQuality(){
         final boolean photo=projectUiMode==2;
-        String[] options=photo?new String[]{"Быстро · 640 px / 32 spp","Баланс · 960 px / 64 spp","Детально · 1280 px / 128 spp"}:
-            new String[]{"Быстро · меньше эффектов","Баланс · адаптивное разрешение","Максимум · полное разрешение"};
-        new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(photo?"Фото · длинная сторона":"Качество 3D")
-            .setSingleChoiceItems(options,photo?projectPhotoQuality:projectQuality,(dialog,which)->{
+        String[] titles=photo?new String[]{"Быстро","Баланс","Детально"}:new String[]{"Быстро","Баланс","Максимум"};
+        String[] details=photo?new String[]{"640 px · 32 прохода","960 px · 64 прохода","1280 px · 128 проходов"}:
+            new String[]{"Меньше эффектов, выше FPS","Адаптивное разрешение","Полное разрешение и эффекты"};
+        projectChrome.showQualitySheet(photo?"Качество фоторендера":"Качество 3D",
+            photo?"Разрешение по длинной стороне кадра":"Настройки действуют на текущую сцену",
+            titles,details,photo?projectPhotoQuality:projectQuality,which->{
                 if(photo){
                     projectPhotoQuality=which;projectChrome.setPhotoQuality(which);final int[] px={640,960,1280},spp={32,64,128};
                     paused=false;photoStarted=false;projectChrome.update(projectUiMode,false);projectChrome.photoState(false);
@@ -508,8 +509,7 @@ public final class MainActivity extends Activity {
                     projectQuality=which;TestPreset preset=TestPreset.of(which);
                     submit(()->{renderer.configureTestPreset(preset);renderer.reset();});
                 }
-                dialog.dismiss();
-            }).setNegativeButton("Отмена",null).show();
+            });
     }
     @Override public void onBackPressed(){
         if(projectMode&&projectChrome!=null&&projectChrome.isExpanded()){projectChrome.toggleFullscreen();return;}

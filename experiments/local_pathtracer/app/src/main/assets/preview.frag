@@ -733,28 +733,44 @@ vec3 projectFinishColor(vec3 a,out float rough,out float relief){
 }
 // Match the CPU atlas projection exactly. Sample only completed tiles;
 // preserve a graceful fallback while the static atlas is generated.
-float projectWindowShadow(int i,vec3 p,vec3 n){
+float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
     vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
     vec3 wn=vec3(-w.y,0.,w.x);
     float side=dot(p-c.xyz,wn)>=0.?1.:-1.;
     int tile=i*2+(side<0.?1:0);
     if(tile>=projectShadowTiles)return 1.;
     vec3 origin=c.xyz+wn*side*(c.w+.025);
-    vec3 d=p+n*.008-origin;
-    float z=dot(d,wn*side);
+    // The nearest stored texel represents a different light ray. On a
+    // sloped surface, comparing all taps with a single receiver depth
+    // produces alternating false shadows ("shadow acne").
+    vec3 lightForward=wn*side,lightRight=vec3(w.x,0.,w.y);
+    vec3 d=p+planeNormal*.004-origin;
+    float z=dot(d,lightForward);
     if(z<=.035)return 1.;
-    vec2 uv=vec2(dot(d.xz,w.xy),d.y)*(.09/z)+.5;
+    vec2 uv=vec2(dot(d,lightRight),d.y)*(.09/z)+.5;
     if(any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return 1.;
-    float depth=.5*(1.0011673476-.0700408572/z)+.5;
     vec2 offset=vec2(float(tile%4),float(tile/4));
-    // Four stable, clamped taps avoid bleeding between different windows.
+    vec2 pixel=uv*512.-.5,base=floor(pixel),blend=fract(pixel);
     float lit=0.;
+    float plane=dot(planeNormal,d);
     for(int y=0;y<2;y++)for(int x=0;x<2;x++){
-        vec2 q=clamp(uv+(vec2(float(x),float(y))-.5)*.0035,vec2(.002),vec2(.998));
+        vec2 ij=vec2(float(x),float(y));
+        vec2 q=(clamp(base+ij,vec2(0.),vec2(511.))+.5)/512.;
+        vec2 screen=(q-.5)/.09;
+        vec3 ray=lightForward+lightRight*screen.x+vec3(0.,screen.y,0.);
+        float denominator=dot(planeNormal,ray);
+        float receiverZ=z;
+        if(abs(denominator)>.0001){
+            float intersection=plane/denominator;
+            // Do not extrapolate an almost tangent plane across the room.
+            if(intersection>.035&&abs(intersection-z)<max(.035,z*.08))receiverZ=intersection;
+        }
+        float depth=.5*(1.0011673476-.0700408572/receiverZ)+.5;
         float stored=texture(shadowAtlas,(offset+q)*.25).r;
-        lit+=step(depth-.00018,stored);
+        float weight=mix(1.-blend.x,blend.x,ij.x)*mix(1.-blend.y,blend.y,ij.y);
+        lit+=weight*step(depth-.00007,stored);
     }
-    return lit*.25;
+    return lit;
 }
 void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
@@ -842,7 +858,12 @@ void main(){
             }
         }
         vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
+        vec3 face=cross(dx,dy);
+        vec3 planeNormal=dot(face,face)>1e-14?normalize(face):geom;
+        if(dot(planeNormal,geom)<0.)planeNormal=-planeNormal;
         float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
+        if(isnan(ao)||isinf(ao))ao=1.;
+        ao=clamp(ao,0.,1.);
         vec3 f0=mix(vec3(.04),a,metal);
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         // Approximate window irradiance in realtime; the photo path below
@@ -855,11 +876,14 @@ void main(){
             vec3 dir=delta*inversesqrt(d2),wn=vec3(-w.y,0.,w.x);
             float area=4.*w.z*w.w;
             float weight=min(2.5,area*abs(dot(wn,dir))/(d2+area*.5));
-            float visible=projectWindowShadow(i,p,geom);
+            float visible=projectWindowShadow(i,p,geom,planeNormal);
             direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight*visible;
             windowBounce+=weight*mix(.18,1.,visible);
         }
-        vec3 ambient=a*(1.-metal)*(.095+.16*clamp(windowBounce,0.,1.5))*mix(.38,1.,ao)*materialAO;
+        // Neutral diffuse fill for the realtime approximation only. The photo
+        // path still integrates actual window light; the GI guide below uses
+        // this exact baseline rather than applying a second exposure boost.
+        vec3 ambient=a*(1.-metal)*(.145+.19*clamp(windowBounce,0.,1.5))*mix(.55,1.,ao)*mix(.65,1.,materialAO);
         // Store the very same indirect BRDF response used in the HDR base.
         // The shared SSR pass replaces only this term, never direct lighting.
         vec3 response=clamp(max(f0*br.x+br.y,vec3(0))*mix(ao,1.,1.-rough),0.,1.);
@@ -872,7 +896,7 @@ void main(){
         // diffuse ambient term with local transport from visible geometry.
         // Match the P91 RGB332 receiver and sqrt RGB baseline guide exactly.
         if(giOutput==1){
-            vec3 diffuse=clamp(a*(1.-metal)*materialAO,0.,1.);
+            vec3 diffuse=clamp(a*(1.-metal)*mix(.65,1.,materialAO),0.,1.);
             vec3 q=floor(diffuse*vec3(7,7,3)+.5);
             float packedDiffuse=q.x*32.+q.y*4.+q.z;
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
@@ -885,6 +909,9 @@ void main(){
             lit=a*(1.-metal)*(.34+.22*max(dot(n,fill),0.))*mix(.48,1.,ao)*materialAO
                 +1.25*brdf(n,v,key,a,rough,metal)+.28*spec;
         }
+        // Isolated invalid BRDF values must not turn a whole surface black.
+        if(any(isnan(lit))||any(isinf(lit)))lit=max(a,vec3(0.))*.145;
+        lit=max(lit,vec3(0.));
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
     }

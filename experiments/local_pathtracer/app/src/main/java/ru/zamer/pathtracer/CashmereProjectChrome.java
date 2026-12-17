@@ -160,6 +160,31 @@ final class CashmereProjectChrome {
         pause.setContentDescription(paused?"Продолжить фоторендер":"Приостановить фоторендер");
         quality.setContentDescription(mode==2?"Качество фоторендера":"Качество 3D");
     }
+    void showQualitySheet(String title,String subtitle,String[] names,String[] details,int selected,java.util.function.IntConsumer onSelect){
+        final android.app.Dialog dialog=new android.app.Dialog(context);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout sheet=new LinearLayout(context);sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(18),dp(10),dp(18),dp(18));sheet.setBackground(shape(BACKGROUND,OUTLINE,24));
+        View handle=new View(context);handle.setBackground(shape(0xff77695b,Color.TRANSPARENT,3));
+        LinearLayout.LayoutParams grip=new LinearLayout.LayoutParams(dp(36),dp(4));grip.gravity=Gravity.CENTER_HORIZONTAL;grip.bottomMargin=dp(16);sheet.addView(handle,grip);
+        TextView heading=label(title,20,TEXT,true);sheet.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        TextView hint=label(subtitle,12,MUTED,false);hint.setPadding(0,dp(6),0,dp(16));sheet.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<names.length;i++){
+            final int choice=i;boolean active=i==selected;
+            LinearLayout row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));
+            row.setBackground(ripple(active?HIGH:SURFACE,active?ACCENT:OUTLINE,14,false));row.setClickable(true);row.setFocusable(true);row.setSelected(active);
+            LinearLayout labels=new LinearLayout(context);labels.setOrientation(LinearLayout.VERTICAL);
+            labels.addView(label(names[i],15,TEXT,true));TextView sub=label(details[i],12,MUTED,false);sub.setPadding(0,dp(5),0,0);labels.addView(sub);
+            row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            TextView mark=label(active?"✓":"○",20,active?ACCENT:MUTED,true);mark.setGravity(Gravity.CENTER);row.addView(mark,new LinearLayout.LayoutParams(dp(28),dp(36)));
+            row.setContentDescription(names[i]+", "+details[i]+(active?", выбрано":""));
+            row.setOnClickListener(v->{dialog.dismiss();onSelect.accept(choice);});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);sheet.addView(row,lp);
+        }
+        TextView cancel=label("Закрыть",14,ACCENT,true);cancel.setGravity(Gravity.CENTER);cancel.setBackground(ripple(SURFACE,OUTLINE,12,false));cancel.setOnClickListener(v->dialog.dismiss());sheet.addView(cancel,new LinearLayout.LayoutParams(-1,dp(44)));
+        dialog.setContentView(sheet);dialog.setCanceledOnTouchOutside(true);dialog.show();
+        android.view.Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.setLayout(-1,-2);window.setGravity(Gravity.BOTTOM);window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.58f);window.setNavigationBarColor(BACKGROUND);}
+    }
     private int dp(float x){return Math.round(x*context.getResources().getDisplayMetrics().density);}
     private TextView label(String text,int sp,int color,boolean bold){
         TextView v=new TextView(context);v.setText(text);v.setTextSize(sp);v.setTextColor(color);
