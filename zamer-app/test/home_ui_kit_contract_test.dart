@@ -1,8 +1,21 @@
 import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/services.dart';
+import 'package:zamer_app/design_system/home_concept_assets.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Cashmere cover is a bundled decodable local image', () async {
+    final data = await rootBundle.load(HomeConceptAssets.currentProjectCover);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    final frame = await codec.getNextFrame();
+    expect(frame.image.width, 512);
+    expect(frame.image.height, 384);
+    frame.image.dispose();
+    codec.dispose();
+  });
   test('production Home keeps the approved dark field composition', () {
     final source =
         File('lib/screens/production_home_screen.dart').readAsStringSync();
@@ -38,7 +51,7 @@ void main() {
     expect(source.contains('HomeRepairSummary.fromProject(project'), isTrue);
     expect(source.contains("ValueKey('home-continue-project')"), isTrue);
     expect(source.contains('HomeConceptAssets.logo'), isTrue);
-    expect(source.contains('HomeConceptAssets.currentProject'), isTrue);
+    expect(source.contains('HomeConceptAssets.currentProjectCover'), isTrue);
     expect(source.contains('const _bg = ZamerColors.background'), isTrue);
     expect(source.contains('FloorsScreen('), isFalse);
     expect(source.contains("'Оснащение'"), isFalse);

@@ -29,6 +29,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/home/cashmere-cover.webp
     - assets/electric/icons/
     - assets/models/zamer_catalog/
     - assets/textures/

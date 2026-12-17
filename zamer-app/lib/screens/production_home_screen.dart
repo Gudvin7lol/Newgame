@@ -881,16 +881,17 @@ class _ActiveProjectCard extends StatelessWidget {
     final photos = project.floors.expand((f) => f.roomMetas)
         .expand((r) => r.photoPaths).where((p) => File(p).existsSync());
     final photo = photos.firstOrNull;
-    final demo = project.id.startsWith(DemoProjectFactory.demoPrefix);
+    Widget cover() => Image.asset(HomeConceptAssets.currentProjectCover,
+      fit: BoxFit.cover, alignment: Alignment.center,
+      errorBuilder: (_, _, _) => const ColoredBox(color: ZamerColors.surfaceHigh));
     return Material(
       color: _surface,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: Stack(children: [
         Positioned.fill(child: photo != null
-          ? Image.file(File(photo), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox())
-          : demo ? Image.memory(HomeConceptAssets.currentProject, fit: BoxFit.cover)
-                 : const ColoredBox(color: ZamerColors.surfaceHigh)),
+          ? Image.file(File(photo), fit: BoxFit.cover, errorBuilder: (_, _, _) => cover())
+          : cover()),
         const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             stops: [0, .40, .78, 1],
