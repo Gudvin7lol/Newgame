@@ -33,6 +33,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private val cloud = ScanDepthCloud()
     private var floorOrigin: Anchor? = null
     private var estimatedFloor = false
+    private var closureAnchor: Anchor? = null
     private var lastCloudAt = 0L
     private var liveCloud = floatArrayOf()
     private var lastStatusAt = 0L
@@ -108,6 +109,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
         row.addView(button("По углам","finish"), LinearLayout.LayoutParams(0,-2,1f))
         row.addView(Button(this).apply { text="Выход";setOnClickListener{finish()} },LinearLayout.LayoutParams(0,-2,0.75f))
         controls.addView(row)
+        controls.addView(button("Проверить первый угол","closure"))
 
         root.addView(controls, FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         setContentView(root)
@@ -159,6 +161,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     }
     override fun onDestroy() {
         clearOpenings()
+        closureAnchor?.detach()
         floorOrigin?.detach()
         floorOrigin = null
         anchors.forEach { it.detach() }
@@ -233,6 +236,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
             }
             if (cmd == "undo") {
                 if (anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
+                if(anchors.isEmpty()){closureAnchor?.detach();closureAnchor=null}
                 // Undoing a corner must not discard the independently confirmed floor.
                 notice = ""
             } else if (cmd == "undoOpening") {
@@ -244,7 +248,20 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 }
                 notice = ""
             } else if (cmd != null && !tracked) notice = "Потеряно отслеживание. Повторите."
-            else if (cmd == "origin") {
+            else if(cmd=="closure"){
+                val first=anchors.firstOrNull()
+                if(first==null||first.trackingState!=TrackingState.TRACKING||target==null)
+                    notice="Отметьте первый угол и вернитесь к нему для проверки."
+                else{
+                    val distance=hypot((first.pose.tx()-target.pose.tx()).toDouble(),
+                        (first.pose.tz()-target.pose.tz()).toDouble())*1000
+                    if(distance>500)notice="Наведите на тот же первый угол."
+                    else{
+                        closureAnchor?.detach();closureAnchor=s.createAnchor(target.pose)
+                        notice="Повтор первого угла: ${distance.toInt()} мм. Это расхождение, не точность."
+                    }
+                }
+            } else if (cmd == "origin") {
                 if (floorOrigin != null) notice = "Пол уже записан. Осмотрите стены."
                 else if(target==null) notice = "Нет точки пола. Наведите вниз на фактурный участок, медленно перемещайте телефон."
                 else {
@@ -325,6 +342,10 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                             for (k in 0..2) openingData[i*7+1+j*3+k] = local[k].toDouble()*1000
                         }
                     }
+                    val closure=closureAnchor
+                    val first=anchors.firstOrNull()
+                    val closureMm=if(closure!=null&&first!=null&&closure.trackingState==TrackingState.TRACKING)
+                        hypot((closure.pose.tx()-first.pose.tx()).toDouble(),(closure.pose.tz()-first.pose.tz()).toDouble())*1000 else -1.0
                     val snapshot = cloud.snapshot()
                     val wallData = ScanOverlay.wallSegments(vertical,origin)
                     val ceilings = s.getAllTrackables(Plane::class.java).filter {
@@ -335,7 +356,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     val ceiling = if (ceilings.isEmpty() || ceilings.last()-ceilings.first()>200f) -1f
                         else ceilings[ceilings.size/2]
                     runOnUiThread {
-                        setResult(RESULT_OK,Intent().putExtra("corners",result).putExtra("estimatedFloor",estimatedFloor)
+                        setResult(RESULT_OK,Intent().putExtra("corners",result).putExtra("estimatedFloor",estimatedFloor).putExtra("closureMm",closureMm)
                             .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
                             .putExtra("automatic",automatic).putExtra("openings",openingData)
                             .putExtra("wallPlanes",wallData)

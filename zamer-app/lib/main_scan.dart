@@ -6,6 +6,7 @@ import 'scan/scan_wall_fit.dart';
 import 'scan/scan_contour.dart';
 import 'scan/scan_opening.dart';
 import 'scan/scan_calibration.dart';
+import 'scan/scan_refine.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -25,6 +26,9 @@ class _ScanLabState extends State<ScanLab> {
   List<ScanPoint> points = [];
   ScanRoom? room;
   ScanRoom? rawRoom;
+  RefinedContour? refinedManual, refinedAuto;
+  bool useRefined = false;
+  double? closureMm;
   Map<int,double> references = {};
   ScanCalibration calibration = const ScanCalibration(1,0,0);
   List<DepthSample> displayCloud = [];
@@ -83,10 +87,15 @@ class _ScanLabState extends State<ScanLab> {
       final planeProposal = depthProposal==null ? await compute(proposeContour, planeWalls) : null;
       final proposed = depthProposal ?? planeProposal;
       final walls = depthProposal!=null || planeWalls.isEmpty ? depthWalls : planeWalls;
+      final rm = captured.length>=3 ? await compute(refineFromCapture,(captured,samples)) : null;
+      final ra = proposed==null ? null : await compute(refineFromCapture,(proposed.corners,samples));
       if (!mounted) return;
       final auto = result['automatic'] == true;
+      final closure = (result['closureMm'] as num?)?.toDouble();
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
+        refinedManual=rm;refinedAuto=ra;useRefined=false;
+        closureMm=closure!=null&&closure.isFinite&&closure>=0?closure:null;
         references = {};
         calibration = const ScanCalibration(1,0,0);
         rawRoom = null;
@@ -118,7 +127,9 @@ class _ScanLabState extends State<ScanLab> {
       if (h == null || !h.isFinite || h <= 0) {
         throw const FormatException('Укажите измеренную высоту потолка, мм');
       }
-      final raw = ScanRoom(points, heightMm: h);
+      final original = ScanRoom(points,heightMm:h);
+      final refinement=automatic?refinedAuto:refinedManual;
+      final raw = useRefined&&refinement!=null?ScanRoom(refinement.corners,heightMm:h):original;
       final fit = ScanCalibration.fit(raw,references);
       final next = fit.room(raw);
       setState(() {
@@ -179,7 +190,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S5.3')),
+      appBar: AppBar(title: const Text('Замер Scan · S5.4')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -201,19 +212,35 @@ class _ScanLabState extends State<ScanLab> {
           if (estimatedFloor) const Text('Уровень пола оценочный. Проверьте высоту и размеры.', style: TextStyle(color: Colors.orangeAccent)),
           if (proposal != null) OutlinedButton(
             onPressed: busy ? null : () {
-              setState(() { points = proposal!.corners; automatic = true; room = null; references = {}; });
+              setState(() { points = proposal!.corners; automatic = true; room = null; references = {}; useRefined = false; });
               rebuild();
             },
             child: Text('Предложенный контур: ${proposal!.corners.length} углов')),
           if (manualPoints.length >= 3) OutlinedButton(
             onPressed: busy ? null : () {
-              setState(() { points = manualPoints; automatic = false; room = null; references = {}; });
+              setState(() { points = manualPoints; automatic = false; room = null; references = {}; useRefined = false; });
               rebuild();
             },
             child: const Text('Использовать ручные углы')),
           if (automatic && proposal != null) Text('Автоконтур · покрытие стен '
             '${(proposal!.coverage*100).round()}% (не точность измерений)'),
           Text('Облако: ${cloud.length} точек · Стены-кандидаты: ${candidates.length}'),
+          if(closureMm!=null)Text('Повторная отметка первого угла: ${closureMm!.round()} мм',
+            style:TextStyle(color:closureMm!>30?Colors.orangeAccent:Colors.white70)),
+          if((automatic?refinedAuto:refinedManual)!=null)
+            SwitchListTile(title:const Text('Уточнить контур по глубине'),
+              subtitle:Text('Макс. сдвиг угла: ${(automatic?refinedAuto:refinedManual)!.maxShiftMm.round()} мм. Не показатель точности.'),
+              value:useRefined,onChanged:busy?null:(v){
+                final old=useRefined;
+                final next=automatic?refinedAuto:refinedManual;
+                final base=ScanRoom(v&&next!=null?next.corners:points,heightMm:rawRoom?.heightMm??2700);
+                try{ScanCalibration.fit(base,references);}catch(e){
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;
+                }
+                if(old!=v){setState(()=>useRefined=v);rebuild();}
+              }),
+          if(points.isNotEmpty&&(automatic?refinedAuto:refinedManual)==null)
+            const Text('Недостаточно однозначных данных для уточнения. Исходный контур сохранён.'),
           if (detectedCeiling != null) OutlinedButton(
             onPressed: () { height.text = detectedCeiling!.round().toString(); rebuild(); },
             child: Text('Принять оценку потолка: ${detectedCeiling!.round()} мм')),
