@@ -7,7 +7,10 @@ import '../lib/renderer3d/native_elevation_view.dart';
 import '../lib/services/geometry_service.dart';
 
 void main() {
-  final floor = FloorPlan(id: 'f', name: 'Test', walls: [
+  final floor = FloorPlan(id: 'f', name: 'Test', nodes: [
+    PlanNode(id: 'a', xMm: 0, yMm: 0),
+    PlanNode(id: 'b', xMm: 4000, yMm: 0),
+  ], walls: [
     PlanWall(id: 'w', startNodeId: 'a', endNodeId: 'b', thicknessMm: 150),
   ]);
   const edge = FaceEdge(wallId: 'w', fromNodeId: 'a', toNodeId: 'b');
@@ -45,6 +48,8 @@ void main() {
     expect(view['right'], [1.0, 0.0]);
     expect(view['inward'], [0.0, 1.0]);
     expect(view['width'], 3900.0);
+    expect(GeometryService.wallFaceLengthMm(room(), recreated), view['width']);
+    expect(GeometryService.wallFaceStartShiftMm(floor, room(), recreated), 50.0);
     expect(view['height'], 2700.0);
     expect(view['cutDepth'], 960.0);
     expect(view['backDepth'], 180.0);
@@ -60,6 +65,7 @@ void main() {
 
   test('reject reversed edge, invalid height, curved run and degenerate room', () {
     const reversed = FaceEdge(wallId: 'w', fromNodeId: 'b', toNodeId: 'a');
+    expect(GeometryService.wallFaceEdgeIndex(room(), reversed), -1);
     expect(() => NativeElevationView.fromWall(floor, room(), run(reversed), 2700),
       throwsStateError);
     expect(() => NativeElevationView.fromWall(floor, room(), run(edge), double.nan),
