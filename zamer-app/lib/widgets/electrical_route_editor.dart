@@ -32,6 +32,10 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
   late ElectricalRoute3d route;
   late final TextEditingController reserve;
   String? error;
+  double? _visualZ;
+  ElectricalInstallationMethod _visualMethod=ElectricalInstallationMethod.aboveCeiling;
+  bool _visualXFirst=true;
+  final _waypoints=<ElectricalRouteVertex>[];
 
   ElectricalPoint get start => widget.floor.electricalPoints
       .firstWhere((p) => p.id == widget.cable.fromPointId);
@@ -180,6 +184,7 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
         route.vertices.last, entry.$1, entry.$2,
       );
       setState(() {
+        _visualZ=null;_waypoints.clear();
         route.vertices.add(next);
         route.methods.add(entry.$3);
         error = null;
@@ -227,7 +232,21 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
     try{
       final candidate=ElectricalRouteService.planeCandidate(widget.floor,widget.cable,
         planeZMm:choice.$1,planeMethod:choice.$2,xFirst:choice.$3,routeId:route.id);
-      setState((){route=candidate;error=null;});
+      setState((){route=candidate;error=null;_visualZ=choice.$1;_visualMethod=choice.$2;_visualXFirst=choice.$3;_waypoints.clear();});
+    }on FormatException catch(ex){setState(()=>error=ex.message);}
+  }
+
+  void _updateVisual(List<ElectricalRouteVertex> points,{bool? xFirst}){
+    final z=_visualZ;
+    if(z==null)return;
+    try{
+      final candidate=ElectricalRouteService.planeCandidate(widget.floor,widget.cable,
+        planeZMm:z,planeMethod:_visualMethod,xFirst:xFirst??_visualXFirst,
+        routeId:route.id,waypoints:points);
+      setState((){
+        route=candidate;error=null;_waypoints..clear()..addAll(points);
+        _visualXFirst=xFirst??_visualXFirst;
+      });
     }on FormatException catch(ex){setState(()=>error=ex.message);}
   }
 
@@ -305,8 +324,22 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
             ),
             const SizedBox(height: 16),
             ElectricalRoutePlanPreview(
-              vertices: route.vertices, target: target,
+              vertices: route.vertices, target: target,methods:route.methods,
+              floor:widget.floor,height:_visualZ!=null?285:170,
+              waypoints:List.of(_waypoints),
+              onWaypoint:_visualZ==null?null:(v)=>_updateVisual([..._waypoints,v]),
             ),
+            if(_visualZ!=null)...[
+              const Text('Нажми на план, чтобы добавить промежуточный угол. Шаг 10 мм. Препятствия пока не учитываются.'),
+              Wrap(spacing:8,children:[
+                TextButton.icon(key:const ValueKey('route-undo-waypoint'),
+                  onPressed:_waypoints.isEmpty?null:()=>_updateVisual(_waypoints.take(_waypoints.length-1).toList()),
+                  icon:const Icon(Icons.undo),label:const Text('Убрать угол')),
+                TextButton.icon(key:const ValueKey('route-flip-bend'),onPressed:()=>_updateVisual(List.of(_waypoints),xFirst:!_visualXFirst),
+                  icon:const Icon(Icons.swap_horiz),label:const Text('Порядок X/Y')),
+              ]),
+              const Wrap(spacing:12,children:[Text('● Пол',style:TextStyle(color:Color(0xFF59BDD9))),Text('● Потолок',style:TextStyle(color:Color(0xFFF4AE78))),Text('◎ Вертикаль',style:TextStyle(color:Color(0xFFBDA5FF)))]),
+            ],
             const SizedBox(height:8),
             OutlinedButton.icon(key:const ValueKey('route-plane-draft'),onPressed:buildPlane,
               icon:const Icon(Icons.route),label:const Text('Черновик по полу или потолку')),
@@ -340,6 +373,7 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
                 child: TextButton.icon(
                   key: const ValueKey('route-remove-last'),
                   onPressed: () => setState(() {
+                    _visualZ=null;_waypoints.clear();
                     route.methods.removeLast();
                     route.vertices.removeLast();
                     error = null;

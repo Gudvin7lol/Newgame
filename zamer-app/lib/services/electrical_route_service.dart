@@ -47,6 +47,7 @@ class ElectricalRouteService {
   static ElectricalRoute3d planeCandidate(FloorPlan floor,ElectricalCableRecord cable,{
     required double planeZMm,required ElectricalInstallationMethod planeMethod,
     required bool xFirst,required String routeId,
+    List<ElectricalRouteVertex> waypoints=const [],
   }){
     if(!planeZMm.isFinite||planeZMm.abs()>10000000||
         ![ElectricalInstallationMethod.inFloor,ElectricalInstallationMethod.aboveCeiling].contains(planeMethod)){
@@ -65,12 +66,16 @@ class ElectricalRouteService {
     }
     // A vertical segment's installation method is not inferred from the XY layer.
     add(a.xMm,a.yMm,planeZMm,ElectricalInstallationMethod.unspecified);
-    if(xFirst){
-      add(b.xMm,a.yMm,planeZMm,planeMethod);
-    }else{
-      add(a.xMm,b.yMm,planeZMm,planeMethod);
+    for(final target in [...waypoints,b]){
+      if(!target.finite)throw const FormatException('Недопустимый угол трассы.');
+      final last=vertices.last;
+      if(xFirst){
+        add(target.xMm,last.yMm,planeZMm,planeMethod);
+      }else{
+        add(last.xMm,target.yMm,planeZMm,planeMethod);
+      }
+      add(target.xMm,target.yMm,planeZMm,planeMethod);
     }
-    add(b.xMm,b.yMm,planeZMm,planeMethod);
     add(b.xMm,b.yMm,b.zMm,ElectricalInstallationMethod.unspecified);
     final route=ElectricalRoute3d(id:routeId,fromPointId:cable.fromPointId,toPointId:cable.toPointId,
       vertices:vertices,methods:methods,source:ElectricalPathSource.unspecified,
