@@ -2,12 +2,18 @@ import 'dart:convert';
 
 import 'zamer_scene_geometry.dart';
 import 'model_asset_catalog.dart';
+import '../services/material_catalog.dart';
 
 /// Versioned, engine-neutral snapshot. Plan X/Y become native X/Z;
 /// elevation is native Y. All distances in this packet are millimetres.
 /// The native consumer must convert units exactly once.
 class NativeProjectScene {
   static const schemaVersion = 1;
+
+  /// Zero in persisted finish settings means use the catalog's natural color.
+  /// Opaque black (0xff000000) remains a valid explicitly selected color.
+  static int resolveMaterialColor(int argb, String materialId) =>
+      argb == 0 ? MaterialCatalog.byId(materialId).color.toARGB32() : argb;
 
   static String encode(ZamerSceneGeometry scene) => jsonEncode({
     'version': schemaVersion,
@@ -18,8 +24,10 @@ class NativeProjectScene {
     'floors': scene.floors.map((f) => {
       'roomKey': f.roomKey,
       'polygon': f.polygonMm.map((p) => [p.x, p.y]).toList(),
-      'material': f.materialId, 'mode': f.materialMode, 'tint': f.tintArgb,
-      'ceilingMaterial': f.ceilingMaterialId, 'ceilingColor': f.ceilingColorArgb,
+      'material': f.materialId, 'mode': f.materialMode,
+      'tint': resolveMaterialColor(f.tintArgb, f.materialId),
+      'ceilingMaterial': f.ceilingMaterialId,
+      'ceilingColor': resolveMaterialColor(f.ceilingColorArgb, f.ceilingMaterialId),
       'ceilingHeight': f.ceilingHeightMm,
       'directionDeg': f.directionDeg, 'anchor': [f.anchorXMm, f.anchorYMm],
       'tileSize': [f.tileWidthMm, f.tileHeightMm],
@@ -36,14 +44,17 @@ class NativeProjectScene {
       'material': w.materialId, 'tileMaterial': w.tileMaterialId,
       'tileEnabled': w.tileEnabled, 'tileSize': [w.tileWidthMm, w.tileHeightMm],
       'tileOffset': [w.tileOffsetXMm, w.tileOffsetYMm], 'tileMirrored': w.tileMirrored,
-      'color': w.wallColorArgb, 'tileTint': w.tileTintArgb,
+      'color': resolveMaterialColor(w.wallColorArgb, w.materialId),
+      'tileTint': resolveMaterialColor(w.tileTintArgb, w.tileMaterialId),
       'finishes': w.finishes.map((f) => {
         'roomKey': f.roomKey, 'side': f.sideSign, 'material': f.materialId,
         'tileMaterial': f.tileMaterialId, 'tileEnabled': f.tileEnabled,
         'tileSize': [f.tileWidthMm, f.tileHeightMm],
         'tileOffset': [f.tileOffsetXMm, f.tileOffsetYMm],
         'tileMirrored': f.tileMirrored, 'tileRotated': f.tileRotated,
-        'grout': f.groutMm, 'color': f.wallColorArgb, 'tileTint': f.tileTintArgb,
+        'grout': f.groutMm,
+        'color': resolveMaterialColor(f.wallColorArgb, f.materialId),
+        'tileTint': resolveMaterialColor(f.tileTintArgb, f.tileMaterialId),
       }).toList(),
     }).toList(),
     'objects': scene.objects.map((o) {

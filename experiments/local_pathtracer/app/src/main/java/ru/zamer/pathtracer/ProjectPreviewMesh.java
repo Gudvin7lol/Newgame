@@ -44,6 +44,11 @@ final class ProjectPreviewMesh {
     private static float linear(int c){
         float s=c/255f;return s<=.04045f?s/12.92f:(float)Math.pow((s+.055f)/1.055f,2.4);
     }
+    // Legacy snapshots may still contain the unset-color sentinel (zero).
+    // Do not mistake explicitly selected opaque black for an unset tint.
+    private static int finishColor(JSONObject o,String key,int fallback){
+        int c=(int)o.optLong(key,0L);return c==0?fallback:c;
+    }
     private static float[] rgb(int c){return new float[]{linear((c>>>16)&255),linear((c>>>8)&255),linear(c&255)};}
     private static float m(double v){return (float)(v*.001);}
     private static float[] p(float x,float y,float z){return new float[]{x,y,z};}
@@ -70,7 +75,7 @@ final class ProjectPreviewMesh {
                 JSONObject layer=wallLayer(wall,i==0?-1:1);
                 if(layer!=null){
                     architecturalFinish(layer.optString("material",wall.optString("material","")));
-                    faceColor=rgb((int)layer.optLong("color",wall.optLong("color",0xffd5c9b8L)));
+                    faceColor=rgb(finishColor(layer,"color",finishColor(wall,"color",0xffd5c9b8)));
                     if(layer.optBoolean("tileEnabled",false)){
                         JSONArray size=layer.optJSONArray("tileSize"),offset=layer.optJSONArray("tileOffset");
                         if(size!=null&&size.length()==2&&offset!=null&&offset.length()==2){
@@ -83,7 +88,7 @@ final class ProjectPreviewMesh {
                             offsetX=offset.optDouble(0,0)*.001;offsetZ=offset.optDouble(1,0)*.001;
                             wallMirror=layer.optBoolean("tileMirrored",false)?-1:1;
                             wallUV=true;finish=1;stagger=0;
-                            faceColor=rgb((int)layer.optLong("tileTint",layer.optLong("color",0xffd5c9b8L)));
+                            faceColor=rgb(finishColor(layer,"tileTint",finishColor(layer,"color",0xffd5c9b8)));
                         }
                     }
                 }
@@ -283,10 +288,10 @@ final class ProjectPreviewMesh {
             JSONObject f=floors.getJSONObject(i);
             float h=m(f.getDouble("ceilingHeight"));height=Math.max(height,h);
             body.floorFinish(f,ox,oz);
-            body.floor(f.getJSONArray("polygon"),ox,oz,0,rgb((int)f.optLong("tint",0xffb49a7bL)),false);
+            body.floor(f.getJSONArray("polygon"),ox,oz,0,rgb(finishColor(f,"tint",0xffb49a7b)),false);
             body.finish=0;
             roof.architecturalFinish(f.optString("ceilingMaterial",""));
-            roof.floor(f.getJSONArray("polygon"),ox,oz,h,rgb((int)f.optLong("ceilingColor",0xffeeeeeeL)),true);
+            roof.floor(f.getJSONArray("polygon"),ox,oz,h,rgb(finishColor(f,"ceilingColor",0xffeeeeee)),true);
             roof.finish=0;
         }
         JSONArray walls=root.getJSONArray("walls");
@@ -294,7 +299,7 @@ final class ProjectPreviewMesh {
             JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
             float bottom=m(w.getDouble("bottom")),h=m(w.getDouble("height"));height=Math.max(height,bottom+h);
             body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(w.getDouble("length")),h,
-                m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb((int)w.optLong("color",0xffd5c9b8L)),w);
+                m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb(finishColor(w,"color",0xffd5c9b8)),w);
         }
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)

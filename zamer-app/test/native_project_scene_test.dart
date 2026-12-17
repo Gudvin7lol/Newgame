@@ -2,10 +2,18 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
+import 'package:zamer_app/services/material_catalog.dart';
 import 'package:zamer_app/renderer3d/native_project_scene.dart';
 import 'package:zamer_app/renderer3d/zamer_scene_geometry.dart';
 
 void main() {
+  test('default material tint resolves to catalog color; explicit black is preserved', () {
+    expect(NativeProjectScene.resolveMaterialColor(0, 'oak-natural'), 0xffd0ad7d);
+    expect(NativeProjectScene.resolveMaterialColor(0, 'paint-warm-white'), 0xfff2efe8);
+    expect(NativeProjectScene.resolveMaterialColor(0xff000000, 'oak-natural'), 0xff000000);
+    expect(NativeProjectScene.resolveMaterialColor(0xffb5bba6, 'paint-warm-white'), 0xffb5bba6);
+  });
+
   test('native scene preserves dimensions and cut wall pieces', () {
     final floor = FloorPlan(id: 'f', name: 'Native', defaultHeightMm: 2700)
       ..nodes.addAll([
@@ -38,6 +46,15 @@ void main() {
       sum + (p['length'] as num) * (p['height'] as num)),
       closeTo(4000 * 2700 - 900 * 2100, 1));
     expect((data['floors'] as List).single['ceilingHeight'], 2700);
+    final surface = (data['floors'] as List).single;
+    expect(surface['tint'], MaterialCatalog.byId(surface['material'] as String).color.toARGB32());
+    expect(surface['ceilingColor'], MaterialCatalog.byId(surface['ceilingMaterial'] as String).color.toARGB32());
+    for (final wall in data['walls'] as List) {
+      expect(wall['color'], MaterialCatalog.byId(wall['material'] as String).color.toARGB32());
+      for (final finish in wall['finishes'] as List) {
+        expect(finish['color'], MaterialCatalog.byId(finish['material'] as String).color.toARGB32());
+      }
+    }
     expect(data['objects'], isEmpty);
   });
 }
