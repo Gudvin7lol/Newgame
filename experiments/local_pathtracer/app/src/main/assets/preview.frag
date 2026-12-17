@@ -753,6 +753,13 @@ vec3 projectFinishColor(vec3 a,out float rough,out float relief){
     float grout=projectFinish.w*.5;
     vec2 line=vec2(1.)-smoothstep(vec2(grout)-width,vec2(grout)+width,edge);
     float seam=max(line.x,line.y);
+    if(projectTopView==1&&projectFinish.x<1.5){
+        // A measured grout joint may be subpixel in a whole-apartment view.
+        // Keep a readable minimum screen footprint without changing its size.
+        vec2 visibleWidth=max(vec2(grout),width*.65);
+        seam=max((1.-smoothstep(visibleWidth*.35,visibleWidth+width,edge)).x,
+                 (1.-smoothstep(visibleWidth*.35,visibleWidth+width,edge)).y);
+    }
     float variation=.92+.16*projectHashCell(cell);
     bool tile=projectFinish.x<1.5;
     rough=tile?.46:.57;
@@ -764,7 +771,8 @@ vec3 projectFinishColor(vec3 a,out float rough,out float relief){
     }
     relief=-seam*(tile?.00065:.00025);
     rough=mix(rough,.88,seam);
-    return mix(a*variation,a*(tile?.60:.48),seam);
+    vec3 jointColor=tile?mix(a*.60,vec3(.62,.60,.56),.48):a*.48;
+    return mix(a*variation,jointColor,seam);
 }
 // Match the CPU atlas projection exactly. Sample only completed tiles;
 // preserve a graceful fallback while the static atlas is generated.

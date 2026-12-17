@@ -15,6 +15,12 @@ class NativeProjectScene {
   static int resolveMaterialColor(int argb, String materialId) =>
       argb == 0 ? MaterialCatalog.byId(materialId).color.toARGB32() : argb;
 
+  /// The shipped bed-160 low-poly GLB faces opposite its plan artwork.
+  /// Keep the correction local to the native LOD2 snapshot; do not rotate the
+  /// saved object or change the shared catalog's legacy renderer convention.
+  static double nativeModelYaw(ZamerModelAsset model) =>
+      model.catalogId == 'bed-160' ? 0 : model.yawCorrectionRad;
+
   static String encode(ZamerSceneGeometry scene) => jsonEncode({
     'version': schemaVersion,
     'units': 'mm',
@@ -64,7 +70,7 @@ class NativeProjectScene {
       'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
       'elevation': o.elevationMm, 'angleRad': o.rotationRad,
       if (model != null) 'modelAsset': model.pathForLod(ZamerModelLod.lod2),
-      if (model != null) 'modelYaw': model.yawCorrectionRad,
+      if (model != null) 'modelYaw': nativeModelYaw(model),
       };
     }).toList(),
     'openings': scene.openings.map((o) => {

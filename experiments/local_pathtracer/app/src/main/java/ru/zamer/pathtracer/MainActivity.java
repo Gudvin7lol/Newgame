@@ -675,7 +675,7 @@ public final class MainActivity extends Activity {
         float planTargetX=0,planTargetZ=0;
         boolean planRoof=false,planWalls=true,projectLamps=true,planTop=false;
         boolean topView(){return planView()&&planTop;}
-        void toggleTop(){if(!planView())return;planTop=!planTop;if(planTop)planRoof=false;cameraTranslated();reset();}
+        void toggleTop(){if(!planView())return;planTop=!planTop;if(planTop){planRoof=false;planTargetX=planTargetZ=0;planZoom=1;}cameraTranslated();reset();}
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
@@ -691,7 +691,7 @@ public final class MainActivity extends Activity {
         }
         void zoomPlan(float scale){planZoom=Math.max(.012f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
         void panPlan(float dx,float dy){
-            float units=1.26f*planDistance()/Math.max(1,screenH);
+            float units=(topView()?2f*topHalfHeight():1.26f*planDistance())/Math.max(1,screenH);
             float r=projectScene==null?2:projectScene.radius+1;
             if(topView()){planTargetX=Math.max(-r,Math.min(r,planTargetX-dx*units));planTargetZ=Math.max(-r,Math.min(r,planTargetZ-dy*units));cameraTranslated();reset();return;}
             planTargetX=Math.max(-r,Math.min(r,planTargetX-(float)Math.cos(yaw)*dx*units+(float)Math.sin(yaw)*dy*units));
@@ -703,6 +703,13 @@ public final class MainActivity extends Activity {
             float r=projectScene==null?2:projectScene.radius+projectScene.height*.5f;
             float aspect=Math.max(.2f,(float)screenW/Math.max(1,screenH));
             return Math.max(.22f,Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect)));
+        }
+        float topHalfHeight(){
+            float aspect=Math.max(.1f,(float)screenW/Math.max(1,screenH));
+            float width=projectScene==null?4:projectScene.planWidth,depth=projectScene==null?4:projectScene.planDepth;
+            // Fit measured extents, rather than a perspective bounding sphere.
+            // Allow wall thickness and a margin for the control dock.
+            return Math.max(.11f,Math.max((width+.35f)/(2f*aspect*.80f),(depth+.35f)/(2f*.88f))*planZoom);
         }
         float eyeX(){if(topView())return planTargetX;return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
         float eyeY(){if(topView())return (projectScene==null?3:projectScene.height)+5;return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
@@ -725,7 +732,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
             GLES30.glUniform1i(loc(program,"projectPlanView"),planView()?1:0);
             GLES30.glUniform1i(loc(program,"projectTopView"),topView()?1:0);
-            GLES30.glUniform1f(loc(program,"projectOrthoHalf"),.63f*planDistance());
+            GLES30.glUniform1f(loc(program,"projectOrthoHalf"),topView()?topHalfHeight():.63f*planDistance());
             GLES30.glUniform1i(loc(program,"projectTexturesReady"),projectMaps!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectNormalReady"),projectMode&&refNormal!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);

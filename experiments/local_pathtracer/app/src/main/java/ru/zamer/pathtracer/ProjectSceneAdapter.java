@@ -13,7 +13,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
-    final float homeX,homeZ,radius,height;
+    final float homeX,homeZ,radius,height,planWidth,planDepth;
     static final int MAX_WINDOWS=8;
     final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
     int windowCount;
@@ -34,6 +34,8 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;
         if(triangles<1||triangles>200000)throw new IllegalArgumentException("Project triangle budget");
         JSONArray bounds=root.getJSONArray("bounds");
+        planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
+        planDepth=Math.max(.1f,(float)((bounds.getDouble(3)-bounds.getDouble(1))*.001));
         double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5,oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
         JSONArray floors=root.getJSONArray("floors");
         for(int i=0;i<floors.length();i++){

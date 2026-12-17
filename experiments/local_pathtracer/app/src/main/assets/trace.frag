@@ -246,7 +246,7 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 float grout=max(0.,finish.w)*.5;
                 vec2 line=vec2(1.)-smoothstep(vec2(grout-footprint),vec2(grout+footprint),edge);
                 float seam=max(line.x,line.y);
-                baseColor=mix(baseColor*(.92+.16*projectHashCell(floor(board))),baseColor*.60,seam);
+                baseColor=mix(baseColor*(.92+.16*projectHashCell(floor(board))),mix(baseColor*.60,vec3(.62,.60,.56),.48),seam);
                 scalar=int(round(mix(.46,.88,seam)*31.));
             }
         }

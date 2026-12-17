@@ -5,9 +5,16 @@ import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/material_catalog.dart';
 import 'package:zamer_app/services/electrical_wall_elevation_service.dart';
 import 'package:zamer_app/renderer3d/native_project_scene.dart';
+import 'package:zamer_app/renderer3d/model_asset_catalog.dart';
 import 'package:zamer_app/renderer3d/zamer_scene_geometry.dart';
 
 void main() {
+  test('native bed-160 orientation correction does not change other catalog models', () {
+    final bed = ZamerModelAssetCatalog.byId('bed-160')!;
+    final sofa = ZamerModelAssetCatalog.byId('sofa-3')!;
+    expect(NativeProjectScene.nativeModelYaw(bed), 0);
+    expect(NativeProjectScene.nativeModelYaw(sofa), sofa.yawCorrectionRad);
+  });
   test('default material tint resolves to catalog color; explicit black is preserved', () {
     expect(NativeProjectScene.resolveMaterialColor(0, 'oak-natural'), 0xffd0ad7d);
     expect(NativeProjectScene.resolveMaterialColor(0, 'paint-warm-white'), 0xfff2efe8);
