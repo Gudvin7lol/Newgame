@@ -1764,7 +1764,6 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       builder: (_) => ElectricalCrossingSheet(
         floor: widget.floor,
         initialCircuitId: _routeCircuitFilterId,
-        onEditRoute:widget.labCompactUi?(c)=>_editJournalRoute(c.id):null,
         onCircuitChanged: (id) {
           if (!mounted) return;
           setState(() => _routeCircuitFilterId = id);
@@ -1809,6 +1808,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       builder: (_) => ElectricalCableJournalSheet(
         floor: widget.floor,
         initialCircuitId: _routeCircuitFilterId,
+        onEditRoute:widget.labCompactUi?(c)=>_editJournalRoute(c.id):null,
         onCircuitChanged: (circuitId) {
           if (!mounted) return;
           setState(() {
