@@ -1,0 +1,2 @@
+# P19.1 — Compact mobile interaction
+Standalone opt-in only. Selected point stays on plan; direct properties and actions available via compact summary; dimensions remain on drawing. Existing two-ring fan, larger touch targets, first-ring labels, compact geometry and adjusted reserved area. Remove always-visible standalone report card; cable journal remains accessible. SafeArea + Scaffold. New widget tests at 360/390/430 dp. P19 incomplete: final design, gesture arbitration, layers and physical device checks pending. Full engineering regression remains mandatory.

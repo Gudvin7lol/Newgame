@@ -114,7 +114,8 @@ class ElectricalLabApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false, title: 'Замер · Electrical Lab',
     theme: ZamerMasterTheme.dark,
-    home: ElectricalScreen(floor: floor, onChanged: onChanged,
-      requestedMode: ElectricalMode.select),
+    home: Scaffold(body: SafeArea(child: ElectricalScreen(
+      floor: floor, onChanged: onChanged,
+      requestedMode: ElectricalMode.select, labCompactUi: true))),
   );
 }

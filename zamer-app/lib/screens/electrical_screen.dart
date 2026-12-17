@@ -56,6 +56,7 @@ class ElectricalScreen extends StatefulWidget {
     this.initialWorkspaceView = ElectricalWorkspaceView.pointsRoutes,
     this.onWorkspaceViewChanged,
     this.embedded = false,
+    this.labCompactUi = false,
     this.sharedViewport,
     this.viewportActive = true,
   });
@@ -66,6 +67,7 @@ class ElectricalScreen extends StatefulWidget {
   final ElectricalMode? requestedMode;
   final ElectricalPointType? requestedType;
   final bool embedded;
+  final bool labCompactUi;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
 
@@ -164,7 +166,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       visiblePointTypes: _visiblePointTypes, reservedRect: _fanRect(size));
   }
 
-  Rect _fanRect(Size size) => Rect.fromLTWH(
+  Rect _fanRect(Size size) => widget.labCompactUi
+    ? Rect.fromLTWH(size.width - (_addArcOpen ? 264 : 172),
+        size.height - (_addArcOpen ? 264 : 172),
+        _addArcOpen ? 252 : 160, _addArcOpen ? 252 : 160)
+    : Rect.fromLTWH(
     size.width - (_addArcOpen ? 296 : 180),
     size.height - (_addArcOpen ? 292 : 180),
     _addArcOpen ? 296 : 180, _addArcOpen ? 292 : 180);
@@ -740,7 +746,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         });
       // Embedded CAD uses a persistent one-row inspector. Keep the legacy
       // stand-alone editor interaction compatible with existing projects/tests.
-      if (!widget.embedded) await _pointSheet(point);
+      if (!widget.embedded && !widget.labCompactUi) await _pointSheet(point);
       return;
     }
     if (_mode == ElectricalMode.wire) {
@@ -2055,10 +2061,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       (ElectricalPointType.wallLight, 'Бра'),
     ];
     final expanded = _addArcOpen && _mode == ElectricalMode.add;
-    final center = expanded ? const Offset(244, 240) : const Offset(128, 128);
-    final size = expanded ? const Size(284, 280) : const Size(168, 168);
-    final innerRadius = expanded ? 66.0 : 48.0;
-    final actionRadius = expanded ? 132.0 : 116.0;
+    final compact = widget.labCompactUi;
+    final center = compact
+        ? (expanded ? const Offset(215, 215) : const Offset(124, 124))
+        : (expanded ? const Offset(244, 240) : const Offset(128, 128));
+    final size = compact
+        ? (expanded ? const Size(252, 252) : const Size(160, 160))
+        : (expanded ? const Size(284, 280) : const Size(168, 168));
+    final innerRadius = compact ? 40.0 : (expanded ? 66.0 : 48.0);
+    final actionRadius = compact ? 112.0 : (expanded ? 132.0 : 116.0);
     Widget sector({required String key, required int slot,
         required double inner, required double outer, required Widget icon,
         required String label, required VoidCallback? onTap,
@@ -2101,7 +2112,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
           key: const ValueKey('electrical-two-ring-fan'),
           child: Stack(children: [for (var i = 0; i < 3; i++)
             sector(key: 'electrical-add-${categories[(_fanOuterIndex + i) % categories.length].$1.name}',
-              slot: i, inner: 140, outer: 230,
+              slot: i, inner: compact ? 116 : 140, outer: compact ? 218 : 230,
               label: categories[(_fanOuterIndex + i) % categories.length].$2,
               icon: categories[(_fanOuterIndex + i) % categories.length].$1 == ElectricalPointType.frame
                   ? const Icon(Icons.view_module_outlined, color: Color(0xFFFFC28C), size: 30)
@@ -2115,15 +2126,22 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 _addArcOpen = false;
               })),
           ]))),
-        sector(key: 'electrical-fan-add', showLabel: false, slot: 0, inner: innerRadius,
+        sector(key: 'electrical-fan-add', showLabel: compact, slot: 0, inner: innerRadius,
           outer: actionRadius, icon: const Icon(Icons.add_rounded, color: Color(0xFFFFC28C), size: 27),
           label: 'Добавить', active: _mode == ElectricalMode.add,
-          onTap: () => setState(() { _mode = ElectricalMode.add; _addArcOpen = true; })),
-        sector(key: 'electrical-fan-select', showLabel: false, slot: 1, inner: innerRadius,
+          onTap: () => setState(() {
+             _mode = ElectricalMode.add;
+             _addArcOpen = compact ? !expanded : true;
+             if (compact) { _selectedId = null; _wireStartId = null; }
+           })),
+        sector(key: 'electrical-fan-select', showLabel: compact, slot: 1, inner: innerRadius,
           outer: actionRadius, icon: const Icon(Icons.near_me_outlined, color: Color(0xFFF4EDE5), size: 25),
           label: 'Выбрать', active: _mode == ElectricalMode.select,
-          onTap: () => setState(() { _mode = ElectricalMode.select; _addArcOpen = false; })),
-        sector(key: 'electrical-fan-delete', showLabel: false, slot: 2, inner: innerRadius,
+          onTap: () => setState(() {
+             _mode = ElectricalMode.select; _addArcOpen = false;
+             if (compact) _wireStartId = null;
+           })),
+        sector(key: 'electrical-fan-delete', showLabel: compact, slot: 2, inner: innerRadius,
           outer: actionRadius, icon: const Icon(Icons.delete_outline, color: Color(0xFFFF967C), size: 25),
           label: 'Удалить', onTap: selected == null ? null : () => _deleteSelectedPoint(selected)),
         Positioned(left: center.dx - 32, top: center.dy - 32,
@@ -2706,6 +2724,48 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
   }
 
+  Widget _labSelectedSummary(ElectricalPoint point) {
+    final group = point.circuit.trim();
+    final name = point.label.trim();
+    return Padding(
+      key: const ValueKey('electrical-lab-selection-summary'),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      child: ZamerGlassSurface(
+        radius: 16,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        child: Row(children: [
+          ZamerElectricIcon(kind: electricIconKind(point.type),
+              state: ZamerElectricIconState.fan, size: 28),
+          const SizedBox(width: 8),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(name.isEmpty ? point.type.label : name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: ZamerTypography.bodySmall),
+              Text(group.isEmpty ? 'Без группы' : group,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall),
+            ],
+          )),
+          IconButton(
+            key: const ValueKey('electrical-lab-selection-properties'),
+            tooltip: 'Свойства электроточки',
+            onPressed: () => _editPropertiesDirect(point),
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          IconButton(
+            key: const ValueKey('electrical-lab-selection-more'),
+            tooltip: 'Действия с электроточкой',
+            onPressed: () => _showPointActions(point),
+            icon: const Icon(Icons.more_horiz),
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = widget.floor.electricalPoints
@@ -2847,7 +2907,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 right: 12,
                 bottom: 12,
                 child: Transform.scale(
-                  scale: .82,
+                  scale: widget.labCompactUi ? 1 : .82,
                   alignment: Alignment.bottomRight,
                   child: _quickFan(),
                 ),
@@ -2858,15 +2918,18 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         ),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
             selected != null)
-          ElectricalCompactInspector(
-            floor: widget.floor,
+          if (widget.labCompactUi)
+             _labSelectedSummary(selected)
+           else
+           ElectricalCompactInspector(
+             floor: widget.floor,
             point: selected,
             onDatum: () => _editMountingDirect(selected),
             onHeight: () => _quickPointHeight(selected),
             onLoad: () => _editConsumerDraftDirect(selected),
           ),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
-            !widget.embedded && widget.floor.electricalPoints.isNotEmpty)
+            !widget.embedded && !widget.labCompactUi && widget.floor.electricalPoints.isNotEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
