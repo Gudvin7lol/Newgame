@@ -178,13 +178,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       visiblePointTypes: _visiblePointTypes,
                     showPointLabels: _showPointLabels,
                     highlightNamedGroup: _highlightNamedGroup,
-                    detailedMountingDimensions: widget.labCompactUi, reservedRect: _fanRect(size));
+                    detailedMountingDimensions: widget.labCompactUi, cornerDimensions: widget.labCompactUi,
+      faceMarkers: widget.labCompactUi, reservedRect: _fanRect(size));
   }
 
   Rect _fanRect(Size size) => widget.labCompactUi
-    ? Rect.fromLTWH(size.width - (_addArcOpen ? 312 : 240),
-        size.height - (_addArcOpen ? 288 : 86),
-        _addArcOpen ? 300 : 228, _addArcOpen ? 276 : 74)
+    ? Rect.fromLTWH(size.width - (_addArcOpen ? 264 : 160),
+        size.height - (_addArcOpen ? 264 : 160),
+        _addArcOpen ? 252 : 148, _addArcOpen ? 252 : 148)
     : Rect.fromLTWH(
     size.width - (_addArcOpen ? 296 : 180),
     size.height - (_addArcOpen ? 292 : 180),
@@ -811,6 +812,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         setState(() => _selectedId = point.id);
         if (heightHit) { await _quickPointHeight(point); }
         else if (baseHit) { await _chooseLabDatum(point); }
+        else if (widget.labCompactUi) { await _chooseLabDatum(point); }
         else { await _editMountingDirect(point); }
         return;
       }
@@ -2434,84 +2436,72 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   Widget _labFan() {
-    final selected = widget.floor.electricalPoints
-        .where((p) => p.id == _selectedId).firstOrNull;
-    final expanded = _addArcOpen && _mode == ElectricalMode.add;
-    const tools = <(ElectricalPointType, String)>[
-      (ElectricalPointType.socket, 'Розетка'),
-      (ElectricalPointType.switchPoint, 'Выкл.'),
-      (ElectricalPointType.ceilingLight, 'Свет'),
-      (ElectricalPointType.wallLight, 'Бра'),
-      (ElectricalPointType.frame, 'Рамка'),
-      (ElectricalPointType.junctionBox, 'Коробка'),
-      (ElectricalPointType.panel, 'Щит'),
-      (ElectricalPointType.appliance, 'Вывод'),
-      (ElectricalPointType.tvSocket, 'ТВ'),
-      (ElectricalPointType.dataSocket, 'LAN'),
+    final selected=widget.floor.electricalPoints.where((p)=>p.id==_selectedId).firstOrNull;
+    final expanded=_addArcOpen && _mode==ElectricalMode.add;
+    final side=expanded?252.0:148.0;
+    final center=Offset(side-27,side-27);
+    const tools=<(ElectricalPointType,String)>[
+      (ElectricalPointType.socket,'Розетка'),(ElectricalPointType.switchPoint,'Выкл.'),
+      (ElectricalPointType.ceilingLight,'Свет'),(ElectricalPointType.wallLight,'Бра'),
+      (ElectricalPointType.frame,'Рамка'),(ElectricalPointType.junctionBox,'Коробка'),
+      (ElectricalPointType.panel,'Щит'),(ElectricalPointType.appliance,'Вывод'),
+      (ElectricalPointType.tvSocket,'ТВ'),(ElectricalPointType.dataSocket,'LAN'),
     ];
-    Widget action(String key, String label, IconData icon, bool active, VoidCallback? tap) =>
-      Expanded(child: Material(
-        color: active ? ZamerColors.accent.withValues(alpha: .18) : Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          key: ValueKey(key), borderRadius: BorderRadius.circular(14),
-          onTap: tap, child: SizedBox(height: 58, child: Column(
-            mainAxisAlignment: MainAxisAlignment.center, children:[
-              Icon(icon,size:22,color:tap==null?Colors.white24:active?ZamerColors.accent:const Color(0xFFF4EDE5)),
-              const SizedBox(height:3),
-              Text(label,maxLines:1,overflow:TextOverflow.ellipsis,
-                style:TextStyle(fontSize:10,color:tap==null?Colors.white38:const Color(0xFFF4EDE5))),
-            ],
-          )),
-        ),
-      ));
-    Widget category(ElectricalPointType kind,String label) => GestureDetector(
-      key: ValueKey('electrical-add-${kind.name}'),
-      behavior:HitTestBehavior.opaque,
-      onTap:()=>setState(() {
-        _type=kind; _mode=ElectricalMode.add; _addArcOpen=false;
-      }),
-      onLongPressStart:(_)=>setState(()=>_type=kind),
-      onLongPressMoveUpdate:(d)=>_fanLongPressMove(d.globalPosition),
-      onLongPressEnd:(d)=>_fanLongPressDrop(kind,d.globalPosition),
-      onLongPressCancel:()=>setState(()=>_placingAt=null),
-      child:Semantics(button:true,label:kind.label,selected:_type==kind,
-        child:Container(width:70,height:56,decoration:BoxDecoration(
-          borderRadius:BorderRadius.circular(12),
-          color:_type==kind?ZamerColors.accent.withValues(alpha:.14):Colors.transparent),
-          child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-            kind==ElectricalPointType.frame
-              ? const Icon(Icons.view_module_outlined,color:Color(0xFFFFC28C),size:26)
-              : ZamerElectricIcon(kind:electricIconKind(kind),state:ZamerElectricIconState.fan,size:26),
-            const SizedBox(height:3),
-            Text(label,style:const TextStyle(fontSize:10,color:Color(0xFFF4EDE5)),maxLines:1),
-          ]))),
-    );
-    return AnimatedSize(duration:const Duration(milliseconds:160),
-      curve:Curves.easeOutCubic,alignment:Alignment.bottomRight,
-      child:SizedBox(key:_fanGeometryKey,width:expanded?300:228,
-        child:ZamerGlassSurface(radius:20,padding:const EdgeInsets.all(8),
-          child:Column(mainAxisSize:MainAxisSize.min,children:[
-            if(expanded) ...[
-              Row(children:[
-                const Expanded(child:Text('Электроточки',style:TextStyle(fontSize:12,fontWeight:FontWeight.w600))),
-                InkWell(onTap:()=>setState(()=>_addArcOpen=false),
-                  child:const SizedBox(width:32,height:24,child:Icon(Icons.keyboard_arrow_down,size:22))),
-              ]),
-              Wrap(key:const ValueKey('electrical-two-ring-fan'),spacing:1,runSpacing:1,
-                children:[for(final (kind,label) in tools) category(kind,label)]),
-              const Divider(height:8),
-            ],
-            Row(children:[
-              action('electrical-fan-select','Выбрать',Icons.near_me_outlined,_mode==ElectricalMode.select,
-                ()=>setState((){_mode=ElectricalMode.select;_addArcOpen=false;_wireStartId=null;})),
-              action('electrical-fan-add','Добавить',Icons.add_rounded,_mode==ElectricalMode.add,
-                ()=>setState((){_mode=ElectricalMode.add;_addArcOpen=!expanded;_selectedId=null;_wireStartId=null;})),
-              action('electrical-fan-delete','Удалить',Icons.delete_outline,false,
-                selected==null?null:()=>_deleteSelectedPoint(selected)),
-            ]),
-          ]),
-        )));
+    Offset at(double radius,double angle)=>center+Offset(math.cos(angle),math.sin(angle))*radius;
+    Widget item({required String key,required Offset pos,required Widget icon,
+      required String label,required bool active,required VoidCallback? tap,
+      ElectricalPointType? tool}){
+      return Positioned(left:pos.dx-24,top:pos.dy-24,
+        child:GestureDetector(
+          key:ValueKey(key),behavior:HitTestBehavior.opaque,
+          onTap:tap,
+          onLongPressStart:tool==null?null:(_)=>setState(()=>_type=tool),
+          onLongPressMoveUpdate:tool==null?null:(d)=>_fanLongPressMove(d.globalPosition),
+          onLongPressEnd:tool==null?null:(d)=>_fanLongPressDrop(tool,d.globalPosition),
+          onLongPressCancel:tool==null?null:()=>setState(()=>_placingAt=null),
+          child:Semantics(button:true,label:label,enabled:tap!=null,selected:active,
+            child:SizedBox(width:48,height:48,child:AnimatedContainer(
+              duration:const Duration(milliseconds:130),
+              decoration:BoxDecoration(shape:BoxShape.circle,
+                color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
+              child:Opacity(opacity:tap==null?.35:1,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                icon,Text(label,maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:9,color:Color(0xFFF4EDE5))),
+              ])),
+            )))));
+    }
+    return AnimatedSize(duration:const Duration(milliseconds:160),alignment:Alignment.bottomRight,
+      curve:Curves.easeOutCubic,
+      child:SizedBox(key:_fanGeometryKey,width:side,height:side,child:Stack(children:[
+        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_LabFanArcPainter(center,expanded)))),
+        if(expanded) Positioned.fill(child:Stack(key:const ValueKey('electrical-two-ring-fan'),children:[
+          for(var i=0;i<tools.length;i++)
+            item(key:'electrical-add-${tools[i].$1.name}',
+              pos:at(i<5?133:193,math.pi+(i%5)*math.pi/8),
+              icon:tools[i].$1==ElectricalPointType.frame
+                ?const Icon(Icons.view_module_outlined,color:Color(0xFFFFC28C),size:23)
+                :ZamerElectricIcon(kind:electricIconKind(tools[i].$1),state:ZamerElectricIconState.fan,size:24),
+              label:tools[i].$2,active:_type==tools[i].$1,tool:tools[i].$1,
+              tap:()=>setState((){_type=tools[i].$1;_mode=ElectricalMode.add;_addArcOpen=false;})),
+        ])),
+        item(key:'electrical-fan-select',pos:at(73,math.pi),
+          icon:const Icon(Icons.near_me_outlined,color:Color(0xFFF4EDE5),size:23),
+          label:'Выбрать',active:_mode==ElectricalMode.select,
+          tap:()=>setState((){_mode=ElectricalMode.select;_addArcOpen=false;_wireStartId=null;})),
+        item(key:'electrical-fan-add',pos:at(73,math.pi*1.25),
+          icon:const Icon(Icons.add_rounded,color:Color(0xFFFFC28C),size:25),
+          label:'Добавить',active:_mode==ElectricalMode.add,
+          tap:()=>setState((){_mode=ElectricalMode.add;_addArcOpen=!expanded;_selectedId=null;_wireStartId=null;})),
+        item(key:'electrical-fan-delete',pos:at(73,math.pi*1.5),
+          icon:const Icon(Icons.delete_outline,color:Color(0xFFFF967C),size:23),
+          label:'Удалить',active:false,tap:selected==null?null:()=>_deleteSelectedPoint(selected)),
+        Positioned(left:center.dx-22,top:center.dy-22,child:SizedBox(width:44,height:44,
+          child:Material(color:ZamerColors.accent,shape:const CircleBorder(),
+            child:IconButton(key:const ValueKey('electrical-lab-fan-center'),
+              tooltip:expanded?'Свернуть веер':'Открыть веер',
+              onPressed:()=>setState((){_addArcOpen=!expanded;if(_addArcOpen){_mode=ElectricalMode.add;_selectedId=null;_wireStartId=null;}}),
+              icon:Icon(expanded?Icons.close:Icons.apps_rounded,color:const Color(0xFF251C16),size:23))))),
+      ]))));
   }
 
   Widget _quickFan() {
@@ -2784,6 +2774,41 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     final location = room?.name ?? (point?.label.trim().isNotEmpty == true
         ? point!.label : null);
     return location == null ? group : '$group · $location';
+  }
+
+  void _backToLabPlan() {
+    setState(() {
+      _workspaceView=ElectricalWorkspaceView.pointsRoutes;
+      _addArcOpen=false;
+      _mode=ElectricalMode.select;
+      _wireStartId=null;
+    });
+    widget.onWorkspaceViewChanged?.call(_workspaceView);
+  }
+
+  Widget _labAuxWorkspace() {
+    Widget content;
+    try {
+      content=_workspaceView==ElectricalWorkspaceView.loads?_loadWorkspace():_boardWorkspace();
+    } catch (error, stack) {
+      debugPrint('Electrical Lab calculation failed: $error\n$stack');
+      content=ListView(padding:const EdgeInsets.all(16),children:[
+        const ListTile(leading:Icon(Icons.error_outline),
+          title:Text('Не удалось рассчитать нагрузки / щит'),
+          subtitle:Text('Проект не изменён. Вернись на план или повтори расчёт.')),
+        SelectableText(error.toString()),
+        const SizedBox(height:12),
+        OutlinedButton(onPressed:()=>setState((){}),child:const Text('Повторить расчёт')),
+      ]);
+    }
+    return Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(12,4,12,4),
+        child:Align(alignment:Alignment.centerLeft,
+          child:TextButton.icon(key:const ValueKey('electrical-lab-back-plan'),
+            onPressed:_backToLabPlan,icon:const Icon(Icons.arrow_back),
+            label:const Text('На план')))),
+      Expanded(child:content),
+    ]);
   }
 
   Widget _loadWorkspace() {
@@ -3391,14 +3416,19 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
-    return Material(
+    return PopScope(
+      canPop: !widget.labCompactUi || _workspaceView == ElectricalWorkspaceView.pointsRoutes,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && widget.labCompactUi && _workspaceView != ElectricalWorkspaceView.pointsRoutes) _backToLabPlan();
+      },
+      child: Material(
       color: ZamerColors.background,
       child: Column(
       children: [
         _workspaceTabs(),
         if (_workspaceView != ElectricalWorkspaceView.pointsRoutes)
-          Expanded(child: _workspaceView == ElectricalWorkspaceView.loads
-              ? _loadWorkspace() : _boardWorkspace()),
+          Expanded(child: widget.labCompactUi ? _labAuxWorkspace() :
+              _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace()),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
             !widget.embedded)
           Row(
@@ -3502,6 +3532,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     avoidLabelCollisions: widget.labCompactUi,
                     batchSelectedIds: Set<String>.of(_labSelection),
                     faceMarkers: widget.labCompactUi,
+                    cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
                     floor: widget.floor,
                     scale: t.scale,
@@ -3629,7 +3660,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
           ),
       ],
       ),
-    );
+    ));
   }
 }
 
@@ -3686,4 +3717,24 @@ class _ElectricalFanSectorPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ElectricalFanSectorPainter old) =>
     center != old.center || inner != old.inner || outer != old.outer || slot != old.slot || active != old.active;
+}
+
+class _LabFanArcPainter extends CustomPainter {
+  const _LabFanArcPainter(this.center,this.expanded);
+  final Offset center;
+  final bool expanded;
+  @override
+  void paint(Canvas canvas,Size size){
+    // Continuous curved bands rather than disconnected circles or a grid.
+    for(final r in [73.0,if(expanded)...[133.0,193.0]]){
+      final rect=Rect.fromCircle(center:center,radius:r);
+      final path=Path()..addArc(rect,math.pi-.04,math.pi/2+.08);
+      canvas.drawPath(path,Paint()..color=const Color(0x99403D39)
+        ..style=PaintingStyle.stroke..strokeWidth=53..strokeCap=StrokeCap.round);
+      canvas.drawPath(path,Paint()..color=const Color(0xE62B2D31)
+        ..style=PaintingStyle.stroke..strokeWidth=50..strokeCap=StrokeCap.round);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _LabFanArcPainter old)=>old.center!=center||old.expanded!=expanded;
 }

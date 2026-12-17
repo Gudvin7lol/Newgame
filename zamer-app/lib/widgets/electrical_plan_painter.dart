@@ -17,6 +17,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.selectedPointId,
     this.batchSelectedIds = const <String>{},
     this.faceMarkers = false,
+    this.cornerDimensions = false,
     this.wireStartPointId,
     this.darkMode = false,
     this.overlayOnly = false,
@@ -43,6 +44,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final String? selectedPointId;
   final Set<String> batchSelectedIds;
   final bool faceMarkers;
+  final bool cornerDimensions;
   final String? wireStartPointId;
   final bool darkMode;
   /// Retain CAD flooring, furniture, walls below electrical layer.
@@ -229,8 +231,10 @@ class ElectricalPlanPainter extends CustomPainter {
       if (point.id != selectedPointId && !showMountingDimensions) continue;
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
       if (point.type == ElectricalPointType.ceilingLight && point.wallId == null) continue;
-      final d = ElectricalPlanDimension.resolve(floor, point) ??
-          (detailedMountingDimensions ? ElectricalPlanDimension.axisPreview(floor, point) : null);
+      final saved = ElectricalPlanDimension.resolve(floor, point);
+      final d = cornerDimensions
+        ? (saved?.problem != null ? saved : ElectricalPlanDimension.roomCornerPreview(floor,point))
+        : saved ?? (detailedMountingDimensions ? ElectricalPlanDimension.axisPreview(floor, point) : null);
       final center = p(point.xMm, point.yMm);
       final a = d == null ? center : p(d.base.dx, d.base.dy);
       final b = d == null ? center : p(d.center.dx, d.center.dy);
@@ -239,7 +243,7 @@ class ElectricalPlanPainter extends CustomPainter {
           : Offset(delta.dy, -delta.dx) / delta.distance;
       final sideNormal = detailedMountingDimensions
           ? ElectricalRoomGeometry.sideNormal(floor, point) : null;
-      final shift = (sideNormal ?? normal) * (detailedMountingDimensions ? 30 : 42);
+      final shift = (sideNormal ?? normal) * (cornerDimensions ? 12 : detailedMountingDimensions ? 30 : 42);
       Rect place(Offset at, double width) {
         final w = math.min(width, math.max(1.0, size.width - 8));
         Rect fit(Offset pos) => Rect.fromLTWH(
@@ -296,21 +300,23 @@ class ElectricalPlanPainter extends CustomPainter {
         return rect;
       }
       final valid = d != null && d.problem == null;
-      final distanceText = valid ? '${d.distanceMm.round()} мм${d.preview ? ' · ось' : ''}'
+      final distanceText = valid ? '${d.distanceMm.round()} мм${cornerDimensions ? (d.finished ? '' : ' · черн.') : d.preview ? ' · ось' : ''}'
           : d?.problem != null ? 'Привязка устарела' : 'Задать привязку';
       final name = point.label.trim().isEmpty ? point.type.label : point.label.trim();
       final target = point.modules.length > 1 ? 'центр рамки' : 'центр';
       result.add(ElectricalDimensionLayout(pointId: point.id, a: a, b: b,
         lineA: a + shift, lineB: b + shift, valid: valid,
         distanceText: distanceText,
-        distanceRect: place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
+        distanceRect: cornerDimensions && valid
+            ? Rect.fromCenter(center:(a+b)/2+shift,width:d.finished?80:112,height:24)
+            : place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
         heightText: 'h ${point.heightMm.round()} мм',
         pointCenter: center, preview: d?.preview ?? false,
         heightRect: place(center + const Offset(0, 36), detailedMountingDimensions ? 86 : 100),
-        baseText: valid ? (detailedMountingDimensions
+        baseText: valid ? (cornerDimensions ? d.baseName : detailedMountingDimensions
             ? (d.preview ? (d.baseName.startsWith('Начало') ? 'Начало · ось' : 'Конец · ось') : '${d.baseName}${d.finished ? ' · чистовая' : ' · ось'}')
             : '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}') : '$name · $target',
-        baseRect: (showMountingDimensions ||
+        baseRect: !cornerDimensions && (showMountingDimensions ||
             (detailedMountingDimensions && point.id == selectedPointId)) && valid
             ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), detailedMountingDimensions ? (d.preview ? 106 : 140) : 190) : Rect.zero));
     }
@@ -321,6 +327,28 @@ class ElectricalPlanPainter extends CustomPainter {
     for (final d in dimensionLayouts(size)) {
       final color = d.preview ? const Color(0xFFD8CCB4) : d.valid ? const Color(0xFFFFC28C) : const Color(0xFFFF967C);
       final stroke = Paint()..color = color..strokeWidth = 1.3;
+      if (cornerDimensions && d.valid) {
+        // Match ceiling-light annotations: direct line, endpoint dots and
+        // a single readable value on the line. No detached base card.
+        final direct=Paint()..color=const Color(0xFFFFD1A0)..strokeWidth=1.3;
+        canvas.drawLine(d.a,d.lineA,direct);
+        canvas.drawLine(d.b,d.lineB,direct);
+        canvas.drawLine(d.lineA,d.lineB,direct);
+        canvas.drawCircle(d.a,2.4,direct);
+        canvas.drawCircle(d.b,2.4,direct);
+        final markerPoint = floor.electricalPoints.where((p)=>p.id==d.pointId).firstOrNull;
+        if(markerPoint!=null) canvas.drawLine(d.b,marker(markerPoint),direct);
+        for(final label in [(d.distanceRect,d.distanceText),(d.heightRect,d.heightText)]){
+          if(label.$1==Rect.zero)continue;
+          final tp=TextPainter(text:TextSpan(text:label.$2,
+            style:const TextStyle(color:Color(0xFFFFD1A0),fontSize:11,fontWeight:FontWeight.w700)),
+            textDirection:TextDirection.ltr,maxLines:1)..layout();
+          final r=Rect.fromCenter(center:label.$1.center,width:tp.width+10,height:tp.height+6);
+          canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(5)),Paint()..color=const Color(0xF0222428));
+          tp.paint(canvas,r.center-Offset(tp.width/2,tp.height/2));
+        }
+        continue;
+      }
       if (d.valid) {
         canvas.drawLine(d.a, d.lineA, stroke);
         canvas.drawLine(d.b, d.lineB, stroke);
