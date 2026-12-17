@@ -171,7 +171,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       showMountingDimensions: _showMountingDimensions,
       visiblePointTypes: _visiblePointTypes,
                     showPointLabels: _showPointLabels,
-                    highlightNamedGroup: _highlightNamedGroup, reservedRect: _fanRect(size));
+                    highlightNamedGroup: _highlightNamedGroup,
+                    detailedMountingDimensions: widget.labCompactUi, reservedRect: _fanRect(size));
   }
 
   Rect _fanRect(Size size) => widget.labCompactUi
@@ -3084,6 +3085,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     darkMode: true,
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
+                    detailedMountingDimensions: widget.labCompactUi,
                     floor: widget.floor,
                     scale: t.scale,
                     origin: t.origin,

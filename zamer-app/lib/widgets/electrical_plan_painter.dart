@@ -26,6 +26,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.showPointLabels = true,
     this.highlightNamedGroup = false,
     this.avoidLabelCollisions = false,
+    this.detailedMountingDimensions = false,
     this.iconAssets,
     this.showMountingDimensions = false,
     this.reservedRect,
@@ -52,6 +53,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool showPointLabels;
   final bool highlightNamedGroup;
   final bool avoidLabelCollisions;
+  final bool detailedMountingDimensions;
 
   Offset p(double x, double y) => origin + Offset(x * scale, y * scale);
 
@@ -210,14 +212,17 @@ class ElectricalPlanPainter extends CustomPainter {
       if (point.id != selectedPointId && !showMountingDimensions) continue;
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
       if (point.type == ElectricalPointType.ceilingLight && point.wallId == null) continue;
-      final d = ElectricalPlanDimension.resolve(floor, point);
+      final d = ElectricalPlanDimension.resolve(floor, point) ??
+          (detailedMountingDimensions ? ElectricalPlanDimension.axisPreview(floor, point) : null);
       final center = p(point.xMm, point.yMm);
       final a = d == null ? center : p(d.base.dx, d.base.dy);
       final b = d == null ? center : p(d.center.dx, d.center.dy);
       final delta = b - a;
       final normal = delta.distance < .01 ? const Offset(0, -1)
           : Offset(delta.dy, -delta.dx) / delta.distance;
-      final shift = normal * 42;
+      final sideNormal = detailedMountingDimensions
+          ? ElectricalRoomGeometry.sideNormal(floor, point) : null;
+      final shift = (sideNormal ?? normal) * 42;
       Rect place(Offset at, double width) {
         final w = math.min(width, math.max(1.0, size.width - 8));
         Rect fit(Offset pos) => Rect.fromLTWH(
@@ -233,26 +238,30 @@ class ElectricalPlanPainter extends CustomPainter {
         return rect;
       }
       final valid = d != null && d.problem == null;
-      final distanceText = valid ? '${d.distanceMm.round()} мм'
+      final distanceText = valid ? '${d.distanceMm.round()} мм${d.preview ? ' · ось' : ''}'
           : d?.problem != null ? 'Привязка устарела' : 'Задать привязку';
       final name = point.label.trim().isEmpty ? point.type.label : point.label.trim();
       final target = point.modules.length > 1 ? 'центр рамки' : 'центр';
       result.add(ElectricalDimensionLayout(pointId: point.id, a: a, b: b,
         lineA: a + shift, lineB: b + shift, valid: valid,
         distanceText: distanceText,
-        distanceRect: place((a + b) / 2 + shift, valid ? 82 : 132),
+        distanceRect: place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
         heightText: 'h ${point.heightMm.round()} мм',
+        pointCenter: center, preview: d?.preview ?? false,
         heightRect: place(center + const Offset(0, 36), 100),
-        baseText: valid ? '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}' : '$name · $target',
-        baseRect: showMountingDimensions && valid
-            ? place(center + const Offset(0, 66), 190) : Rect.zero));
+        baseText: valid ? (detailedMountingDimensions
+            ? '${d.baseName}${d.preview ? '' : d.finished ? ' · чистовая' : ' · ось'}'
+            : '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}') : '$name · $target',
+        baseRect: (showMountingDimensions ||
+            (detailedMountingDimensions && point.id == selectedPointId)) && valid
+            ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), 190) : Rect.zero));
     }
     return result;
   }
 
   void _drawDimensions(Canvas canvas, Size size) {
     for (final d in dimensionLayouts(size)) {
-      final color = d.valid ? const Color(0xFFFFC28C) : const Color(0xFFFF967C);
+      final color = d.preview ? const Color(0xFFD8CCB4) : d.valid ? const Color(0xFFFFC28C) : const Color(0xFFFF967C);
       final stroke = Paint()..color = color..strokeWidth = 1.3;
       if (d.valid) {
         canvas.drawLine(d.a, d.lineA, stroke);
@@ -262,12 +271,22 @@ class ElectricalPlanPainter extends CustomPainter {
           canvas.drawLine(at + const Offset(-3, 4), at + const Offset(3, -4), stroke);
         }
         canvas.drawCircle(d.b, 3, Paint()..color = color);
+        if (detailedMountingDimensions) {
+          canvas.drawCircle(d.a, 4, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.5);
+          final leader = Paint()..color = color.withValues(alpha: .65)..strokeWidth = 1;
+          if (d.baseRect != Rect.zero) canvas.drawLine(d.a, d.baseRect.center, leader);
+          if ((d.pointCenter - d.b).distance > 1) canvas.drawLine(d.pointCenter, d.b, leader);
+        }
         if (d.distanceRect != Rect.zero) {
           final mid = (d.lineA + d.lineB) / 2;
           if ((d.distanceRect.center - mid).distance > 30) {
             canvas.drawLine(mid, d.distanceRect.center, stroke..color = color.withValues(alpha: .5));
           }
         }
+      }
+      if (detailedMountingDimensions && d.heightRect != Rect.zero) {
+        canvas.drawLine(d.pointCenter, d.heightRect.center,
+            Paint()..color = color.withValues(alpha: .55)..strokeWidth = 1);
       }
       for (final label in [(d.distanceRect, d.distanceText),
           (d.heightRect, d.heightText), (d.baseRect, d.baseText)]) {
@@ -536,9 +555,11 @@ class ElectricalDimensionLayout {
   const ElectricalDimensionLayout({required this.pointId, required this.a,
     required this.b, required this.lineA, required this.lineB, required this.valid,
     required this.distanceText, required this.distanceRect, required this.heightText,
-    required this.heightRect, required this.baseText, required this.baseRect});
+    required this.heightRect, required this.baseText, required this.baseRect,
+    this.pointCenter = Offset.zero, this.preview = false});
   final String pointId, distanceText, heightText, baseText;
-  final Offset a, b, lineA, lineB;
+  final Offset a, b, lineA, lineB, pointCenter;
+  final bool preview;
   final Rect distanceRect, heightRect, baseRect;
   final bool valid;
 }
