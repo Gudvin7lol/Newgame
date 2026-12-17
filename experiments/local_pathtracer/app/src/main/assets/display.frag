@@ -108,6 +108,26 @@ void main(){
             c=mix(accum/total,c,.8*detailRetention);
         }
     }
+    // Project-specific finish filter: use the geometry-guided local estimate
+    // rather than a noisy center sample to weight a wider neighborhood.
+    // This is a conservative spatial filter, not an AI denoiser.
+    if(projectPhotoTone==1&&guided==1&&denoise>=2&&samples>=4){
+        vec2 s=1./vec2(textureSize(image,0));
+        vec3 accum=c*3.;float total=3.;
+        float strength=clamp(sqrt(64./float(samples)),.28,1.5);
+        float sigma=.085+.12*strength;
+        for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+            if(x==0&&y==0)continue;
+            vec2 q=clamp(uv+vec2(float(x),float(y))*s*1.5,s*.5,1.-s*.5);
+            float g=geometryWeight(uv,q);
+            if(g<.005)continue;
+            vec3 sampleColor=mapped(texture(image,q).rgb);
+            vec3 delta=sampleColor-c;
+            float w=g*exp(-dot(delta,delta)/(2.*sigma*sigma)-.18*float(x*x+y*y));
+            accum+=sampleColor*w;total+=w;
+        }
+        c=mix(c,accum/total,clamp(.65*strength,.22,.85));
+    }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
     // Experimental baseline, not AMD FSR.
     if(denoise>0 && guided==0 && samples>=32 && size.x>float(textureSize(image,0).x)*1.2){

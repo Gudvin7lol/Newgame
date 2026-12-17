@@ -70,7 +70,7 @@ public final class MainActivity extends Activity {
         surface.setEGLConfigChooser(8,8,8,8,16,0);
         renderer=new TraceRenderer();
         renderer.configureTestPreset(TestPreset.of(TestPreset.DEFAULT));
-        if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=64;renderer.reconstruct=false;renderer.fsr=true;}
+        if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=64;renderer.reconstruct=false;renderer.fsr=true;renderer.denoiseMode=3;}
         surface.setRenderer(renderer);
         surface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         viewport=new android.widget.FrameLayout(this);
@@ -2634,7 +2634,7 @@ public final class MainActivity extends Activity {
                     GLES30.glUniform1i(loc(trace,"batchCount"),batch);
                     GLES30.glUniform1i(loc(trace,"adaptiveSampling"),adapt?1:0);
                     GLES30.glUniform1i(loc(trace,"usePrimaryCache"),cached?1:0);
-                    GLES30.glUniform1i(loc(trace,"hybridEdgeAA"),cached&&hybridReady?1:0);
+                    GLES30.glUniform1i(loc(trace,"hybridEdgeAA"),cached&&(hybridReady||projectMode)?1:0);
                     if(cached){
                         bindUnit(trace,"primaryDepth",cacheTextures[0],3);
                         bindUnit(trace,"primaryNormal",cacheTextures[1],4);

@@ -45,6 +45,12 @@ bool hybridEdge(ivec2 pixel,vec4 center){
         vec4 other=texelFetch(primaryDepth,q,0);
         if(abs(other.z-center.z)>.25||abs(other.w-center.w)>.25)return true;
         if(center.z>.5&&abs(other.x+other.y-z)>max(.025,.02*z))return true;
+        if(projectMode==1&&center.z>.5){
+            vec3 n=texelFetch(primaryGeometric,pixel,0).xyz,m=texelFetch(primaryGeometric,q,0).xyz;
+            if(dot(n,m)<.92)return true;
+            vec3 c=texelFetch(primaryAlbedo,pixel,0).rgb,a=texelFetch(primaryAlbedo,q,0).rgb;
+            if(dot(c-a,c-a)>.035)return true;
+        }
     }
     return false;
 }
@@ -556,7 +562,7 @@ float powerMis(float a,float b){
 }
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
     if(projectMode==1){
-        vec3 origin=p+g*.002;
+        vec3 origin=p+g*.0005;
         float total=portalTotal(origin,n);
         if(total<=0.)return vec3(0);
         float choice=random()*total;int i=projectWindowCount-1;
@@ -618,11 +624,12 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
         if(h.id==0){
             if(projectMode==1){
-                float weight=1.;
-                if(i>0&&previousPdf>0.){
-                    float lp=portalPdf(o,previousNormal,d,portalTotal(o,previousNormal));
-                    weight=powerMis(previousPdf,lp);
-                }
+                // Measured windows are the defined exterior light openings.
+                // Reject sky rays that escape through tiny wall/roof joins.
+                vec3 portalNormal=i>0?previousNormal:d;
+                float lp=portalPdf(o,portalNormal,d,portalTotal(o,portalNormal));
+                if(projectWindowCount>0&&lp<=0.)break;
+                float weight=i>0&&previousPdf>0.?powerMis(previousPdf,lp):1.;
                 radiance+=throughput*projectSky(d)*weight;
             }else if(i==0)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
             break;
@@ -639,7 +646,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         }
         radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal);
         if(i+1>=bounceLimit)break;
-        o=p+h.geometric*.002;
+        o=p+h.geometric*(projectMode==1?.0005:.002);
         if(photoPbr>=1){
             d=samplePbr(n,v,a,rough,metal);
             if(dot(d,h.geometric)<=0.||dot(n,d)<=0.)break;
