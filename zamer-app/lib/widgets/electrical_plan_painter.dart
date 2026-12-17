@@ -230,12 +230,31 @@ class ElectricalPlanPainter extends CustomPainter {
           : Offset(delta.dy, -delta.dx) / delta.distance;
       final sideNormal = detailedMountingDimensions
           ? ElectricalRoomGeometry.sideNormal(floor, point) : null;
-      final shift = (sideNormal ?? normal) * 42;
+      final shift = (sideNormal ?? normal) * (detailedMountingDimensions ? 30 : 42);
       Rect place(Offset at, double width) {
         final w = math.min(width, math.max(1.0, size.width - 8));
         Rect fit(Offset pos) => Rect.fromLTWH(
           (pos.dx - w / 2).clamp(4.0, math.max(4.0, size.width - w - 4)).toDouble(),
           (pos.dy - 12).clamp(4.0, math.max(4.0, size.height - 28)).toDouble(), w, 24);
+        if (detailedMountingDimensions) {
+          // Local placement only: never send a mounting label across the room.
+          // Try both sides of the anchor and keep the nearest available rect.
+          final offsets = <Offset>[Offset.zero,
+            const Offset(0, -29), const Offset(0, 29),
+            const Offset(-32, 0), const Offset(32, 0),
+            const Offset(-32, -29), const Offset(32, -29),
+            const Offset(-32, 29), const Offset(32, 29),
+            const Offset(0, -58), const Offset(0, 58),
+            const Offset(-64, 0), const Offset(64, 0)];
+          for (final offset in offsets) {
+            final rect = fit(at + offset);
+            if ((rect.center - at).distance > 72 ||
+                occupied.any((r) => r.overlaps(rect.inflate(3)))) continue;
+            occupied.add(rect);
+            return rect;
+          }
+          return Rect.zero;
+        }
         var rect = fit(at);
         for (var step = 0; step < 24 && occupied.any((r) => r.overlaps(rect.inflate(3))); step++) {
           final direction = step.isEven ? -1.0 : 1.0;
@@ -256,13 +275,13 @@ class ElectricalPlanPainter extends CustomPainter {
         distanceRect: place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
         heightText: 'h ${point.heightMm.round()} мм',
         pointCenter: center, preview: d?.preview ?? false,
-        heightRect: place(center + const Offset(0, 36), 100),
+        heightRect: place(center + const Offset(0, 36), detailedMountingDimensions ? 86 : 100),
         baseText: valid ? (detailedMountingDimensions
             ? '${d.baseName}${d.preview ? '' : d.finished ? ' · чистовая' : ' · ось'}'
             : '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}') : '$name · $target',
         baseRect: (showMountingDimensions ||
             (detailedMountingDimensions && point.id == selectedPointId)) && valid
-            ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), 190) : Rect.zero));
+            ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), detailedMountingDimensions ? 154 : 190) : Rect.zero));
     }
     return result;
   }
@@ -291,6 +310,10 @@ class ElectricalPlanPainter extends CustomPainter {
             canvas.drawLine(mid, d.distanceRect.center, stroke..color = color.withValues(alpha: .5));
           }
         }
+      }
+      if (detailedMountingDimensions && !d.valid && d.distanceRect != Rect.zero) {
+        canvas.drawLine(d.pointCenter, d.distanceRect.center,
+          Paint()..color = color.withValues(alpha: .6)..strokeWidth = 1);
       }
       if (detailedMountingDimensions && d.heightRect != Rect.zero) {
         canvas.drawLine(d.pointCenter, d.heightRect.center,

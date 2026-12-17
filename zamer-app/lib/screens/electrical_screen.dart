@@ -496,7 +496,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   void _movePoint(ElectricalPoint point, math.Point<double> raw) {
-    if (_needsWall(point.type) || (point.type == ElectricalPointType.junctionBox && point.wallId != null)) {
+    if (_needsWall(point.type) || (point.type == ElectricalPointType.junctionBox && (point.wallId != null || widget.labCompactUi))) {
       final rawHit = _nearestWall(raw,
           maxDistanceMm: ElectricalSnapService.captureMm(
               _activePlanScale(), capturePx: 32));
@@ -810,7 +810,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       String? wallId;
       double? wallOffset;
       var wallSide = 1;
-      if (_needsWall(_type)) {
+      if (_needsWall(_type) || (widget.labCompactUi && _type == ElectricalPointType.junctionBox)) {
         final rawHit = _nearestWall(mm,
             maxDistanceMm: ElectricalSnapService.captureMm(
                 scale, capturePx: 32));
@@ -1330,6 +1330,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     await widget.onChanged();
     if (!mounted) return;
     setState(() => _selectedId = point.id);
+    if (widget.labCompactUi) return; // Selection and toolbar undo are already visible.
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: const Text('Точка сохранена'),
       action: SnackBarAction(label: 'Отменить',
@@ -1474,6 +1475,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       await widget.onChanged();
       if (!mounted) return;
       setState(() => _selectedId = p.id);
+      if (widget.labCompactUi) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: const Text('Соединения сохранены как черновая схема'),
         action: SnackBarAction(label: 'Отменить',
@@ -1498,6 +1500,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     await widget.onChanged();
     if (!mounted) return;
     setState(() => _selectedId = action == 'delete' ? null : p.id);
+    if (widget.labCompactUi) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -2582,7 +2585,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   Offset _placementPreview(Offset raw, Size size) {
-    if (!_needsWall(_type)) return raw;
+    if (!_needsWall(_type) && !(widget.labCompactUi && _type == ElectricalPointType.junctionBox)) return raw;
     final hit = _nearestWall(_screenToMm(raw, size),
         maxDistanceMm: ElectricalSnapService.captureMm(
             _activePlanScale(), capturePx: 32));

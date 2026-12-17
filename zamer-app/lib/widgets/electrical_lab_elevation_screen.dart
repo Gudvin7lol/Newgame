@@ -256,13 +256,14 @@ class ElectricalLabElevationPainter extends CustomPainter {
     for (final p in data.points) {
       final pos = at(p.uMm,p.zMm);
       final isSelected = p.pointId == selectedId;
-      if (isSelected) canvas.drawCircle(pos, 14, Paint()..color = accent.withValues(alpha: .25));
+      // Screen marker remains visible at fit scale; nominal frame geometry is unchanged.
+      canvas.drawCircle(pos, isSelected ? 15 : 10, Paint()..color = accent.withValues(alpha: isSelected ? .25 : .10));
       final count = p.moduleCount;
       final pitch = p.modulePitchMm.isFinite && p.modulePitchMm > 0 ? p.modulePitchMm : 71.0;
       final length = (count - 1) * pitch + 80;
       final rect = Rect.fromCenter(center: pos,
-        width: math.max(9.0, (p.frameVertical ? 80 : length) * k),
-        height: math.max(9.0, (p.frameVertical ? length : 80) * k));
+        width: math.max(16.0, (p.frameVertical ? 80 : length) * k),
+        height: math.max(16.0, (p.frameVertical ? length : 80) * k));
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)), Paint()..color = bg);
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)),
         Paint()..color = accent..style = PaintingStyle.stroke..strokeWidth = isSelected ? 2 : 1);
@@ -279,7 +280,14 @@ class ElectricalLabElevationPainter extends CustomPainter {
     _text(canvas, '${data.lengthMm.round()} мм', Offset(r.center.dx,fullY), accent,bg:bg);
     _text(canvas, reverse ? 'Б' : 'А', Offset(r.left,r.bottom+10),ink);
     _text(canvas, reverse ? 'А' : 'Б', Offset(r.right,r.bottom+10),ink);
-    _text(canvas, '${data.heightMm.round()} мм', Offset(r.center.dx,r.top-38),ink);
+    final overallHeightX = r.left - 19;
+    canvas.drawLine(Offset(overallHeightX,r.top),Offset(overallHeightX,r.bottom),measure);
+    tick(Offset(overallHeightX,r.top)); tick(Offset(overallHeightX,r.bottom));
+    canvas.save();
+    canvas.translate(overallHeightX-9,r.center.dy);
+    canvas.rotate(-math.pi/2);
+    _text(canvas,'${data.heightMm.round()} мм',Offset.zero,ink,bg:bg);
+    canvas.restore();
     final selected = data.points.where((p) => p.pointId == selectedId).firstOrNull;
     if (selected != null) {
       final pos = at(selected.uMm,selected.zMm);
