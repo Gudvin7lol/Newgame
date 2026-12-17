@@ -78,7 +78,7 @@ class _ScanApartmentScreenState extends State<ScanApartmentScreen>{
         TextField(keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Расстояние между стенами, мм'),onChanged:(v)=>gap=v),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Отмена')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Соединить'))]))));
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Соединить'))])));
     if(!mounted||yes!=true)return;
     final distance=double.tryParse(gap.replaceAll(',','.'));
     if(distance==null){message('Введите измеренную толщину в мм, 0 если зазора нет');return;}
@@ -135,7 +135,7 @@ class _ApartmentPainter extends CustomPainter{
           for(final o in holes){wall=Path.combine(PathOperation.difference,wall,poly([at(o.offsetMm,o.bottomMm),at(o.endMm,o.bottomMm),at(o.endMm,o.topMm),at(o.offsetMm,o.topMm)]));}
           canvas.drawPath(wall,Paint()..color=const Color(0x3373d6b1));canvas.drawPath(wall,edge);
         }else{
-          for(final o in holes){canvas.drawLine(fit(at(o.offsetMm,0)),fit(at(o.endMm,0)),Paint()..color=o.kind==OpeningKind.door?const Color(0xffefb36c):const Color(0xff76baff)..strokeWidth=4);}
+          for(final o in holes){canvas.drawLine(fit(at(o.offsetMm,0)),fit(at(o.endMm,0)),Paint()..color=(o.kind==OpeningKind.door?const Color(0xffefb36c):const Color(0xff76baff))..strokeWidth=4);}
         }
       }
       final center=fit(Offset(floor.map((p)=>p.dx).reduce((a,b)=>a+b)/floor.length,floor.map((p)=>p.dy).reduce((a,b)=>a+b)/floor.length));
