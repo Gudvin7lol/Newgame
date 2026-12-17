@@ -760,11 +760,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       for (final label in _dimensionPainter(size).dimensionLayouts(size)) {
         final heightHit = label.heightRect != Rect.zero && label.heightRect.contains(d.localPosition);
         final distanceHit = label.distanceRect != Rect.zero && label.distanceRect.contains(d.localPosition);
-        if (!heightHit && !distanceHit) continue;
+        final baseHit = widget.labCompactUi && label.baseRect != Rect.zero &&
+            label.baseRect.contains(d.localPosition);
+        if (!heightHit && !distanceHit && !baseHit) continue;
         final point = widget.floor.electricalPoints.where((p) => p.id == label.pointId).firstOrNull;
         if (point == null) continue;
         setState(() => _selectedId = point.id);
         if (heightHit) { await _quickPointHeight(point); }
+        else if (baseHit) { await _chooseLabDatum(point); }
         else { await _editMountingDirect(point); }
         return;
       }
@@ -1083,7 +1086,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     }
     var baseId = bases.any((d) => d.id == assignment.datumId)
         ? assignment.datumId : bases.first.id;
-    final input = TextEditingController(text: assignment.fromDatumMm.toStringAsFixed(0));
+    final input = TextEditingController(text: assignment.fromDatumMm.toStringAsFixed(3));
     String? error;
     final before = jsonEncode(widget.floor.toJson());
     ElectricalPoint? next;
@@ -1096,7 +1099,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               decoration: const InputDecoration(labelText: 'Чистовая база'),
               items: [for (final d in bases) DropdownMenuItem(value: d.id,
                 child: Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis))],
-              onChanged: (value) { if (value != null) update(() => baseId = value); }),
+              onChanged: (value) {
+                if (value == null) return;
+                try {
+                  final current = ElectricalDatumAssignmentService.prepare(
+                    widget.floor, point.id, assignment.wallId, assignment.wallSide, value);
+                  update(() {
+                    baseId = value;
+                    input.text = current.fromDatumMm.toStringAsFixed(3);
+                    error = null;
+                  });
+                } on FormatException catch (e) {
+                  update(() => error = e.message);
+                }
+              }),
             const SizedBox(height: 12),
             TextField(key: const ValueKey('electrical-finished-distance'),
               controller: input, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
@@ -1129,11 +1145,108 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _chooseLabDatum(ElectricalPoint point) async {
+    final wallId = point.wallId;
+    if (wallId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Сначала закрепи точку на стене.')));
+      return;
+    }
+    final before = jsonEncode(widget.floor.toJson());
+    final candidates = <(ElectricalWallDatum, double)>[];
+    String? issue;
+    try {
+      final catalog = ElectricalWallDatumService.catalog(
+        widget.floor, wallId, point.wallSide);
+      for (final datum in catalog.datums.where((d) => d.finishedReference)) {
+        try {
+          final preview = ElectricalDatumAssignmentService.prepare(
+            widget.floor, point.id, wallId, point.wallSide, datum.id);
+          candidates.add((datum, preview.fromDatumMm));
+        } on FormatException { /* Only offer usable references for this point. */ }
+      }
+      candidates.sort((a, b) => a.$2.abs().compareTo(b.$2.abs()));
+      if (candidates.isEmpty) issue = catalog.issues.firstOrNull;
+    } on FormatException catch (e) { issue = e.message; }
+    final selected = point.datumAssignment;
+    final choice = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true, useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(top: false, child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.all(8), child: Text(
+            'База монтажного размера',
+            style: Theme.of(sheet).textTheme.titleLarge)),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Text('Выбор базы не перемещает электроточку. '
+              'Размер отсчитывается до центра.')),
+          if (candidates.isEmpty)
+            Padding(padding: const EdgeInsets.all(8), child: Text(
+              issue ?? 'Нет заданных чистовых углов или откосов.')),
+          for (final (datum, distance) in candidates)
+            ListTile(
+              key: ValueKey('electrical-lab-datum-${datum.id}'),
+              leading: Icon(datum.kind == ElectricalDatumKind.finishedCorner
+                ? Icons.architecture_outlined : Icons.door_front_door_outlined),
+              title: Text(datum.title),
+              subtitle: Text('${distance.abs().toStringAsFixed(1)} мм до центра'),
+              trailing: selected?.datumId == datum.id
+                ? const Icon(Icons.check_rounded) : null,
+              onTap: () => Navigator.pop(sheet, 'datum:${datum.id}'),
+            ),
+          const Divider(),
+          if (selected == null)
+            ListTile(key: const ValueKey('electrical-lab-datum-axis'),
+              leading: const Icon(Icons.straighten),
+              title: const Text('Размер по оси стены'),
+              subtitle: const Text('Не чистовой угол'),
+              onTap: () => Navigator.pop(sheet, 'axis')),
+          if (selected != null)
+            ListTile(key: const ValueKey('electrical-lab-datum-clear'),
+              leading: const Icon(Icons.link_off),
+              title: const Text('Снять чистовую привязку'),
+              onTap: () => Navigator.pop(sheet, 'clear')),
+          ListTile(key: const ValueKey('electrical-lab-datum-faces'),
+            leading: const Icon(Icons.layers_outlined),
+            title: const Text('Уточнить отделку и откосы'),
+            onTap: () => Navigator.pop(sheet, 'faces')),
+          const Padding(padding: EdgeInsets.all(8), child: Text(
+            'Расчётная база не заменяет обмер на объекте.')),
+        ]),
+      )),
+    );
+    if (!mounted || choice == null) return;
+    if (before != jsonEncode(widget.floor.toJson())) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('План изменился. Выбери базу заново.')));
+      return;
+    }
+    if (choice == 'faces') { await _showWallFaces(); return; }
+    if (choice == 'axis') { await _editAxisMounting(point); return; }
+    try {
+      await _assignElectricalDatum(point.id, wallId, point.wallSide,
+        choice == 'clear' ? null : choice.substring('datum:'.length));
+    } on FormatException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _editMountingDirect(ElectricalPoint point) async {
     if (point.datumAssignment != null) {
       await _editFinishedDimension(point);
       return;
     }
+    if (widget.labCompactUi && point.wallId != null) {
+      await _chooseLabDatum(point);
+      return;
+    }
+    await _editAxisMounting(point);
+  }
+
+  Future<void> _editAxisMounting(ElectricalPoint point) async {
     if (point.wallId == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Сначала закрепи точку на стене.'),
@@ -2240,7 +2353,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     if (current == null) return;
     switch (choice) {
       case 'properties': await _editPropertiesDirect(current); return;
-      case 'datum': await _editMountingDirect(current); return;
+      case 'datum':
+        if (widget.labCompactUi) { await _chooseLabDatum(current); }
+        else { await _editMountingDirect(current); }
+        return;
       case 'load': await _editConsumerDraftDirect(current); return;
       case 'elevation': await _showWallElevation(); return;
       case 'duplicate': await _duplicatePoint(current); return;
