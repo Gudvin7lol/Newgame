@@ -452,9 +452,12 @@ public final class MainActivity extends Activity {
             projectChrome=new CashmereProjectChrome(this,root,viewport,status,new CashmereProjectChrome.Actions(){
                 public void back(){finish();}
                 public void quality(){showProjectQuality();}
-                public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->projectChrome.roofState(false));});}
+                public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->{projectChrome.roofState(false);projectChrome.wallState(true);});});}
                 public void pause(){toggleProjectPause();}
                 public void roof(){submit(()->{renderer.togglePlanRoof();boolean visible=renderer.planRoof;runOnUiThread(()->projectChrome.roofState(visible));});}
+                public void walls(){submit(()->{renderer.planWalls=!renderer.planWalls;renderer.cameraTranslated();renderer.reset();boolean show=renderer.planWalls;runOnUiThread(()->projectChrome.wallState(show));});}
+                public void freeWalk(){submit(()->{renderer.walk.freeWalk=!renderer.walk.freeWalk;boolean free=renderer.walk.freeWalk;runOnUiThread(()->projectChrome.walkState(free));});}
+                public void lights(){submit(()->{renderer.projectLamps=!renderer.projectLamps;renderer.screenGiSamples=0;renderer.taaValid=false;renderer.reset();boolean on=renderer.projectLamps;runOnUiThread(()->projectChrome.lightState(on));});}
                 public void photo(){startOrEditPhoto();}
                 public void save(){submit(()->renderer.exportProjectPhoto());}
                 public void fullscreen(){projectChrome.toggleFullscreen();}
@@ -664,7 +667,7 @@ public final class MainActivity extends Activity {
         float yaw=-.18f,pitch=-.12f;
         int projectView=0;
         float planYaw=.75f,planPitch=-.85f,planZoom=1f,interiorYaw=-.18f,interiorPitch=-.12f;
-        boolean planRoof=false;
+        boolean planRoof=false,planWalls=true,projectLamps=true;
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
@@ -677,12 +680,12 @@ public final class MainActivity extends Activity {
             planPitch=Math.max(-1.48f,Math.min(-.20f,planPitch+dy*.009f));
             yaw=planYaw;pitch=planPitch;cameraTranslated();reset();
         }
-        void zoomPlan(float scale){planZoom=Math.max(.35f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
+        void zoomPlan(float scale){planZoom=Math.max(.012f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
         void togglePlanRoof(){if(planView()){planRoof=!planRoof;cameraTranslated();reset();}}
         float planDistance(){
             float r=projectScene==null?2:projectScene.radius+projectScene.height*.5f;
             float aspect=Math.max(.2f,(float)screenW/Math.max(1,screenH));
-            return Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect));
+            return Math.max(.22f,Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect)));
         }
         float eyeX(){return planView()?(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
         float eyeY(){return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
@@ -709,7 +712,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);
         }
         void homeCamera(){
-            if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planRoof=false;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
+            if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
             walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
             taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }
@@ -902,6 +905,9 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(p,"projectWindowCount"),projectScene.windowCount);
             GLES30.glUniform4fv(loc(p,"projectWindowCenter[0]"),projectScene.windowCount,projectScene.windowCenter,0);
             GLES30.glUniform4fv(loc(p,"projectWindowAxis[0]"),projectScene.windowCount,projectScene.windowAxis,0);
+            int lamps=projectLamps?projectScene.lampCount:0;
+            GLES30.glUniform1i(loc(p,"projectLampCount"),lamps);
+            if(lamps>0){GLES30.glUniform4fv(loc(p,"projectLampPosition[0]"),lamps,projectScene.lampPosition,0);GLES30.glUniform4fv(loc(p,"projectLampDirection[0]"),lamps,projectScene.lampDirection,0);}
         }
         private void loadProject()throws Exception{
             java.io.File file=new java.io.File(getCacheDir(),"zamer-project-scene-v1.json");
@@ -1516,7 +1522,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){ProjectSceneAdapter.draw(projectBody);if(!planView()||planRoof)ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!planView()||planRoof)ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light

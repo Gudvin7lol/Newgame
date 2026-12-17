@@ -14,10 +14,14 @@ final class WalkCamera {
         {-1.33f,-.88f,-1.98f,-1.79f},
         {.88f,1.33f,-1.98f,-1.79f}
     };
-    interface Navigation {boolean clear(float x,float z);float homeX();float homeZ();}
+    interface Navigation {boolean clear(float x,float z);float homeX();float homeZ();default boolean freeClear(float x,float z){return clear(x,z);}}
     Navigation navigation;
+    boolean freeWalk=false;
     void home(){x=navigation==null?.65f:navigation.homeX();z=navigation==null?1.77f:navigation.homeZ();}
-    private boolean canMove(float x,float z){return navigation==null?clear(x,z):navigation.clear(x,z);}
+    private boolean canMove(float x,float z){
+        if(freeWalk&&navigation!=null)return navigation.freeClear(x,z);
+        return navigation==null?clear(x,z):navigation.clear(x,z);
+    }
     static boolean clear(float x,float z){
         if(!Float.isFinite(x)||!Float.isFinite(z)||x<-2.5f+RADIUS||x>2.5f-RADIUS||z<-2+RADIUS||z>2-RADIUS)return false;
         for(float[] b:BLOCKS){

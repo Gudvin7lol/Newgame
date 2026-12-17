@@ -20,6 +20,8 @@ uniform int nodeCount;
 uniform int meshMode,projectMode,projectTexturesReady;
 uniform int projectWindowCount;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
+uniform int projectLampCount;
+uniform vec4 projectLampPosition[16],projectLampDirection[16];
 uniform highp sampler2DArray projectBaseMaps,projectNormalMaps,projectOrmMaps;
 uniform int projectNormalReady,projectOrmReady;
 #ifdef PRIMARY_PASS
@@ -563,23 +565,35 @@ float powerMis(float a,float b){
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
     if(projectMode==1){
         vec3 origin=p+g*.0005;
+        vec3 artificial=vec3(0);
+        if(projectLampCount>0){
+            int lamp=min(projectLampCount-1,int(random()*float(projectLampCount)));
+            vec4 source=projectLampPosition[lamp];vec3 delta=source.xyz-origin;
+            float distance=length(delta);vec3 dir=delta/max(distance,.0001);
+            float nl=max(dot(n,dir),0.);
+            if(distance>.003&&nl>0.&&dot(g,dir)>0.&&scene(origin,dir,distance-.002,true).id==0){
+                float pdf;vec3 f=evalPbr(n,v,dir,albedo,rough,metal,pdf);
+                float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[lamp].xyz),0.),1.4);
+                artificial=f*nl*vec3(1.,.84,.66)*(source.w*beam*float(projectLampCount)/(distance*distance+.18));
+            }
+        }
         float total=portalTotal(origin,n);
-        if(total<=0.)return vec3(0);
+        if(total<=0.)return artificial;
         float choice=random()*total;int i=projectWindowCount-1;
         for(int k=0;k<8;k++){if(k>=projectWindowCount)break;choice-=portalWeight(k,origin,n);if(choice<=0.){i=k;break;}}
         vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
         vec3 lp=c.xyz+vec3(w.x,0.,w.y)*((random()*2.-1.)*w.z)+vec3(0.,(random()*2.-1.)*w.w,0.);
         vec3 delta=lp-origin;float d2=dot(delta,delta);
-        if(d2<1e-6)return vec3(0);
+        if(d2<1e-6)return artificial;
         vec3 l=delta*inversesqrt(d2);float nl=max(dot(n,l),0.);
-        if(nl<=0.||dot(g,l)<=0.)return vec3(0);
+        if(nl<=0.||dot(g,l)<=0.)return artificial;
         // Trace beyond the aperture: reveals, mullions and other rooms can
         // block daylight. Never illuminate through an opaque wall.
-        if(scene(origin,l,100.,true).id!=0)return vec3(0);
+        if(scene(origin,l,100.,true).id!=0)return artificial;
         float lightPdf=portalPdf(origin,n,l,total);
-        if(lightPdf<=1e-8)return vec3(0);
+        if(lightPdf<=1e-8)return artificial;
         float bsdfPdf;vec3 f=evalPbr(n,v,l,albedo,rough,metal,bsdfPdf);
-        return f*projectSky(l)*nl*powerMis(lightPdf,bsdfPdf)/lightPdf;
+        return artificial+f*projectSky(l)*nl*powerMis(lightPdf,bsdfPdf)/lightPdf;
     }
     // Next-event estimation: one uniformly sampled rectangular emitter.
     float lampProbability=lampOn==1?.5:0.;

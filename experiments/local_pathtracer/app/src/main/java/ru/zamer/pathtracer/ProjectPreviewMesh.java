@@ -269,9 +269,10 @@ final class ProjectPreviewMesh {
     }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
+        final int floorEnd,wallEnd;
         final ProjectTextureBank textures;
-        Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures){
-            this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;
+        Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures,int floorEnd,int wallEnd){
+            this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;this.floorEnd=floorEnd;this.wallEnd=wallEnd;
         }
     }
     static Scene fromJson(JSONObject root)throws Exception{return fromJson(root,null);}
@@ -294,6 +295,7 @@ final class ProjectPreviewMesh {
             roof.floor(f.getJSONArray("polygon"),ox,oz,h,rgb(finishColor(f,"ceilingColor",0xffeeeeee)),true);
             roof.finish=0;
         }
+        int floorEnd=body.count();
         JSONArray walls=root.getJSONArray("walls");
         for(int i=0;i<walls.length();i++){
             JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
@@ -304,6 +306,7 @@ final class ProjectPreviewMesh {
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)
             body.opening(openings.getJSONObject(i),ox,oz);
+        int wallEnd=body.count();
         ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         Set<String> failedModels=new HashSet<>();
@@ -331,7 +334,18 @@ final class ProjectPreviewMesh {
             }
             if(!imported)body.box(x,z,bottom,w,h,d,angle,rgb(0xffa58d76));
         }
+        // Electrical points not already represented by catalog fixtures.
+        JSONArray electrical=root.optJSONArray("electrical");
+        if(electrical!=null)for(int i=0;i<electrical.length()&&body.count()+36<=MAX;i++){
+            JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
+            if(!type.equals("ceilingLight")&&!type.equals("wallLight"))continue;
+            JSONArray c=e.getJSONArray("center");float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),y=m(e.getDouble("height"));
+            float angle=(float)e.optDouble("angleRad",0);
+            if(type.equals("ceilingLight"))body.box(x,z,y-.045f,.16f,.045f,.16f,0,rgb(0xfff5f1e8));
+            else{float side=e.optInt("wallSide",1)==-1?-1:1,offset=m(e.optDouble("thickness",100))*.5f+.045f;
+                body.box(x-(float)Math.sin(angle)*side*offset,z+(float)Math.cos(angle)*side*offset,y-.06f,.14f,.12f,.09f,angle,rgb(0xfff5f1e8));}
+        }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
-        return new Scene(body,roof,Math.max(radius,height*.5f),height,textures);
+        return new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
     }
 }

@@ -10,17 +10,25 @@ import java.util.*;
 final class ProjectSceneAdapter implements WalkCamera.Navigation {
     // CPU vertex storage is needed only during initial GPU upload and BVH packing.
     FloatBuffer body,roof;
-    final int bodyCount,roofCount,triangles;
+    final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ,radius,height;
     static final int MAX_WINDOWS=8;
     final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
     int windowCount;
+    static final int MAX_LAMPS=16;
+    final float[] lampPosition=new float[MAX_LAMPS*4],lampDirection=new float[MAX_LAMPS*4];
+    int lampCount;
+    private void addLamp(float x,float y,float z,float power,float nx,float ny,float nz){
+        if(lampCount>=MAX_LAMPS||!Float.isFinite(x+y+z+power))return;
+        int k=lampCount++*4;lampPosition[k]=x;lampPosition[k+1]=Math.max(.05f,y);lampPosition[k+2]=z;lampPosition[k+3]=power;
+        lampDirection[k]=nx;lampDirection[k+1]=ny;lampDirection[k+2]=nz;lampDirection[k+3]=0;
+    }
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
-        radius=scene.radius;height=scene.height;
+        radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;
@@ -62,6 +70,29 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             windowAxis[k]=(float)Math.cos(angle);windowAxis[k+1]=(float)Math.sin(angle);
             windowAxis[k+2]=Math.max(.04f,w*.5f-.045f);windowAxis[k+3]=Math.max(.04f,h*.5f-.045f);
         }
+        // Fixture geometry and the electrical schedule share the same snapshot.
+        // Flutter already removes electrical duplicates represented by objects.
+        JSONArray fixtures=root.optJSONArray("objects");
+        if(fixtures!=null)for(int i=0;i<fixtures.length()&&lampCount<MAX_LAMPS;i++){
+            JSONObject o=fixtures.getJSONObject(i);if(!"lighting".equals(o.optString("type")))continue;
+            JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
+            float y=(float)(o.getDouble("elevation")*.001);
+            addLamp((float)((c.getDouble(0)-ox)*.001),y-.055f,(float)((c.getDouble(1)-oz)*.001),4f,0,-1,0);
+        }
+        JSONArray electrical=root.optJSONArray("electrical");
+        if(electrical!=null)for(int i=0;i<electrical.length()&&lampCount<MAX_LAMPS;i++){
+            JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
+            if(!"ceilingLight".equals(type)&&!"wallLight".equals(type))continue;
+            JSONArray c=e.getJSONArray("center");
+            float x=(float)((c.getDouble(0)-ox)*.001),z=(float)((c.getDouble(1)-oz)*.001),y=(float)(e.getDouble("height")*.001);
+            if("ceilingLight".equals(type))addLamp(x,y-.07f,z,4f,0,-1,0);
+            else{
+                float side=e.optInt("wallSide",1)==-1?-1:1,angle=(float)e.optDouble("angleRad",0);
+                float nx=-(float)Math.sin(angle)*side,nz=(float)Math.cos(angle)*side;
+                float offset=(float)e.optDouble("thickness",100)*.0005f+.11f;
+                addLamp(x+nx*offset,y,z+nz*offset,2.4f,nx,0,nz);
+            }
+        }
         float hx=0,hz=0;boolean found=clear(hx,hz);
         for(float[] room:rooms){
             if(found)break;
@@ -94,6 +125,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         }
         return true;
     }
+    public boolean freeClear(float x,float z){return Float.isFinite(x)&&Float.isFinite(z)&&Math.hypot(x,z)<=radius+1.5f;}
     public float homeX(){return homeX;}public float homeZ(){return homeZ;}
     long releaseCpuGeometry(){
         long bytes=4L*STRIDE*(bodyCount+roofCount);
@@ -114,7 +146,8 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         int err=GLES30.glGetError();if(err!=0)throw new IllegalStateException("Project mesh GL "+err);
         return new int[]{va[0],vb[0],count};
     }
-    static void draw(int[] mesh){if(mesh[2]>0){GLES30.glBindVertexArray(mesh[0]);GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,mesh[2]);}}
+    static void draw(int[] mesh){drawRange(mesh,0,mesh[2]);}
+    static void drawRange(int[] mesh,int start,int count){if(count>0){GLES30.glBindVertexArray(mesh[0]);GLES30.glDrawArrays(GLES30.GL_TRIANGLES,start,count);}}
     static final class Packed {
         final ByteBuffer nodes,triangles;final int nodeCount,nodeRows,triangleRows;
         Packed(ByteBuffer n,ByteBuffer t,int count,int nr,int tr){nodes=n;triangles=t;nodeCount=count;nodeRows=nr;triangleRows=tr;}

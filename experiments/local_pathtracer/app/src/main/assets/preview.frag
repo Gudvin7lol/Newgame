@@ -16,6 +16,8 @@ float cameraDepthB(){return projectPlanView==1?3./149.99:.02002002;}
 uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
+uniform int projectLampCount;
+uniform vec4 projectLampPosition[16],projectLampDirection[16];
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
 uniform highp sampler2D shadowAtlas;
@@ -879,6 +881,15 @@ void main(){
             float visible=projectWindowShadow(i,p,geom,planeNormal);
             direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight*visible;
             windowBounce+=weight*mix(.18,1.,visible);
+        }
+        // Measured point fixtures. Realtime uses distance and directional falloff;
+        // the photo integrator additionally traces occlusion rays.
+        for(int i=0;i<16;i++){
+            if(i>=projectLampCount)break;
+            vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
+            float d2=max(dot(delta,delta),.025);vec3 dir=normalize(delta);
+            float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.4);
+            direct+=brdf(n,v,dir,a,rough,metal)*vec3(1.,.84,.66)*(source.w*beam/(d2+.18));
         }
         // Neutral diffuse fill for the realtime approximation only. The photo
         // path still integrates actual window light; the GI guide below uses
