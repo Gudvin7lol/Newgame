@@ -973,7 +973,7 @@ class _RenovationOverview extends StatelessWidget {
 
   String _rubles(double value) {
     final raw = value.round().toString();
-    return '${raw.replaceAllMapped(RegExp(r'\\B(?=(\\d{3})+(?!\\d))'), (_) => ' ')} ₽';
+    return '${raw.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ' ')} ₽';
   }
 
   @override
@@ -1085,21 +1085,33 @@ class _CashmereHomeTile extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: _outline)),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(
+      child: InkWell(onTap: onTap, child: Container(
+        decoration: artwork == null ? null : BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: artwork == _HomeArtwork.socket
+                ? const [ZamerColors.surfaceHighest, ZamerColors.surface]
+                : const [ZamerColors.surfaceHigh, ZamerColors.surface])),
         padding: const EdgeInsets.all(12),
-        child: Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.h5),
-              const SizedBox(height: 6),
-              Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: ZamerTypography.caption.copyWith(color: ZamerColors.cream)),
-            ])),
-          const SizedBox(width: 4),
-          if (artwork != null) SizedBox(width: 54, height: 52,
-            child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))
-          else Icon(icon, size: 23, color: ZamerColors.accent),
-        ]),
+        child: artwork == null ? Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: ZamerTypography.h5),
+            Text(subtitle, style: ZamerTypography.caption),
+          ])),
+          Icon(icon, size: 23, color: ZamerColors.accent),
+        ]) : SizedBox(height: 66, child: Stack(children: [
+          Positioned(right: -3, bottom: 0, child: SizedBox(width: 65, height: 62,
+            child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
+          Positioned.fill(child: Padding(padding: const EdgeInsets.only(right: 59),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: ZamerTypography.h5.copyWith(fontWeight: FontWeight.w800)),
+              Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.caption),
+              const Spacer(),
+              const DecoratedBox(decoration: BoxDecoration(color: ZamerColors.accent, shape: BoxShape.circle),
+                child: SizedBox(width: 23, height: 23,
+                  child: Icon(Icons.arrow_forward_rounded, size: 16, color: ZamerColors.accentInk))),
+            ]))),
+        ])),
       )),
     ),
   );
