@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();
+        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void top();
     }
     private final Context context;
     private final Actions actions;
@@ -27,7 +27,7 @@ final class CashmereProjectChrome {
     private TextView pause;
     private final TextView quality;
     private final LinearLayout tools,header,footer;
-    private final TextView roof,fullscreen,photoButton,center,photoSecondary,walls,freeWalk,lights;
+    private final TextView roof,fullscreen,photoButton,center,photoSecondary,walls,freeWalk,lights,top;
     private final LinearLayout photoActions;
     private String photoQuality="960 px · 64 spp";
     private boolean photoComplete=false,roofVisible=false;
@@ -77,10 +77,11 @@ final class CashmereProjectChrome {
         fullscreen=iconButton("Полноэкранный вид",Glyph.EXPAND,a::fullscreen);
         fullscreen.setBackground(ripple(0xe628231f,0xff77695b,14,false));
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.topMargin=dp(8);tools.addView(fullscreen,fp);
+        top=iconButton("Вид сверху",Glyph.TOP,a::top);
         walls=iconButton("Скрыть стены",Glyph.WALL,a::walls);
         freeWalk=iconButton("Проходить сквозь объекты",Glyph.GHOST,a::freeWalk);
         lights=iconButton("Включить светильники",Glyph.LIGHT,a::lights);
-        for(TextView control:new TextView[]{walls,freeWalk,lights}){LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(48),dp(48));cp.topMargin=dp(8);tools.addView(control,cp);}
+        for(TextView control:new TextView[]{top,walls,freeWalk,lights}){LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(48),dp(48));cp.topMargin=dp(8);tools.addView(control,cp);}
         grid=new View(c){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas canvas){p.setColor(0x66ffffff);p.setStrokeWidth(dp(1));for(int i=1;i<=2;i++){float x=getWidth()*i/3f,y=getHeight()*i/3f;canvas.drawLine(x,0,x,getHeight(),p);canvas.drawLine(0,y,getWidth(),y,p);}}};
         viewport.addView(grid,0,new FrameLayout.LayoutParams(-1,-1));
         // SurfaceView is below the window layer; keep the noninteractive grid above it.
@@ -113,7 +114,7 @@ final class CashmereProjectChrome {
         photoActions.addView(photoButton,primary);
         LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoActions,renderParams);
         footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
-        update(0,false);roofState(false);wallState(true);walkState(false);lightState(true);
+        update(0,false);roofState(false);wallState(true);walkState(false);lightState(true);topState(false);
     }
     boolean isExpanded(){return expanded;}
     void toggleFullscreen(){
@@ -130,6 +131,8 @@ final class CashmereProjectChrome {
         setIcon(roof,Glyph.ROOF,visible?INK:ACCENT,false);
     }
     private void toolState(TextView button,int glyph,boolean active,String description){button.setSelected(active);button.setContentDescription(description);button.setBackground(ripple(active?ACCENT:0xe628231f,0xff77695b,14,active));setIcon(button,glyph,active?INK:ACCENT,false);}
+    private boolean topActive=false;
+    void topState(boolean active){topActive=active;toolState(top,Glyph.TOP,active,active?"Объёмный вид":"Вид сверху");roof.setVisibility(currentMode==0&&!active?View.VISIBLE:View.GONE);if(active)roofState(false);}
     void wallState(boolean show){toolState(walls,Glyph.WALL,!show,show?"Скрыть стены":"Показать стены");}
     void walkState(boolean free){toolState(freeWalk,Glyph.GHOST,free,free?"Включить столкновения":"Проходить сквозь объекты");}
     void lightState(boolean on){toolState(lights,Glyph.LIGHT,on,on?"Выключить светильники":"Включить светильники");}
@@ -150,7 +153,8 @@ final class CashmereProjectChrome {
     void update(int mode,boolean paused){
         currentMode=mode;
         if(mode!=1&&expanded)toggleFullscreen();
-        roof.setVisibility(mode==0?View.VISIBLE:View.GONE);
+        roof.setVisibility(mode==0&&!topActive?View.VISIBLE:View.GONE);
+        top.setVisibility(mode==0?View.VISIBLE:View.GONE);
         walls.setVisibility(mode==0?View.VISIBLE:View.GONE);
         freeWalk.setVisibility(mode==1?View.VISIBLE:View.GONE);
         lights.setVisibility(mode!=0&&!(mode==2&&rendering)?View.VISIBLE:View.GONE);
@@ -224,7 +228,7 @@ final class CashmereProjectChrome {
     }
     /** Small resolution-independent line icons matching the Flutter icon weights. */
     private static final class Glyph extends Drawable{
-        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7,EXPAND=8,ROOF=9,COLLAPSE=10,WALL=11,GHOST=12,LIGHT=13;
+        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7,EXPAND=8,ROOF=9,COLLAPSE=10,WALL=11,GHOST=12,LIGHT=13,TOP=14;
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int type,size;
         Glyph(int type,int color,int size){this.type=type;this.size=size;p.setColor(color);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
@@ -241,6 +245,7 @@ final class CashmereProjectChrome {
                     for(int i=0;i<32;i++){double a=i*Math.PI/16.;float r=i%4==0||i%4==3?8f:10f;float x=12+r*(float)Math.cos(a),y=12+r*(float)Math.sin(a);if(i==0)gear.moveTo(x,y);else gear.lineTo(x,y);}
                     gear.close();c.drawPath(gear,p);c.drawCircle(12,12,3.2f,p);break;}
                 case ROOF:path(c,3,10,12,4,21,10,12,16,3,10);path(c,3,14,3,17,12,22,21,17,21,14);break;
+                case TOP:path(c,4,4,20,4,20,20,4,20,4,4);line(c,12,4,12,20);line(c,12,12,20,12);break;
                 case WALL:path(c,3,5,21,5,21,19,3,19,3,5);line(c,3,12,21,12);line(c,12,5,12,12);line(c,8,12,8,19);line(c,17,12,17,19);break;
                 case GHOST:path(c,5,20,5,10,7,5,12,3,17,5,19,10,19,20,15,17,12,20,9,17,5,20);c.drawCircle(9,10,1,p);c.drawCircle(15,10,1,p);break;
                 case LIGHT:c.drawCircle(12,9,6,p);path(c,9,14,9,18,15,18,15,14);line(c,10,21,14,21);break;

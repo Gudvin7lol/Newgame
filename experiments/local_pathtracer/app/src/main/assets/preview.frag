@@ -10,7 +10,7 @@ flat in int materialKind;
 in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
-uniform int projectPlanView;
+uniform int projectPlanView,projectTopView;
 float cameraDepthA(){return projectPlanView==1?150.01/149.99:1.002002;}
 float cameraDepthB(){return projectPlanView==1?3./149.99:.02002002;}
 uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
@@ -694,10 +694,43 @@ vec2 octEncode(vec3 n){
 }
 float projectHashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 // Same P91 scanned plank material, expressed in the project's measured UVs.
-void projectBoard(vec2 uv,vec2 dims,float stagger,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span){
-    board=uv/dims;
-    board.x-=floor(board.y)*stagger;
-    id=floor(board);
+// Invert the exact two-rectangle herringbone motif from herringbone_layout.dart.
+// Two columns and one candidate row per orientation cover the whole field.
+// Coordinates are measured metres, before texture variation.
+vec2 herringboneBoard(vec2 p,vec2 dims,out vec2 id,out mat2 axes){
+    const float k=.7071067811865475;
+    float r=dims.x*k,q=dims.y*k;
+    float col0=floor(p.x/(2.*r));
+    for(int c=0;c<2;c++){
+        float col=col0+float(c),x=p.x-col*2.*r;
+        for(int side=0;side<2;side++){
+            float row;vec2 local;
+            if(side==0){
+                row=floor((p.y-x)/(2.*q));
+                float y=p.y-row*2.*q;
+                local=vec2(x+y,y-x)*k;
+                axes=mat2(k,-k,k,k);
+            }else{
+                float xx=x-(r-q);
+                row=floor((p.y+x-2.*(r-q))/(2.*q));
+                float yy=p.y-row*2.*q-(r-q);
+                local=vec2(xx-yy,xx+yy)*k;
+                axes=mat2(k,k,-k,k);
+            }
+            vec2 uv=local/dims;
+            if(all(greaterThanEqual(uv,vec2(-.00001)))&&all(lessThanEqual(uv,vec2(1.00001)))){
+                id=vec2(col*2.+float(side),row);
+                return clamp(uv,vec2(0.),vec2(.999999));
+            }
+        }
+    }
+    // Only roundoff exactly on a joint should reach this fallback.
+    axes=mat2(1.);id=floor(p/dims);return fract(p/dims);
+}
+void projectBoard(vec2 uv,vec2 dims,float stagger,bool herringbone,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span,out mat2 axes){
+    axes=mat2(1.);
+    if(herringbone)board=herringboneBoard(uv,dims,id,axes);
+    else{board=uv/dims;board.x-=floor(board.y)*stagger;id=floor(board);}
     span=vec2(mix(.69,.94,projectHashCell(id+vec2(31.,11.))),mix(.68,.92,projectHashCell(id+vec2(9.,53.))));
     flip=mix(vec2(-1.),vec2(1.),greaterThan(vec2(projectHashCell(id+vec2(3.,41.)),projectHashCell(id+vec2(17.,29.))),vec2(.5)));
     texUV=fract(board)*span*flip+vec2(projectHashCell(id),projectHashCell(id+vec2(19.,7.)));
@@ -809,14 +842,14 @@ void main(){
             }
         }
         float det=dot(dx,r1);
-        if(projectFinish.x>.5&&abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
-        if(projectFinish.x>1.5&&roomMapsReady==1){
+        if(projectFinish.x>.5&&projectFinish.x<1.5&&abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
+        if(projectFinish.x>1.5){
             vec2 dims=max(projectFinish.yz,vec2(.005)),board,id,uv,flip,span;
-            projectBoard(refUV,dims,projectStagger,board,id,uv,flip,span);
+            mat2 axes;projectBoard(refUV,dims,projectStagger,projectFinish.x>2.5,board,id,uv,flip,span,axes);
             vec2 ux=dFdx(refUV),uy=dFdy(refUV);
-            vec4 scan=textureGrad(roomMap,vec3(uv,0.),ux/dims*span*flip,uy/dims*span*flip);
+            vec4 scan=roomMapsReady==1?textureGrad(roomMap,vec3(uv,0.),(axes*ux)/dims*span*flip,(axes*uy)/dims*span*flip):vec4(.5,.5,.5,.58);
             vec2 local=fract(board),edge=min(local,1.-local)*dims;
-            vec2 width=clamp(abs(ux)+abs(uy),vec2(.0018),vec2(.035));
+            vec2 width=clamp(abs(axes*ux)+abs(axes*uy),vec2(.0018),vec2(.035));
             vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
             a=original*projectBoardTint(id)*mix(.63,1.,smoothEdge.x*smoothEdge.y)*
                 (roomScanReady==1?.5+scan.b:mix(.65,1.35,scan.b));
@@ -831,7 +864,8 @@ void main(){
                 vec3 b=(dy*ux.x-dx*uy.x)*sign(uvDet);
                 t-=geom*dot(geom,t);b-=geom*dot(geom,b);
                 if(dot(t,t)>1e-12&&dot(b,b)>1e-12){
-                    vec3 mapped=geom*nz+normalize(t)*(xy.x-slope.x)+normalize(b)*(xy.y-slope.y);
+                    vec2 localNormal=transpose(axes)*(xy-slope);
+                    vec3 mapped=geom*nz+normalize(t)*localNormal.x+normalize(b)*localNormal.y;
                     if(dot(mapped,geom)>.1)n=normalize(mapped);
                 }
             }
@@ -859,7 +893,7 @@ void main(){
                 rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
             }
         }
-        vec3 v=normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
+        vec3 v=projectTopView==1?vec3(0,1,0):normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
         vec3 face=cross(dx,dy);
         vec3 planeNormal=dot(face,face)>1e-14?normalize(face):geom;
         if(dot(planeNormal,geom)<0.)planeNormal=-planeNormal;

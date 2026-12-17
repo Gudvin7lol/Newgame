@@ -459,6 +459,7 @@ public final class MainActivity extends Activity {
                 public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->{projectChrome.roofState(false);projectChrome.wallState(true);});});}
                 public void pause(){toggleProjectPause();}
                 public void roof(){submit(()->{renderer.togglePlanRoof();boolean visible=renderer.planRoof;runOnUiThread(()->projectChrome.roofState(visible));});}
+                public void top(){submit(()->{renderer.toggleTop();boolean top=renderer.topView();runOnUiThread(()->projectChrome.topState(top));});}
                 public void walls(){submit(()->{renderer.planWalls=!renderer.planWalls;renderer.cameraTranslated();renderer.reset();boolean show=renderer.planWalls;runOnUiThread(()->projectChrome.wallState(show));});}
                 public void freeWalk(){submit(()->{renderer.walk.freeWalk=!renderer.walk.freeWalk;boolean free=renderer.walk.freeWalk;runOnUiThread(()->projectChrome.walkState(free));});}
                 public void lights(){submit(()->{renderer.projectLamps=!renderer.projectLamps;renderer.screenGiSamples=0;renderer.taaValid=false;renderer.reset();boolean on=renderer.projectLamps;runOnUiThread(()->projectChrome.lightState(on));});}
@@ -672,7 +673,9 @@ public final class MainActivity extends Activity {
         int projectView=0;
         float planYaw=.75f,planPitch=-.85f,planZoom=1f,interiorYaw=-.18f,interiorPitch=-.12f;
         float planTargetX=0,planTargetZ=0;
-        boolean planRoof=false,planWalls=true,projectLamps=true;
+        boolean planRoof=false,planWalls=true,projectLamps=true,planTop=false;
+        boolean topView(){return planView()&&planTop;}
+        void toggleTop(){if(!planView())return;planTop=!planTop;if(planTop)planRoof=false;cameraTranslated();reset();}
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
@@ -681,6 +684,7 @@ public final class MainActivity extends Activity {
             taaValid=false;screenGiSamples=0;exposureValid=false;cameraTranslated();
         }
         void rotatePlan(float dx,float dy){
+            if(topView()){float density=Math.max(1f,getResources().getDisplayMetrics().density);panPlan(dx*density,dy*density);return;}
             planYaw=(float)Math.IEEEremainder(planYaw+dx*.009,2*Math.PI);
             planPitch=Math.max(-1.48f,Math.min(-.20f,planPitch+dy*.009f));
             yaw=planYaw;pitch=planPitch;cameraTranslated();reset();
@@ -689,6 +693,7 @@ public final class MainActivity extends Activity {
         void panPlan(float dx,float dy){
             float units=1.26f*planDistance()/Math.max(1,screenH);
             float r=projectScene==null?2:projectScene.radius+1;
+            if(topView()){planTargetX=Math.max(-r,Math.min(r,planTargetX-dx*units));planTargetZ=Math.max(-r,Math.min(r,planTargetZ-dy*units));cameraTranslated();reset();return;}
             planTargetX=Math.max(-r,Math.min(r,planTargetX-(float)Math.cos(yaw)*dx*units+(float)Math.sin(yaw)*dy*units));
             planTargetZ=Math.max(-r,Math.min(r,planTargetZ-(float)Math.sin(yaw)*dx*units-(float)Math.cos(yaw)*dy*units));
             cameraTranslated();reset();
@@ -699,9 +704,9 @@ public final class MainActivity extends Activity {
             float aspect=Math.max(.2f,(float)screenW/Math.max(1,screenH));
             return Math.max(.22f,Math.min(75f,r*2.35f*planZoom*Math.max(1f,1f/aspect)));
         }
-        float eyeX(){return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
-        float eyeY(){return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
-        float eyeZ(){return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
+        float eyeX(){if(topView())return planTargetX;return planView()?planTargetX+(float)(-Math.sin(yaw)*Math.cos(pitch)*planDistance()):walk.x;}
+        float eyeY(){if(topView())return (projectScene==null?3:projectScene.height)+5;return planView()?(projectScene==null?1:projectScene.height*.4f)-(float)Math.sin(pitch)*planDistance():WalkCamera.HEIGHT;}
+        float eyeZ(){if(topView())return planTargetZ;return planView()?planTargetZ+(float)(Math.cos(yaw)*Math.cos(pitch)*planDistance()):walk.z;}
         final WalkCamera walk=new WalkCamera();
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
@@ -719,6 +724,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform3f(loc(program,"cameraEye"),eyeX(),eyeY(),eyeZ());
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
             GLES30.glUniform1i(loc(program,"projectPlanView"),planView()?1:0);
+            GLES30.glUniform1i(loc(program,"projectTopView"),topView()?1:0);
+            GLES30.glUniform1f(loc(program,"projectOrthoHalf"),.63f*planDistance());
             GLES30.glUniform1i(loc(program,"projectTexturesReady"),projectMaps!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectNormalReady"),projectMode&&refNormal!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);
@@ -1534,7 +1541,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!planView()||planRoof)ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!planView()||planRoof&&!topView())ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
@@ -1815,7 +1822,7 @@ public final class MainActivity extends Activity {
         private int effectiveVolume(){return projectMode?0:WalkRenderBudget.volume(walkReduced,AdaptiveEffects.volume(fxStage())?volumeMode:0);}
         private int effectiveCamera(){return planView()?0:AdaptiveEffects.camera(fxStage(),cameraMode);}
         private boolean depthReadyLabel(){return aoKey>=0&&(effectiveAo()!=2||effectiveVolume()!=0);}
-        private int effectiveAo(){return planView()?1:AdaptiveEffects.ao(fxStage(),aoMode);}
+        private int effectiveAo(){return topView()?2:planView()?1:AdaptiveEffects.ao(fxStage(),aoMode);}
         private boolean fastGi(){return fxStage()>=2||(mode==1&&previewQuality==3&&!screenGiRequested&&!ssrRequested);}
         private int effectiveShadow(){return AdaptiveEffects.shadow(fxStage(),softWindow?(fastShadow?2:1):0);}
         private boolean ensureSsrTargets(){
@@ -2391,7 +2398,7 @@ public final class MainActivity extends Activity {
             }
             stageProfiler.phase(1);
             if((effectiveAo()!=3||mode!=1)&&aoGeometryTex!=0)deleteCachedAo();
-            boolean depthReady=(effectiveAo()!=2||effectiveVolume()!=0)&&aoDepth();
+            boolean depthReady=!topView()&&(effectiveAo()!=2||effectiveVolume()!=0)&&aoDepth();
             boolean aoReady=effectiveAo()!=2&&depthReady;
             cachedAoActive=mode==1&&updateCachedAo(depthReady);
             horizonActive=aoReady&&(effectiveAo()==1||effectiveAo()==3);

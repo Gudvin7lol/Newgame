@@ -157,8 +157,8 @@ final class ProjectPreviewMesh {
     private void floorFinish(JSONObject f,double ox,double oz)throws Exception{
         String mode=f.optString("mode","none");
         finish="tile".equals(mode)?1:"laminate".equals(mode)?2:0;
-        // The herringbone layout is not a rectangular grid. Do not invent seams.
-        if(finish==2&&"herringbone".equals(f.optString("laminatePattern")))finish=0;
+        // Tag 3 uses the same rectangular +/-45 degree boards as herringbone_layout.dart.
+        if(finish==2&&"herringbone".equals(f.optString("laminatePattern")))finish=3;
         if(finish==0)return;
         boolean tile=finish==1;
         JSONArray anchor=f.getJSONArray("anchor"),size=f.getJSONArray(tile?"tileSize":"plankSize");

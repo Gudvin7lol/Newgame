@@ -117,10 +117,43 @@ bool triangleIntersection(vec3 o,vec3 d,int index,bool anyHit,inout float best,i
 }
 float projectHashCell(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 // Same P91 scanned plank material, expressed in the project's measured UVs.
-void projectBoard(vec2 uv,vec2 dims,float stagger,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span){
-    board=uv/dims;
-    board.x-=floor(board.y)*stagger;
-    id=floor(board);
+// Invert the exact two-rectangle herringbone motif from herringbone_layout.dart.
+// Two columns and one candidate row per orientation cover the whole field.
+// Coordinates are measured metres, before texture variation.
+vec2 herringboneBoard(vec2 p,vec2 dims,out vec2 id,out mat2 axes){
+    const float k=.7071067811865475;
+    float r=dims.x*k,q=dims.y*k;
+    float col0=floor(p.x/(2.*r));
+    for(int c=0;c<2;c++){
+        float col=col0+float(c),x=p.x-col*2.*r;
+        for(int side=0;side<2;side++){
+            float row;vec2 local;
+            if(side==0){
+                row=floor((p.y-x)/(2.*q));
+                float y=p.y-row*2.*q;
+                local=vec2(x+y,y-x)*k;
+                axes=mat2(k,-k,k,k);
+            }else{
+                float xx=x-(r-q);
+                row=floor((p.y+x-2.*(r-q))/(2.*q));
+                float yy=p.y-row*2.*q-(r-q);
+                local=vec2(xx-yy,xx+yy)*k;
+                axes=mat2(k,k,-k,k);
+            }
+            vec2 uv=local/dims;
+            if(all(greaterThanEqual(uv,vec2(-.00001)))&&all(lessThanEqual(uv,vec2(1.00001)))){
+                id=vec2(col*2.+float(side),row);
+                return clamp(uv,vec2(0.),vec2(.999999));
+            }
+        }
+    }
+    // Only roundoff exactly on a joint should reach this fallback.
+    axes=mat2(1.);id=floor(p/dims);return fract(p/dims);
+}
+void projectBoard(vec2 uv,vec2 dims,float stagger,bool herringbone,out vec2 board,out vec2 id,out vec2 texUV,out vec2 flip,out vec2 span,out mat2 axes){
+    axes=mat2(1.);
+    if(herringbone)board=herringboneBoard(uv,dims,id,axes);
+    else{board=uv/dims;board.x-=floor(board.y)*stagger;id=floor(board);}
     span=vec2(mix(.69,.94,projectHashCell(id+vec2(31.,11.))),mix(.68,.92,projectHashCell(id+vec2(9.,53.))));
     flip=mix(vec2(-1.),vec2(1.),greaterThan(vec2(projectHashCell(id+vec2(3.,41.)),projectHashCell(id+vec2(17.,29.))),vec2(.5)));
     texUV=fract(board)*span*flip+vec2(projectHashCell(id),projectHashCell(id+vec2(19.,7.)));
@@ -183,7 +216,7 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
             float footprint=clamp(1.26*t/max(resolution.y,1.)/max(abs(dot(g,d)),.15),.0001,2.);
             if(finish.x>1.5){
                 vec2 board,id,texUV,flip,span;
-                projectBoard(measured,dims,finish.w,board,id,texUV,flip,span);
+                mat2 axes;projectBoard(measured,dims,finish.w,finish.x>2.5,board,id,texUV,flip,span,axes);
                 vec2 local=fract(board),edge=min(local,1.-local)*dims;
                 float width=clamp(footprint,.0018,.035);
                 vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
@@ -202,7 +235,8 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                         vec3 tangent=(e1*dv.y-e2*du.y)*sign(det),bitangent=(e2*du.x-e1*dv.x)*sign(det);
                         tangent-=g*dot(g,tangent);bitangent-=g*dot(g,bitangent);
                         if(dot(tangent,tangent)>1e-12&&dot(bitangent,bitangent)>1e-12){
-                            vec3 mapped=g*nz+normalize(tangent)*(xy.x-slope.x)+normalize(bitangent)*(xy.y-slope.y);
+                            vec2 localNormal=transpose(axes)*(xy-slope);
+                            vec3 mapped=g*nz+normalize(tangent)*localNormal.x+normalize(bitangent)*localNormal.y;
                             if(dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
                         }
                     }
