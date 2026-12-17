@@ -99,6 +99,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   bool _showLights = true;
   bool _showPower = true;
   bool _showJunctions = true;
+  bool _showPointLabels = true;
+  bool _highlightNamedGroup = false;
 
   Set<ElectricalPointType> get _visiblePointTypes {
     final all = <ElectricalPointType>{};
@@ -166,7 +168,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     return ElectricalPlanPainter(floor: widget.floor, scale: tx.scale,
       origin: tx.origin, selectedPointId: _selectedId,
       showMountingDimensions: _showMountingDimensions,
-      visiblePointTypes: _visiblePointTypes, reservedRect: _fanRect(size));
+      visiblePointTypes: _visiblePointTypes,
+                    showPointLabels: _showPointLabels,
+                    highlightNamedGroup: _highlightNamedGroup, reservedRect: _fanRect(size));
   }
 
   Rect _fanRect(Size size) => widget.labCompactUi
@@ -830,6 +834,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       }
       _pushUndo();
       widget.floor.electricalPoints.add(created);
+      _revealLabType(created.type);
       await widget.onChanged();
       if (mounted) setState(() => _selectedId = created.id);
       if (_type == ElectricalPointType.frame && mounted)
@@ -1562,6 +1567,87 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
   }
 
+  void _reconcileVisibleSelection() {
+    final visible = _visiblePointTypes;
+    bool isVisible(String? id) => id == null || widget.floor.electricalPoints
+        .any((p) => p.id == id && visible.contains(p.type));
+    if (!isVisible(_selectedId)) _selectedId = null;
+    if (!isVisible(_wireStartId)) _wireStartId = null;
+  }
+
+  void _revealLabType(ElectricalPointType type) {
+    if (!widget.labCompactUi) return;
+    if (type == ElectricalPointType.ceilingLight || type == ElectricalPointType.wallLight) {
+      _showLights = true;
+    } else if (type == ElectricalPointType.junctionBox) {
+      _showJunctions = true;
+    } else {
+      _showPower = true;
+    }
+  }
+
+  Future<void> _showLabLayers() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, updateSheet) {
+        void change(VoidCallback action) {
+          if (!mounted) return;
+          setState(() {
+            action();
+            _reconcileVisibleSelection();
+          });
+          updateSheet(() {});
+        }
+        Widget toggle(String id, String label, bool value, ValueChanged<bool> action) =>
+          SwitchListTile(
+            key: ValueKey('electrical-lab-layer-$id'),
+            title: Text(label), value: value,
+            onChanged: (v) => change(() => action(v)),
+            dense: true,
+          );
+        return SafeArea(top: false, child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(child: Text('Слои плана', style: Theme.of(context).textTheme.titleLarge)),
+              TextButton(key: const ValueKey('electrical-lab-layer-reset'),
+                onPressed: () => change(() {
+                  _showLights = _showPower = _showJunctions = _showPointLabels = true;
+                  _showMountingDimensions = _show3dRoutes = _showLegacyLines =
+                      _showCrossings = _highlightNamedGroup = false;
+                  _routeCircuitFilterId = null;
+                }), child: const Text('Сбросить')),
+            ]),
+            toggle('power', 'Розетки, выключатели, щит', _showPower, (v) => _showPower = v),
+            toggle('lights', 'Освещение', _showLights, (v) => _showLights = v),
+            toggle('junctions', 'Распределительные коробки', _showJunctions, (v) => _showJunctions = v),
+            const Divider(),
+            toggle('labels', 'Названия точек', _showPointLabels, (v) => _showPointLabels = v),
+            toggle('dimensions', 'Все монтажные размеры', _showMountingDimensions, (v) => _showMountingDimensions = v),
+            toggle('group', 'Подсветка одноимённой группы', _highlightNamedGroup, (v) => _highlightNamedGroup = v),
+            const Divider(),
+            toggle('physical', 'Физические трассы', _show3dRoutes, (v) => _show3dRoutes = v),
+            toggle('legacy', 'Черновые линии', _showLegacyLines, (v) => _showLegacyLines = v),
+            toggle('crossings', 'Маркеры пересечений', _showCrossings, (v) => _showCrossings = v),
+            const Divider(),
+            ListTile(leading: const Icon(Icons.architecture_outlined),
+              title: const Text('Стороны и отделка стен'),
+              onTap: () { Navigator.pop(sheet); _showWallFaces(); }),
+            ListTile(leading: const Icon(Icons.call_split),
+              title: const Text('Журнал пересечений'),
+              onTap: () { Navigator.pop(sheet); _showCrossingsReview(); }),
+            SizedBox(width: double.infinity, child: FilledButton(
+              key: const ValueKey('electrical-lab-layer-done'),
+              onPressed: () => Navigator.pop(sheet), child: const Text('Готово'))),
+          ]),
+        ));
+      }),
+    );
+  }
+
   Widget _routeControls() {
     final id = _routeCircuitFilterId;
     final circuit = widget.floor.electricalNetwork?.circuits
@@ -1594,6 +1680,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             icon: const Icon(Icons.inventory_2_outlined),
             onPressed: _showCableJournal,
           ),
+          if (widget.labCompactUi)
+            IconButton(
+              key: const ValueKey('electrical-plan-layers'),
+              tooltip: 'Слои плана',
+              icon: Icon(Icons.layers_outlined, color:
+                  !_showLights || !_showPower || !_showJunctions || !_showPointLabels ||
+                  _showMountingDimensions || _show3dRoutes || _showLegacyLines ||
+                  _showCrossings || _highlightNamedGroup ? ZamerColors.accent : null),
+              onPressed: _showLabLayers,
+            )
+          else
           PopupMenuButton<String>(
             key: const ValueKey('electrical-plan-layers'),
             tooltip: 'Слои проводки',
@@ -2198,7 +2295,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 center, inner, outer, slot, active),
               child: Stack(children: [Positioned(
                 left: position.dx - 28, top: position.dy - 26,
-                child: Opacity(opacity: onTap == null ? .35 : 1,
+                child: AnimatedOpacity(duration: Duration(milliseconds: compact ? 140 : 0), opacity: onTap == null ? .35 : 1,
                   child: SizedBox(key: ValueKey(key), width: 56, height: 52, child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [icon, if (showLabel) ...[const SizedBox(height: 3),
@@ -2251,7 +2348,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         Positioned(left: center.dx - 32, top: center.dy - 32,
           child: SizedBox(width: 64, height: 64,
             child: ZamerGlassSurface(primary: true, radius: 32, padding: EdgeInsets.zero,
-              child: !expanded && selected == null
+              child: !expanded && selected == null && !compact
                   ? Center(child: Tooltip(message: _mode == ElectricalMode.add ? _type.label
                       : _mode == ElectricalMode.select ? 'Выбор объектов' : 'Черновая линия',
                     child: _mode == ElectricalMode.add
@@ -2264,7 +2361,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 tooltip: expanded ? 'Свернуть веер' : selected != null ? 'Действия с выбранной точкой' : 'Открыть категории',
                 onPressed: () {
                   if (selected != null && !expanded) { _showPointActions(selected); }
-                  else { setState(() { _addArcOpen = false; }); }
+                  else { setState(() {
+                    _addArcOpen = compact && !expanded;
+                    if (_addArcOpen) { _mode = ElectricalMode.add; _wireStartId = null; }
+                  }); }
                 },
                 icon: Icon(expanded ? Icons.keyboard_arrow_down : selected != null ? Icons.more_horiz : Icons.keyboard_arrow_up,
                   color: const Color(0xFF251C16), size: 30),
@@ -2972,6 +3072,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     showCrossings: _showCrossings,
                     circuitFilterId: _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
+                    showPointLabels: _showPointLabels,
+                    highlightNamedGroup: _highlightNamedGroup,
                     iconAssets: _iconAssets,
                     showMountingDimensions: _showMountingDimensions,
                     reservedRect: _fanRect(size),
@@ -2990,6 +3092,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     showCrossings: _showCrossings,
                           circuitFilterId: _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
+                    showPointLabels: _showPointLabels,
+                    highlightNamedGroup: _highlightNamedGroup,
                     iconAssets: _iconAssets,
                     showMountingDimensions: _showMountingDimensions,
                     reservedRect: _fanRect(size),

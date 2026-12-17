@@ -1,0 +1,2 @@
+# P19.3 — Lab layers
+Persistent layer sheet, independent visual toggles, clear hidden selection/wire start, reveal category on creation, reset defaults, optional same-name group highlight (not electrical connectivity), optional point labels, fan hub can open categories and disabled-state opacity animates. Legacy embedded UI unchanged. Widget regression added; CI and physical device validation pending. Full fan motion redesign remains open.

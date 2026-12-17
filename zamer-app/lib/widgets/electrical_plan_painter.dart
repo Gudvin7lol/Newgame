@@ -23,6 +23,8 @@ class ElectricalPlanPainter extends CustomPainter {
     this.showCrossings = false,
     this.circuitFilterId,
     this.visiblePointTypes,
+    this.showPointLabels = true,
+    this.highlightNamedGroup = false,
     this.iconAssets,
     this.showMountingDimensions = false,
     this.reservedRect,
@@ -46,6 +48,8 @@ class ElectricalPlanPainter extends CustomPainter {
   final String? circuitFilterId;
   /// Visual-only filter: hidden points remain in the project model.
   final Set<ElectricalPointType>? visiblePointTypes;
+  final bool showPointLabels;
+  final bool highlightNamedGroup;
 
   Offset p(double x, double y) => origin + Offset(x * scale, y * scale);
 
@@ -86,7 +90,9 @@ class ElectricalPlanPainter extends CustomPainter {
     if (show3dRoutes) _drawPhysicalRoutes(canvas, size);
     if (showCrossings) _drawCrossings(canvas, size);
 
-    final selectedPoint = floor.electricalPoints.where((e) => e.id == selectedPointId).firstOrNull;
+    final selectedPoint = floor.electricalPoints.where((e) => e.id == selectedPointId &&
+      (visiblePointTypes == null || visiblePointTypes!.contains(e.type))).firstOrNull;
+    final selectedGroup = selectedPoint?.circuit.trim() ?? '';
     final selectedWall = selectedPoint?.wallId == null ? null : floor.wallById(selectedPoint!.wallId!);
     if (selectedWall != null) {
       final a = floor.nodeById(selectedWall.startNodeId);
@@ -119,6 +125,12 @@ class ElectricalPlanPainter extends CustomPainter {
           ..lineTo((tip-normal*6-tangent*4).dx,(tip-normal*6-tangent*4).dy)..close();
         canvas.drawPath(arrow,Paint()..color=color);
       }
+      if (highlightNamedGroup && !selected && selectedGroup.isNotEmpty &&
+          point.circuit.trim() == selectedGroup) {
+        canvas.drawCircle(pos, 18, Paint()..color = const Color(0x55FFC28C));
+        canvas.drawCircle(pos, 18, Paint()..color = const Color(0xFFFFC28C)
+          ..strokeWidth = 1.4..style = PaintingStyle.stroke);
+      }
       _symbol(canvas, pos, point, selected, angle: angle);
       if (point.id == selectedPointId && point.type == ElectricalPointType.ceilingLight) {
         for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {
@@ -137,7 +149,7 @@ class ElectricalPlanPainter extends CustomPainter {
         }
       }
 
-      if (point.label.isNotEmpty && point.id != selectedPointId && !showMountingDimensions) {
+      if (showPointLabels && point.label.isNotEmpty && point.id != selectedPointId && !showMountingDimensions) {
         final tp = TextPainter(
           text: TextSpan(text: point.label, style: TextStyle(fontSize: 10,
             color: darkMode ? const Color(0xFFF0E6D8) : const Color(0xFF1E2329),
