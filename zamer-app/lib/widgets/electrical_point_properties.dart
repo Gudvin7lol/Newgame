@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/electrical_frame_geometry.dart';
+import '../services/electrical_device_catalog.dart';
 
 /// Edits a detached point. The caller owns persistence and undo.
 class ElectricalPointProperties extends StatefulWidget {
@@ -97,6 +98,10 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
               ElectricalModuleType.data => ElectricalPointType.dataSocket,
               _ => ElectricalPointType.socket,
             };
+    }
+    final variant = ElectricalDeviceCatalog.byId(draft.deviceCatalogId);
+    if (variant != null && !variant.matches(draft)) {
+      draft.deviceCatalogId = null;
     }
     if (widget.floor != null) {
       final issue = ElectricalFrameGeometry.placementIssue(widget.floor!, draft) ??
@@ -237,6 +242,34 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                           suffixText: 'мм',
                         ),
                       ),
+                    if (widget.floor != null && ElectricalDeviceCatalog.forType(widget.point.type).isNotEmpty)
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Тип механизма / оборудования'),
+                        subtitle: Text(ElectricalDeviceCatalog.title(draft) ??
+                          (draft.deviceCatalogId == null ? 'Не указан' : 'Уточни тип')),
+                        children: [
+                          ListTile(
+                            key: const ValueKey('electrical-variant-unspecified'),
+                            title: const Text('Не указан'),
+                            trailing: draft.deviceCatalogId==null?const Icon(Icons.check):null,
+                            onTap:()=>setState(()=>draft.deviceCatalogId=null)),
+                          for(final v in ElectricalDeviceCatalog.forType(widget.point.type))
+                            ListTile(
+                              key: ValueKey('electrical-variant-${v.id}'),
+                              title: Text(v.title),
+                              trailing: draft.deviceCatalogId==v.id?const Icon(Icons.check):null,
+                              onTap:()=>setState((){
+                                draft.deviceCatalogId=v.id;
+                                if(v.module!=null){
+                                  draft.modules..clear()..add(v.module!);
+                                }
+                              })),
+                          const Padding(padding: EdgeInsets.all(8),
+                            child: Text('Обозначение для проекта. Подключение и характеристики производителя задаются отдельно.')),
+                        ],
+                      ),
+                    if (widget.floor == null || widget.point.type != ElectricalPointType.switchPoint)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: const Text('Нагрузка'),

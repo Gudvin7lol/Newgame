@@ -12,6 +12,7 @@ import '../services/electrical_design_engine.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
 import '../services/electrical_mounting_service.dart';
 import '../services/electrical_frame_geometry.dart';
+import '../services/electrical_device_catalog.dart';
 import '../services/electrical_room_geometry.dart';
 import '../services/electrical_batch_edit.dart';
 import '../services/electrical_snap_service.dart';
@@ -1341,6 +1342,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     point.frameVertical = next.frameVertical;
     point.modulePitchMm = next.modulePitchMm;
     point.type = next.type;
+    point.deviceCatalogId = next.deviceCatalogId;
     await widget.onChanged();
     if (!mounted) return;
     setState(() => _selectedId = point.id);
@@ -3348,7 +3350,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(name.isEmpty ? point.type.label : name,
+              Text(name.isEmpty ? (ElectricalDeviceCatalog.title(point) ?? point.type.label) : name,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: ZamerTypography.bodySmall),
               Text(group.isEmpty ? 'Без группы' : group,

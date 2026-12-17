@@ -1476,6 +1476,7 @@ class ElectricalPoint {
     this.modulePitchMm = 71,
     this.mounting,
     this.datumAssignment,
+    this.deviceCatalogId,
   }) : modules = modules ?? [_defaultModuleFor(type)];
 
   final String id;
@@ -1497,6 +1498,8 @@ class ElectricalPoint {
   ElectricalMounting? mounting;
   /// Optional P10 named dimensional reference. Not a positioning constraint.
   ElectricalDatumAssignment? datumAssignment;
+  /// Optional generic device variant; absence means unspecified, not a default product.
+  String? deviceCatalogId;
 
   bool get isWallDevice => <ElectricalPointType>{
     ElectricalPointType.wallLight,
@@ -1534,6 +1537,7 @@ class ElectricalPoint {
     'frameVertical': frameVertical,
     'modulePitchMm': modulePitchMm,
     'mounting': mounting?.toJson(),
+    if (deviceCatalogId != null) 'deviceCatalogId': deviceCatalogId,
     if (datumAssignment != null)
       'datumAssignment': datumAssignment!.toJson(),
   };
@@ -1569,6 +1573,7 @@ class ElectricalPoint {
       modules: modules.isEmpty ? null : modules,
       frameVertical: json['frameVertical'] as bool? ?? false,
       modulePitchMm: (json['modulePitchMm'] as num?)?.toDouble() ?? 71,
+      deviceCatalogId: json['deviceCatalogId'] is String ? json['deviceCatalogId'] as String : null,
       mounting: json['mounting'] is Map
           ? ElectricalMounting.fromJson(Map<String, dynamic>.from(json['mounting'] as Map))
           : null,
