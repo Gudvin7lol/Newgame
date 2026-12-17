@@ -38,6 +38,11 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
+                // The slim apartment APK intentionally excludes the demo assets.
+                if (packageName.endsWith(".preview.cashmere")) {
+                    result.error("RENDER_UNAVAILABLE", "Тестовая комната исключена из сборки. Откройте 3D своего проекта.", null)
+                    return@setMethodCallHandler
+                }
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 if (Build.VERSION.SDK_INT < 26 || am.deviceConfigurationInfo.reqGlEsVersion < 0x30000) {
                     result.error("UNSUPPORTED", "Для P51 требуется Android 8 и OpenGL ES 3.0", null)

@@ -744,7 +744,8 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){
                     aaUnavailable=true;android.util.Log.w("ZAMER_PT","Preview AA unavailable",e);
                 }
-                fabricMap=woodMap=0;
+                fabricMap=woodMap=fabricScan=woodScan=0;
+                if(!projectMode){
                 try{
                     fabricMap=loadMaterialMap("fabric_pbr.rgba");
                     woodMap=loadMaterialMap("wood_pbr.rgba");
@@ -761,6 +762,7 @@ public final class MainActivity extends Activity {
                     GLES30.glDeleteTextures(2,new int[]{fabricScan,woodScan},0);
                     fabricScan=woodScan=0;
                     android.util.Log.w("ZAMER_PT","Scanned materials unavailable",e);
+                }
                 }
                 roomMaps=0;
                 try{roomMaps=loadTextureArray("room_finishes.rgba",3,GLES30.GL_RGBA8,512);}

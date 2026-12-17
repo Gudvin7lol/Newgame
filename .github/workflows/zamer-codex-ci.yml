@@ -290,7 +290,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 49857561253
           path: ${{ runner.temp }}/zamer-p91
-      - name: Integrate P91 scene assets from pinned successful build
+      - name: Integrate only shared P91 renderer assets
         if: env.ZAMER_CASHMERE_PREVIEW == 'true'
         run: |
           python3 - <<'PY'
@@ -299,6 +299,10 @@ jobs:
           root = Path('experiments/local_pathtracer/app/src/main/assets')
           root.mkdir(parents=True, exist_ok=True)
           apk = Path(os.environ['RUNNER_TEMP']) / 'zamer-p91/app-debug.apk'
+          kept = {'room_finishes.rgba', 'room_scan.rgba', 'room_finishes.rgba.zac', 'room_scan.rgba.zac'}
+          def shared(rel):
+              return rel.suffix in {'.vert', '.frag', '.h'} or str(rel) in kept
+          omitted = 0
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               for name in z.namelist():
@@ -306,6 +310,9 @@ jobs:
                       continue
                   rel = PurePosixPath(name).relative_to('assets')
                   assert '..' not in rel.parts
+                  if not shared(rel):
+                      omitted += z.getinfo(name).file_size
+                      continue
                   dest = root.joinpath(*rel.parts)
                   data = z.read(name)
                   if dest.exists():
@@ -318,10 +325,44 @@ jobs:
                   else:
                       dest.parent.mkdir(parents=True, exist_ok=True)
                       dest.write_bytes(data)
-          assert (root/'scene.mesh').stat().st_size > 1000
-          assert (root/'reference.mesh').stat().st_size > 1000
-          assert (root/'photo_gi_probes.rgba16f').stat().st_size == 40320
-          print('P91 assets verified against run 49857561253.')
+          # Worktree only: the standalone test lab retains its original assets.
+          for f in root.rglob('*'):
+              if f.is_file() and not shared(PurePosixPath(f.relative_to(root).as_posix())):
+                  f.unlink()
+          for name in ('room_scan.rgba', 'room_finishes.rgba'):
+              assert (root/name).stat().st_size == 512*512*4*3, name
+          for name in ('trace.frag', 'preview.frag', 'display.frag', 'ssr.frag', 'ssgi_gather.frag'):
+              assert (root/name).stat().st_size > 0, name
+          print(f'P91 shared assets verified; omitted demo payload: {omitted/1048576:.1f} MiB uncompressed.')
+          PY
+      - name: Optimize plan-view furniture thumbnails
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          root = Path('zamer-app/assets/topview/imported_2026_10_02')
+          before = after = 0
+          for path in sorted(root.glob('*.webp')):
+              old = path.stat().st_size
+              before += old
+              with Image.open(path) as src:
+                  if getattr(src, 'is_animated', False):
+                      after += old
+                      continue
+                  im = src.convert('RGBA')
+              # The 2D plan uses small furniture sprites, not photo renders.
+              im.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+              temp = path.with_suffix('.tmp.webp')
+              im.save(temp, 'WEBP', quality=90, method=6, alpha_quality=100, exact=True)
+              with Image.open(temp) as checked:
+                  assert checked.size == im.size
+              if temp.stat().st_size < old:
+                  temp.replace(path)
+              else:
+                  temp.unlink()
+              after += path.stat().st_size
+          print(f'Top-view assets: {before/1048576:.2f} -> {after/1048576:.2f} MiB')
           PY
       # PR builds must NOT receive signing keys. Their APK is for testing.
       - name: Build test-signed APK (cannot update other runner APKs)
@@ -334,17 +375,26 @@ jobs:
             args+=(--target-platform android-arm64,android-x64)
           fi
           if [[ "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
-            args+=(--dart-define=ZAMER_NATIVE_PROJECT=true)
+            args+=(--dart-define=ZAMER_NATIVE_PROJECT=true --split-per-abi)
           fi
           for attempt in 1 2 3; do
             if flutter build "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/zamer-gradle-build.log"; then
               break
             fi
-            if [[ "$attempt" == 3 ]] || ! grep -Eq "Gradle threw an error while downloading artifacts from the network|Could not (GET|HEAD).*|Read timed out|Connection reset" "$RUNNER_TEMP/zamer-gradle-build.log"; then
+            if [[ "$attempt" == 3 ]] || ! grep -Eq "Gradle threw an error while downloading artifacts from the network|Could not (GET|HEAD).*|Read timed out|Connection reset|Error reading Zip content|Premature EOF" "$RUNNER_TEMP/zamer-gradle-build.log"; then
               exit 1
             fi
             sleep "$((attempt * 30))"
           done
+          if [[ "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
+            dir=build/app/outputs/flutter-apk
+            test -s "$dir/app-arm64-v8a-release.apk"
+            test -s "$dir/app-x86_64-release.apk"
+            cp "$dir/app-arm64-v8a-release.apk" "$dir/app-release.apk"
+            mkdir -p "$RUNNER_TEMP/zamer-x64"
+            cp "$dir/app-x86_64-release.apk" "$RUNNER_TEMP/zamer-x64/app-release.apk"
+            (cd "$RUNNER_TEMP/zamer-x64" && sha256sum app-release.apk > app-release.apk.sha256)
+          fi
           echo "mode=temporary-debug; in-place update NOT supported" > build/app/outputs/flutter-apk/signature-mode.txt
           echo "::warning::This APK uses an ephemeral runner debug signing identity."
 
@@ -464,11 +514,44 @@ jobs:
         if: env.ZAMER_CASHMERE_PREVIEW == 'true'
         run: |
           python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile('zamer-app/build/app/outputs/flutter-apk/app-release.apk') as z:
-              for name in ('scene.mesh','scene_hd.mesh','reference.mesh','trace.frag','photo_gi_probes.rgba16f','environment.rgba16f'):
+          import os, zipfile, json
+          from pathlib import Path
+          from collections import defaultdict
+          apk = Path('zamer-app/build/app/outputs/flutter-apk/app-release.apk')
+          groups = defaultdict(lambda: {'raw': 0, 'compressed': 0, 'count': 0})
+          with zipfile.ZipFile(apk) as z:
+              names = set(z.namelist())
+              for name in ('room_scan.rgba','room_finishes.rgba','trace.frag','preview.frag','display.frag','ssr.frag','ssgi_gather.frag','ssgi_composite.frag'):
                   assert z.getinfo('assets/'+name).file_size > 0, name
+              for name in ('scene.mesh','scene_hd.mesh','reference.mesh','reference_base.rgba','photo_gi_probes.rgba16f','environment.rgba16f'):
+                  assert 'assets/'+name not in names, name
+              assert 'lib/arm64-v8a/libapp.so' in names
+              assert all(not n.startswith('lib/x86') and not n.startswith('lib/armeabi') for n in names)
+              for entry in z.infolist():
+                  n = entry.filename
+                  if n.startswith('assets/flutter_assets/assets/models/'): key='Furniture models'
+                  elif n.startswith('assets/flutter_assets/assets/topview/'): key='Plan furniture sprites'
+                  elif n.startswith('assets/flutter_assets/assets/textures/'): key='Flutter finish textures'
+                  elif n.startswith('assets/flutter_assets/'): key='Other Flutter assets'
+                  elif n.startswith('assets/'): key='Shared native assets'
+                  elif n.startswith('lib/'): key='ARM64 libraries'
+                  else: key='Other APK'
+                  g=groups[key];g['raw']+=entry.file_size;g['compressed']+=entry.compress_size;g['count']+=1
+          report = {'apk_bytes': apk.stat().st_size, 'groups': dict(groups)}
+          print(json.dumps(report,indent=2))
+          (apk.parent/'apk-size-report.json').write_text(json.dumps(report,indent=2)+'\n')
+          with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'zamer-x64/app-release.apk') as z:
+              assert 'lib/x86_64/libapp.so' in z.namelist()
+              assert 'assets/room_scan.rgba' in z.namelist()
           PY
+      - name: Upload separate emulator APK
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zamer-Cashmere-P20-P91-x64-test
+          path: ${{ runner.temp }}/zamer-x64/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload APK and verification metadata
         uses: actions/upload-artifact@v4
@@ -480,6 +563,7 @@ jobs:
             zamer-app/build/app/outputs/flutter-apk/signature-mode.txt
             zamer-app/build/app/outputs/flutter-apk/apk-signature.txt
             zamer-app/build/app/outputs/flutter-apk/apk-package.txt
+            zamer-app/build/app/outputs/flutter-apk/apk-size-report.json
           if-no-files-found: error
           retention-days: 14
 
@@ -496,7 +580,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-P20-P91-APK' || 'Zamer-P18.2-159' }}
+          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-P20-P91-x64-test' || 'Zamer-P18.2-159' }}
           path: apk
       - name: Boot Android 34 and test the same APK
         shell: bash
