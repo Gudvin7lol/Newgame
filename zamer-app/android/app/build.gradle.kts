@@ -50,3 +50,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Scan lab: AR is optional for the main application.
+dependencies {
+    implementation("com.google.ar:core:1.48.0")
+}
