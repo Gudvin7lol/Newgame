@@ -11,9 +11,14 @@ abstract final class NativeElevationView {
       throw ArgumentError('Для криволинейной стены нужна развёртка по дуге');
     }
     final edge = run.edges.single;
-    final i = face.edges.indexOf(edge);
+    final i = face.edges.indexWhere((candidate) =>
+        candidate.wallId == edge.wallId &&
+        candidate.fromNodeId == edge.fromNodeId &&
+        candidate.toNodeId == edge.toNodeId);
     final polygon = face.innerPolygon;
-    if (i < 0 || polygon.length != face.edges.length || height <= 0) {
+    if (i < 0 || polygon.length < 3 || polygon.length != face.edges.length ||
+        !height.isFinite || height <= 0 ||
+        polygon.any((p) => !p.x.isFinite || !p.y.isFinite)) {
       throw StateError('Не найден внутренний контур стены');
     }
     final a = polygon[i], b = polygon[(i+1)%polygon.length];
@@ -27,6 +32,9 @@ abstract final class NativeElevationView {
     for (var k=0;k<polygon.length;k++) {
       final p=polygon[k],q=polygon[(k+1)%polygon.length];
       signedArea+=p.x*q.y-q.x*p.y;
+    }
+    if (!signedArea.isFinite || signedArea.abs() < 1) {
+      throw StateError('Некорректная площадь внутреннего контура');
     }
     final side=signedArea>=0?1.0:-1.0;
     final nx=-ry*side, ny=rx*side;
@@ -45,11 +53,14 @@ abstract final class NativeElevationView {
       if(t>1&&u>=0&&u<=1)distance=math.min(distance,t);
     }
     final wall=floor.wallById(edge.wallId);
+    if (wall == null || !wall.thicknessMm.isFinite || wall.thicknessMm <= 0) {
+      throw StateError('Некорректная толщина стены');
+    }
     return {
       'center':[cx,cy], 'right':[rx,ry], 'inward':[nx,ny],
       'width':length,'height':height,
       'cutDepth':math.max(30.0,math.min(1500.0,distance-40)),
-      'backDepth':(wall?.thicknessMm ?? 100)+30,
+      'backDepth':wall.thicknessMm+30,
     };
   }
 }
