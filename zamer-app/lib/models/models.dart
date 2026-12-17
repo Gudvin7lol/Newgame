@@ -1497,8 +1497,8 @@ class ElectricalPoint {
     this.deviceCatalogId,
     List<ElectricalMechanismRecord>? mechanismRecords,
     this.mechanismSequence = 0,
-  }) : modules = modules ?? [_defaultModuleFor(type)],
-       mechanismRecords = mechanismRecords ?? [];
+  }) : modules = List<ElectricalModuleType>.of(modules ?? [_defaultModuleFor(type)]),
+       mechanismRecords = List<ElectricalMechanismRecord>.of(mechanismRecords ?? []);
 
   final String id;
   ElectricalPointType type;
