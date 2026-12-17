@@ -30,6 +30,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private var installRequested = false
     @Volatile private var running = false
     private var depthEnabled = false
+    private val cloud = ScanDepthCloud()
     private val anchors = mutableListOf<Anchor>() // GL thread only while running
     private val action = AtomicReference<String?>(null)
     private var texture = 0
@@ -169,9 +170,11 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
             val frame = s.update()
             if (frame.timestamp != 0L) drawBackground(frame)
             val tracked = frame.camera.trackingState == TrackingState.TRACKING
+            if (tracked && depthEnabled && anchors.isNotEmpty()) cloud.addFrame(frame,anchors.first())
             val cmd = action.getAndSet(null)
             if (cmd == "undo") {
                 if (anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
+                if (anchors.isEmpty()) cloud.clear()
                 notice = ""
             } else if (cmd != null && !tracked) notice = "Потеряно отслеживание. Повторите."
             else if (cmd == "add") {
@@ -199,20 +202,30 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 if (anchors.size < 3 || anchors.any { it.trackingState != TrackingState.TRACKING }) {
                     notice = "Нужно минимум 3 отслеживаемых угла."
                 } else {
-                    val origin = anchors.first().pose
+                    val origin = anchors.first().pose.inverse()
                     val result = DoubleArray(anchors.size*2)
                     anchors.forEachIndexed { i,a ->
-                        result[i*2] = (a.pose.tx()-origin.tx()).toDouble()*1000
-                        result[i*2+1] = (a.pose.tz()-origin.tz()).toDouble()*1000
+                        val local = origin.transformPoint(a.pose.translation)
+                        result[i*2] = local[0].toDouble()*1000
+                        result[i*2+1] = local[2].toDouble()*1000
                     }
+                    val snapshot = cloud.snapshot()
+                    val ceilings = s.getAllTrackables(Plane::class.java).filter {
+                        it.trackingState == TrackingState.TRACKING && it.subsumedBy == null &&
+                        it.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING && it.extentX >= 0.8f && it.extentZ >= 0.8f
+                    }.map { origin.transformPoint(it.centerPose.translation)[1]*1000f }
+                        .filter { it in 1800f..5000f }.sorted()
+                    val ceiling = if (ceilings.isEmpty() || ceilings.last()-ceilings.first()>200f) -1f
+                        else ceilings[ceilings.size/2]
                     runOnUiThread {
                         setResult(RESULT_OK,Intent().putExtra("corners",result)
+                            .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
                             .putExtra("depthEnabled",depthEnabled))
                         finish()
                     }
                 }
             }
-            showStatus("Углы: ${anchors.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
+            showStatus("Углы: ${anchors.size} · Точки: ${cloud.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
                 if (!tracked) "Медленно двигайте камерой" else if (notice.isNotEmpty()) notice
                 else "Наведите + на угол пола. Идите по контуру.")
         } catch (e: Exception) { showStatus("Ошибка AR: ${e.javaClass.simpleName}") }
