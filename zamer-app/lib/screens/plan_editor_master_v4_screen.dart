@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../renderer3d/native_project_scene.dart';
+import '../renderer3d/zamer_scene_geometry.dart';
+import 'native_project_screen.dart';
 
 import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
@@ -157,6 +161,29 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool _grid = true;
   bool _liveProjection = false;
   bool _projectionReady = false;
+  bool _openingNativePlan = false;
+
+  Future<void> _previewNativePlan() async {
+    if (_openingNativePlan) return;
+    final camera = PlanViewportSnapshot.capture(
+      viewport: _viewport, origin: _origin, mmToPx: _mmToPx,
+      transform: _transform.value);
+    if (camera == null) return;
+    setState(() => _openingNativePlan = true);
+    try {
+      final packet = NativeProjectScene.encode(
+        ZamerSceneGeometry.fromFloor(floor),
+        topPlan: NativeProjectScene.topPlanCamera(camera, _viewport),
+      );
+      await const MethodChannel('ru.zamer/render_lab')
+          .invokeMethod<dynamic>('openProjectPreview', packet);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось открыть GPU-план: $e')));
+    } finally {
+      if (mounted) setState(() => _openingNativePlan = false);
+    }
+  }
 
   void _projectionStatus(bool ready) {
     if (!mounted || !_liveProjection || _projectionReady == ready) return;
@@ -3734,6 +3761,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                         active: _liveProjection,
                         onPressed: _toggleProjection,
                       ),
+                      if (NativeProjectScreen.enabled && floor.walls.isNotEmpty)
+                        ZMeasureCanvasAction(
+                          key: const ValueKey('native-orthographic-plan-preview'),
+                          compact: true, subtleActive: true,
+                          icon: Icons.map_outlined,
+                          tooltip: 'GPU-план · тест камеры',
+                          active: _openingNativePlan,
+                          onPressed: _previewNativePlan,
+                        ),
                       const SizedBox(width: 5),
                     ],
                     ZMeasureCanvasAction(
