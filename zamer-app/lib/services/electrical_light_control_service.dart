@@ -2,17 +2,21 @@ import '../models/models.dart';
 import 'electrical_device_catalog.dart';
 import 'electrical_mechanism_edit.dart';
 
+enum ElectricalLightControlKind { direct, twoWay, intermediate }
+
 class ElectricalLightControlOption {
-  const ElectricalLightControlOption(this.pointId,this.mechanismId,this.channel,this.name);
+  const ElectricalLightControlOption(this.pointId,this.mechanismId,this.channel,this.name,{this.kind=ElectricalLightControlKind.direct});
   final String pointId,mechanismId,name;
   final int channel;
-  bool matches(ElectricalLightGroup g)=>pointId==g.pointId&&mechanismId==g.mechanismId&&channel==g.channel;
+  final ElectricalLightControlKind kind;
+  ElectricalLightControlRef get ref=>ElectricalLightControlRef(pointId,mechanismId,channel);
+  bool matches(ElectricalLightGroup g)=>g.controllers.any(ref.same);
 }
 
 /// P22.1 direct logical control only; no physical circuits are edited.
 class ElectricalLightControlService {
   static bool isLight(ElectricalPoint p)=>p.type==ElectricalPointType.ceilingLight||p.type==ElectricalPointType.wallLight;
-  static bool pointInUse(FloorPlan f,String id)=>f.lightGroups.any((g)=>g.pointId==id||g.lightIds.contains(id));
+  static bool pointInUse(FloorPlan f,String id)=>f.lightGroups.any((g)=>g.usesPoint(id)||g.lightIds.contains(id));
   static List<ElectricalLightControlOption> options(ElectricalPoint original){
     if(!ElectricalMechanismEdit.supported(original))return [];
     final p=ElectricalPoint.fromJson(original.toJson());
@@ -22,22 +26,52 @@ class ElectricalLightControlService {
       final r=p.mechanismRecords[i];
       if(r.module!=ElectricalModuleType.switch1&&r.module!=ElectricalModuleType.switch2)continue;
       final v=ElectricalDeviceCatalog.byId(r.catalogId);
-      // Specialized control mechanisms require their own later logical model.
-      if(r.catalogId!=null&&!const ['switch.one','switch.two','switch.three'].contains(r.catalogId))continue;
+      final kind=switch(r.catalogId){
+        'switch.twoWay'||'switch.twoWayDouble'=>ElectricalLightControlKind.twoWay,
+        'switch.intermediate'=>ElectricalLightControlKind.intermediate,
+        null||'switch.one'||'switch.two'||'switch.three'=>ElectricalLightControlKind.direct,
+        _=>null,
+      };
+      if(kind==null)continue;
       final count=v?.controlChannels??(r.module==ElectricalModuleType.switch2?2:1);
       final title=p.label.trim().isEmpty?p.type.label:p.label;
       for(var c=1;c<=count;c++){
         final label=r.label.trim().isEmpty?'Механизм ${i+1}':r.label;
-        result.add(ElectricalLightControlOption(p.id,r.id,c,'$title · $label · клавиша $c'));
+        result.add(ElectricalLightControlOption(p.id,r.id,c,'$title · $label · клавиша $c',kind:kind));
       }
     }
     return result;
   }
 
+  static ElectricalLightControlKind? kindFor(FloorPlan f,ElectricalLightControlRef ref){
+    final points=f.electricalPoints.where((p)=>p.id==ref.pointId).toList();
+    if(points.length!=1)return null;
+    return options(points.single).where((o)=>o.ref.same(ref)).firstOrNull?.kind;
+  }
+
+  /// Preview is the parity of all actuations, not a physical wiring model.
+  static Set<String> actuate(FloorPlan f,Set<String> active,String groupId,ElectricalLightControlRef controller){
+    final group=validGroups(f).where((g)=>g.id==groupId).firstOrNull;
+    if(group==null||!group.controllers.any(controller.same))return active.intersection(validGroups(f).map((g)=>g.id).toSet());
+    return toggle(f,active,groupId);
+  }
+
   static String? problem(FloorPlan f,ElectricalLightGroup g){
     if(g.id.isEmpty||g.name.trim().isEmpty||g.lightIds.isEmpty)return 'Укажи название и хотя бы один светильник.';
-    final controllers=f.electricalPoints.where((p)=>p.id==g.pointId).toList();
-    if(controllers.length!=1||!options(controllers.single).any((o)=>o.matches(g)))return 'Механизм или клавиша недоступны.';
+    final refs=g.controllers;
+    final kinds=<ElectricalLightControlKind>[];
+    for(var i=0;i<refs.length;i++){
+      final ref=refs[i];
+      if(refs.take(i).any(ref.same))return 'Клавиша указана дважды.';
+      final kind=kindFor(f,ref);
+      if(kind==null)return 'Механизм или клавиша недоступны.';
+      kinds.add(kind);
+    }
+    final direct=kinds.length==1&&kinds.single==ElectricalLightControlKind.direct;
+    final multi=kinds.length>=2&&kinds.first==ElectricalLightControlKind.twoWay&&
+      kinds.last==ElectricalLightControlKind.twoWay&&
+      kinds.skip(1).take(kinds.length-2).every((k)=>k==ElectricalLightControlKind.intermediate);
+    if(!direct&&!multi)return 'Нужны два проходных по краям и только перекрёстные между ними.';
     if(g.lightIds.toSet().length!=g.lightIds.length)return 'Повторяющийся светильник.';
     for(final id in g.lightIds){
       final points=f.electricalPoints.where((p)=>p.id==id).toList();
@@ -45,7 +79,7 @@ class ElectricalLightControlService {
     }
     for(final other in f.lightGroups){
       if(other.id==g.id)continue;
-      if(other.pointId==g.pointId&&other.mechanismId==g.mechanismId&&other.channel==g.channel)return 'Эта клавиша уже управляет группой.';
+      if(other.controllers.any((r)=>refs.any(r.same)))return 'Эта клавиша уже управляет группой.';
       if(other.lightIds.any(g.lightIds.contains))return 'Один из светильников уже относится к другой группе.';
     }
     return null;
@@ -78,8 +112,9 @@ class ElectricalLightControlService {
     if(matches>1)throw const FormatException('Повторяющийся идентификатор группы.');
     final issue=problem(copy,g);
     if(issue!=null)throw FormatException(issue);
-    final controller=copy.electricalPoints.singleWhere((p)=>p.id==g.pointId);
-    ElectricalMechanismEdit.initialize(controller);
+    for(final id in g.controllers.map((r)=>r.pointId).toSet()){
+      ElectricalMechanismEdit.initialize(copy.electricalPoints.singleWhere((p)=>p.id==id));
+    }
     final i=copy.lightGroups.indexWhere((x)=>x.id==g.id);
     final record=ElectricalLightGroup.fromJson(g.toJson());
     if(i<0){copy.lightGroups.add(record);}else{copy.lightGroups[i]=record;}
@@ -87,7 +122,11 @@ class ElectricalLightControlService {
   }
   static String? editProblem(FloorPlan f,ElectricalPoint next){
     for(final g in f.lightGroups){
-      if(g.pointId==next.id&&!options(next).any((o)=>o.matches(g)))return 'Механизм связан с группой света. Сначала измени группу.';
+      for(final ref in g.controllers.where((r)=>r.pointId==next.id)){
+        final oldKind=kindFor(f,ref);
+        final newKind=options(next).where((o)=>o.ref.same(ref)).firstOrNull?.kind;
+        if(newKind==null||newKind!=oldKind)return 'Механизм связан с группой света. Сначала измени группу.';
+      }
       if(g.lightIds.contains(next.id)&&!isLight(next))return 'Светильник связан с группой света.';
     }
     return null;

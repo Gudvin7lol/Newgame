@@ -144,21 +144,43 @@ class ProjectRevision {
 }
 
 /// Logical lighting intent only. No conductor, circuit or terminal is inferred.
+class ElectricalLightControlRef {
+  const ElectricalLightControlRef(this.pointId,this.mechanismId,this.channel);
+  final String pointId,mechanismId;
+  final int channel;
+  bool same(ElectricalLightControlRef other)=>pointId==other.pointId&&mechanismId==other.mechanismId&&channel==other.channel;
+  Map<String,dynamic> toJson()=>{'pointId':pointId,'mechanismId':mechanismId,'channel':channel};
+  factory ElectricalLightControlRef.fromJson(Map<String,dynamic> json)=>ElectricalLightControlRef(
+    json['pointId'] as String,json['mechanismId'] as String,json['channel'] as int);
+}
+
+/// Additional controllers are explicit, not inferred from names or cables.
 class ElectricalLightGroup {
   ElectricalLightGroup({required this.id,required this.name,
     required this.pointId,required this.mechanismId,required this.channel,
-    required Iterable<String> lightIds}):lightIds=List.unmodifiable(lightIds);
+    required Iterable<String> lightIds,Iterable<ElectricalLightControlRef> additionalControllers=const []})
+    :lightIds=List.unmodifiable(lightIds),additionalControllers=List.unmodifiable(additionalControllers);
   final String id,name,pointId,mechanismId;
   final int channel;
   final List<String> lightIds;
+  final List<ElectricalLightControlRef> additionalControllers;
+  List<ElectricalLightControlRef> get controllers=>[
+    ElectricalLightControlRef(pointId,mechanismId,channel),...additionalControllers];
+  bool usesPoint(String id)=>controllers.any((r)=>r.pointId==id);
   ElectricalLightGroup withLights(Iterable<String> ids)=>ElectricalLightGroup(
-    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:ids);
+    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:ids,
+    additionalControllers:additionalControllers);
+  ElectricalLightGroup withControllers(Iterable<ElectricalLightControlRef> refs)=>ElectricalLightGroup(
+    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:lightIds,
+    additionalControllers:refs);
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'pointId':pointId,
-    'mechanismId':mechanismId,'channel':channel,'lightIds':lightIds.toList()};
+    'mechanismId':mechanismId,'channel':channel,'lightIds':lightIds.toList(),
+    if(additionalControllers.isNotEmpty)'additionalControllers':additionalControllers.map((r)=>r.toJson()).toList()};
   factory ElectricalLightGroup.fromJson(Map<String,dynamic> json)=>ElectricalLightGroup(
     id:json['id'] as String,name:json['name'] as String,
     pointId:json['pointId'] as String,mechanismId:json['mechanismId'] as String,
-    channel:json['channel'] as int,lightIds:(json['lightIds'] as List).cast<String>());
+    channel:json['channel'] as int,lightIds:(json['lightIds'] as List).cast<String>(),
+    additionalControllers:((json['additionalControllers'] as List?)??const []).map((r)=>ElectricalLightControlRef.fromJson(Map<String,dynamic>.from(r as Map))));
 }
 
 class FloorPlan {

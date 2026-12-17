@@ -802,7 +802,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       final tx=_tx(size);
       final point=_near(_screenToMm(d.localPosition,size),20/tx.scale);
       if(point==null){setState(()=>_previewControllerId=null);return;}
-      final groups=ElectricalLightControlService.validGroups(widget.floor).where((g)=>g.pointId==point.id).toList();
+      final groups=ElectricalLightControlService.validGroups(widget.floor).where((g)=>g.usesPoint(point.id)).toList();
       setState((){
         _previewControllerId=groups.isEmpty?null:point.id;
         if(groups.length==1){
@@ -1886,7 +1886,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Widget _lightPreviewBar(){
     final groups=ElectricalLightControlService.validGroups(widget.floor);
     final lit=ElectricalLightControlService.litIds(widget.floor,_activeLightGroups);
-    final selected=groups.where((g)=>g.pointId==_previewControllerId).toList();
+    final selected=groups.where((g)=>g.usesPoint(_previewControllerId??'')).toList();
     return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(
       radius:16,padding:const EdgeInsets.all(10),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -1908,7 +1908,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             for(final group in selected)
               Padding(padding:const EdgeInsets.only(right:6),child:FilterChip(
                 key:ValueKey('light-preview-key-${group.id}'),
-                label:Text(' ${group.mechanismId} · клавиша ${group.channel} '),
+                label:Text(group.controllers.where((r)=>r.pointId==_previewControllerId).map((r)=>' ${r.mechanismId} · клавиша ${r.channel} ').join(' / ')),
                 selected:_activeLightGroups.contains(group.id),
                 onSelected:(_)=>setState(()=>_activeLightGroups=ElectricalLightControlService.toggle(
                   widget.floor,_activeLightGroups,group.id)),
@@ -1924,7 +1924,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Future<void> _openLightGroups() async {
     final floor=widget.floor;
-    final options=floor.electricalPoints.expand(ElectricalLightControlService.options).toList();
+    final options=floor.electricalPoints.expand(ElectricalLightControlService.options).where((o)=>o.kind!=ElectricalLightControlKind.intermediate).toList();
     final action=await showModalBottomSheet<({ElectricalLightGroup group,bool delete})>(
       context:context,showDragHandle:true,useSafeArea:true,isScrollControlled:true,
       builder:(sheet)=>SafeArea(top:false,child:ConstrainedBox(
@@ -1939,7 +1939,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 onPressed:()=>Navigator.pop(sheet,(group:g,delete:true)))),
           const Divider(),
           const ListTile(title:Text('Добавить группу'),subtitle:Text('Выбери механизм и клавишу')),
-          if(options.isEmpty)const ListTile(title:Text('Нет обычных выключателей'),subtitle:Text('Добавь выключатель на план. Проходные и диммеры пока не поддерживаются.')),
+          if(options.isEmpty)const ListTile(title:Text('Нет подходящих выключателей'),subtitle:Text('Добавь обычный или проходной выключатель. Диммеры пока не поддерживаются.')),
           for(final o in options)
             if(!floor.lightGroups.any(o.matches))
               ListTile(key:ValueKey('light-controller-${o.pointId}-${o.mechanismId}-${o.channel}'),
@@ -1961,14 +1961,66 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       _pushUndo();floor.lightGroups.removeWhere((g)=>g.id==action.group.id);
       await widget.onChanged();if(mounted)setState((){});return;
     }
+    var draft=action.group;
+    final firstKind=ElectricalLightControlService.kindFor(floor,draft.controllers.first);
+    if(firstKind==ElectricalLightControlKind.twoWay){
+      final edited=await _chooseAdditionalControllers(draft);
+      if(!mounted||edited==null)return;
+      draft=edited;
+    }
     setState((){
-      _lightDraft=action.group;
+      _lightDraft=draft;
       _lightBefore=jsonEncode(floor.toJson());
       _lightTargets..clear()..addAll(action.group.lightIds);
       _labMulti=false;_labSelection.clear();_mode=ElectricalMode.select;
       _addArcOpen=false;_wireStartId=null;_selectedId=null;
       _showLights=true;_showPower=true;
     });
+  }
+
+  Future<ElectricalLightGroup?> _chooseAdditionalControllers(ElectricalLightGroup draft) async {
+    final floor=widget.floor;
+    final first=draft.controllers.first;
+    final options=floor.electricalPoints.expand(ElectricalLightControlService.options)
+      .where((o)=>!o.ref.same(first)&&o.kind!=ElectricalLightControlKind.direct&&
+        !floor.lightGroups.any((g)=>g.id!=draft.id&&o.matches(g))).toList();
+    final selected=<ElectricalLightControlRef>[...draft.additionalControllers];
+    return showModalBottomSheet<ElectricalLightGroup>(context:context,
+      showDragHandle:true,useSafeArea:true,isScrollControlled:true,
+      builder:(sheet)=>StatefulBuilder(builder:(context,update){
+        final ends=selected.where((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.twoWay).toList();
+        return SafeArea(top:false,child:ConstrainedBox(
+          constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(sheet).height*.78),
+          child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const ListTile(title:Text('Управление из нескольких мест'),
+              subtitle:Text('Выбери второй проходной и при необходимости перекрёстные. Это логическая группа, не схема проводки.')),
+            Flexible(child:ListView(shrinkWrap:true,children:[
+              for(final o in options)
+                CheckboxListTile(
+                  key:ValueKey('light-extra-${o.pointId}-${o.mechanismId}-${o.channel}'),
+                  title:Text(o.name),
+                  subtitle:Text(o.kind==ElectricalLightControlKind.twoWay?'Проходной · второй конец':'Перекрёстный'),
+                  value:selected.any(o.ref.same),
+                  onChanged:(v)=>update((){
+                    if(v==true){
+                      if(o.kind==ElectricalLightControlKind.twoWay){
+                        selected.removeWhere((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.twoWay);
+                      }
+                      selected.add(o.ref);
+                    }else{selected.removeWhere(o.ref.same);}
+                  }),
+                ),
+              if(options.isEmpty)const ListTile(title:Text('Нет свободного второго проходного. Добавь его в свойствах механизма.')),
+            ])),
+            Padding(padding:const EdgeInsets.all(12),child:FilledButton(
+              key:const ValueKey('light-extra-confirm'),
+              onPressed:ends.length!=1?null:()=>Navigator.pop(sheet,draft.withControllers([
+                ...selected.where((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.intermediate),
+                ends.single,
+              ])),child:const Text('Выбрать светильники'))),
+          ]),
+        ));
+      }));
   }
 
   Future<void> _saveLightGroup() async {
@@ -1995,7 +2047,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(radius:16,padding:const EdgeInsets.all(10),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(draft.name,maxLines:2,overflow:TextOverflow.ellipsis,style:ZamerTypography.bodySmall),
-        Text('Выбери светильники на плане · ${_lightTargets.length}',style:ZamerTypography.caption),
+        Text('Управление из ${draft.controllers.length} мест · выбрано светильников: ${_lightTargets.length}',style:ZamerTypography.caption),
         const SizedBox(height:6),
         Row(children:[
           Expanded(child:OutlinedButton(onPressed:_cancelLightEdit,child:const Text('Отмена'))),
@@ -3771,11 +3823,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     darkMode: true,
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
-                    batchSelectedIds: _lightDraft==null?Set<String>.of(_labSelection):{..._lightTargets,_lightDraft!.pointId},
+                    batchSelectedIds: _lightDraft==null?Set<String>.of(_labSelection):{..._lightTargets,..._lightDraft!.controllers.map((r)=>r.pointId)},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
                     previewLightIds: litIds,
-                    previewControllerIds: previewGroups.map((g)=>g.pointId).toSet(),
-                    previewActiveControllerIds: previewGroups.where((g)=>_activeLightGroups.contains(g.id)).map((g)=>g.pointId).toSet(),
+                    previewControllerIds: previewGroups.expand((g)=>g.controllers).map((r)=>r.pointId).toSet(),
+                    previewActiveControllerIds: previewGroups.where((g)=>_activeLightGroups.contains(g.id)).expand((g)=>g.controllers).map((r)=>r.pointId).toSet(),
                     lightPreview: _lightPreview,
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,

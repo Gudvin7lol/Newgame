@@ -126,8 +126,9 @@ class ElectricalPlanPainter extends CustomPainter {
 
     final logical=logicalLightGroup;
     if(logical!=null){
-      final controller=byId[logical.pointId];
-      if(controller!=null){
+      for(final ref in logical.controllers){
+        final controller=byId[ref.pointId];
+        if(controller==null)continue;
         for(final id in logical.lightIds){
           final light=byId[id];
           if(light==null)continue;
