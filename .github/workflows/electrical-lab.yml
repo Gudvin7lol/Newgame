@@ -1,4 +1,4 @@
-name: Electrical Lab P20.4 Lite
+name: Electrical Lab P20.5 Lite
 on:
   workflow_dispatch:
   push:
@@ -54,15 +54,15 @@ jobs:
           grep -F "package: name='ru.zamer.zamer_app.electrical.lab'" "$RUNNER_TEMP/electrical-lab-badging.txt"
       - name: Prepare APK
         run: |
-          cp zamer-app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P20.4-Lite.apk"
+          cp zamer-app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P20.5-Lite.apk"
           cd "$RUNNER_TEMP"
-          sha256sum Zamer-Electrical-Lab-P20.4-Lite.apk > Zamer-Electrical-Lab-P20.4-Lite.apk.sha256
+          sha256sum Zamer-Electrical-Lab-P20.5-Lite.apk > Zamer-Electrical-Lab-P20.5-Lite.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Zamer-Electrical-Lab-P20.4-Lite
+          name: Zamer-Electrical-Lab-P20.5-Lite
           path: |
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P20.4-Lite.apk
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P20.4-Lite.apk.sha256
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P20.5-Lite.apk
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P20.5-Lite.apk.sha256
             ${{ runner.temp }}/electrical-lab-badging.txt
             ${{ runner.temp }}/electrical-lab-size.json
           retention-days: 14

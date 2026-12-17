@@ -12,6 +12,7 @@ import '../services/electrical_design_engine.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
 import '../services/electrical_mounting_service.dart';
 import '../services/electrical_frame_geometry.dart';
+import '../services/electrical_batch_edit.dart';
 import '../services/electrical_snap_service.dart';
 import '../widgets/electrical_mounting_editor.dart';
 import '../widgets/electrical_point_properties.dart';
@@ -91,6 +92,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   String _routeMode = 'orthogonal';
   String? _wireStartId;
   String? _selectedId;
+  bool _labMulti = false;
+  final _labSelection = <String>{};
   /// Physical cable routes and sketch lines are hidden by default.
   final _iconAssets = ElectricalIconAssets();
   bool _showMountingDimensions = false;
@@ -300,6 +303,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
     _wireStartId = null;
     _selectedId = null;
+    _labSelection.clear();
     await widget.onChanged();
     if (mounted) setState(() {});
   }
@@ -314,6 +318,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
     _wireStartId = null;
     _selectedId = null;
+    _labSelection.clear();
     await widget.onChanged();
     if (mounted) setState(() {});
   }
@@ -565,7 +570,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     if (_pinchingCamera || _touches.length > 1 || _labSuppressTap) return;
     final tx = _tx(size);
     final hit = _near(_screenToMm(d.localPosition, size), 20 / tx.scale);
-    final movingSelected = _mode == ElectricalMode.select &&
+    final movingSelected = !_labMulti && _mode == ElectricalMode.select &&
         hit != null && hit.id == _selectedId;
     setState(() {
       _camera = PlanViewportSnapshot(
@@ -757,6 +762,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
 
   Future<void> _tap(TapUpDetails d, Size size) async {
     if (_pinchingCamera || (widget.labCompactUi && _labSuppressTap)) return;
+    if (widget.labCompactUi && _labMulti) {
+      final tx = _tx(size);
+      final point = _near(_screenToMm(d.localPosition,size),20/tx.scale);
+      if (point == null) return;
+      if (!ElectricalBatchEdit.supports(point)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Для групповой высоты выбери настенные механизмы.')));
+        return;
+      }
+      setState(() {
+        if (!_labSelection.add(point.id)) _labSelection.remove(point.id);
+      });
+      return;
+    }
     if (_mode == ElectricalMode.select) {
       for (final label in _dimensionPainter(size).dimensionLayouts(size)) {
         final heightHit = label.heightRect != Rect.zero && label.heightRect.contains(d.localPosition);
@@ -1708,6 +1727,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     bool isVisible(String? id) => id == null || widget.floor.electricalPoints
         .any((p) => p.id == id && visible.contains(p.type));
     if (!isVisible(_selectedId)) _selectedId = null;
+    _labSelection.removeWhere((id) => !isVisible(id));
     if (!isVisible(_wireStartId)) _wireStartId = null;
   }
 
@@ -3068,6 +3088,83 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     );
   }
 
+  void _toggleLabMulti() {
+    setState(() {
+      _labMulti = !_labMulti;
+      _labSelection.clear();
+      if (_labMulti) {
+        final selected = widget.floor.electricalPoints
+            .where((p) => p.id == _selectedId).firstOrNull;
+        if (selected != null && ElectricalBatchEdit.supports(selected)) {
+          _labSelection.add(selected.id);
+        }
+      }
+      _selectedId = null;
+      _wireStartId = null;
+      _addArcOpen = false;
+      _mode = ElectricalMode.select;
+    });
+  }
+
+  Future<void> _labBatchHeight() async {
+    final ids = Set<String>.of(_labSelection);
+    if (ids.isEmpty) return;
+    final before = jsonEncode(widget.floor.toJson());
+    final points = widget.floor.electricalPoints.where((p) => ids.contains(p.id)).toList();
+    final initial = points.first.heightMm;
+    final controller = TextEditingController(text: points.every((p) => p.heightMm == initial)
+      ? _mm(initial) : '');
+    FloorPlan? next;
+    String? error;
+    final route = DialogRoute<FloorPlan>(context: context,
+      builder: (dialog) => StatefulBuilder(builder: (context,update) => AlertDialog(
+        title: Text('Высота · ${ids.length} точек'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,children:[
+          const Text('Центры механизмов от чистого пола. Все изменения сохраняются вместе.'),
+          TextField(key: const ValueKey('electrical-lab-batch-height-input'),
+            controller: controller, autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText:'Высота',suffixText:'мм',errorText:error)),
+        ])),
+        actions: [
+          TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Отмена')),
+          FilledButton(key:const ValueKey('electrical-lab-batch-apply'),
+            onPressed:(){
+              try {
+                final height=double.tryParse(controller.text.replaceAll(',','.'));
+                if (height==null) throw const FormatException('Введите высоту.');
+                Navigator.pop(dialog,ElectricalBatchEdit.height(widget.floor,ids,height));
+              } on FormatException catch(e) { update(()=>error=e.message); }
+            },child:const Text('Применить')),
+        ],
+      )));
+    try { next=await Navigator.of(context).push(route); await route.completed; }
+    finally { controller.dispose(); }
+    if (!mounted || next==null) return;
+    if (before!=jsonEncode(widget.floor.toJson())) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('План изменился. Повтори действие.')));
+      return;
+    }
+    if (before==jsonEncode(next.toJson())) return;
+    _pushUndo();
+    widget.floor.restoreFrom(next);
+    await widget.onChanged();
+    if (mounted) setState(() {});
+  }
+
+  Widget _labBatchBar() => Padding(
+    padding: const EdgeInsets.all(8),
+    child: ZamerGlassSurface(radius:16,padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
+      child:Row(children:[
+        Expanded(child:Text('Выбрано: ${_labSelection.length}',key:const ValueKey('electrical-lab-batch-count'))),
+        TextButton.icon(key:const ValueKey('electrical-lab-batch-height'),
+          onPressed:_labSelection.isEmpty?null:_labBatchHeight,
+          icon:const Icon(Icons.height),label:const Text('Высота')),
+        IconButton(tooltip:'Очистить выбор',onPressed:()=>setState(()=>_labSelection.clear()),
+          icon:const Icon(Icons.deselect)),
+        IconButton(tooltip:'Завершить выбор',onPressed:_toggleLabMulti,icon:const Icon(Icons.close)),
+      ])));
+
   Widget _labSelectedSummary(ElectricalPoint point) {
     final group = point.circuit.trim();
     final name = point.label.trim();
@@ -3138,6 +3235,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 icon: const Icon(Icons.redo_rounded)),
               const Spacer(),
                if (widget.labCompactUi) IconButton(
+                 key: const ValueKey('electrical-lab-multi'),
+                 tooltip: 'Мультивыбор',
+                 color: _labMulti ? ZamerColors.accent : null,
+                 onPressed: _toggleLabMulti, icon: const Icon(Icons.select_all)),
+               if (widget.labCompactUi) IconButton(
                  key: const ValueKey('electrical-lab-fit-plan'),
                  tooltip: 'Вписать план',
                  onPressed: () => setState(() => _camera = null),
@@ -3147,7 +3249,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                 onPressed: _heightDefaults, icon: const Icon(Icons.height)),
             ],
           ),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes)
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti)
           _routeControls(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _mode == ElectricalMode.wire)
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -3222,6 +3324,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     darkMode: true,
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
+                    batchSelectedIds: Set<String>.of(_labSelection),
                     detailedMountingDimensions: widget.labCompactUi,
                     floor: widget.floor,
                     scale: t.scale,
@@ -3284,7 +3387,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     ),
                   ),
                 ),
-              Positioned(
+              if (!_labMulti) Positioned(
                 right: 12,
                 bottom: 12,
                 child: Transform.scale(
@@ -3297,7 +3400,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             },
           ),
         ),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _labMulti)
+          _labBatchBar(),
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti &&
             selected != null)
           if (widget.labCompactUi)
              _labSelectedSummary(selected)

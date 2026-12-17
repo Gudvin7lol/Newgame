@@ -1,0 +1,2 @@
+# P20.5 — batch height first slice
+Lab-only multi-select; camera gestures stay camera gestures, single point editing and fan are disabled during selection. Batch height supports wall mechanisms, validates detached final geometry including openings and same-side nominal envelopes, preserves mounting and finished datum records, commits once with one undo. No automatic cable rerouting; route validity continues to use existing route checks. Copy and horizontal spacing are pending. CI/device validation pending.

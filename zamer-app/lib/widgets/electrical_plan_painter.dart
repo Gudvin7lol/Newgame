@@ -15,6 +15,7 @@ class ElectricalPlanPainter extends CustomPainter {
     required this.scale,
     required this.origin,
     this.selectedPointId,
+    this.batchSelectedIds = const <String>{},
     this.wireStartPointId,
     this.darkMode = false,
     this.overlayOnly = false,
@@ -39,6 +40,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final double scale;
   final Offset origin;
   final String? selectedPointId;
+  final Set<String> batchSelectedIds;
   final String? wireStartPointId;
   final bool darkMode;
   /// Retain CAD flooring, furniture, walls below electrical layer.
@@ -119,7 +121,13 @@ class ElectricalPlanPainter extends CustomPainter {
     for (final point in floor.electricalPoints) {
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
       final pos = p(point.xMm, point.yMm);
-      final selected = point.id == selectedPointId || point.id == wireStartPointId;
+      final batchSelected = batchSelectedIds.contains(point.id);
+      final selected = point.id == selectedPointId || point.id == wireStartPointId || batchSelected;
+      if (batchSelected) {
+        canvas.drawCircle(pos, 18, Paint()..color = const Color(0x55FFC28C));
+        canvas.drawCircle(pos, 18, Paint()..color = const Color(0xFFFFC28C)
+          ..style = PaintingStyle.stroke..strokeWidth = 2);
+      }
       var angle = 0.0;
       final wall = point.wallId == null ? null : floor.wallById(point.wallId!);
       if (wall != null) {
