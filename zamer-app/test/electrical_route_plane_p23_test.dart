@@ -43,7 +43,11 @@ void main(){
    final preset=find.byKey(const ValueKey('route-plane-draft'));
    await tester.ensureVisible(preset);await tester.tap(preset);await tester.pumpAndSettle();
    await tester.enterText(find.byKey(const ValueKey('route-plane-z')),'2500');
-   await tester.tap(find.byKey(const ValueKey('route-plane-apply')));await tester.pumpAndSettle();
+   await tester.pumpAndSettle();
+   final apply=find.byKey(const ValueKey('route-plane-apply'));
+   expect(tester.widget<FilledButton>(apply).onPressed,isNotNull);
+   await tester.ensureVisible(apply);await tester.tap(apply);await tester.pumpAndSettle();
+   expect(tester.widget<FilledButton>(find.byKey(const ValueKey('route-save'))).onPressed,isNotNull);
    await tester.tap(find.byKey(const ValueKey('route-save')));await tester.pumpAndSettle();
    expect(result?.reserveMm,isNull);expect(result?.path.vertices.length,5);
    expect(f.toJson(),before);expect(tester.takeException(),isNull);
