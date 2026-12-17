@@ -82,6 +82,23 @@ class PlanViewportSnapshot {
     );
   }
 
+  /// Exact orthographic mapping shared by rendering, CAD and hit testing.
+  /// Screen coordinates are local to the drawing viewport, in logical pixels.
+  Offset worldToScreen(Offset worldMm, Size viewport) => Offset(
+    viewport.width / 2 + (worldMm.dx - centerXMm) * pixelsPerMm,
+    viewport.height / 2 + (worldMm.dy - centerYMm) * pixelsPerMm,
+  );
+
+  Offset screenToWorld(Offset screenPx, Size viewport) => Offset(
+    centerXMm + (screenPx.dx - viewport.width / 2) / pixelsPerMm,
+    centerYMm + (screenPx.dy - viewport.height / 2) / pixelsPerMm,
+  );
+
+  Rect visibleWorldMm(Size viewport) => Rect.fromPoints(
+    screenToWorld(Offset.zero, viewport),
+    screenToWorld(Offset(viewport.width, viewport.height), viewport),
+  );
+
   /// Perspective fallback for flutter_scene 0.23: exact scale at floor Y=0,
   /// but not at the top of elevated geometry. Do not call this orthographic.
   double topCameraHeightM(double viewportHeightPx, double fovRadians) =>
