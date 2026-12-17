@@ -1,0 +1,241 @@
+package ru.zamer.zamer_app
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.opengl.GLES11Ext
+import android.opengl.GLES20 as GL
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.*
+import android.view.ViewGroup
+import com.google.ar.core.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicReference
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/** Experimental guided capture. No synthetic points or inferred dimensions. */
+class ScanActivity : Activity(), GLSurfaceView.Renderer {
+    private lateinit var surface: GLSurfaceView
+    private lateinit var status: TextView
+    private var session: Session? = null
+    private var installRequested = false
+    private var running = false
+    private var depthEnabled = false
+    private val anchors = mutableListOf<Anchor>() // GL thread only while running
+    private val action = AtomicReference<String?>(null)
+    private var texture = 0
+    private var program = 0
+    private var width = 0
+    private var height = 0
+    private val vertices = buffer(floatArrayOf(-1f,-1f, 1f,-1f, -1f,1f, 1f,1f))
+    private val uv = buffer(FloatArray(8))
+    private var lastStatus = ""
+    private var notice = ""
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        surface = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(2)
+            preserveEGLContextOnPause = true
+            setRenderer(this@ScanActivity)
+        }
+        val root = FrameLayout(this)
+        root.addView(surface, FrameLayout.LayoutParams(-1,-1))
+        val cross = TextView(this).apply {
+            text = "+"; textSize = 42f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        }
+        root.addView(cross, FrameLayout.LayoutParams(100,100,Gravity.CENTER))
+        status = TextView(this).apply {
+            text = "Подготовка камеры…"; setTextColor(Color.WHITE); textSize = 16f
+            setBackgroundColor(0xBB152125.toInt()); setPadding(20,20,20,20)
+        }
+        root.addView(status, FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(16,12,16,24)
+            setBackgroundColor(0xDD152125.toInt())
+        }
+        fun button(label: String, cmd: String) = Button(this).apply {
+            text = label; setOnClickListener {
+                if (running) action.compareAndSet(null,cmd)
+            }
+        }
+        controls.addView(button("Зафиксировать угол пола","add"))
+        val row = LinearLayout(this)
+        row.addView(button("Отменить угол","undo"), LinearLayout.LayoutParams(0,-2,1f))
+        row.addView(button("Завершить","finish"), LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(row)
+        controls.addView(Button(this).apply { text = "Выход"; setOnClickListener { finish() } })
+        root.addView(controls, FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        setContentView(root)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 21); return
+        }
+        startSession()
+    }
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code,perms,results)
+        if (code == 21) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSession()
+            else fail("Нет разрешения на камеру")
+        }
+    }
+    private fun startSession() {
+        if (running || isFinishing) return
+        try {
+            if (session == null) {
+                when (ArCoreApk.getInstance().requestInstall(this,!installRequested)) {
+                    ArCoreApk.InstallStatus.INSTALL_REQUESTED -> { installRequested = true; return }
+                    ArCoreApk.InstallStatus.INSTALLED -> Unit
+                }
+                val s = Session(this)
+                session = s
+                val config = Config(s)
+                config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+                depthEnabled = s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+                if (depthEnabled) config.depthMode = Config.DepthMode.AUTOMATIC
+                s.configure(config)
+            }
+            session!!.resume()
+            running = true
+            surface.onResume()
+        } catch (e: Exception) { fail("AR недоступен: ${e.javaClass.simpleName}") }
+    }
+    override fun onPause() {
+        if (running) {
+            surface.onPause()
+            running = false
+            action.set(null)
+            session?.pause()
+        }
+        super.onPause()
+    }
+    override fun onDestroy() {
+        anchors.forEach { it.detach() }
+        anchors.clear()
+        session?.close()
+        session = null
+        super.onDestroy()
+    }
+    private fun fail(message: String) {
+        status.text = message
+        setResult(RESULT_CANCELED, Intent().putExtra("error",message))
+    }
+    private fun showStatus(message: String) {
+        if (lastStatus == message) return
+        lastStatus = message
+        runOnUiThread { status.text = message }
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        val ids = IntArray(1)
+        GL.glGenTextures(1,ids,0); texture = ids[0]
+        GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture)
+        GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MIN_FILTER,GL.GL_LINEAR)
+        GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MAG_FILTER,GL.GL_LINEAR)
+        GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_S,GL.GL_CLAMP_TO_EDGE)
+        GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_T,GL.GL_CLAMP_TO_EDGE)
+        val vs = shader(GL.GL_VERTEX_SHADER,"attribute vec2 p; attribute vec2 t; varying vec2 uv; void main(){gl_Position=vec4(p,0.,1.);uv=t;}")
+        val fs = shader(GL.GL_FRAGMENT_SHADER,"#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 uv; uniform samplerExternalOES image; void main(){gl_FragColor=texture2D(image,uv);}")
+        program = GL.glCreateProgram()
+        GL.glAttachShader(program,vs); GL.glAttachShader(program,fs); GL.glLinkProgram(program)
+        GL.glDeleteShader(vs); GL.glDeleteShader(fs)
+    }
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width=w; height=h; GL.glViewport(0,0,w,h)
+    }
+    override fun onDrawFrame(gl: GL10?) {
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
+        val s = session ?: return
+        if (!running || width <= 0 || height <= 0 || texture == 0) return
+        try {
+            @Suppress("DEPRECATION")
+            s.setDisplayGeometry(windowManager.defaultDisplay.rotation,width,height)
+            s.setCameraTextureName(texture)
+            val frame = s.update()
+            if (frame.timestamp != 0L) drawBackground(frame)
+            val tracked = frame.camera.trackingState == TrackingState.TRACKING
+            val cmd = action.getAndSet(null)
+            if (cmd == "undo") {
+                if (anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
+                notice = ""
+            } else if (cmd != null && !tracked) notice = "Потеряно отслеживание. Повторите."
+            else if (cmd == "add") {
+                notice = ""
+                val hit = frame.hitTest(width/2f,height/2f).firstOrNull {
+                    val p = it.trackable as? Plane
+                    p != null && p.trackingState == TrackingState.TRACKING &&
+                        p.type == Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)
+                }
+                if (hit == null) notice = "Пол не найден. Наведите на видимый угол пола."
+                else {
+                    val pose = hit.hitPose
+                    val first = anchors.firstOrNull()?.pose
+                    if (anchors.any { it.trackingState != TrackingState.TRACKING })
+                        notice = "Сначала восстановите отслеживание углов."
+                    else if (first != null && abs(pose.ty()-first.ty()) > 0.08f)
+                        notice = "Точка на другой высоте. Выберите пол."
+                    else if (anchors.any { hypot((it.pose.tx()-pose.tx()).toDouble(),
+                            (it.pose.tz()-pose.tz()).toDouble()) < 0.04 })
+                        notice = "Угол уже записан."
+                    else if (anchors.size >= 64) notice = "Лимит 64 угла."
+                    else anchors.add(hit.createAnchor())
+                }
+            } else if (cmd == "finish") {
+                if (anchors.size < 3 || anchors.any { it.trackingState != TrackingState.TRACKING }) {
+                    notice = "Нужно минимум 3 отслеживаемых угла."
+                } else {
+                    val origin = anchors.first().pose
+                    val result = DoubleArray(anchors.size*2)
+                    anchors.forEachIndexed { i,a ->
+                        result[i*2] = (a.pose.tx()-origin.tx()).toDouble()*1000
+                        result[i*2+1] = (a.pose.tz()-origin.tz()).toDouble()*1000
+                    }
+                    runOnUiThread {
+                        setResult(RESULT_OK,Intent().putExtra("corners",result)
+                            .putExtra("depthEnabled",depthEnabled))
+                        finish()
+                    }
+                }
+            }
+            showStatus("Углы: ${anchors.size} · ${if (depthEnabled) "Depth доступен" else "Плоскости"}\n" +
+                if (!tracked) "Медленно двигайте камерой" else if (notice.isNotEmpty()) notice
+                else "Наведите + на угол пола. Идите по контуру.")
+        } catch (e: Exception) { showStatus("Ошибка AR: ${e.javaClass.simpleName}") }
+    }
+    private fun drawBackground(frame: Frame) {
+        vertices.position(0); uv.position(0)
+        frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,
+            vertices,Coordinates2d.TEXTURE_NORMALIZED,uv)
+        vertices.position(0); uv.position(0)
+        GL.glDisable(GL.GL_DEPTH_TEST); GL.glUseProgram(program)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture)
+        GL.glUniform1i(GL.glGetUniformLocation(program,"image"),0)
+        val p = GL.glGetAttribLocation(program,"p"); val t = GL.glGetAttribLocation(program,"t")
+        GL.glEnableVertexAttribArray(p); GL.glEnableVertexAttribArray(t)
+        GL.glVertexAttribPointer(p,2,GL.GL_FLOAT,false,0,vertices)
+        GL.glVertexAttribPointer(t,2,GL.GL_FLOAT,false,0,uv)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP,0,4)
+        GL.glDisableVertexAttribArray(p); GL.glDisableVertexAttribArray(t)
+    }
+    private fun shader(type: Int, source: String): Int =
+        GL.glCreateShader(type).also { GL.glShaderSource(it,source); GL.glCompileShader(it) }
+    private fun buffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(values); position(0)
+        }
+}
