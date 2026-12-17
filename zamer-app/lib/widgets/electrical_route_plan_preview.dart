@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../models/electrical_route_3d.dart';
+import '../services/electrical_route_zone_search.dart';
 
 /// Stable world coordinate transform shared by paint and touch.
 class ElectricalRoutePlanTransform {
@@ -28,13 +29,17 @@ class ElectricalRoutePlanTransform {
 
 class ElectricalRoutePlanPreview extends StatelessWidget {
   const ElectricalRoutePlanPreview({super.key,required this.vertices,required this.target,
-    this.height=170,this.floor,this.methods=const [],this.onWaypoint,this.waypoints=const []});
+    this.height=170,this.floor,this.methods=const [],this.onWaypoint,this.waypoints=const [],
+    this.allowedZone,this.excludedZones=const [],this.pendingCorner});
   final List<ElectricalRouteVertex> vertices,waypoints;
   final ElectricalRouteVertex target;
   final FloorPlan? floor;
   final List<ElectricalInstallationMethod> methods;
   final double height;
   final ValueChanged<ElectricalRouteVertex>? onWaypoint;
+  final ElectricalRouteZone? allowedZone;
+  final List<ElectricalRouteZone> excludedZones;
+  final ElectricalRouteVertex? pendingCorner;
   @override
   Widget build(BuildContext context)=>SizedBox(height:height,child:LayoutBuilder(builder:(context,c){
     final size=Size(c.maxWidth,c.maxHeight);
@@ -47,19 +52,24 @@ class ElectricalRoutePlanPreview extends StatelessWidget {
     return GestureDetector(key:const ValueKey('route-plan-touch'),behavior:HitTestBehavior.opaque,
       onTapUp:onWaypoint==null?null:(d)=>onWaypoint!(transform.world(d.localPosition,0)),
       child:CustomPaint(painter:_RoutePainter(transform,vertices,target,methods,floor,waypoints,
-        Theme.of(context).colorScheme.surfaceContainerHighest,Theme.of(context).colorScheme.onSurface),
+        Theme.of(context).colorScheme.surfaceContainerHighest,Theme.of(context).colorScheme.onSurface,
+        allowedZone,excludedZones,pendingCorner),
         child:const SizedBox.expand()));
   }));
 }
 
 class _RoutePainter extends CustomPainter {
-  _RoutePainter(this.tx,this.vertices,this.target,this.methods,this.floor,this.waypoints,this.background,this.textColor);
+  _RoutePainter(this.tx,this.vertices,this.target,this.methods,this.floor,this.waypoints,this.background,this.textColor,
+    this.allowedZone,this.excludedZones,this.pendingCorner);
   final ElectricalRoutePlanTransform tx;
   final List<ElectricalRouteVertex> vertices,waypoints;
   final ElectricalRouteVertex target;
   final List<ElectricalInstallationMethod> methods;
   final FloorPlan? floor;
   final Color background,textColor;
+  final ElectricalRouteZone? allowedZone;
+  final List<ElectricalRouteZone> excludedZones;
+  final ElectricalRouteVertex? pendingCorner;
   Color colorFor(ElectricalInstallationMethod? m)=>switch(m){
     ElectricalInstallationMethod.inFloor=>const Color(0xFF59BDD9),
     ElectricalInstallationMethod.aboveCeiling=>const Color(0xFFF4AE78),
@@ -77,6 +87,14 @@ class _RoutePainter extends CustomPainter {
       canvas.drawLine(tx.origin+Offset(a.xMm,a.yMm)*tx.scale,tx.origin+Offset(b.xMm,b.yMm)*tx.scale,
         Paint()..color=textColor.withValues(alpha:.28)..strokeWidth=math.max(2,wall.thicknessMm*tx.scale));
     }
+    void zone(ElectricalRouteZone r,Color color){
+      final rect=Rect.fromPoints(tx.origin+Offset(r.left,r.top)*tx.scale,tx.origin+Offset(r.right,r.bottom)*tx.scale);
+      canvas.drawRect(rect,Paint()..color=color.withValues(alpha:.16));
+      canvas.drawRect(rect,Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=1.5);
+    }
+    if(allowedZone!=null)zone(allowedZone!,const Color(0xFF7ED7AD));
+    for(final r in excludedZones){zone(r,const Color(0xFFFF967C));}
+    if(pendingCorner!=null)canvas.drawCircle(p(pendingCorner!),5,Paint()..color=const Color(0xFFFFDF9D));
     for(var i=1;i<vertices.length;i++){
       final a=p(vertices[i-1]),b=p(vertices[i]);
       final vertical=(a-b).distance<.01;

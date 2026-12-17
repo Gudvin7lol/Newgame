@@ -5,6 +5,7 @@ import '../models/electrical_route_3d.dart';
 import '../models/models.dart';
 import '../services/electrical_route_service.dart';
 import 'electrical_route_plan_preview.dart';
+import 'electrical_route_zone_editor.dart';
 
 class ElectricalRouteEditResult {
   const ElectricalRouteEditResult(this.path, this.reserveMm);
@@ -184,6 +185,7 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
         route.vertices.last, entry.$1, entry.$2,
       );
       setState(() {
+        _invalidateZoneCheck();
         _visualZ=null;_waypoints.clear();
         route.vertices.add(next);
         route.methods.add(entry.$3);
@@ -248,6 +250,23 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
         _visualXFirst=xFirst??_visualXFirst;
       });
     }on FormatException catch(ex){setState(()=>error=ex.message);}
+  }
+
+  Future<void> _searchZones() async {
+    final z=_visualZ;
+    if(z==null)return;
+    final result=await Navigator.of(context).push<ElectricalRoute3d>(MaterialPageRoute(
+      builder:(_)=>ElectricalRouteZoneEditor(floor:widget.floor,cable:widget.cable,
+        initial:route,z:z,method:_visualMethod)));
+    if(!mounted||result==null)return;
+    setState((){route=result;_visualZ=null;_waypoints.clear();error=null;});
+  }
+
+  void _invalidateZoneCheck(){
+    if(route.note.startsWith('Черновик A*:')){
+      route.note='Геометрия изменена вручную после поиска A*. Обход отмеченных зон больше не проверен.';
+      route.source=ElectricalPathSource.unspecified;
+    }
   }
 
   void save() {
@@ -331,6 +350,8 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
             ),
             if(_visualZ!=null)...[
               const Text('Нажми на план, чтобы добавить промежуточный угол. Шаг 10 мм. Препятствия пока не учитываются.'),
+              OutlinedButton.icon(key:const ValueKey('route-zone-editor'),onPressed:_searchZones,
+                icon:const Icon(Icons.alt_route),label:const Text('Автоматический обход зон')),
               Wrap(spacing:8,children:[
                 TextButton.icon(key:const ValueKey('route-undo-waypoint'),
                   onPressed:_waypoints.isEmpty?null:()=>_updateVisual(_waypoints.take(_waypoints.length-1).toList()),
@@ -373,6 +394,7 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
                 child: TextButton.icon(
                   key: const ValueKey('route-remove-last'),
                   onPressed: () => setState(() {
+                    _invalidateZoneCheck();
                     _visualZ=null;_waypoints.clear();
                     route.methods.removeLast();
                     route.vertices.removeLast();
