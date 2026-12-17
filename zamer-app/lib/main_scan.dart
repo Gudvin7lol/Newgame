@@ -7,6 +7,7 @@ import 'scan/scan_contour.dart';
 import 'scan/scan_opening.dart';
 import 'scan/scan_calibration.dart';
 import 'scan/scan_refine.dart';
+import 'scan/scan_apartment_screen.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -190,7 +191,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S5.4')),
+      appBar: AppBar(title: const Text('Замер Scan · S6'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -281,6 +282,7 @@ class _ScanLabState extends State<ScanLab> {
               title: Text('${o.kind==OpeningKind.door?"Дверь":"Окно"} · стена ${o.wallIndex+1}'),
               subtitle: Text('От угла ${o.offsetMm.round()} мм · низ ${o.bottomMm.round()} мм'),
               trailing: Text('${o.widthMm.round()} × ${o.heightMm.round()}')),
+          FilledButton.icon(onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>ScanApartmentScreen(current:room!,openings:openingFit.accepted))),icon:const Icon(Icons.apartment),label:const Text('Добавить в проект квартиры')),
           const Text('Контур требует проверки рулеткой или дальномером.'),
         ],
       ])),
