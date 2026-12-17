@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'scan/scan_room.dart';
 import 'scan/scan_wall_fit.dart';
+import 'scan/scan_contour.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -24,6 +25,9 @@ class _ScanLabState extends State<ScanLab> {
   List<DepthSample> cloud = [];
   List<WallCandidate> candidates = [];
   double? detectedCeiling;
+  ContourProposal? proposal;
+  List<ScanPoint> manualPoints = [];
+  bool automatic = false, hasCapture = false;
   bool showCloud = true, showWalls = true;
   bool busy = false, depth = false, is3d = true;
   String? error;
@@ -34,7 +38,7 @@ class _ScanLabState extends State<ScanLab> {
       final result = await channel.invokeMapMethod<String, dynamic>('captureRoom');
       if (!mounted || result == null) return;
       final raw = result['corners'] as List;
-      if (raw.length < 6 || raw.length.isOdd) {
+      if (raw.length < 2 || raw.length.isOdd) {
         throw const FormatException('Некорректный контур');
       }
       final captured = List.generate(raw.length ~/ 2, (i) =>
@@ -48,14 +52,22 @@ class _ScanLabState extends State<ScanLab> {
         if (x.isFinite && y.isFinite && z.isFinite) samples.add(DepthSample(x,y,z));
       }
       final walls = await compute(findWallCandidates, samples);
+      final proposed = await compute(proposeContour, walls);
       if (!mounted) return;
+      final auto = result['automatic'] == true;
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
-        points = captured; room = null; depth = result['depthEnabled'] == true;
+        manualPoints = captured.length >= 3 ? captured : [];
+        proposal = proposed; automatic = auto; hasCapture = true;
+        points = auto ? (proposed?.corners ?? []) : manualPoints;
+        room = null; depth = result['depthEnabled'] == true;
         cloud = samples; candidates = walls;
         detectedCeiling = ceiling != null && ceiling >= 1800 && ceiling <= 5000 ? ceiling : null;
       });
       rebuild();
+      if (auto && proposed == null && mounted) {
+        setState(() => error = 'Замкнутый контур не найден. Повторите сканирование или используйте ручные углы.');
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -87,13 +99,13 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S3')),
+      appBar: AppBar(title: const Text('Замер Scan · S4')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
-        const Text('Наведите камеру на каждый угол пола по порядку. '
-          'После первого угла медленно осмотрите стены и потолок. Размеры предварительные.'),
+        const Text('Зафиксируйте точку видимого пола для автоматического режима. '
+          'Медленно осмотрите все стены и потолок. В ручном режиме отметьте углы по порядку.'),
         const SizedBox(height: 16),
         TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Измеренная высота потолка, мм',
@@ -105,7 +117,21 @@ class _ScanLabState extends State<ScanLab> {
           child: Text(error!, style: const TextStyle(color: Colors.orangeAccent))),
         if (points.isNotEmpty) Text('Получено углов: ${points.length} · '
           '${depth ? "Depth включён" : "Режим плоскостей"}'),
-        if (points.isNotEmpty) ...[
+        if (hasCapture) ...[
+          if (proposal != null) OutlinedButton(
+            onPressed: busy ? null : () {
+              setState(() { points = proposal!.corners; automatic = true; room = null; });
+              rebuild();
+            },
+            child: Text('Предложенный контур: ${proposal!.corners.length} углов')),
+          if (manualPoints.length >= 3) OutlinedButton(
+            onPressed: busy ? null : () {
+              setState(() { points = manualPoints; automatic = false; room = null; });
+              rebuild();
+            },
+            child: const Text('Использовать ручные углы')),
+          if (automatic && proposal != null) Text('Автоконтур · покрытие стен '
+            '${(proposal!.coverage*100).round()}% (не точность измерений)'),
           Text('Облако: ${cloud.length} точек · Стены-кандидаты: ${candidates.length}'),
           if (detectedCeiling != null) OutlinedButton(
             onPressed: () { height.text = detectedCeiling!.round().toString(); rebuild(); },
