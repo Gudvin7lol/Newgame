@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:ui' show Size;
+import '../services/plan_viewport_link.dart';
 
 import 'zamer_scene_geometry.dart';
 import 'model_asset_catalog.dart';
@@ -21,7 +23,30 @@ class NativeProjectScene {
   static double nativeModelYaw(ZamerModelAsset model) =>
       model.catalogId == 'bed-160' ? 0 : model.yawCorrectionRad;
 
-  static String encode(ZamerSceneGeometry scene, {Map<String, dynamic>? elevation}) => jsonEncode({
+  /// Exact camera contract for an embedded native plan viewport.
+  /// Extents are world millimetres, independent of device pixel density.
+  static Map<String, dynamic> topPlanCamera(
+      PlanViewportSnapshot camera, Size viewport) {
+    if (!camera.valid || !viewport.width.isFinite ||
+        !viewport.height.isFinite || viewport.width <= 0 ||
+        viewport.height <= 0) {
+      throw ArgumentError('Invalid orthographic plan viewport');
+    }
+    final extent = camera.visibleWorldMm(viewport);
+    return {
+      'center': [camera.centerXMm, camera.centerYMm],
+      'width': extent.width,
+      'height': extent.height,
+      'northUp': true,
+      'hideCeiling': true,
+    };
+  }
+
+  static String encode(ZamerSceneGeometry scene, {
+    Map<String, dynamic>? elevation,
+    Map<String, dynamic>? topPlan,
+  }) => jsonEncode({
+    if (topPlan != null) 'topPlanView': topPlan,
     if (elevation != null) 'elevationView': elevation,
     'version': schemaVersion,
     'units': 'mm',
