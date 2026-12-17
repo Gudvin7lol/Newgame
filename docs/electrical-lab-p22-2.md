@@ -1,0 +1,2 @@
+# P22.2 — session-only light preview
+Play button opens a separate logical preview. Tap a controller with one linked channel to toggle it, or select each linked mechanism/key in a multi-channel controller using chips. Gold light halo and colored controller rings display calculated state. Invalid groups are excluded, reset/exit clears state, and geometry editing and normal toolbar are disabled during preview. No saved state, topology, cable calculation, 3D illumination or real power switching. Unit and widget tests added. CI and mobile visual validation pending.

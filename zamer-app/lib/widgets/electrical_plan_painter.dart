@@ -19,6 +19,10 @@ class ElectricalPlanPainter extends CustomPainter {
     this.faceMarkers = false,
     this.cornerDimensions = false,
     this.logicalLightGroup,
+    this.lightPreview=false,
+    this.previewLightIds=const <String>{},
+    this.previewControllerIds=const <String>{},
+    this.previewActiveControllerIds=const <String>{},
     this.wireStartPointId,
     this.darkMode = false,
     this.overlayOnly = false,
@@ -47,6 +51,8 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool faceMarkers;
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
+  final bool lightPreview;
+  final Set<String> previewLightIds,previewControllerIds,previewActiveControllerIds;
   final String? wireStartPointId;
   final bool darkMode;
   /// Retain CAD flooring, furniture, walls below electrical layer.
@@ -149,6 +155,13 @@ class ElectricalPlanPainter extends CustomPainter {
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
       final axis = p(point.xMm, point.yMm);
       final pos = marker(point);
+      if(lightPreview && previewLightIds.contains(point.id)){
+        final radius=(scale*450).clamp(22.0,65.0).toDouble();
+        canvas.drawCircle(pos,radius,Paint()..shader=RadialGradient(
+          colors:const [Color(0xB3FFD45A),Color(0x55FFD45A),Color(0x00FFD45A)],
+          stops:const [0,.45,1],
+        ).createShader(Rect.fromCircle(center:pos,radius:radius)));
+      }
       final batchSelected = batchSelectedIds.contains(point.id);
       final selected = point.id == selectedPointId || point.id == wireStartPointId || batchSelected;
       if (batchSelected) {
@@ -184,6 +197,14 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeWidth = 1.4..style = PaintingStyle.stroke);
       }
       _symbol(canvas, pos, point, selected, angle: angle);
+      if(lightPreview && previewControllerIds.contains(point.id)){
+        final color=previewActiveControllerIds.contains(point.id)?const Color(0xFF8CFFB4):const Color(0xFFBDA5FF);
+        canvas.drawCircle(pos,18,Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=1.5);
+        canvas.drawCircle(pos+const Offset(13,-13),4,Paint()..color=color);
+      }
+      if(lightPreview && previewLightIds.contains(point.id)){
+        canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A)..style=PaintingStyle.stroke..strokeWidth=2);
+      }
       if (point.id == selectedPointId && point.type == ElectricalPointType.ceilingLight) {
         for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {
           final start = p(base.dx,base.dy);

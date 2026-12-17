@@ -98,6 +98,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   String _routeMode = 'orthogonal';
   String? _wireStartId;
   String? _selectedId;
+  bool _lightPreview=false;
+  Set<String> _activeLightGroups=<String>{};
+  String? _previewControllerId;
   ElectricalLightGroup? _lightDraft;
   String? _lightBefore;
   final _lightTargets=<String>{};
@@ -599,7 +602,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     if (_pinchingCamera || _touches.length > 1 || _labSuppressTap) return;
     final tx = _tx(size);
     final hit = _near(_screenToMm(d.localPosition, size), 20 / tx.scale);
-    final movingSelected = _lightDraft==null && !_labMulti && _mode == ElectricalMode.select &&
+    final movingSelected = !_lightPreview && _lightDraft==null && !_labMulti && _mode == ElectricalMode.select &&
         hit != null && hit.id == _selectedId;
     setState(() {
       _camera = PlanViewportSnapshot(
@@ -795,6 +798,19 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Future<void> _tap(TapUpDetails d, Size size) async {
     if (_pinchingCamera || (widget.labCompactUi && _labSuppressTap)) return;
+    if(_lightPreview){
+      final tx=_tx(size);
+      final point=_near(_screenToMm(d.localPosition,size),20/tx.scale);
+      if(point==null){setState(()=>_previewControllerId=null);return;}
+      final groups=ElectricalLightControlService.validGroups(widget.floor).where((g)=>g.pointId==point.id).toList();
+      setState((){
+        _previewControllerId=groups.isEmpty?null:point.id;
+        if(groups.length==1){
+          _activeLightGroups=ElectricalLightControlService.toggle(widget.floor,_activeLightGroups,groups.single.id);
+        }
+      });
+      return;
+    }
     if (_lightDraft!=null){
       final tx=_tx(size);
       final point=_near(_screenToMm(d.localPosition,size),20/tx.scale);
@@ -1855,6 +1871,53 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     );
   }
 
+  void _startLightPreview(){
+    setState((){
+      _lightPreview=true;_activeLightGroups.clear();_previewControllerId=null;
+      _selectedId=null;_wireStartId=null;_labMulti=false;_labSelection.clear();
+      _mode=ElectricalMode.select;_addArcOpen=false;_showLights=true;_showPower=true;
+    });
+  }
+
+  void _closeLightPreview(){
+    setState((){_lightPreview=false;_activeLightGroups.clear();_previewControllerId=null;});
+  }
+
+  Widget _lightPreviewBar(){
+    final groups=ElectricalLightControlService.validGroups(widget.floor);
+    final lit=ElectricalLightControlService.litIds(widget.floor,_activeLightGroups);
+    final selected=groups.where((g)=>g.pointId==_previewControllerId).toList();
+    return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(
+      radius:16,padding:const EdgeInsets.all(10),
+      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Проверка освещения',style:TextStyle(fontWeight:FontWeight.w700)),
+            Text('Включено: ${lit.length} · логическая проверка',style:ZamerTypography.caption),
+          ])),
+          IconButton(key:const ValueKey('light-preview-reset'),tooltip:'Выключить всё',
+            onPressed:_activeLightGroups.isEmpty?null:()=>setState(()=>_activeLightGroups.clear()),
+            icon:const Icon(Icons.power_settings_new)),
+          IconButton(key:const ValueKey('light-preview-close'),tooltip:'Завершить проверку',
+            onPressed:_closeLightPreview,icon:const Icon(Icons.close)),
+        ]),
+        if(groups.isEmpty)const Text('Сначала создай группу в разделе управления светом.')
+        else if(selected.isEmpty)const Text('Нажми на выключатель на плане. Для нескольких клавиш появится выбор.')
+        else SizedBox(height:48,child:ListView(
+          scrollDirection:Axis.horizontal,children:[
+            for(final group in selected)
+              Padding(padding:const EdgeInsets.only(right:6),child:FilterChip(
+                key:ValueKey('light-preview-key-${group.id}'),
+                label:Text(' ${group.mechanismId} · клавиша ${group.channel} '),
+                selected:_activeLightGroups.contains(group.id),
+                onSelected:(_)=>setState(()=>_activeLightGroups=ElectricalLightControlService.toggle(
+                  widget.floor,_activeLightGroups,group.id)),
+              )),
+          ],
+        )),
+      ])));
+  }
+
   void _cancelLightEdit(){
     setState((){_lightDraft=null;_lightBefore=null;_lightTargets.clear();});
   }
@@ -2906,7 +2969,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   key: value == ElectricalWorkspaceView.loads
                       ? const ValueKey('electrical-load-inventory')
                       : ValueKey('electrical-view-${value.name}'),
-                  onPressed: _lightDraft!=null ? null : () {
+                  onPressed: _lightDraft!=null || _lightPreview ? null : () {
                     setState(() {
                       _workspaceView = value;
                       _addArcOpen = false;
@@ -3584,13 +3647,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Widget build(BuildContext context) {
     final selected = widget.floor.electricalPoints
         .where((p) => p.id == _selectedId).firstOrNull;
+    final previewGroups=_lightPreview?ElectricalLightControlService.validGroups(widget.floor):<ElectricalLightGroup>[];
+    final litIds=_lightPreview?ElectricalLightControlService.litIds(widget.floor,_activeLightGroups):<String>{};
     final cableTotals = <String, double>{};
     for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
     return PopScope(
-      canPop: !widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _lightDraft==null),
+      canPop: !widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _lightDraft==null && !_lightPreview),
       onPopInvokedWithResult: (didPop, result) {
+        if(!didPop&&_lightPreview){_closeLightPreview();return;}
         if(!didPop&&_lightDraft!=null){_cancelLightEdit();return;}
         if (!didPop && widget.labCompactUi && _workspaceView != ElectricalWorkspaceView.pointsRoutes) _backToLabPlan();
       },
@@ -3603,7 +3669,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           Expanded(child: widget.labCompactUi ? _labAuxWorkspace() :
               _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace()),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
-            !widget.embedded && _lightDraft==null)
+            !widget.embedded && _lightDraft==null && !_lightPreview)
           Row(
             children: [
               IconButton(
@@ -3613,6 +3679,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 tooltip: 'Вперёд', onPressed: _redo.isEmpty ? null : _redoAction,
                 icon: const Icon(Icons.redo_rounded)),
               const Spacer(),
+               if(widget.labCompactUi) IconButton(key:const ValueKey('electrical-light-preview'),
+                 tooltip:'Проверка освещения',icon:const Icon(Icons.play_circle_outline),onPressed:_startLightPreview),
                if (widget.labCompactUi) IconButton(
                  key: const ValueKey('electrical-lab-multi'),
                  tooltip: 'Мультивыбор',
@@ -3628,7 +3696,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 onPressed: _heightDefaults, icon: const Icon(Icons.height)),
             ],
           ),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && _lightDraft==null)
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && _lightDraft==null && !_lightPreview)
           _routeControls(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _mode == ElectricalMode.wire)
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -3705,6 +3773,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     avoidLabelCollisions: widget.labCompactUi,
                     batchSelectedIds: _lightDraft==null?Set<String>.of(_labSelection):{..._lightTargets,_lightDraft!.pointId},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
+                    previewLightIds: litIds,
+                    previewControllerIds: previewGroups.map((g)=>g.pointId).toSet(),
+                    previewActiveControllerIds: previewGroups.where((g)=>_activeLightGroups.contains(g.id)).map((g)=>g.pointId).toSet(),
+                    lightPreview: _lightPreview,
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
@@ -3721,8 +3793,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     showPointLabels: _showPointLabels,
                     highlightNamedGroup: _highlightNamedGroup,
                     iconAssets: _iconAssets,
-                    showMountingDimensions: _showMountingDimensions,
-                    reservedRect: _fanRect(size),
+                    showMountingDimensions: _showMountingDimensions && !_lightPreview,
+                    reservedRect: _lightPreview?null:_fanRect(size),
                   ),
                   foregroundPainter: widget.embedded
                       ? ElectricalPlanPainter(
@@ -3769,7 +3841,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                   ),
                 ),
-              if (!_labMulti && _lightDraft==null) Positioned(
+              if (!_labMulti && _lightDraft==null && !_lightPreview) Positioned(
                 right: 12,
                 bottom: 12,
                 child: Transform.scale(
@@ -3782,10 +3854,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             },
           ),
         ),
+        if(_lightPreview) _lightPreviewBar(),
         if(_lightDraft!=null) _lightEditBar(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _labMulti)
           _labBatchBar(),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && _lightDraft==null &&
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && _lightDraft==null && !_lightPreview &&
             selected != null)
           if (widget.labCompactUi)
              _labSelectedSummary(selected)

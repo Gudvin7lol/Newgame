@@ -51,6 +51,26 @@ class ElectricalLightControlService {
     return null;
   }
 
+  /// Only valid and uniquely identified groups participate in the preview.
+  static List<ElectricalLightGroup> validGroups(FloorPlan f){
+    final counts=<String,int>{};
+    for(final g in f.lightGroups){counts[g.id]=(counts[g.id]??0)+1;}
+    return f.lightGroups.where((g)=>counts[g.id]==1&&problem(f,g)==null).toList(growable:false);
+  }
+
+  /// Session-local logical state. These operations never mutate the project.
+  static Set<String> toggle(FloorPlan f,Set<String> active,String groupId){
+    final valid=validGroups(f).map((g)=>g.id).toSet();
+    final next=active.intersection(valid);
+    if(valid.contains(groupId)){
+      if(!next.add(groupId))next.remove(groupId);
+    }
+    return next;
+  }
+
+  static Set<String> litIds(FloorPlan f,Set<String> active)=>
+    validGroups(f).where((g)=>active.contains(g.id)).expand((g)=>g.lightIds).toSet();
+
   /// Initialize mechanism identities only in detached proposal; commit atomically.
   static FloorPlan put(FloorPlan f,ElectricalLightGroup g){
     final copy=FloorPlan.fromJson(f.toJson());
