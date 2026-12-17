@@ -31,6 +31,7 @@ class _ScanLabState extends State<ScanLab> {
   ContourProposal? proposal;
   List<ScanPoint> manualPoints = [];
   bool automatic = false, hasCapture = false;
+  bool estimatedFloor = false;
   bool showCloud = true, showWalls = true;
   bool busy = false, depth = false, is3d = true;
   String? error;
@@ -81,6 +82,7 @@ class _ScanLabState extends State<ScanLab> {
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
         observations = capturedOpenings;
+        estimatedFloor = result['estimatedFloor'] == true;
         openingFit = const OpeningFit([],0);
         manualPoints = captured.length >= 3 ? captured : [];
         proposal = proposed; automatic = auto; hasCapture = true;
@@ -124,7 +126,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S5.1')),
+      appBar: AppBar(title: const Text('Замер Scan · S5.2')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -143,6 +145,7 @@ class _ScanLabState extends State<ScanLab> {
         if (points.isNotEmpty) Text('Получено углов: ${points.length} · '
           '${depth ? "Depth включён" : "Режим плоскостей"}'),
         if (hasCapture) ...[
+          if (estimatedFloor) const Text('Уровень пола оценочный. Проверьте высоту и размеры.', style: TextStyle(color: Colors.orangeAccent)),
           if (proposal != null) OutlinedButton(
             onPressed: busy ? null : () {
               setState(() { points = proposal!.corners; automatic = true; room = null; });

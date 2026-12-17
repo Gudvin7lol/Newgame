@@ -32,7 +32,12 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private var depthEnabled = false
     private val cloud = ScanDepthCloud()
     private var floorOrigin: Anchor? = null
-    private var selectedFloor: Plane? = null
+    private var estimatedFloor = false
+    private var lastCloudAt = 0L
+    private var liveCloud = floatArrayOf()
+    private var lastStatusAt = 0L
+    private lateinit var floorButton: Button
+    private lateinit var angleButton: Button
     private lateinit var overlay: ScanOverlay
     private var frameCount = 0L
     private var lastOverlayAt = 0L
@@ -86,19 +91,24 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 if (running) action.compareAndSet(null,cmd)
             }
         }
-        controls.addView(button("Начать / подтвердить пол","origin"))
-        controls.addView(button("Отметить угол пола","add"))
-        controls.addView(button("Автоматический контур","auto"))
+        floorButton=button("1. Подтвердить пол","origin")
+        angleButton=button("Отметить угол","add")
+        controls.addView(floorButton)
+        val scanRow=LinearLayout(this)
+        scanRow.addView(angleButton,LinearLayout.LayoutParams(0,-2,1f))
+        scanRow.addView(button("2. Построить комнату","auto"),LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(scanRow)
         val openingRow = LinearLayout(this)
         openingRow.addView(button("Дверь: угол","door"), LinearLayout.LayoutParams(0,-2,1f))
         openingRow.addView(button("Окно: угол","window"), LinearLayout.LayoutParams(0,-2,1f))
         controls.addView(openingRow)
-        controls.addView(button("Отменить проём","undoOpening"))
+        openingRow.addView(button("↶ Проём","undoOpening"), LinearLayout.LayoutParams(0,-2,0.75f))
         val row = LinearLayout(this)
         row.addView(button("Отменить угол","undo"), LinearLayout.LayoutParams(0,-2,1f))
-        row.addView(button("Завершить","finish"), LinearLayout.LayoutParams(0,-2,1f))
+        row.addView(button("По углам","finish"), LinearLayout.LayoutParams(0,-2,1f))
+        row.addView(Button(this).apply { text="Выход";setOnClickListener{finish()} },LinearLayout.LayoutParams(0,-2,0.75f))
         controls.addView(row)
-        controls.addView(Button(this).apply { text = "Выход"; setOnClickListener { finish() } })
+
         root.addView(controls, FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         setContentView(root)
     }
@@ -210,12 +220,17 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 try { cloud.addFrame(frame,originAnchor) }
                 catch (e: Exception) { cloud.lastIssue = e.javaClass.simpleName }
             }
-            if (frame.timestamp-lastOverlayAt > 150_000_000L) {
-                lastOverlayAt = frame.timestamp
-                val shapes = if (tracked) ScanOverlay.project(frame.camera,planes,width,height) else emptyList()
-                runOnUiThread { overlay.update(shapes) }
-            }
             val cmd = action.getAndSet(null)
+            val target = if(tracked) ScanFloorTarget.find(frame,width/2f,height/2f,floors,floorOrigin) else null
+            if(frame.timestamp-lastCloudAt>500_000_000L){
+                lastCloudAt=frame.timestamp;liveCloud=cloud.snapshot()
+            }
+            if (frame.timestamp-lastOverlayAt > 100_000_000L) {
+                lastOverlayAt = frame.timestamp
+                val scene = if(tracked) ScanOverlay.project(frame,planes,floorOrigin,anchors,liveCloud,target)
+                    else ScanOverlay.Scene(emptyList(),floatArrayOf(),floatArrayOf(),emptyList(),false,false)
+                runOnUiThread { overlay.update(scene) }
+            }
             if (cmd == "undo") {
                 if (anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
                 // Undoing a corner must not discard the independently confirmed floor.
@@ -230,18 +245,17 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 notice = ""
             } else if (cmd != null && !tracked) notice = "Потеряно отслеживание. Повторите."
             else if (cmd == "origin") {
-                val hit = frame.hitTest(width/2f,height/2f).firstOrNull {
-                    val plane = it.trackable as? Plane
-                    plane != null && plane.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                        plane.trackingState == TrackingState.TRACKING && plane.isPoseInPolygon(it.hitPose)
-                }
-                if (floorOrigin != null) notice = "Пол уже подтверждён. Осмотрите стены."
-                else if (hit == null) notice = "Наведите крест на зелёную плоскость пола. Медленно двигайте камерой."
+                if (floorOrigin != null) notice = "Пол уже записан. Осмотрите стены."
+                else if(target==null) notice = "Нет точки пола. Наведите вниз на фактурный участок, медленно перемещайте телефон."
                 else {
-                    floorOrigin = hit.createAnchor()
-                    selectedFloor = hit.trackable as Plane
-                    cloud.clear()
-                    notice = "Пол записан. Медленно осмотрите стены и потолок."
+                    floorOrigin=s.createAnchor(target.pose)
+                    estimatedFloor=target.estimated
+                    cloud.clear();liveCloud=floatArrayOf()
+                    runOnUiThread {
+                        floorButton.text=if(estimatedFloor)"✓ Пол отмечен (оценка)" else "✓ Пол отмечен"
+                        floorButton.setTextColor(0xFF65E6AF.toInt())
+                    }
+                    notice = "Пол отмечен. Осмотрите стены и потолок."
                 }
             } else if (cmd == "door" || cmd == "window") {
                 val pending = pendingOpening
@@ -267,32 +281,23 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     }
                 }
             } else if (cmd == "add") {
-                notice = ""
-                val hit = frame.hitTest(width/2f,height/2f).firstOrNull {
-                    val p = it.trackable as? Plane
-                    p != null && p.trackingState == TrackingState.TRACKING &&
-                        p.type == Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)
-                }
-                if (hit == null) notice = "Пол не найден. Наведите на видимый угол пола."
+                if(target==null) notice="Наведите на угол у пола. Сначала подтвердите уровень."
+                else if(anchors.any{it.trackingState!=TrackingState.TRACKING}) notice="Восстановите отслеживание углов."
+                else if(anchors.size>=64) notice="Лимит 64 угла."
+                else if(anchors.any{hypot((it.pose.tx()-target.pose.tx()).toDouble(),
+                    (it.pose.tz()-target.pose.tz()).toDouble())<0.08})notice="Угол уже отмечен."
                 else {
-                    val pose = hit.hitPose
-                    val first = floorOrigin?.pose
-                    if (anchors.any { it.trackingState != TrackingState.TRACKING })
-                        notice = "Сначала восстановите отслеживание углов."
-                    else if (first != null && abs(pose.ty()-first.ty()) > 0.08f)
-                        notice = "Точка на другой высоте. Выберите пол."
-                    else if (anchors.any { hypot((it.pose.tx()-pose.tx()).toDouble(),
-                            (it.pose.tz()-pose.tz()).toDouble()) < 0.04 })
-                        notice = "Угол уже записан."
-                    else if (anchors.size >= 64) notice = "Лимит 64 угла."
-                    else {
-                        if (floorOrigin == null) {
-                            floorOrigin = hit.createAnchor()
-                            selectedFloor = hit.trackable as Plane
+                    if(floorOrigin==null){
+                        floorOrigin=s.createAnchor(target.pose)
+                        estimatedFloor=target.estimated
+                        cloud.clear();liveCloud=floatArrayOf()
+                        runOnUiThread {
+                            floorButton.text=if(estimatedFloor)"✓ Пол отмечен (оценка)" else "✓ Пол отмечен"
+                            floorButton.setTextColor(0xFF65E6AF.toInt())
                         }
-                        anchors.add(hit.createAnchor())
-                        notice = "Угол записан."
                     }
+                    anchors.add(s.createAnchor(target.pose))
+                    notice="Угол ${anchors.size} записан"+if(target.estimated)" (по уровню пола)." else "."
                 }
             } else if (cmd == "finish" || cmd == "auto") {
                 val automatic = cmd == "auto"
@@ -330,7 +335,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     val ceiling = if (ceilings.isEmpty() || ceilings.last()-ceilings.first()>200f) -1f
                         else ceilings[ceilings.size/2]
                     runOnUiThread {
-                        setResult(RESULT_OK,Intent().putExtra("corners",result)
+                        setResult(RESULT_OK,Intent().putExtra("corners",result).putExtra("estimatedFloor",estimatedFloor)
                             .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
                             .putExtra("automatic",automatic).putExtra("openings",openingData)
                             .putExtra("wallPlanes",wallData)
@@ -339,15 +344,23 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                     }
                 }
             }
-            val tracking = if (tracked) "TRACKING" else frame.camera.trackingFailureReason.name
-            showStatus("Кадры: $frameCount · AR: $tracking\n" +
-                "Пол: ${if (floorOrigin != null) "есть" else "нет"} · Плоскости: ${floors.size}/${vertical.size} · Углы: ${anchors.size}\n" +
-                "Depth: ${if (depthEnabled) "ON" else "OFF"} · Кадры глубины: ${cloud.freshFrames} · Точки: ${cloud.size}\n" +
-                (if (cloud.lastIssue.isNotEmpty()) "Depth: ${cloud.lastIssue}\n" else "") +
-                (if (!tracked) "Медленно двигайте камерой при хорошем освещении."
-                else if (notice.isNotEmpty()) notice
-                else if (floorOrigin == null) "Наведите крест на пол и подтвердите."
-                else "Осмотрите стены и потолок."))
+            if(frame.timestamp-lastStatusAt>250_000_000L || cmd!=null){
+                lastStatusAt=frame.timestamp
+                val floorState=if(floorOrigin==null)"Не отмечен" else if(estimatedFloor)"✓ Оценка" else "✓ Отмечен"
+                val tracking=if(tracked)"Камера отслеживает" else "AR: ${frame.camera.trackingFailureReason.name}"
+                val instruction=if(!tracked)"Медленно двигайте камерой при хорошем освещении."
+                    else if(notice.isNotEmpty())notice
+                    else if(floorOrigin==null)target?.label?.let{"$it. Нажмите «Подтвердить пол»."}
+                        ?: "Наведите вниз на пол. Медленно двигайтесь."
+                    else "Осмотрите стены и потолок. ${target?.label ?: ""}"
+                showStatus("$tracking · Пол: $floorState\n"+
+                    "Стены: ${vertical.size} · Углы: ${anchors.size} · Точки: ${cloud.size}\n"+
+                    "Жёлтые точки — трекинг, мятные — глубина\n"+
+                    instruction+"\nDepth: ${if(depthEnabled)"ON" else "OFF"} · ${cloud.freshFrames} кадров"+
+                    if(cloud.lastIssue.isNotEmpty())" · ${cloud.lastIssue}" else "")
+                val count=anchors.size
+                runOnUiThread{ angleButton.text="Угол + ($count)" }
+            }
         } catch (e: Exception) { showStatus("Ошибка AR: ${e.javaClass.simpleName}: ${e.message}") }
     }
     private fun drawBackground(frame: Frame) {

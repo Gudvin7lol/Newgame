@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
         val error = data?.getStringExtra("error")
         if (resultCode == Activity.RESULT_OK && corners != null) {
             result.success(mapOf("corners" to corners.toList(),
+                "estimatedFloor" to (data?.getBooleanExtra("estimatedFloor",false) ?: false),
                 "wallPlanes" to (data?.getDoubleArrayExtra("wallPlanes")?.toList() ?: emptyList<Double>()),
                 "openings" to (data?.getDoubleArrayExtra("openings")?.toList() ?: emptyList<Double>()),
                 "automatic" to (data?.getBooleanExtra("automatic",false) ?: false),
