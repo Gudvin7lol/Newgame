@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         projectMode=getIntent().getBooleanExtra("zamer.project.scene",false);
-        if(projectMode)setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        setRequestedOrientation(projectMode?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -455,6 +455,7 @@ public final class MainActivity extends Activity {
                 public void pause(){toggleProjectPause();}
                 public void roof(){submit(()->renderer.togglePlanRoof());}
                 public void photo(){startOrEditPhoto();}
+                public void save(){submit(()->renderer.exportProjectPhoto());}
                 public void fullscreen(){projectChrome.toggleFullscreen();}
                 public void select(int mode){selectProjectMode(mode);}
             });
@@ -481,6 +482,7 @@ public final class MainActivity extends Activity {
         photoStarted=!photoStarted;paused=false;final boolean render=photoStarted;
         submit(()->{renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
         projectChrome.photoState(render);
+        if(render)projectChrome.photoReady(false);
     }
     private void toggleProjectPause(){
         if(projectUiMode!=2||!photoStarted)return;
@@ -528,7 +530,7 @@ public final class MainActivity extends Activity {
                 for(String part:parts)if(part.contains(" spp")){compact="Фото · "+part;break;}
             }else if(fullStatus.contains("Кэш геометрии"))compact=fullStatus.substring(fullStatus.indexOf("Кэш геометрии"));
             else if(fullStatus.startsWith("GPU:"))compact=projectUiMode==2?"Подготовка фото":"Подготовка сцены";
-            status.setText("P91 · "+compact.replaceFirst("^P91 · ",""));
+            status.setText(compact.replaceFirst("^P91 · ",""));
             return;
         }
         if(engineeringVisible||!fullStatus.contains(" · REALTIME · ")){status.setText(fullStatus);return;}
@@ -537,7 +539,7 @@ public final class MainActivity extends Activity {
         String shortStatus=(projectMode?"P91 PROJECT · ":"P91 · ")+(parts.length>0?parts[0]:"")+(parts.length>1?" · "+parts[1]:"");
         int fx=fullStatus.indexOf(" · FX AUTO ");
         if(fx>=0){int end=fullStatus.indexOf(" · ",fx+3);shortStatus+=end<0?fullStatus.substring(fx):fullStatus.substring(fx,end);}
-        status.setText(projectMode?shortStatus:shortStatus+" · детали ↗");
+        status.setText(projectMode?(projectUiMode==0?"План квартиры":projectUiMode==1?"Прогулка · "+(parts.length>0?parts[0]:""):"Настройка кадра"):shortStatus+" · детали ↗");
     }
     private void report(String text){runOnUiThread(()->{fullStatus=text;showStatus();});}
     @Override protected void onPause(){if(walkPad!=null)walkPad.cancelInput();uiHandler.removeCallbacks(settle);renderer.touchActive=false;surface.queueEvent(()->{renderer.moving=false;renderer.stopWalk();renderer.reset();});super.onPause();surface.onPause();}
@@ -1646,7 +1648,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform3f(loc(projectShadowProgram,"lightOrigin"),c[k]+nx*offset,c[k+1],c[k+2]+nz*offset);
             GLES30.glUniform2f(loc(projectShadowProgram,"lightAxis"),a[k],a[k+1]);
             GLES30.glUniform1f(loc(projectShadowProgram,"side"),side);
-            drawGameGeometry();
+            // Shadow atlas represents the closed apartment, not the plan cutaway.
+            ProjectSceneAdapter.draw(projectBody);ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
             int err=GLES30.glGetError();
@@ -2697,12 +2700,79 @@ public final class MainActivity extends Activity {
                 if(tileY==0&&(earlyDone||index<=4||index%16==0||index>=limit||paused)){
                     if(!projectMode)GLES30.glFinish();
                     double seconds=(System.nanoTime()-start)/1e9;
-                    if((earlyDone||index>=limit)&&completedSeconds==0)completedSeconds=seconds;
+                    if((earlyDone||index>=limit)&&completedSeconds==0){completedSeconds=seconds;if(projectMode)runOnUiThread(()->{if(projectUiMode==2&&photoStarted&&projectChrome!=null)projectChrome.photoReady(true);});}
                     if(completedSeconds>0)seconds=completedSeconds;
                     report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID P77 EDGE AA":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(new String[]{" · PHOTO A"," · PHOTO P55"," · PHOTO P56"," · PHOTO P57"}[photoMaterialMode])+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT"))))))+(projectMode?(photoMeterSample>=0?" · PORTAL MIS · AUTO EV":" · PORTAL MIS"):"")+" · RT tile"+photoTraceTimer.label());
                 }
                 if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
+        }
+        void exportProjectPhoto(){
+            if(!projectMode||projectView!=2||mode!=2||index<1||(!earlyDone&&index<(precision==0?requestedSamples:48))){
+                runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"Сначала завершите фоторендер",android.widget.Toast.LENGTH_SHORT).show());return;
+            }
+            int[] target=null;
+            try{
+                // Export the actual accumulated resolution and tone-mapped image,
+                // not a screen capture, with no UI overlays or composition grid.
+                target=colorTarget(width,height,false);
+                if(target==null)throw new IllegalStateException("Нет памяти для сохранения");
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,target[1]);
+                GLES30.glViewport(0,0,width,height);GLES30.glDisable(GLES30.GL_DEPTH_TEST);GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+                GLES30.glUseProgram(display);bind(display,"image",textures[current]);photoToneUniforms();
+                GLES30.glUniform2f(loc(display,"size"),width,height);
+                GLES30.glUniform1i(loc(display,"lowPrecision"),precision);
+                GLES30.glUniform1i(loc(display,"denoise"),DenoisePolicy.filter(denoiseMode,index,true));
+                GLES30.glUniform1i(loc(display,"samples"),index);
+                boolean guided=fastCache&&cacheReady&&!cacheUnavailable&&precision==0;
+                GLES30.glUniform1i(loc(display,"guided"),guided?1:0);
+                bindUnit(display,"guideDepth",guided?cacheTextures[0]:textures[current],3);
+                bindUnit(display,"guideNormal",guided?cacheTextures[1]:textures[current],4);
+                bindUnit(display,"guideAlbedo",guided?cacheTextures[3]:textures[current],5);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
+                int w=width,h=height;
+                ByteBuffer rgba=ByteBuffer.allocateDirect(w*h*4);
+                GLES30.glReadPixels(0,0,w,h,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,rgba);
+                if(GLES30.glGetError()!=0)throw new IllegalStateException("Не удалось прочитать кадр");
+                rgba.rewind();
+                new Thread(()->{
+                    android.graphics.Bitmap bitmap=null;
+                    android.net.Uri uri=null;
+                    try{
+                        int[] pixels=new int[w*h];
+                        for(int y=h-1;y>=0;y--)for(int x=0;x<w;x++){
+                            int r=rgba.get()&255,g=rgba.get()&255,b=rgba.get()&255;rgba.get();
+                            pixels[y*w+x]=0xff000000|(r<<16)|(g<<8)|b;
+                        }
+                        bitmap=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888);
+                        String name="Zamer_"+System.currentTimeMillis()+".png";
+                        if(android.os.Build.VERSION.SDK_INT>=29){
+                            android.content.ContentValues values=new android.content.ContentValues();
+                            values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,name);
+                            values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+                            values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/Zamer");
+                            values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+                            uri=getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+                            if(uri==null)throw new java.io.IOException("MediaStore");
+                            try(java.io.OutputStream out=getContentResolver().openOutputStream(uri)){
+                                if(out==null||!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new java.io.IOException("PNG");
+                            }
+                            values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);getContentResolver().update(uri,values,null,null);
+                        }else{
+                            java.io.File dir=getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES);
+                            if(dir==null)throw new java.io.IOException("Pictures");
+                            try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,name))){
+                                if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new java.io.IOException("PNG");
+                            }
+                        }
+                        runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"Фото сохранено · "+w+"×"+h,android.widget.Toast.LENGTH_LONG).show());
+                    }catch(Exception e){
+                        if(uri!=null)getContentResolver().delete(uri,null,null);
+                        runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"Ошибка сохранения фото",android.widget.Toast.LENGTH_LONG).show());
+                    }finally{if(bitmap!=null)bitmap.recycle();}
+                },"Zamer-photo-export").start();
+            }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"Ошибка экспорта: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show());}
+            finally{GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);if(target!=null){GLES30.glDeleteTextures(1,new int[]{target[0]},0);GLES30.glDeleteFramebuffers(1,new int[]{target[1]},0);}surface.requestRender();}
         }
         int loc(int program,String name){return GLES30.glGetUniformLocation(program,name);}
         void bind(int program,String name,int tex){

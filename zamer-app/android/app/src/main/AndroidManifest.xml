@@ -31,7 +31,8 @@
         <activity
             android:name="ru.zamer.pathtracer.MainActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
             android:hardwareAccelerated="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity

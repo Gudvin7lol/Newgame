@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();
+        void roof();void photo();void fullscreen();void save();
     }
     private final Context context;
     private final Actions actions;
@@ -27,7 +27,7 @@ final class CashmereProjectChrome {
     private TextView pause;
     private final TextView quality;
     private final LinearLayout tools,header,footer;
-    private final TextView roof,fullscreen,photoButton,center;
+    private final TextView roof,fullscreen,photoButton,center,saveButton;
     private final View grid,line;
     private boolean expanded=false,rendering=false;
     private int currentMode;
@@ -94,6 +94,8 @@ final class CashmereProjectChrome {
         }
         photoButton=label("Рендер",15,INK,true);photoButton.setGravity(Gravity.CENTER);photoButton.setBackground(ripple(ACCENT,Color.TRANSPARENT,14,true));photoButton.setOnClickListener(v->a.photo());
         LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoButton,renderParams);
+        saveButton=label("Сохранить PNG",14,ACCENT,true);saveButton.setGravity(Gravity.CENTER);saveButton.setBackground(ripple(SURFACE,OUTLINE,14,false));saveButton.setOnClickListener(v->a.save());saveButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams saveParams=new LinearLayout.LayoutParams(-1,dp(44));saveParams.bottomMargin=dp(8);footer.addView(saveButton,saveParams);
         footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         update(0,false);
     }
@@ -101,7 +103,8 @@ final class CashmereProjectChrome {
         expanded=!expanded;
         header.setVisibility(expanded?View.GONE:View.VISIBLE);footer.setVisibility(expanded?View.GONE:View.VISIBLE);line.setVisibility(expanded?View.GONE:View.VISIBLE);
     }
-    void photoState(boolean active){rendering=active;photoButton.setText(active?"Вернуться к кадру":"Рендер");grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);pause.setVisibility(currentMode==2&&active?View.VISIBLE:View.GONE);}
+    void photoReady(boolean ready){saveButton.setVisibility(currentMode==2&&rendering&&ready?View.VISIBLE:View.GONE);}
+    void photoState(boolean active){rendering=active;photoButton.setText(active?"Вернуться к кадру":"Рендер");grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);pause.setVisibility(currentMode==2&&active?View.VISIBLE:View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);photoReady(false);}
     void update(int mode,boolean paused){
         currentMode=mode;
         if(mode!=1&&expanded)toggleFullscreen();
