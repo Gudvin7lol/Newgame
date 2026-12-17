@@ -17,6 +17,8 @@ import '../services/electrical_room_geometry.dart';
 import '../services/electrical_batch_edit.dart';
 import '../services/electrical_mechanism_edit.dart';
 import '../services/electrical_light_control_service.dart';
+import '../widgets/electrical_route_editor.dart';
+import '../services/electrical_route_service.dart';
 import '../services/electrical_snap_service.dart';
 import '../widgets/electrical_mounting_editor.dart';
 import '../widgets/electrical_point_properties.dart';
@@ -1762,12 +1764,41 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       builder: (_) => ElectricalCrossingSheet(
         floor: widget.floor,
         initialCircuitId: _routeCircuitFilterId,
+        onEditRoute:widget.labCompactUi?(c)=>_editJournalRoute(c.id):null,
         onCircuitChanged: (id) {
           if (!mounted) return;
           setState(() => _routeCircuitFilterId = id);
         },
       ),
     );
+  }
+
+  Future<void> _editJournalRoute(String cableId) async {
+    final floor=widget.floor;
+    final network=floor.electricalNetwork;
+    final cable=network?.cables.where((c)=>c.id==cableId).firstOrNull;
+    if(network==null||cable==null)return;
+    final endpoints=floor.electricalPoints.map((p)=>p.id).toSet();
+    if(!endpoints.contains(cable.fromPointId)||!endpoints.contains(cable.toPointId)){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Концевая точка кабеля удалена.')));return;
+    }
+    final before=jsonEncode(floor.toJson());
+    final initial=network.routes3d.where((r)=>r.id==cable.route3dId).firstOrNull;
+    final result=await Navigator.of(context).push<ElectricalRouteEditResult>(MaterialPageRoute(
+      builder:(_)=>ElectricalRouteEditor(floor:floor,cable:cable,initial:initial)));
+    if(!mounted||result==null)return;
+    if(before!=jsonEncode(widget.floor.toJson())){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('План изменился. Открой кабель ещё раз.')));return;
+    }
+    try{
+      final draft=ElectricalJunctionEditService.copy(network);
+      ElectricalRouteService.upsertForCable(floor,draft,cableId,result.path,reserveMm:result.reserveMm);
+      if(jsonEncode(draft.toJson())==jsonEncode(network.toJson()))return;
+      _pushUndo();floor.electricalNetwork=draft;await widget.onChanged();
+      if(mounted)setState(()=>_show3dRoutes=true);
+    }on FormatException catch(ex){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ex.message)));
+    }
   }
 
   Future<void> _showCableJournal() async {

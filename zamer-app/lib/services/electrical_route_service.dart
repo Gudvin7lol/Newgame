@@ -42,6 +42,43 @@ class ElectricalRouteService {
     };
   }
 
+  /// Orthogonal geometric candidate, not an obstacle-aware route.
+  /// Plane Z is explicitly entered relative to finished floor, never guessed.
+  static ElectricalRoute3d planeCandidate(FloorPlan floor,ElectricalCableRecord cable,{
+    required double planeZMm,required ElectricalInstallationMethod planeMethod,
+    required bool xFirst,required String routeId,
+  }){
+    if(!planeZMm.isFinite||planeZMm.abs()>10000000||
+        ![ElectricalInstallationMethod.inFloor,ElectricalInstallationMethod.aboveCeiling].contains(planeMethod)){
+      throw const FormatException('Укажи допустимую высоту и слой трассы.');
+    }
+    final starts=floor.electricalPoints.where((p)=>p.id==cable.fromPointId).toList();
+    final ends=floor.electricalPoints.where((p)=>p.id==cable.toPointId).toList();
+    if(starts.length!=1||ends.length!=1)throw const FormatException('Не найдены однозначные концы кабеля.');
+    final a=endpoint(starts.single),b=endpoint(ends.single);
+    final vertices=<ElectricalRouteVertex>[a];
+    final methods=<ElectricalInstallationMethod>[];
+    void add(double x,double y,double z,ElectricalInstallationMethod method){
+      final v=ElectricalRouteVertex(xMm:x,yMm:y,zMm:z);
+      if(vertices.last.distanceTo(v)<=.001)return;
+      vertices.add(v);methods.add(method);
+    }
+    // A vertical segment's installation method is not inferred from the XY layer.
+    add(a.xMm,a.yMm,planeZMm,ElectricalInstallationMethod.unspecified);
+    if(xFirst){
+      add(b.xMm,a.yMm,planeZMm,planeMethod);
+    }else{
+      add(a.xMm,b.yMm,planeZMm,planeMethod);
+    }
+    add(b.xMm,b.yMm,planeZMm,planeMethod);
+    add(b.xMm,b.yMm,b.zMm,ElectricalInstallationMethod.unspecified);
+    final route=ElectricalRoute3d(id:routeId,fromPointId:cable.fromPointId,toPointId:cable.toPointId,
+      vertices:vertices,methods:methods,source:ElectricalPathSource.unspecified,
+      note:'Геометрический черновик. Препятствия, монтажные зоны и способ вертикальных участков не проверены.');
+    measure(floor,route);
+    return route;
+  }
+
   /// All dimensions are project-world mm, never pixels or a screen scale.
   static ElectricalRouteMeasurement measure(
     FloorPlan floor,
