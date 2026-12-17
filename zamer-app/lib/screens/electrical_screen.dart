@@ -1283,6 +1283,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       useSafeArea: true,
       builder: (_) => ElectricalPointProperties(
         point: point,
+        floor: widget.labCompactUi ? widget.floor : null,
         circuits: widget.floor.electricalPoints
             .map((p) => p.circuit).toSet().toList(),
       ),

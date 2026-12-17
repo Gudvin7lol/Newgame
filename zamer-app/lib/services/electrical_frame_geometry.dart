@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import '../models/models.dart';
 
 /// Nominal geometric layout of centres for a wall-mounted multi-gang frame.
@@ -43,6 +44,26 @@ class ElectricalFrameGeometry {
     ];
   }
 
+  /// Older wall devices may have XY and wallId but no saved station.
+  /// Accept only a consistent projection on the finite straight wall.
+  static double? stationFor(FloorPlan floor, ElectricalPoint point) {
+    final wall = point.wallId == null ? null : floor.wallById(point.wallId!);
+    if (wall == null || wall.isCurved || wall.demolition) return null;
+    final a = floor.nodeById(wall.startNodeId);
+    final b = floor.nodeById(wall.endNodeId);
+    if (a == null || b == null) return null;
+    final dx = b.xMm - a.xMm, dy = b.yMm - a.yMm;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (!length.isFinite || length < 1) return null;
+    final px = point.xMm - a.xMm, py = point.yMm - a.yMm;
+    final u = (px * dx + py * dy) / length;
+    final cross = (px * dy - py * dx).abs() / length;
+    if (!u.isFinite || !cross.isFinite || u < 0 || u > length || cross > 1) return null;
+    final stored = point.wallOffsetMm;
+    if (stored != null && (!stored.isFinite || (stored - u).abs() > 1)) return null;
+    return u;
+  }
+
   static double getSpanMm(ElectricalPoint point) =>
       nominalFaceHalfMm * 2 +
       (point.modules.length - 1) * point.modulePitchMm;
@@ -59,13 +80,14 @@ class ElectricalFrameGeometry {
   /// multi-post frame. Non-frame devices remain governed by their own
   /// mounting requirements; this is only an additional collision guard.
   static String? conflictWithFrames(FloorPlan floor, ElectricalPoint point) {
-    if (isMultiPost(point) || point.wallId == null ||
-        point.wallOffsetMm == null) return null;
-    if (!point.wallOffsetMm!.isFinite || !point.heightMm.isFinite) {
+    if (isMultiPost(point) || point.wallId == null) return null;
+    final station = point.wallOffsetMm ?? stationFor(floor, point);
+    if (station == null) return null;
+    if (!station.isFinite || !point.heightMm.isFinite) {
       return 'Проверь положение электроточки.';
     }
-    final x0 = point.wallOffsetMm! - halfWidthMm(point);
-    final x1 = point.wallOffsetMm! + halfWidthMm(point);
+    final x0 = station - halfWidthMm(point);
+    final x1 = station + halfWidthMm(point);
     final y0 = point.heightMm - halfHeightMm(point);
     final y1 = point.heightMm + halfHeightMm(point);
     for (final frame in floor.electricalPoints) {
@@ -127,13 +149,13 @@ class ElectricalFrameGeometry {
     }
     for (final other in floor.electricalPoints) {
       if (other.id == point.id || other.wallId != wallId ||
-          other.wallSide != point.wallSide ||
-          other.wallOffsetMm == null ||
-          !other.wallOffsetMm!.isFinite || !other.heightMm.isFinite) {
+          other.wallSide != point.wallSide || !other.heightMm.isFinite) {
         continue;
       }
-      final ox0 = other.wallOffsetMm! - halfWidthMm(other);
-      final ox1 = other.wallOffsetMm! + halfWidthMm(other);
+      final otherStation = other.wallOffsetMm ?? stationFor(floor, other);
+      if (otherStation == null || !otherStation.isFinite) continue;
+      final ox0 = otherStation - halfWidthMm(other);
+      final ox1 = otherStation + halfWidthMm(other);
       final oy0 = other.heightMm - halfHeightMm(other);
       final oy1 = other.heightMm + halfHeightMm(other);
       if (x0 < ox1 && x1 > ox0 && y0 < oy1 && y1 > oy0) {

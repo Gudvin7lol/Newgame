@@ -1,0 +1,2 @@
+# P20.4 — nominal frame preview and validation
+Lab properties show nominal envelope, centre marks and exact pitch, with live conflict preview. Invalid save remains in editor. Existing persisted decimal pitch is no longer rounded on open. Legacy wall devices without U may participate in collision checks if XY projects consistently onto their assigned straight wall. No inference of actual manufacturer dimensions or cross-wall safety. Stable individual mechanism IDs and catalogue-specific outlines remain open. Tests added; CI/device checks pending.
