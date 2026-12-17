@@ -21,6 +21,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.logicalLightGroup,
     this.lightPreview=false,
     this.previewLightIds=const <String>{},
+    this.previewLightLevels=const <String,double>{},
     this.previewControllerIds=const <String>{},
     this.previewActiveControllerIds=const <String>{},
     this.wireStartPointId,
@@ -52,6 +53,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
   final bool lightPreview;
+  final Map<String,double> previewLightLevels;
   final Set<String> previewLightIds,previewControllerIds,previewActiveControllerIds;
   final String? wireStartPointId;
   final bool darkMode;
@@ -157,9 +159,11 @@ class ElectricalPlanPainter extends CustomPainter {
       final axis = p(point.xMm, point.yMm);
       final pos = marker(point);
       if(lightPreview && previewLightIds.contains(point.id)){
+        final level=(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble();
         final radius=(scale*450).clamp(22.0,65.0).toDouble();
         canvas.drawCircle(pos,radius,Paint()..shader=RadialGradient(
-          colors:const [Color(0xB3FFD45A),Color(0x55FFD45A),Color(0x00FFD45A)],
+          colors:[const Color(0xFFFFD45A).withValues(alpha:.70*level),
+            const Color(0xFFFFD45A).withValues(alpha:.33*level),const Color(0x00FFD45A)],
           stops:const [0,.45,1],
         ).createShader(Rect.fromCircle(center:pos,radius:radius)));
       }
@@ -204,7 +208,7 @@ class ElectricalPlanPainter extends CustomPainter {
         canvas.drawCircle(pos+const Offset(13,-13),4,Paint()..color=color);
       }
       if(lightPreview && previewLightIds.contains(point.id)){
-        canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A)..style=PaintingStyle.stroke..strokeWidth=2);
+        canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A).withValues(alpha:(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble())..style=PaintingStyle.stroke..strokeWidth=2);
       }
       if (point.id == selectedPointId && point.type == ElectricalPointType.ceilingLight) {
         for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {

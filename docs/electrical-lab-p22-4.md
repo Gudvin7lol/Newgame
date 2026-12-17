@@ -1,0 +1,2 @@
+# P22.4 — dimmer preview
+Explicit single-channel dimmer groups now accepted, not mixed with multi-location groups. Session-only normalized level 0–100%, slider in selected controller preview, last positive level recalled when toggled on, reset switches off all groups and exit clears levels. Plan glow and ring alpha reflect level. No lamp compatibility, electrical rating, lumen calculation, physical control or 3D rendering implied. Service and widget regressions added; CI and physical device checks pending.

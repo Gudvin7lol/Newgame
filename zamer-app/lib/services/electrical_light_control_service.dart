@@ -2,7 +2,7 @@ import '../models/models.dart';
 import 'electrical_device_catalog.dart';
 import 'electrical_mechanism_edit.dart';
 
-enum ElectricalLightControlKind { direct, twoWay, intermediate }
+enum ElectricalLightControlKind { direct, twoWay, intermediate, dimmer }
 
 class ElectricalLightControlOption {
   const ElectricalLightControlOption(this.pointId,this.mechanismId,this.channel,this.name,{this.kind=ElectricalLightControlKind.direct});
@@ -29,6 +29,7 @@ class ElectricalLightControlService {
       final kind=switch(r.catalogId){
         'switch.twoWay'||'switch.twoWayDouble'=>ElectricalLightControlKind.twoWay,
         'switch.intermediate'=>ElectricalLightControlKind.intermediate,
+        'switch.dimmer'=>ElectricalLightControlKind.dimmer,
         null||'switch.one'||'switch.two'||'switch.three'=>ElectricalLightControlKind.direct,
         _=>null,
       };
@@ -67,11 +68,11 @@ class ElectricalLightControlService {
       if(kind==null)return 'Механизм или клавиша недоступны.';
       kinds.add(kind);
     }
-    final direct=kinds.length==1&&kinds.single==ElectricalLightControlKind.direct;
+    final direct=kinds.length==1&&[ElectricalLightControlKind.direct,ElectricalLightControlKind.dimmer].contains(kinds.single);
     final multi=kinds.length>=2&&kinds.first==ElectricalLightControlKind.twoWay&&
       kinds.last==ElectricalLightControlKind.twoWay&&
       kinds.skip(1).take(kinds.length-2).every((k)=>k==ElectricalLightControlKind.intermediate);
-    if(!direct&&!multi)return 'Нужны два проходных по краям и только перекрёстные между ними.';
+    if(!direct&&!multi)return 'Нужен один обычный выключатель/диммер либо два проходных и только перекрёстные между ними.';
     if(g.lightIds.toSet().length!=g.lightIds.length)return 'Повторяющийся светильник.';
     for(final id in g.lightIds){
       final points=f.electricalPoints.where((p)=>p.id==id).toList();
@@ -104,6 +105,23 @@ class ElectricalLightControlService {
 
   static Set<String> litIds(FloorPlan f,Set<String> active)=>
     validGroups(f).where((g)=>active.contains(g.id)).expand((g)=>g.lightIds).toSet();
+
+  static bool isDimmer(FloorPlan f,ElectricalLightGroup g)=>
+      g.controllers.length==1&&kindFor(f,g.controllers.single)==ElectricalLightControlKind.dimmer;
+
+  /// A requested level is a normalized preview value, not lumens or watts.
+  static double normalizedLevel(double level)=>level.isFinite?level.clamp(0.0,1.0).toDouble():0.0;
+
+  static Map<String,double> lightLevels(FloorPlan f,Set<String> active,Map<String,double> dimmerLevels){
+    final levels=<String,double>{};
+    for(final g in validGroups(f)){
+      if(!active.contains(g.id))continue;
+      final level=isDimmer(f,g)?normalizedLevel(dimmerLevels[g.id]??1):1.0;
+      if(level<=0)continue;
+      for(final id in g.lightIds){levels[id]=level;}
+    }
+    return levels;
+  }
 
   /// Initialize mechanism identities only in detached proposal; commit atomically.
   static FloorPlan put(FloorPlan f,ElectricalLightGroup g){

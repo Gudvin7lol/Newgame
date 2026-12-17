@@ -100,6 +100,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   String? _selectedId;
   bool _lightPreview=false;
   Set<String> _activeLightGroups=<String>{};
+  final _previewDimmerLevels=<String,double>{};
   String? _previewControllerId;
   ElectricalLightGroup? _lightDraft;
   String? _lightBefore;
@@ -1873,19 +1874,29 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   void _startLightPreview(){
     setState((){
-      _lightPreview=true;_activeLightGroups.clear();_previewControllerId=null;
+      _lightPreview=true;_activeLightGroups.clear();_previewDimmerLevels.clear();_previewControllerId=null;
       _selectedId=null;_wireStartId=null;_labMulti=false;_labSelection.clear();
       _mode=ElectricalMode.select;_addArcOpen=false;_showLights=true;_showPower=true;
     });
   }
 
   void _closeLightPreview(){
-    setState((){_lightPreview=false;_activeLightGroups.clear();_previewControllerId=null;});
+    setState((){_lightPreview=false;_activeLightGroups.clear();_previewDimmerLevels.clear();_previewControllerId=null;});
+  }
+
+  void _setPreviewDimmer(ElectricalLightGroup group,double raw){
+    if(!_lightPreview||!ElectricalLightControlService.isDimmer(widget.floor,group))return;
+    if(!ElectricalLightControlService.validGroups(widget.floor).any((g)=>g.id==group.id))return;
+    final level=ElectricalLightControlService.normalizedLevel(raw);
+    setState((){
+      if(level<=0){_activeLightGroups.remove(group.id);}
+      else{_previewDimmerLevels[group.id]=level;_activeLightGroups.add(group.id);}
+    });
   }
 
   Widget _lightPreviewBar(){
     final groups=ElectricalLightControlService.validGroups(widget.floor);
-    final lit=ElectricalLightControlService.litIds(widget.floor,_activeLightGroups);
+    final lit=ElectricalLightControlService.lightLevels(widget.floor,_activeLightGroups,_previewDimmerLevels);
     final selected=groups.where((g)=>g.usesPoint(_previewControllerId??'')).toList();
     return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(
       radius:16,padding:const EdgeInsets.all(10),
@@ -1915,6 +1926,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               )),
           ],
         )),
+        for(final group in selected.where((g)=>ElectricalLightControlService.isDimmer(widget.floor,g)))
+          Row(children:[
+            const Icon(Icons.brightness_6_outlined,size:20),
+            Expanded(child:Slider(key:ValueKey('light-preview-dimmer-${group.id}'),
+              min:0,max:1,divisions:100,
+              value:_activeLightGroups.contains(group.id)?(_previewDimmerLevels[group.id]??1):0,
+              onChanged:(v)=>_setPreviewDimmer(group,v))),
+            SizedBox(width:44,child:Text(
+              '${((_activeLightGroups.contains(group.id)?(_previewDimmerLevels[group.id]??1):0)*100).round()}%',
+              textAlign:TextAlign.end)),
+          ]),
       ])));
   }
 
@@ -1939,7 +1961,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 onPressed:()=>Navigator.pop(sheet,(group:g,delete:true)))),
           const Divider(),
           const ListTile(title:Text('Добавить группу'),subtitle:Text('Выбери механизм и клавишу')),
-          if(options.isEmpty)const ListTile(title:Text('Нет подходящих выключателей'),subtitle:Text('Добавь обычный или проходной выключатель. Диммеры пока не поддерживаются.')),
+          if(options.isEmpty)const ListTile(title:Text('Нет подходящих выключателей'),subtitle:Text('Добавь обычный, проходной выключатель или диммер.')),
           for(final o in options)
             if(!floor.lightGroups.any(o.matches))
               ListTile(key:ValueKey('light-controller-${o.pointId}-${o.mechanismId}-${o.channel}'),
@@ -1982,7 +2004,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final floor=widget.floor;
     final first=draft.controllers.first;
     final options=floor.electricalPoints.expand(ElectricalLightControlService.options)
-      .where((o)=>!o.ref.same(first)&&o.kind!=ElectricalLightControlKind.direct&&
+      .where((o)=>!o.ref.same(first)&&(o.kind==ElectricalLightControlKind.twoWay||o.kind==ElectricalLightControlKind.intermediate)&&
         !floor.lightGroups.any((g)=>g.id!=draft.id&&o.matches(g))).toList();
     final selected=<ElectricalLightControlRef>[...draft.additionalControllers];
     return showModalBottomSheet<ElectricalLightGroup>(context:context,
@@ -3700,7 +3722,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final selected = widget.floor.electricalPoints
         .where((p) => p.id == _selectedId).firstOrNull;
     final previewGroups=_lightPreview?ElectricalLightControlService.validGroups(widget.floor):<ElectricalLightGroup>[];
-    final litIds=_lightPreview?ElectricalLightControlService.litIds(widget.floor,_activeLightGroups):<String>{};
+    final previewLevels=_lightPreview?ElectricalLightControlService.lightLevels(widget.floor,_activeLightGroups,_previewDimmerLevels):<String,double>{};
+    final litIds=previewLevels.keys.toSet();
     final cableTotals = <String, double>{};
     for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
@@ -3826,6 +3849,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     batchSelectedIds: _lightDraft==null?Set<String>.of(_labSelection):{..._lightTargets,..._lightDraft!.controllers.map((r)=>r.pointId)},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
                     previewLightIds: litIds,
+                    previewLightLevels: previewLevels,
                     previewControllerIds: previewGroups.expand((g)=>g.controllers).map((r)=>r.pointId).toSet(),
                     previewActiveControllerIds: previewGroups.where((g)=>_activeLightGroups.contains(g.id)).expand((g)=>g.controllers).map((r)=>r.pointId).toSet(),
                     lightPreview: _lightPreview,
