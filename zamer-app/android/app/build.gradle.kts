@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "ru.zamer.zamer_app"
+        applicationId = if (System.getenv("ZAMER_SCAN_LAB") == "1") "ru.zamer.zamer_app.scanlab" else "ru.zamer.zamer_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
