@@ -3152,6 +3152,61 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _labBatchAlongWall(bool duplicate) async {
+    final ids=Set<String>.of(_labSelection);
+    if(ids.isEmpty || (!duplicate && ids.length<2)) return;
+    final before=jsonEncode(widget.floor.toJson());
+    final oldIds=widget.floor.electricalPoints.map((p)=>p.id).toSet();
+    final controller=TextEditingController(text:duplicate?'500':'300');
+    String? error;
+    FloorPlan? next;
+    final route=DialogRoute<FloorPlan>(context:context,
+      builder:(dialog)=>StatefulBuilder(builder:(context,update)=>AlertDialog(
+        title:Text(duplicate?'Копирование · ${ids.length}':'Равномерная расстановка'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text(duplicate
+            ? 'Смещение вдоль оси стены. Знак «−» — к началу, «+» — к концу. Связи, группы и нагрузки не копируются.'
+            : 'На одной стороне стены. Первая точка остаётся на месте, остальные получают одинаковый шаг до центра. Высоты сохраняются.'),
+          const SizedBox(height:8),
+          TextField(key:const ValueKey('electrical-lab-along-input'),
+            controller:controller,autofocus:true,
+            keyboardType:TextInputType.numberWithOptions(decimal:true,signed:duplicate),
+            decoration:InputDecoration(labelText:duplicate?'Смещение':'Шаг',suffixText:'мм',errorText:error)),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Отмена')),
+          FilledButton(key:const ValueKey('electrical-lab-along-apply'),
+            onPressed:(){
+              try{
+                final mm=double.tryParse(controller.text.replaceAll(',','.'));
+                if(mm==null) throw const FormatException('Введите размер.');
+                final prefix=_id('ep');
+                final proposal=duplicate
+                  ? ElectricalBatchEdit.duplicate(widget.floor,ids,mm,(i)=>'$prefix-$i')
+                  : ElectricalBatchEdit.distribute(widget.floor,ids,mm);
+                Navigator.pop(dialog,proposal);
+              }on FormatException catch(e){update(()=>error=e.message);}
+            },child:const Text('Применить')),
+        ],
+      )));
+    try{next=await Navigator.of(context).push(route);await route.completed;}
+    finally{controller.dispose();}
+    if(!mounted||next==null)return;
+    if(before!=jsonEncode(widget.floor.toJson())){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('План изменился. Повтори действие.')));
+      return;
+    }
+    if(before==jsonEncode(next.toJson()))return;
+    _pushUndo();
+    widget.floor.restoreFrom(next);
+    if(duplicate){
+      _labSelection.clear();
+      _labSelection.addAll(widget.floor.electricalPoints.where((p)=>!oldIds.contains(p.id)).map((p)=>p.id));
+    }
+    await widget.onChanged();
+    if(mounted)setState((){});
+  }
+
   Widget _labBatchBar() => Padding(
     padding: const EdgeInsets.all(8),
     child: ZamerGlassSurface(radius:16,padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
@@ -3160,8 +3215,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         TextButton.icon(key:const ValueKey('electrical-lab-batch-height'),
           onPressed:_labSelection.isEmpty?null:_labBatchHeight,
           icon:const Icon(Icons.height),label:const Text('Высота')),
-        IconButton(tooltip:'Очистить выбор',onPressed:()=>setState(()=>_labSelection.clear()),
-          icon:const Icon(Icons.deselect)),
+        PopupMenuButton<String>(
+          key:const ValueKey('electrical-lab-batch-more'),
+          tooltip:'Групповые операции',
+          onSelected:(v){
+            if(v=='clear')setState(()=>_labSelection.clear());
+            if(v=='spacing')_labBatchAlongWall(false);
+            if(v=='copy')_labBatchAlongWall(true);
+          },
+          itemBuilder:(_)=>[
+            PopupMenuItem(value:'spacing',enabled:_labSelection.length>=2,child:const Text('Равномерный шаг')),
+            PopupMenuItem(value:'copy',enabled:_labSelection.isNotEmpty,child:const Text('Копировать со смещением')),
+            const PopupMenuItem(value:'clear',child:Text('Очистить выбор')),
+          ],
+        ),
         IconButton(tooltip:'Завершить выбор',onPressed:_toggleLabMulti,icon:const Icon(Icons.close)),
       ])));
 

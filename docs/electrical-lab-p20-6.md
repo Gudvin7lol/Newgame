@@ -1,0 +1,2 @@
+# P20.6 — batch along-wall geometry
+Equal spacing uses ascending axis U and keeps first station, individual heights and IDs. Copy uses signed offset, new IDs, no inherited group/power, mounting evidence or network links; originals unchanged. Same straight wall and face required. Both commands use shared final-arrangement validation and one undo/save. Copy selects new points. No automatic physical route updates. Added unit tests; UI gestures and real device verification pending.
