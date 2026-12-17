@@ -1,0 +1,2 @@
+# P21.1.4 — load workspace root-cause fix
+P21.1.3 regression exposed an Unsupported operation: Cannot modify an unmodifiable list at ElectricalDesignEngine.calculate line 331. Single-phase lighting sharing a room with socket loads exhausts the preferred phases; fallback reused const [L1] and sorted it. Copy the fallback list before sorting. The original fixture navigation regression is retained and a dedicated calculation regression is added. No phase assignment rules changed. Retains the scrolling outer fan, room-corner labels and independent return to plan. CI pending.

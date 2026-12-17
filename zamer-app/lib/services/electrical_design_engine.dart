@@ -327,7 +327,7 @@ class ElectricalDesignEngine {
           ? socketRoomPhases[line.roomId] ?? const <ElectricalPhase>{}
           : const <ElectricalPhase>{};
       final eligible = phases.where((p) => !avoid.contains(p)).toList();
-      final candidates = eligible.isNotEmpty ? eligible : phases;
+      final candidates = eligible.isNotEmpty ? eligible : phases.toList();
       candidates.sort((a, b) =>
           phaseWatts[a]!.compareTo(phaseWatts[b]!));
       line.phase = candidates.first;
