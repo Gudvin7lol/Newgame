@@ -14,6 +14,7 @@ flat out float projectStagger;
 uniform float yaw;
 uniform float pitch;
 uniform float aspect;
+uniform int projectPlanView;
 uniform vec2 jitterNdc;
 out vec3 worldPos;
 out vec3 worldNormal;
@@ -26,7 +27,10 @@ void main(){
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
     vec3 delta=position-cameraEye;
     float z=dot(delta,f);
-    gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,1.002002*z-.02002002,z);
+    // Orbit camera can be tens of metres from a measured apartment.
+    float farPlane=projectPlanView==1?150.:10.;
+    float depthA=(farPlane+.01)/(farPlane-.01),depthB=2.*farPlane*.01/(farPlane-.01);
+    gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,depthA*z-depthB,z);
     gl_Position.xy+=jitterNdc*gl_Position.w;
     worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);refUV=texCoord;projectFinish=projectFinishParams;projectStagger=projectRowStagger;
 }

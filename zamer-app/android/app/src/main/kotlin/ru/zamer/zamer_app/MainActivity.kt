@@ -9,6 +9,21 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var projectResult: MethodChannel.Result? = null
+    private var projectCounts: Map<String, Int>? = null
+    private val projectRequest = 9142
+
+    @Deprecated("Activity result bridge for native renderer")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == projectRequest) {
+            val pending = projectResult
+            val counts = projectCounts
+            projectResult = null
+            projectCounts = null
+            pending?.success(counts)
+        }
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
@@ -25,10 +40,18 @@ class MainActivity : FlutterActivity() {
                         }
                         val counts = NativeProjectScene.prepare(cacheDir, scene)
                         if (call.method == "openProjectPreview") {
-                            startActivity(Intent(this, ru.zamer.pathtracer.MainActivity::class.java)
-                                .putExtra("zamer.project.scene", true))
-                        }
-                        result.success(counts)
+                            check(projectResult == null) { "3D уже открыт" }
+                            projectResult = result
+                            projectCounts = counts
+                            try {
+                                startActivityForResult(Intent(this, ru.zamer.pathtracer.MainActivity::class.java)
+                                    .putExtra("zamer.project.scene", true), projectRequest)
+                            } catch (e: Exception) {
+                                projectResult = null
+                                projectCounts = null
+                                throw e
+                            }
+                        } else result.success(counts)
                     } catch (e: Exception) {
                         result.error("PROJECT_SCENE_INVALID", e.message ?: "Не удалось подготовить сцену", null)
                     }

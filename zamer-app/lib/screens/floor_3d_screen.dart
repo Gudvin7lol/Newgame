@@ -21,9 +21,10 @@ import 'native_project_screen.dart';
 
 class Floor3DScreen extends StatefulWidget {
   const Floor3DScreen({super.key, required this.floor, this.embedded = false,
-    this.initialPlanViewport, this.onPlanViewportChanged});
+    this.initialPlanViewport, this.onPlanViewportChanged, this.onNativeClosed});
   final PlanViewportSnapshot? initialPlanViewport;
   final ValueChanged<PlanViewportSnapshot>? onPlanViewportChanged;
+  final VoidCallback? onNativeClosed;
   final bool embedded;
   final FloorPlan floor;
 
@@ -376,7 +377,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
   @override
   Widget build(BuildContext context) {
     if (NativeProjectScreen.enabled && widget.floor.walls.isNotEmpty) {
-      return NativeProjectScreen(floor: widget.floor);
+      return NativeProjectScreen(floor: widget.floor, onClosed: widget.onNativeClosed);
     }
     if (widget.floor.walls.isEmpty) {
       return const ZEmptyState(

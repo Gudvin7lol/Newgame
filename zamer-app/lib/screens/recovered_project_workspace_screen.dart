@@ -570,6 +570,7 @@ class _RecoveredProjectWorkspaceScreenState
         icon: Icons.view_in_ar_outlined,
         child: Floor3DScreen(
           floor: widget.floor, embedded: true,
+          onNativeClosed: () => _selectPrimaryMode(0),
           initialPlanViewport: _measureBookmark.viewport,
           onPlanViewportChanged: (value) => _measureBookmark.viewport = value,
         ),

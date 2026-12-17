@@ -11,6 +11,8 @@ in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
 uniform int projectPlanView;
+float cameraDepthA(){return projectPlanView==1?150.01/149.99:1.002002;}
+float cameraDepthB(){return projectPlanView==1?3./149.99:.02002002;}
 uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
@@ -436,7 +438,7 @@ float screenAO(vec3 p,vec3 n){
             if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
             float dep=texture(aoDepthMap,q).r;
             if(dep>=.999999)continue;
-            float qz=.02002002/(1.002002-(dep*2.-1.));
+            float qz=cameraDepthB()/(cameraDepthA()-(dep*2.-1.));
             vec2 ndc=q*2.-1.;
             vec3 hit=cameraEye+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
             vec3 d=hit-p;float dist=length(d);
@@ -502,7 +504,7 @@ float horizonAO(vec3 p,vec3 n){
                 lastPix=pix;
                 float dep=texelFetch(aoDepthMap,pix,0).r;
                 if(dep>=.999999)continue;
-                float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
+                float qz=cameraDepthB()/max(cameraDepthA()-(dep*2.-1.),.000001);
                 vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
                 vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
                 vec3 delta=hit-p;
@@ -541,7 +543,7 @@ float cachedHorizonAO(vec3 p,vec3 n){
         ivec2 q=clamp(base+ivec2(x,y),ivec2(0),sz-1);
         float raw=texelFetch(aoDepthMap,q,0).r;
         if(raw>=.999999)continue;
-        float qz=.02002002/max(1.002002-(raw*2.-1.),.000001);
+        float qz=cameraDepthB()/max(cameraDepthA()-(raw*2.-1.),.000001);
         float dz=abs(qz-z);
         if(dz>max(.04,.04*z))continue;
         vec4 packedAo=texelFetch(cachedAoMap,q,0);

@@ -498,7 +498,7 @@ public final class MainActivity extends Activity {
         String[] options=photo?new String[]{"Быстро · 640 px / 32 spp","Баланс · 960 px / 64 spp","Детально · 1280 px / 128 spp"}:
             new String[]{"Быстро · меньше эффектов","Баланс · адаптивное разрешение","Максимум · полное разрешение"};
         new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(photo?"Качество фото":"Качество 3D")
+            .setTitle(photo?"Фото · длинная сторона":"Качество 3D")
             .setSingleChoiceItems(options,photo?projectPhotoQuality:projectQuality,(dialog,which)->{
                 if(photo){
                     projectPhotoQuality=which;projectChrome.setPhotoQuality(which);final int[] px={640,960,1280},spp={32,64,128};
@@ -537,6 +537,7 @@ public final class MainActivity extends Activity {
                 String[] parts=fullStatus.split(" · ");
                 for(String part:parts)if(part.contains(" spp")){compact="Фото · "+part;break;}
             }else if(fullStatus.contains("Кэш геометрии"))compact=fullStatus.substring(fullStatus.indexOf("Кэш геометрии"));
+            else if(fullStatus.startsWith("Первый проход"))compact=fullStatus;
             else if(fullStatus.startsWith("GPU:"))compact=projectUiMode==2?"Подготовка фото":"Подготовка сцены";
             status.setText(compact.replaceFirst("^P91 · ",""));
             return;
@@ -1224,7 +1225,9 @@ public final class MainActivity extends Activity {
             GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,maxSize,0);
             float aspect=(float)screenW/screenH;
             int pixelCap=(int)Math.sqrt(8294400.0*aspect);
-            width=Math.max(1,Math.min(requestedWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
+            // Project presets describe the long edge, independent of orientation.
+            int targetWidth=projectMode?Math.max(1,Math.round(requestedWidth*Math.min(1f,aspect))):requestedWidth;
+            width=Math.max(1,Math.min(targetWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
             width=Math.max(1,width/(1<<rtScale));
             height=Math.max(1,Math.round(width/aspect));
             releasePhotoTargets();
@@ -1281,7 +1284,7 @@ public final class MainActivity extends Activity {
         // Independent, GPU-only metering from completed linear photo samples.
         // Realtime exposure history must never leak into a still image.
         private void updatePhotoMeter(boolean finished){
-            if(!projectMode||precision!=0||exposureProgram==0||photoMeterUnavailable||index<4)return;
+            if(!projectMode||precision!=0||exposureProgram==0||photoMeterUnavailable||index<1)return;
             if(photoMeterSample==index)return;
             if(photoMeterSample>=0&&!finished&&index-photoMeterSample<8)return;
             if(photoMeterTex==0){
@@ -2601,16 +2604,20 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 lastGameFrame=0;adaptivePreview.resetWindow();adaptiveEffects.resetWindow();
-                if(aaTextures[0]!=0)deletePreviewTargets();
-                if(aoGeometryTex!=0)deleteCachedAo();
+                // Preserve realtime targets until the first completed sample.
+                if(!projectMode||index>0){if(aaTextures[0]!=0)deletePreviewTargets();if(aoGeometryTex!=0)deleteCachedAo();}
                 photoTraceTimer.poll();
                 ensurePhotoTargets();
                 int limit=precision==0?requestedSamples:48;
                 boolean cached=ensureCache();
+                if(projectMode&&paused&&(index==0||cached&&!cacheReady)){
+                    drawPreview();report("Фото · пауза");return;
+                }
                 if(cached&&!cacheReady){
                     buildCacheStripe();
                     drawPreview();
-                    if(!projectMode||cacheY==height||cacheY%(Math.max(1,16000/width)*8)==0)report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
+                    if(projectMode)report("Кэш геометрии "+Math.min(100,cacheY*100/height)+"% · "+width+"×"+height);
+                    else report(gpu+" · Кэш геометрии "+Math.min(100,cacheY*100/height)+"%");
                     surface.requestRender();return;
                 }
                 boolean adapt=adaptive&&precision==0;
@@ -2673,6 +2680,7 @@ public final class MainActivity extends Activity {
                 boolean fsrDrawn=false;
                 if(index==0||(mode==0&&index<Math.min(8,limit)&&!paused)){
                     drawPreview();
+                    if(projectMode)report("Первый проход · "+Math.min(100,tileY*100/height)+"% · "+width+"×"+height);
                 }else{
                 updatePhotoMeter(earlyDone||index>=limit||paused);
                 fsrDrawn=(earlyDone||index>=limit||paused)&&drawFsr();
@@ -2713,7 +2721,7 @@ public final class MainActivity extends Activity {
                     if(completedSeconds>0)seconds=completedSeconds;
                     report(String.format(java.util.Locale.US,"%s · %dx%d · %s · %d/%d spp · %.1f s · %.1f spp/s · %s%s%s%s",gpu,width,height,precision==0?"FP16":"RGBA8",index,limit,seconds,index/Math.max(.001,seconds),(useHd()?preview.hdTriangles+" tri HD":meshMode?triangleCount+" tri":"BOX"),cached?(hybridReady?" · HYBRID P77 EDGE AA":" · CACHE"):" · EXACT",adapt?" · ADAPT":" · FIXED",(earlyDone?" · готово":(paused?" · пауза":""))+(denoiseMode==3&&index>=4&&!earlyDone&&index<limit&&!paused&&(mode!=0||index>=8)?" · DN LIVE":"")+(referenceFurniture?" · REF RT ONLY":"")+(new String[]{" · PHOTO A"," · PHOTO P55"," · PHOTO P56"," · PHOTO P57"}[photoMaterialMode])+(fsrDrawn?" · FSR ACTIVE":(!fsr?" · FSR OFF":(fsrEasu==0||fsrRcas==0?" · FSR FALLBACK":(width>=screenW||height>=screenH?" · FSR NATIVE":(earlyDone||index>=limit||paused?" · FSR FALLBACK":" · FSR WAIT"))))))+(projectMode?(photoMeterSample>=0?" · PORTAL MIS · AUTO EV":" · PORTAL MIS"):"")+" · RT tile"+photoTraceTimer.label());
                 }
-                if(!earlyDone&&(!paused||index==0)&&index<limit)surface.requestRender();
+                if(!earlyDone&&(!paused||!projectMode&&index==0)&&index<limit)surface.requestRender();
             }catch(Exception e){fail(e);}
         }
         void exportProjectPhoto(){

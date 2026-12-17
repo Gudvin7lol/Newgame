@@ -10,11 +10,12 @@ import '../renderer3d/zamer_scene_geometry.dart';
 /// Other builds retain their existing viewport. Never silently fall back.
 class NativeProjectScreen extends StatefulWidget {
   const NativeProjectScreen({super.key, required this.floor,
-    this.title = '3D', this.onOpen2D, this.onBack});
+    this.title = '3D', this.onOpen2D, this.onBack, this.onClosed});
   final FloorPlan floor;
   final String title;
   final VoidCallback? onOpen2D;
   final VoidCallback? onBack;
+  final VoidCallback? onClosed;
 
   static bool get enabled =>
       const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') &&
@@ -46,7 +47,11 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
       final result = await const MethodChannel('ru.zamer/render_lab')
           .invokeMapMethod<String, int>('openProjectPreview', packet);
       if (result == null) throw StateError('Пустой ответ движка');
-      if (mounted) setState(() => _opened = true);
+      if (mounted) {
+        setState(() => _opened = true);
+        final close = widget.onClosed ?? widget.onOpen2D ?? widget.onBack;
+        if (close != null) { close(); } else { Navigator.maybePop(context); }
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e is PlatformException
           ? e.message ?? e.code : e.toString());
@@ -71,15 +76,15 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('P91 · PROJECT', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('3D-проект', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             if (_opening) const CircularProgressIndicator()
             else ...[
-              Text(_error ?? (_opened ? 'Нативный 3D проекта' : 'Открытие проекта'),
+              Text(_error ?? (_opened ? '3D закрыт' : 'Открытие проекта'),
                 textAlign: TextAlign.center),
               const SizedBox(height: 16),
               FilledButton(onPressed: _open,
-                child: Text(_error == null ? 'Открыть 3D' : 'Повторить')),
+                child: Text(_error == null ? 'Вернуться в 3D' : 'Повторить')),
             ],
           ],
         ),

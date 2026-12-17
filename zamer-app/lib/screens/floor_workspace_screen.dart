@@ -523,6 +523,7 @@ class _FloorWorkspaceScreenState extends State<FloorWorkspaceScreen> {
             '${widget.floor.planObjects.length}-${widget.floor.electricalPoints.length}',
           ),
           floor: widget.floor,
+          onNativeClosed: () => _selectPrimaryMode(0),
         ),
       );
     }
