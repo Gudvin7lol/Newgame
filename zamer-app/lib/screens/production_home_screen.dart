@@ -658,10 +658,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                 onRefresh: _load,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                   children: [
-                    _Header(onSettings: _settings),
-                    const SizedBox(height: 8),
+                    if (current == null) ...[
+                      _Header(onSettings: _settings),
+                      const SizedBox(height: 12),
+                    ],
                     if (current == null)
                       ZEmptyState(
                         icon: Icons.home_work_outlined,
@@ -677,10 +679,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                         rooms: _roomCount(current),
                         onOpen: () => _openProject(current),
                         onMore: () => _projectMenu(current),
+                        onSettings: _settings,
+                        onCalendar: () => _openHomePage(WorksScreen(project: current, onChanged: _save)),
                         on3D: () => _openProject(current, mode: 1),
                       ),
                     if (current != null) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 8),
                       Row(children: [
                         Expanded(child: Text('Рабочие инструменты', style: ZamerTypography.h3)),
                         TextButton(onPressed: () => _openHomeElectrical(current, ElectricalWorkspaceView.loads),
@@ -713,39 +717,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       _CashmereCalendar(project: current, onTap: () => _openHomePage(
                         WorksScreen(project: current, onChanged: _save))),
                       const SizedBox(height: 16),
-                      Text('Помещения', style: ZamerTypography.h3),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 106,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            for (final floor in current.floors)
-                              for (final face in GeometryService.roomFaces(floor))
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: SizedBox(width: 116, child: _CashmereHomeTile(
-                                    title: floor.roomMetaByKey(face.key)?.name ?? 'Помещение',
-                                    subtitle: '${face.areaM2.toStringAsFixed(2)} м²',
-                                    icon: Icons.meeting_room_outlined,
-                                    onTap: () => _openProject(current),
-                                  )),
-                                ),
-                          ],
-                        ),
+                      _RenovationOverview(
+                        project: current,
+                        onProgress: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 0)),
+                        onBudget: () => _openHomePage(BudgetScreen(project: current, onChanged: _save)),
+                        onQuality: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 2)),
                       ),
-                      const SizedBox(height: 12),
-                      Row(children: [
-                        Expanded(child: _CashmereHomeTile(title: 'Ход работ',
-                          subtitle: '${current.workBoard.tasks.where((t) => t.complete).length} из ${current.workBoard.tasks.length} задач',
-                          icon: Icons.check_circle_outline,
-                          onTap: () => _openHomePage(WorksScreen(project: current, onChanged: _save)))),
-                        const SizedBox(width: 8),
-                        Expanded(child: _CashmereHomeTile(title: 'Расходы',
-                          subtitle: '${current.costEntries.fold<double>(0, (s,e) => s + e.signedAmount).round()} ₽',
-                          icon: Icons.account_balance_wallet_outlined,
-                          onTap: () => _openHomePage(BudgetScreen(project: current, onChanged: _save)))),
-                      ]),
                       const SizedBox(height: 8),
                       _CashmereHomeTile(title: 'Документация', subtitle: 'Экспорт рабочего чертежа',
                         icon: Icons.description_outlined, onTap: () => _sharePdf(current)),
@@ -891,11 +868,12 @@ class _ActiveProjectCard extends StatelessWidget {
   const _ActiveProjectCard({
     required this.project, required this.area, required this.rooms,
     required this.onOpen, required this.onMore, required this.on3D,
+    required this.onSettings, required this.onCalendar,
   });
   final MeasureProject project;
   final double area;
   final int rooms;
-  final VoidCallback onOpen, onMore, on3D;
+  final VoidCallback onOpen, onMore, on3D, onSettings, onCalendar;
 
   @override
   Widget build(BuildContext context) {
@@ -914,42 +892,183 @@ class _ActiveProjectCard extends StatelessWidget {
                  : const ColoredBox(color: ZamerColors.surfaceHigh)),
         const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            colors: [Color(0x3328231F), Color(0xF2181512)]),
+            stops: [0, .40, .78, 1],
+            colors: [Color(0x55181512), Color(0x10181512), Color(0xC8181512), Color(0xFF181512)]),
         ))),
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const Expanded(child: Text('АКТИВНЫЙ ПРОЕКТ', style: TextStyle(
-                fontSize: 10, letterSpacing: 1.4, fontWeight: FontWeight.w700,
-                color: ZamerColors.cream))),
-              IconButton(tooltip: 'Действия проекта', onPressed: onMore,
-                icon: const Icon(Icons.more_horiz_rounded)),
+              Container(width: 38, height: 38, decoration: BoxDecoration(
+                color: const Color(0x66362F29), borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0x5577695B))),
+                child: const Icon(Icons.home_work_outlined, size: 23)),
+              const SizedBox(width: 9),
+              Expanded(child: Text('ЗАМЕР', style: ZamerTypography.h3.copyWith(letterSpacing: 4, fontWeight: FontWeight.w800))),
+              _HeroAction(icon: Icons.calendar_month_outlined, label: 'Календарь работ', onTap: onCalendar),
+              const SizedBox(width: 5),
+              _HeroAction(icon: Icons.menu_rounded, label: 'Настройки', onTap: onSettings),
             ]),
-            const SizedBox(height: 12),
+            const SizedBox(height: 54),
+            Row(children: [
+              const Expanded(child: Text('ТЕКУЩИЙ ПРОЕКТ', style: TextStyle(
+                fontSize: 10, letterSpacing: 1.6, fontWeight: FontWeight.w800,
+                color: ZamerColors.cream))),
+              _HeroAction(icon: Icons.more_horiz_rounded, label: 'Действия проекта', onTap: onMore),
+            ]),
             Text(project.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: ZamerTypography.h1.copyWith(fontSize: 26)),
-            const SizedBox(height: 5),
+                style: ZamerTypography.h1.copyWith(fontSize: 28, height: 1.12, letterSpacing: -.65, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 7),
             Text('${area.toStringAsFixed(2)} м² · $rooms помещений',
-                style: ZamerTypography.bodySmall),
+                style: ZamerTypography.bodySmall.copyWith(color: ZamerColors.textPrimary)),
             if (project.address.isNotEmpty)
               Text(project.address, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: ZamerTypography.caption),
-            const SizedBox(height: 16),
+                  style: ZamerTypography.caption.copyWith(color: ZamerColors.textSecondary)),
+            const SizedBox(height: 14),
             Row(children: [
-              Expanded(child: Semantics(label: 'Продолжить работу', child: FilledButton.icon(onPressed: onOpen,
-                style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                icon: const Icon(Icons.arrow_forward_rounded), label: const Text('Продолжить')))),
+              Expanded(child: FilledButton(onPressed: onOpen,
+                style: FilledButton.styleFrom(backgroundColor: ZamerColors.accent,
+                  foregroundColor: ZamerColors.accentInk, minimumSize: const Size(0, 50),
+                  padding: const EdgeInsets.fromLTRB(14, 5, 5, 5), shape: const StadiumBorder()),
+                child: Row(children: [
+                  const Expanded(child: Text('Продолжить работу', maxLines: 1,
+                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800))),
+                  const SizedBox(width: 5),
+                  Container(width: 35, height: 35, decoration: const BoxDecoration(color: ZamerColors.accentInk, shape: BoxShape.circle),
+                    child: const Icon(Icons.arrow_forward_rounded, color: ZamerColors.accent, size: 21)),
+                ]))),
               const SizedBox(width: 8),
               OutlinedButton.icon(onPressed: on3D,
-                style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
-                icon: const Icon(Icons.view_in_ar_outlined), label: const Text('3D')),
+                style: OutlinedButton.styleFrom(backgroundColor: const Color(0xBB362F29),
+                  foregroundColor: ZamerColors.textPrimary, minimumSize: const Size(0, 50),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: const BorderSide(color: ZamerColors.outlineLight), shape: const StadiumBorder()),
+                icon: const Icon(Icons.view_in_ar_outlined, size: 21), label: const Text('3D')),
             ]),
           ]),
         ),
       ]),
     );
   }
+}
+
+class _HeroAction extends StatelessWidget {
+  const _HeroAction({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0x80362F29), shape: const CircleBorder(), clipBehavior: Clip.antiAlias,
+    child: IconButton(tooltip: label, onPressed: onTap, icon: Icon(icon, size: 22),
+      color: ZamerColors.textPrimary, constraints: const BoxConstraints.tightFor(width: 44, height: 44)),
+  );
+}
+
+class _RenovationOverview extends StatelessWidget {
+  const _RenovationOverview({required this.project, required this.onProgress,
+    required this.onBudget, required this.onQuality});
+  final MeasureProject project;
+  final VoidCallback onProgress, onBudget, onQuality;
+
+  String _rubles(double value) {
+    final raw = value.round().toString();
+    return '${raw.replaceAllMapped(RegExp(r'\\B(?=(\\d{3})+(?!\\d))'), (_) => ' ')} ₽';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final board = project.workBoard;
+    final tasks = board.tasks;
+    final done = tasks.where((t) => t.complete).length;
+    final waiting = tasks.where((t) => t.complete && !t.fullyAccepted).length;
+    final issues = board.issues.where((e) => e.open).length;
+    final progress = board.actualProgress.clamp(0.0, 1.0).toDouble();
+    final pending = tasks.where((t) => !t.complete && !t.paused).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final now = DateTime.now();
+    final active = pending.where((t) => t.progress > 0 ||
+      (!t.start.isAfter(now) && !t.finish.isBefore(DateTime(now.year, now.month, now.day)))).firstOrNull;
+    final next = active ?? pending.firstOrNull;
+    final spent = project.costEntries.fold<double>(0, (s, e) => s + e.signedAmount);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text('Ход ремонта', style: ZamerTypography.h3)),
+        TextButton(onPressed: onProgress, child: const Text('Подробнее ›')),
+      ]),
+      Material(color: _surface, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onProgress, child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(border: Border.all(color: _outline), borderRadius: BorderRadius.circular(18),
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [ZamerColors.surfaceHigh, ZamerColors.surface])),
+          child: Column(children: [
+            Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Готовность объекта', style: ZamerTypography.bodySmall),
+                const SizedBox(height: 3),
+                Text(tasks.isEmpty ? '—' : '${(progress*100).round()}%',
+                  style: ZamerTypography.h1.copyWith(color: ZamerColors.accent, fontSize: 34, height: 1.1)),
+                const SizedBox(height: 4),
+                Text(tasks.isEmpty ? 'Работы пока не добавлены' : '$done из ${tasks.length} работ выполнено',
+                  style: ZamerTypography.caption),
+              ])),
+              SizedBox(width: 62, height: 62, child: Stack(alignment: Alignment.center, children: [
+                SizedBox.expand(child: CircularProgressIndicator(value: progress, strokeWidth: 5,
+                  strokeCap: StrokeCap.round, backgroundColor: ZamerColors.outlineLight.withValues(alpha: .35),
+                  color: ZamerColors.accent)),
+                Icon(progress >= 1 ? Icons.check_rounded : Icons.construction_outlined, size: 24, color: ZamerColors.accent),
+              ])),
+            ]),
+            const Padding(padding: EdgeInsets.symmetric(vertical: 9), child: Divider(height: 1, color: _outline)),
+            Row(children: [
+              const Icon(Icons.handyman_outlined, color: ZamerColors.accent, size: 20),
+              const SizedBox(width: 9),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(next?.title ?? (tasks.isEmpty ? 'Составить план работ' : 'Нет активных работ'),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.h5),
+                Text(active != null ? 'Текущая работа' : next != null ? 'Следующая работа' : 'Календарь и контроль',
+                  style: ZamerTypography.caption),
+              ])),
+              const Icon(Icons.chevron_right_rounded, color: ZamerColors.accent),
+            ]),
+          ]),
+        ))),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: _RepairMetric(title: 'Смета и расходы',
+          value: _rubles(spent), detail: project.costEntries.isEmpty ? 'Расходов пока нет' : 'Фактические расходы',
+          icon: Icons.account_balance_wallet_outlined, onTap: onBudget)),
+        const SizedBox(width: 8),
+        Expanded(child: _RepairMetric(title: 'Контроль работ',
+          value: '$waiting на приёмке', detail: 'Открытые замечания: $issues',
+          icon: Icons.fact_check_outlined, onTap: onQuality)),
+      ]),
+    ]);
+  }
+}
+
+class _RepairMetric extends StatelessWidget {
+  const _RepairMetric({required this.title, required this.value, required this.detail, required this.icon, required this.onTap});
+  final String title, value, detail;
+  final IconData icon;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: _surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _outline)),
+    clipBehavior: Clip.antiAlias, child: InkWell(onTap: onTap, child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Icon(icon, color: ZamerColors.accent, size: 22), const Spacer(),
+          const Icon(Icons.arrow_outward_rounded, size: 15, color: ZamerColors.textMuted)]),
+        const SizedBox(height: 8),
+        Text(title, style: ZamerTypography.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 3),
+        Text(value, style: ZamerTypography.h4.copyWith(color: ZamerColors.accent), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(detail, style: ZamerTypography.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ]),
+    )),
+  );
 }
 
 class _CashmereHomeTile extends StatelessWidget {
@@ -994,7 +1113,7 @@ class _CashmereCalendar extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final monday = DateTime(today.year, today.month, today.day - today.weekday + 1);
+    final firstDay = DateTime(today.year, today.month, today.day - 1);
     final tasks = project.workBoard.tasks;
     final upcoming = tasks.where((t) => !t.complete).toList()
       ..sort((a,b) => a.start.compareTo(b.start));
@@ -1007,8 +1126,6 @@ class _CashmereCalendar extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const SizedBox(width: 38, height: 35, child: CustomPaint(painter: _HomeArtworkPainter(_HomeArtwork.calendar))),
-            const SizedBox(width: 8),
             Expanded(child: Text('Календарь работ', style: ZamerTypography.h4)),
             Text('${today.day}.${today.month.toString().padLeft(2, '0')}',
               style: ZamerTypography.bodySmall),
@@ -1018,7 +1135,7 @@ class _CashmereCalendar extends StatelessWidget {
           Row(children: [
             for (var i = 0; i < 7; i++)
               Expanded(child: Builder(builder: (_) {
-                final day = DateTime(monday.year, monday.month, monday.day+i);
+                final day = DateTime(firstDay.year, firstDay.month, firstDay.day+i);
                 final active = day == today;
                 final next = DateTime(day.year, day.month, day.day+1);
                 final hasTask = tasks.any((t) => t.start.isBefore(next) &&
@@ -1029,7 +1146,7 @@ class _CashmereCalendar extends StatelessWidget {
                   decoration: BoxDecoration(color: active ? ZamerColors.accent : Colors.transparent,
                     borderRadius: BorderRadius.circular(14)),
                   child: Column(children: [
-                    Text(const ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i],
+                    Text(const ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][day.weekday-1],
                       style: TextStyle(fontSize: 10, color: fg)),
                     Text('${day.day}', style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 3),
@@ -1043,7 +1160,7 @@ class _CashmereCalendar extends StatelessWidget {
           Row(children: [
             const Icon(Icons.calendar_today_outlined, size: 16, color: ZamerColors.accent),
             const SizedBox(width: 7),
-            Expanded(child: Text(upcoming.isEmpty ? 'Нет запланированных работ' : upcoming.first.title,
+            Expanded(child: Text(upcoming.isEmpty ? 'Добавить задачу' : upcoming.first.title,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.bodySmall)),
             const Icon(Icons.chevron_right_rounded, size: 18),
           ]),
@@ -1284,10 +1401,10 @@ class _PrimaryHomeNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <(IconData, String, VoidCallback?)>[
-      (Icons.home_rounded, 'Главная', null),
-      (Icons.architecture_outlined, 'Замер', onMeasure),
+      (Icons.home_outlined, 'Главная', null),
+      (Icons.straighten_outlined, 'Замер', onMeasure),
       (Icons.view_in_ar_outlined, '3D', on3D),
-      (Icons.view_carousel_outlined, 'Развёртки', onElevations),
+      (Icons.map_outlined, 'Развёртки', onElevations),
       (Icons.person_outline_rounded, 'Профиль', onProfile),
     ];
     return SafeArea(

@@ -34,11 +34,12 @@ String _number(double n) => n.toStringAsFixed(n % 1 == 0 ? 0 : 1);
 
 class WorksScreen extends StatefulWidget {
   const WorksScreen({super.key, required this.project,
-    required this.onChanged, this.embedded = false, this.floorId});
+    required this.onChanged, this.embedded = false, this.floorId, this.initialControl});
   final MeasureProject project;
   final Future<void> Function() onChanged;
   final bool embedded;
   final String? floorId;
+  final int? initialControl;
 
   @override
   State<WorksScreen> createState() => _WorksScreenState();
@@ -62,6 +63,10 @@ class _WorksScreenState extends State<WorksScreen> {
   void initState() {
     super.initState();
     _selectedFloorId = widget.floorId;
+    if (widget.initialControl != null) {
+      _tab = 1;
+      _control = widget.initialControl!.clamp(0, 3).toInt();
+    }
   }
 
   @override
