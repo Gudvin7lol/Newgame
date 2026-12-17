@@ -35,6 +35,16 @@ internal object NativeProjectScene {
         vector(bounds, 4)
         require(bounds.getDouble(2) >= bounds.getDouble(0) &&
             bounds.getDouble(3) >= bounds.getDouble(1)) { "Invalid bounds" }
+        if (root.has("topPlanView")) {
+            require(!root.has("elevationView")) { "Conflicting camera modes" }
+            val camera = root.getJSONObject("topPlanView")
+            vector(camera.getJSONArray("center"), 2)
+            positive(camera, "width")
+            positive(camera, "height")
+            require(camera.getBoolean("northUp") && camera.getBoolean("hideCeiling")) {
+                "Invalid top plan orientation"
+            }
+        }
         val counts = linkedMapOf<String, Int>()
         var total = 0
         for (key in listOf("floors", "walls", "objects", "openings", "electrical")) {
