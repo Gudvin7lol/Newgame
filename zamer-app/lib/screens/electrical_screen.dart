@@ -27,6 +27,7 @@ import '../design_system/zamer_tokens.dart';
 import '../widgets/electrical_cable_journal_sheet.dart';
 import '../widgets/electrical_crossing_sheet.dart';
 import '../widgets/electrical_wall_elevation_screen.dart';
+import '../widgets/electrical_lab_elevation_screen.dart';
 import '../widgets/electrical_wall_face_screen.dart';
 import '../models/electrical_wall_face.dart';
 import '../models/electrical_finished_reveal.dart';
@@ -1639,6 +1640,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   Future<void> _showWallElevation() async {
+    if (widget.labCompactUi) {
+      final selected = widget.floor.electricalPoints
+          .where((p) => p.id == _selectedId).firstOrNull;
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ElectricalLabElevationScreen(
+          floor: widget.floor, initialWallId: selected?.wallId,
+          initialSide: selected?.wallSide, initialPointId: selected?.id,
+          onEditDistance: (id) async {
+            final point = widget.floor.electricalPoints.where((p) => p.id == id).firstOrNull;
+            if (point != null) await _editMountingDirect(point);
+          },
+          onEditHeight: (id) async {
+            final point = widget.floor.electricalPoints.where((p) => p.id == id).firstOrNull;
+            if (point != null) await _quickPointHeight(point);
+          },
+          onSelect: (id) { if (mounted) setState(() => _selectedId = id); },
+        )));
+      return;
+    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => ElectricalWallElevationScreen(
         floor: widget.floor,
