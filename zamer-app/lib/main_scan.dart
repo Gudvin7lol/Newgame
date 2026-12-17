@@ -62,8 +62,20 @@ class _ScanLabState extends State<ScanLab> {
         capturedOpenings.add(OpeningObservation(n(0)==0?OpeningKind.door:OpeningKind.window,
           DepthSample(n(1),n(2),n(3)),DepthSample(n(4),n(5),n(6))));
       }
-      final walls = await compute(findWallCandidates, samples);
-      final proposed = await compute(proposeContour, walls);
+      final depthWalls = await compute(findWallCandidates, samples);
+      final rawPlanes = (result['wallPlanes'] as List?) ?? [];
+      final planeWalls = <WallCandidate>[];
+      for (var i=0;i+4<rawPlanes.length;i+=5) {
+        double n(int j)=>(rawPlanes[i+j] as num).toDouble();
+        final a=ScanPoint(n(0),n(1)),b=ScanPoint(n(2),n(3));
+        if (a.isFinite && b.isFinite && n(4).isFinite && n(4)>=850) {
+          planeWalls.add(WallCandidate(a,b,35,n(4)));
+        }
+      }
+      final depthProposal = await compute(proposeContour, depthWalls);
+      final planeProposal = depthProposal==null ? await compute(proposeContour, planeWalls) : null;
+      final proposed = depthProposal ?? planeProposal;
+      final walls = depthProposal!=null || planeWalls.isEmpty ? depthWalls : planeWalls;
       if (!mounted) return;
       final auto = result['automatic'] == true;
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
@@ -112,13 +124,13 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S5')),
+      appBar: AppBar(title: const Text('Замер Scan · S5.1')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
-        const Text('Зафиксируйте точку видимого пола для автоматического режима. '
-          'Медленно осмотрите все стены и потолок. Для проёмов отметьте два противоположных угла на плоскости стены.'),
+        const Text('Подтвердите зелёную плоскость пола кнопкой «Начать». '
+          'Осмотрите стены: синие области показывают найденные плоскости. Для проёмов отметьте два противоположных угла на плоскости стены.'),
         const SizedBox(height: 16),
         TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Измеренная высота потолка, мм',

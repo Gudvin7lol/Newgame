@@ -15,9 +15,10 @@ class ScanDepthCloud {
     private var lastTimestamp = -1L
     private var lastAttempt = 0L
     val size: Int get() = cells.size
+    var lastIssue = ""
     var freshFrames: Int = 0
         private set
-    fun clear() { cells.clear(); lastTimestamp = -1L; lastAttempt = 0L; freshFrames = 0 }
+    fun clear() { cells.clear(); lastTimestamp = -1L; lastAttempt = 0L; freshFrames = 0; lastIssue = "" }
 
     fun addFrame(frame: Frame, origin: Anchor) {
         if (origin.trackingState != TrackingState.TRACKING ||
@@ -49,7 +50,7 @@ class ScanDepthCloud {
                         val di = db.position()+y*dp.rowStride+x*dp.pixelStride
                         val ci = cb.position()+y*cp.rowStride+x*cp.pixelStride
                         if (di+1 >= db.limit() || ci >= cb.limit()) continue
-                        if ((cb.get(ci).toInt() and 255) < 160) continue
+                        if ((cb.get(ci).toInt() and 255) < 96) continue
                         val mm = db.getShort(di).toInt() and 65535
                         if (mm !in 250..6000) continue
                         val z = mm/1000f
@@ -71,10 +72,11 @@ class ScanDepthCloud {
                     }
                     lastTimestamp = depth.timestamp
                     freshFrames++
+                    lastIssue = if (cells.isEmpty()) "Нет уверенных точек" else ""
                 }
             }
         } catch (_: NotYetAvailableException) {
-            // Expected while the depth estimator warms up.
+            lastIssue = "Ожидание данных глубины"
         }
     }
 
