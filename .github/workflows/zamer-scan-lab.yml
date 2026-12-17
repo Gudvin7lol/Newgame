@@ -1,0 +1,52 @@
+name: Zamer Scan Lab S2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/zamer-scan-lab']
+    paths:
+      - 'zamer-app/**'
+      - '.github/workflows/zamer-scan-lab.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zamer-scan-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ZAMER_SCAN_LAB: '1'
+    defaults:
+      run:
+        working-directory: zamer-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/scan lib/main_scan.dart test/scan_room_test.dart
+      - run: flutter test test/scan_room_test.dart
+      - run: flutter build apk --release --target lib/main_scan.dart --target-platform android-arm64
+      - name: Prepare APK
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Scan-S2-arm64.apk"
+          sha256sum "$RUNNER_TEMP/Zamer-Scan-S2-arm64.apk" > "$RUNNER_TEMP/Zamer-Scan-S2-arm64.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zamer-Scan-S2-APK
+          path: |
+            ${{ runner.temp }}/Zamer-Scan-S2-arm64.apk
+            ${{ runner.temp }}/Zamer-Scan-S2-arm64.apk.sha256
+          retention-days: 14
