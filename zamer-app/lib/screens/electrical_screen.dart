@@ -183,9 +183,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   Rect _fanRect(Size size) => widget.labCompactUi
-    ? Rect.fromLTWH(size.width - (_addArcOpen ? 264 : 160),
-        size.height - (_addArcOpen ? 264 : 160),
-        _addArcOpen ? 252 : 148, _addArcOpen ? 252 : 148)
+    ? Rect.fromLTWH(size.width - (_addArcOpen ? 220 : 160),
+        size.height - (_addArcOpen ? 220 : 160),
+        _addArcOpen ? 208 : 148, _addArcOpen ? 208 : 148)
     : Rect.fromLTWH(
     size.width - (_addArcOpen ? 296 : 180),
     size.height - (_addArcOpen ? 292 : 180),
@@ -2438,7 +2438,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   Widget _labFan() {
     final selected=widget.floor.electricalPoints.where((p)=>p.id==_selectedId).firstOrNull;
     final expanded=_addArcOpen && _mode==ElectricalMode.add;
-    final side=expanded?252.0:148.0;
+    final side=expanded?208.0:148.0;
     final center=Offset(side-27,side-27);
     const tools=<(ElectricalPointType,String)>[
       (ElectricalPointType.socket,'Розетка'),(ElectricalPointType.switchPoint,'Выкл.'),
@@ -2464,7 +2464,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               duration:const Duration(milliseconds:130),
               decoration:BoxDecoration(shape:BoxShape.circle,
                 color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
-              child:Opacity(opacity:tap==null?.35:1,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+              child:Opacity(opacity:tap == null ? .35 : 1.0,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                 icon,Text(label,maxLines:1,overflow:TextOverflow.ellipsis,
                   style:const TextStyle(fontSize:9,color:Color(0xFFF4EDE5))),
               ])),
@@ -2474,16 +2474,32 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
       curve:Curves.easeOutCubic,
       child:SizedBox(key:_fanGeometryKey,width:side,height:side,child:Stack(children:[
         Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_LabFanArcPainter(center,expanded)))),
-        if(expanded) Positioned.fill(child:Stack(key:const ValueKey('electrical-two-ring-fan'),children:[
-          for(var i=0;i<tools.length;i++)
-            item(key:'electrical-add-${tools[i].$1.name}',
-              pos:at(i<5?133:193,math.pi+(i%5)*math.pi/8),
-              icon:tools[i].$1==ElectricalPointType.frame
-                ?const Icon(Icons.view_module_outlined,color:Color(0xFFFFC28C),size:23)
-                :ZamerElectricIcon(kind:electricIconKind(tools[i].$1),state:ZamerElectricIconState.fan,size:24),
-              label:tools[i].$2,active:_type==tools[i].$1,tool:tools[i].$1,
-              tap:()=>setState((){_type=tools[i].$1;_mode=ElectricalMode.add;_addArcOpen=false;})),
-        ])),
+        if(expanded) Positioned.fill(child:GestureDetector(
+          behavior:HitTestBehavior.deferToChild,
+          onPanStart:(_)=>_fanScrollAccumulation=0,
+          onPanUpdate:(details){
+            final radial=details.localPosition-center;
+            if(radial.distance<1)return;
+            final tangent=Offset(-radial.dy,radial.dx)/radial.distance;
+            _scrollFanOuter(details.delta.dx*tangent.dx+details.delta.dy*tangent.dy);
+          },
+          onPanEnd:(_)=>_fanScrollAccumulation=0,
+          onPanCancel:()=>_fanScrollAccumulation=0,
+          child:Stack(key:const ValueKey('electrical-two-ring-fan'),children:[
+            for(var i=0;i<5;i++)
+              item(key:'electrical-add-${tools[(_fanOuterIndex+i)%tools.length].$1.name}',
+                pos:at(148,math.pi+i*math.pi/8),
+                icon:tools[(_fanOuterIndex+i)%tools.length].$1==ElectricalPointType.frame
+                  ?const Icon(Icons.view_module_outlined,color:Color(0xFFFFC28C),size:23)
+                  :ZamerElectricIcon(kind:electricIconKind(tools[(_fanOuterIndex+i)%tools.length].$1),state:ZamerElectricIconState.fan,size:24),
+                label:tools[(_fanOuterIndex+i)%tools.length].$2,
+                active:_type==tools[(_fanOuterIndex+i)%tools.length].$1,
+                tool:tools[(_fanOuterIndex+i)%tools.length].$1,
+                tap:(){
+                  final kind=tools[(_fanOuterIndex+i)%tools.length].$1;
+                  setState((){_type=kind;_mode=ElectricalMode.add;_addArcOpen=false;});
+                }),
+          ]))),
         item(key:'electrical-fan-select',pos:at(73,math.pi),
           icon:const Icon(Icons.near_me_outlined,color:Color(0xFFF4EDE5),size:23),
           label:'Выбрать',active:_mode==ElectricalMode.select,
@@ -2501,7 +2517,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               tooltip:expanded?'Свернуть веер':'Открыть веер',
               onPressed:()=>setState((){_addArcOpen=!expanded;if(_addArcOpen){_mode=ElectricalMode.add;_selectedId=null;_wireStartId=null;}}),
               icon:Icon(expanded?Icons.close:Icons.apps_rounded,color:const Color(0xFF251C16),size:23))))),
-      ]))));
+      ])));
   }
 
   Widget _quickFan() {
@@ -3726,7 +3742,7 @@ class _LabFanArcPainter extends CustomPainter {
   @override
   void paint(Canvas canvas,Size size){
     // Continuous curved bands rather than disconnected circles or a grid.
-    for(final r in [73.0,if(expanded)...[133.0,193.0]]){
+    for(final r in [73.0,if(expanded)148.0]){
       final rect=Rect.fromCircle(center:center,radius:r);
       final path=Path()..addArc(rect,math.pi-.04,math.pi/2+.08);
       canvas.drawPath(path,Paint()..color=const Color(0x99403D39)

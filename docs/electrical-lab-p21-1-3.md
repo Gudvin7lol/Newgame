@@ -1,0 +1,2 @@
+# P21.1.3 — single scrolling outer fan arc
+User requested one scrolling category row. Five category buttons on one outer quarter arc, cyclic access to all ten by tangent drag; three inner actions stay fixed. Long press placement preserved. Fix two P21.1.2 Dart syntax errors, retain loads recovery and room corner dimension changes. Updated palette regression from all-visible to scroll reachability on three widths; CI and physical device checks pending.
