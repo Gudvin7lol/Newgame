@@ -1789,8 +1789,16 @@ class GeometryService {
     });
   }
 
+  /// Resolve a directed wall face by persisted IDs, not object identity.
+  /// Adjacent rooms may reference opposite directions of the same wall.
+  static int wallFaceEdgeIndex(RoomFace face, FaceEdge edge) =>
+      face.edges.indexWhere((candidate) =>
+          candidate.wallId == edge.wallId &&
+          candidate.fromNodeId == edge.fromNodeId &&
+          candidate.toNodeId == edge.toNodeId);
+
   static double wallFaceLengthMm(RoomFace face, FaceEdge edge) {
-    final index = face.edges.indexOf(edge);
+    final index = wallFaceEdgeIndex(face, edge);
     if (index < 0 || face.innerPolygon.length != face.edges.length) return 0;
     final a = face.innerPolygon[index];
     final b = face.innerPolygon[(index + 1) % face.innerPolygon.length];
@@ -1802,7 +1810,7 @@ class GeometryService {
     RoomFace face,
     FaceEdge edge,
   ) {
-    final index = face.edges.indexOf(edge);
+    final index = wallFaceEdgeIndex(face, edge);
     final a = floor.nodeById(edge.fromNodeId);
     final b = floor.nodeById(edge.toNodeId);
     if (index < 0 ||
