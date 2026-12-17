@@ -14,7 +14,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ,radius,height,planWidth,planDepth;
-    final float[] elevation;
+    final float[] elevation,topPlan;
     static final int MAX_WINDOWS=8;
     final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
     int windowCount;
@@ -38,6 +38,18 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
         planDepth=Math.max(.1f,(float)((bounds.getDouble(3)-bounds.getDouble(1))*.001));
         double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5,oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
+        JSONObject tp=root.optJSONObject("topPlanView");
+        if(tp==null)topPlan=null;
+        else{
+            JSONArray c=tp.getJSONArray("center");
+            topPlan=new float[]{(float)((c.getDouble(0)-ox)*.001),
+                (float)((c.getDouble(1)-oz)*.001),
+                (float)(tp.getDouble("width")*.001),
+                (float)(tp.getDouble("height")*.001)};
+            for(float v:topPlan)if(!Float.isFinite(v))throw new IllegalArgumentException("Invalid top plan camera");
+            if(topPlan[2]<=0||topPlan[3]<=0||!tp.optBoolean("northUp")||!tp.optBoolean("hideCeiling"))
+                throw new IllegalArgumentException("Invalid top plan dimensions or orientation");
+        }
         JSONObject ev=root.optJSONObject("elevationView");
         if(ev==null)elevation=null;
         else{
