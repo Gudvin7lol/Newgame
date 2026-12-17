@@ -2,7 +2,7 @@ import '../models/models.dart';
 import 'electrical_device_catalog.dart';
 import 'electrical_mechanism_edit.dart';
 
-enum ElectricalLightControlKind { direct, twoWay, intermediate, dimmer }
+enum ElectricalLightControlKind { direct, twoWay, intermediate, dimmer, button }
 
 class ElectricalLightControlOption {
   const ElectricalLightControlOption(this.pointId,this.mechanismId,this.channel,this.name,{this.kind=ElectricalLightControlKind.direct});
@@ -30,6 +30,7 @@ class ElectricalLightControlService {
         'switch.twoWay'||'switch.twoWayDouble'=>ElectricalLightControlKind.twoWay,
         'switch.intermediate'=>ElectricalLightControlKind.intermediate,
         'switch.dimmer'=>ElectricalLightControlKind.dimmer,
+        'switch.button'=>ElectricalLightControlKind.button,
         null||'switch.one'||'switch.two'||'switch.three'=>ElectricalLightControlKind.direct,
         _=>null,
       };
@@ -72,7 +73,10 @@ class ElectricalLightControlService {
     final multi=kinds.length>=2&&kinds.first==ElectricalLightControlKind.twoWay&&
       kinds.last==ElectricalLightControlKind.twoWay&&
       kinds.skip(1).take(kinds.length-2).every((k)=>k==ElectricalLightControlKind.intermediate);
-    if(!direct&&!multi)return 'Нужен один обычный выключатель/диммер либо два проходных и только перекрёстные между ними.';
+    final impulse=kinds.isNotEmpty&&kinds.every((k)=>k==ElectricalLightControlKind.button);
+    if(!direct&&!multi&&!impulse)return 'Нужна совместимая группа: обычная, проходная, диммер или кнопки реле.';
+    if(impulse&&(g.relayId==null||g.relayId!.trim().isEmpty))return 'Для кнопок укажи импульсное реле.';
+    if(!impulse&&g.relayId!=null)return 'Импульсное реле требует кнопочного управления.';
     if(g.lightIds.toSet().length!=g.lightIds.length)return 'Повторяющийся светильник.';
     for(final id in g.lightIds){
       final points=f.electricalPoints.where((p)=>p.id==id).toList();
@@ -80,6 +84,7 @@ class ElectricalLightControlService {
     }
     for(final other in f.lightGroups){
       if(other.id==g.id)continue;
+      if(g.relayId!=null&&other.relayId==g.relayId)return 'Реле уже назначено другой группе.';
       if(other.controllers.any((r)=>refs.any(r.same)))return 'Эта клавиша уже управляет группой.';
       if(other.lightIds.any(g.lightIds.contains))return 'Один из светильников уже относится к другой группе.';
     }
@@ -105,6 +110,8 @@ class ElectricalLightControlService {
 
   static Set<String> litIds(FloorPlan f,Set<String> active)=>
     validGroups(f).where((g)=>active.contains(g.id)).expand((g)=>g.lightIds).toSet();
+
+  static bool isImpulse(FloorPlan f,ElectricalLightGroup g)=>g.relayId!=null&&g.controllers.every((r)=>kindFor(f,r)==ElectricalLightControlKind.button);
 
   static bool isDimmer(FloorPlan f,ElectricalLightGroup g)=>
       g.controllers.length==1&&kindFor(f,g.controllers.single)==ElectricalLightControlKind.dimmer;

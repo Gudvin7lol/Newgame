@@ -1917,7 +1917,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         else SizedBox(height:48,child:ListView(
           scrollDirection:Axis.horizontal,children:[
             for(final group in selected)
-              Padding(padding:const EdgeInsets.only(right:6),child:FilterChip(
+              Padding(padding:const EdgeInsets.only(right:6),child:ElectricalLightControlService.isImpulse(widget.floor,group)
+                ?ActionChip(key:ValueKey('light-preview-impulse-${group.id}'),
+                  avatar:Icon(_activeLightGroups.contains(group.id)?Icons.lightbulb:Icons.touch_app,size:18),
+                  label:Text(_activeLightGroups.contains(group.id)?'Импульс · свет включён':'Импульс · свет выключен'),
+                  onPressed:()=>setState(()=>_activeLightGroups=ElectricalLightControlService.toggle(widget.floor,_activeLightGroups,group.id)))
+                :FilterChip(
                 key:ValueKey('light-preview-key-${group.id}'),
                 label:Text(group.controllers.where((r)=>r.pointId==_previewControllerId).map((r)=>' ${r.mechanismId} · клавиша ${r.channel} ').join(' / ')),
                 selected:_activeLightGroups.contains(group.id),
@@ -1961,7 +1966,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 onPressed:()=>Navigator.pop(sheet,(group:g,delete:true)))),
           const Divider(),
           const ListTile(title:Text('Добавить группу'),subtitle:Text('Выбери механизм и клавишу')),
-          if(options.isEmpty)const ListTile(title:Text('Нет подходящих выключателей'),subtitle:Text('Добавь обычный, проходной выключатель или диммер.')),
+          if(options.isEmpty)const ListTile(title:Text('Нет подходящих выключателей'),subtitle:Text('Добавь обычный, проходной выключатель, диммер или кнопку.')),
           for(final o in options)
             if(!floor.lightGroups.any(o.matches))
               ListTile(key:ValueKey('light-controller-${o.pointId}-${o.mechanismId}-${o.channel}'),
@@ -1985,8 +1990,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     }
     var draft=action.group;
     final firstKind=ElectricalLightControlService.kindFor(floor,draft.controllers.first);
-    if(firstKind==ElectricalLightControlKind.twoWay){
-      final edited=await _chooseAdditionalControllers(draft);
+    if(firstKind==ElectricalLightControlKind.twoWay||firstKind==ElectricalLightControlKind.button){
+      final edited=firstKind==ElectricalLightControlKind.button
+        ?await _chooseImpulseControllers(draft):await _chooseAdditionalControllers(draft);
       if(!mounted||edited==null)return;
       draft=edited;
     }
@@ -1998,6 +2004,38 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       _addArcOpen=false;_wireStartId=null;_selectedId=null;
       _showLights=true;_showPower=true;
     });
+  }
+
+  Future<ElectricalLightGroup?> _chooseImpulseControllers(ElectricalLightGroup draft) async {
+    final floor=widget.floor;
+    final options=floor.electricalPoints.expand(ElectricalLightControlService.options)
+      .where((o)=>o.kind==ElectricalLightControlKind.button&&!o.ref.same(draft.controllers.first)&&
+        !floor.lightGroups.any((g)=>g.id!=draft.id&&o.matches(g))).toList();
+    final selected=<ElectricalLightControlRef>[...draft.additionalControllers];
+    final relay=draft.relayId??'relay-${draft.id}';
+    return showModalBottomSheet<ElectricalLightGroup>(context:context,
+      showDragHandle:true,useSafeArea:true,isScrollControlled:true,
+      builder:(sheet)=>StatefulBuilder(builder:(context,update)=>SafeArea(top:false,
+        child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(sheet).height*.78),
+          child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const ListTile(leading:Icon(Icons.electrical_services),title:Text('Импульсное реле'),
+              subtitle:Text('Одна логическая группа, одна или несколько кнопок. Физическое устройство в щите пока не назначено.')),
+            ListTile(title:const Text('Первая кнопка'),subtitle:Text(draft.name),trailing:const Icon(Icons.check)),
+            Flexible(child:ListView(shrinkWrap:true,children:[
+              for(final o in options)
+                CheckboxListTile(key:ValueKey('light-impulse-${o.pointId}-${o.mechanismId}-${o.channel}'),
+                  title:Text(o.name),value:selected.any(o.ref.same),
+                  onChanged:(v)=>update((){
+                    if(v==true){if(!selected.any(o.ref.same))selected.add(o.ref);}
+                    else{selected.removeWhere(o.ref.same);}
+                  })),
+              if(options.isEmpty)const ListTile(title:Text('Дополнительных свободных кнопок нет')),
+            ])),
+            Padding(padding:const EdgeInsets.all(12),child:FilledButton(
+              key:const ValueKey('light-impulse-confirm'),
+              onPressed:()=>Navigator.pop(sheet,draft.withRelay(relay,selected)),
+              child:const Text('Выбрать светильники'))),
+          ])))));
   }
 
   Future<ElectricalLightGroup?> _chooseAdditionalControllers(ElectricalLightGroup draft) async {
@@ -2070,6 +2108,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(draft.name,maxLines:2,overflow:TextOverflow.ellipsis,style:ZamerTypography.bodySmall),
         Text('Управление из ${draft.controllers.length} мест · выбрано светильников: ${_lightTargets.length}',style:ZamerTypography.caption),
+        if(draft.relayId!=null)const Text('Импульсное реле · логическая связь'),
         const SizedBox(height:6),
         Row(children:[
           Expanded(child:OutlinedButton(onPressed:_cancelLightEdit,child:const Text('Отмена'))),

@@ -158,28 +158,35 @@ class ElectricalLightControlRef {
 class ElectricalLightGroup {
   ElectricalLightGroup({required this.id,required this.name,
     required this.pointId,required this.mechanismId,required this.channel,
-    required Iterable<String> lightIds,Iterable<ElectricalLightControlRef> additionalControllers=const []})
+    required Iterable<String> lightIds,Iterable<ElectricalLightControlRef> additionalControllers=const [],this.relayId})
     :lightIds=List.unmodifiable(lightIds),additionalControllers=List.unmodifiable(additionalControllers);
   final String id,name,pointId,mechanismId;
   final int channel;
   final List<String> lightIds;
   final List<ElectricalLightControlRef> additionalControllers;
+  /// Logical impulse relay identity; not yet a physical DIN device.
+  final String? relayId;
   List<ElectricalLightControlRef> get controllers=>[
     ElectricalLightControlRef(pointId,mechanismId,channel),...additionalControllers];
   bool usesPoint(String id)=>controllers.any((r)=>r.pointId==id);
   ElectricalLightGroup withLights(Iterable<String> ids)=>ElectricalLightGroup(
     id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:ids,
-    additionalControllers:additionalControllers);
+    additionalControllers:additionalControllers,relayId:relayId);
   ElectricalLightGroup withControllers(Iterable<ElectricalLightControlRef> refs)=>ElectricalLightGroup(
     id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:lightIds,
-    additionalControllers:refs);
+    additionalControllers:refs,relayId:relayId);
+  ElectricalLightGroup withRelay(String id,Iterable<ElectricalLightControlRef> refs)=>ElectricalLightGroup(
+    id:this.id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:lightIds,
+    additionalControllers:refs,relayId:id);
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'pointId':pointId,
     'mechanismId':mechanismId,'channel':channel,'lightIds':lightIds.toList(),
+    if(relayId!=null)'relayId':relayId,
     if(additionalControllers.isNotEmpty)'additionalControllers':additionalControllers.map((r)=>r.toJson()).toList()};
   factory ElectricalLightGroup.fromJson(Map<String,dynamic> json)=>ElectricalLightGroup(
     id:json['id'] as String,name:json['name'] as String,
     pointId:json['pointId'] as String,mechanismId:json['mechanismId'] as String,
     channel:json['channel'] as int,lightIds:(json['lightIds'] as List).cast<String>(),
+    relayId:json['relayId'] as String?,
     additionalControllers:((json['additionalControllers'] as List?)??const []).map((r)=>ElectricalLightControlRef.fromJson(Map<String,dynamic>.from(r as Map))));
 }
 
