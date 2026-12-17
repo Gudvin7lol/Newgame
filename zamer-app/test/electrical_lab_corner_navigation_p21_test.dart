@@ -6,10 +6,30 @@ import 'package:zamer_app/services/electrical_plan_dimension.dart';
 import 'package:zamer_app/services/electrical_design_engine.dart';
 import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'package:zamer_app/screens/electrical_screen.dart';
+import 'package:zamer_app/widgets/electrical_plan_painter.dart';
+import 'package:zamer_app/widgets/electrical_icon_assets.dart';
 import 'electrical_frame_fan_p15_test.dart' show fixture;
 import 'electrical_lab_batch_p20_test.dart' show socket;
 
 void main(){
+ test('P21.1.5 frame and standalone mechanisms share icon families',(){
+   expect(electricModuleIconKind(ElectricalModuleType.socket220),electricIconKind(ElectricalPointType.socket));
+   expect(electricModuleIconKind(ElectricalModuleType.switch1),electricIconKind(ElectricalPointType.switchPoint));
+   expect(electricModuleIconKind(ElectricalModuleType.switch2),electricIconKind(ElectricalPointType.switchPoint));
+   expect(electricModuleIconKind(ElectricalModuleType.tv),electricIconKind(ElectricalPointType.tvSocket));
+   expect(electricModuleIconKind(ElectricalModuleType.data),electricIconKind(ElectricalPointType.dataSocket));
+   expect(electricModuleIconKind(ElectricalModuleType.blank),isNull);
+ });
+ test('P21.1.5 corner dimension has plain Russian label',(){
+   final f=fixture()..electricalPoints.add(socket('s',800,300));
+   final p=ElectricalPlanPainter(floor:f,scale:.1,origin:const Offset(20,100),
+     cornerDimensions:true,detailedMountingDimensions:true,selectedPointId:'s');
+   final d=p.dimensionLayouts(const Size(430,600)).single;
+   expect(d.distanceText,contains('Черновой угол'));
+   expect(d.distanceText, isNot(contains('черн.')));
+   expect(d.heightText,'Высота 300 мм');
+ });
+
  test('single-phase socket and lighting in the same room keep L1 without sorting an immutable list',(){
    final f=electricalLabFixture();
    final before=f.toJson();

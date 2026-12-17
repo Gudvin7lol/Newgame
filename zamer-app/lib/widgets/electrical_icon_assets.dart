@@ -14,6 +14,16 @@ ZamerElectricKind electricIconKind(ElectricalPointType type) => switch (type) {
   ElectricalPointType.appliance => ZamerElectricKind.cableOutlet,
 };
 
+/// Mechanisms inside frames use the exact same icon family as single points.
+/// A blank slot has no installed device.
+ZamerElectricKind? electricModuleIconKind(ElectricalModuleType module) => switch(module) {
+  ElectricalModuleType.socket220 => electricIconKind(ElectricalPointType.socket),
+  ElectricalModuleType.switch1 || ElectricalModuleType.switch2 => electricIconKind(ElectricalPointType.switchPoint),
+  ElectricalModuleType.tv => electricIconKind(ElectricalPointType.tvSocket),
+  ElectricalModuleType.data => electricIconKind(ElectricalPointType.dataSocket),
+  ElectricalModuleType.blank => null,
+};
+
 /// Owned by one editor; decoded once, never during paint.
 class ElectricalIconAssets {
   final images = <ZamerElectricKind, ui.Image>{};

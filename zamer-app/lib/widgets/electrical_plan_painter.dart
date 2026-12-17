@@ -300,7 +300,7 @@ class ElectricalPlanPainter extends CustomPainter {
         return rect;
       }
       final valid = d != null && d.problem == null;
-      final distanceText = valid ? '${d.distanceMm.round()} мм${cornerDimensions ? (d.finished ? '' : ' · черн.') : d.preview ? ' · ось' : ''}'
+      final distanceText = valid ? '${d.distanceMm.round()} мм${cornerDimensions ? (d.finished ? '\nЧистовой угол' : '\nЧерновой угол') : d.preview ? ' · ось' : ''}'
           : d?.problem != null ? 'Привязка устарела' : 'Задать привязку';
       final name = point.label.trim().isEmpty ? point.type.label : point.label.trim();
       final target = point.modules.length > 1 ? 'центр рамки' : 'центр';
@@ -308,11 +308,11 @@ class ElectricalPlanPainter extends CustomPainter {
         lineA: a + shift, lineB: b + shift, valid: valid,
         distanceText: distanceText,
         distanceRect: cornerDimensions && valid
-            ? Rect.fromCenter(center:(a+b)/2+shift,width:d.finished?80:112,height:24)
+            ? Rect.fromCenter(center:(a+b)/2+shift,width:108,height:36)
             : place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
-        heightText: 'h ${point.heightMm.round()} мм',
+        heightText: cornerDimensions ? 'Высота ${point.heightMm.round()} мм' : 'h ${point.heightMm.round()} мм',
         pointCenter: center, preview: d?.preview ?? false,
-        heightRect: place(center + const Offset(0, 36), detailedMountingDimensions ? 86 : 100),
+        heightRect: place(center + const Offset(0, 44), cornerDimensions ? 108 : detailedMountingDimensions ? 86 : 100),
         baseText: valid ? (cornerDimensions ? d.baseName : detailedMountingDimensions
             ? (d.preview ? (d.baseName.startsWith('Начало') ? 'Начало · ось' : 'Конец · ось') : '${d.baseName}${d.finished ? ' · чистовая' : ' · ось'}')
             : '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}') : '$name · $target',
@@ -342,7 +342,7 @@ class ElectricalPlanPainter extends CustomPainter {
           if(label.$1==Rect.zero)continue;
           final tp=TextPainter(text:TextSpan(text:label.$2,
             style:const TextStyle(color:Color(0xFFFFD1A0),fontSize:11,fontWeight:FontWeight.w700)),
-            textDirection:TextDirection.ltr,maxLines:1)..layout();
+            textDirection:TextDirection.ltr,textAlign:TextAlign.center,maxLines:2)..layout();
           final r=Rect.fromCenter(center:label.$1.center,width:tp.width+10,height:tp.height+6);
           canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(5)),Paint()..color=const Color(0xF0222428));
           tp.paint(canvas,r.center-Offset(tp.width/2,tp.height/2));
@@ -513,6 +513,11 @@ class ElectricalPlanPainter extends CustomPainter {
         ? const Color(0xFF202631) : const Color(0xFFFDFDFD);
     final type = point.type;
 
+    if (faceMarkers && point.modules.isNotEmpty &&
+        (type == ElectricalPointType.frame || point.modules.length > 1)) {
+      _unifiedFrame(canvas,c,point,selected,angle);
+      return;
+    }
     if (type == ElectricalPointType.frame || point.modules.length > 1) {
       final count = point.modules.length.clamp(1, 5).toInt();
       // Keep symbols legible when zoomed out, but honour real CAD pitch
@@ -621,6 +626,58 @@ class ElectricalPlanPainter extends CustomPainter {
         canvas.drawLine(c + const Offset(-4, -4), c + const Offset(4, 4), stroke);
         break;
     }
+  }
+
+  void _unifiedFrame(Canvas canvas,Offset center,ElectricalPoint point,bool selected,double angle) {
+    final count=point.modules.length.clamp(1,5).toInt();
+    final step=(point.modulePitchMm*scale).clamp(24.0,36.0).toDouble();
+    final visibleCount=point.frameVertical?1:count;
+    final rect=Rect.fromCenter(center:Offset.zero,width:step*visibleCount+6,height:30);
+    final housing=RRect.fromRectAndRadius(rect,const Radius.circular(7));
+    canvas.save();
+    canvas.translate(center.dx,center.dy);
+    canvas.rotate(angle);
+    canvas.drawRRect(housing,Paint()..color=const Color(0xF22A2D33));
+    canvas.drawRRect(housing,Paint()..color=selected?const Color(0xFFFFC28C):const Color(0xFFB8B4AF)
+      ..style=PaintingStyle.stroke..strokeWidth=selected?1.8:1.0);
+    for(var i=0;i<visibleCount;i++){
+      final module=point.modules[i];
+      final pos=Offset(rect.left+3+(i+.5)*step,0);
+      if(i>0){
+        final x=rect.left+3+i*step;
+        canvas.drawLine(Offset(x,-10),Offset(x,10),Paint()..color=const Color(0x55D4D0CA)..strokeWidth=.7);
+      }
+      final kind=electricModuleIconKind(module);
+      final image=kind==null?null:iconAssets?.images[kind];
+      canvas.save();
+      canvas.translate(pos.dx,pos.dy);
+      canvas.rotate(-angle);
+      if(image!=null){
+        canvas.drawImageRect(image,Rect.fromLTWH(0,0,image.width.toDouble(),image.height.toDouble()),
+          Rect.fromCenter(center:Offset.zero,width:22,height:22),Paint()..filterQuality=FilterQuality.high);
+      }else if(kind!=null){
+        // The editor can paint before PNG decoding finishes.
+        final stroke=Paint()..color=const Color(0xFFF4EDE5)..strokeWidth=1.4..style=PaintingStyle.stroke;
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center:Offset.zero,width:18,height:18),const Radius.circular(4)),stroke);
+        if(module==ElectricalModuleType.socket220){_socket(canvas,Offset.zero,stroke);}
+        else if(module==ElectricalModuleType.tv || module==ElectricalModuleType.data){
+          _text(canvas,module==ElectricalModuleType.tv?'TV':'RJ',Offset.zero,7);
+        }else{canvas.drawLine(const Offset(-3,3),const Offset(4,-4),stroke);}
+      }else{
+        canvas.drawCircle(Offset.zero,2,Paint()..color=const Color(0xFFAAA9A8));
+      }
+      if(module==ElectricalModuleType.switch2){
+        final tp=TextPainter(text:const TextSpan(text:'2',style:TextStyle(color:Colors.white,fontSize:8,fontWeight:FontWeight.w700)),textDirection:TextDirection.ltr)..layout();
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(5,-11,tp.width+3,tp.height+1),const Radius.circular(3)),Paint()..color=const Color(0xFF202631));
+        tp.paint(canvas,const Offset(6,-11));
+      }
+      canvas.restore();
+    }
+    if(point.frameVertical&&count>1){
+      final tp=TextPainter(text:TextSpan(text:'×$count',style:const TextStyle(color:Color(0xFFF4EDE5),fontSize:10,fontWeight:FontWeight.w700)),textDirection:TextDirection.ltr)..layout();
+      tp.paint(canvas,Offset(rect.right+3,-tp.height/2));
+    }
+    canvas.restore();
   }
 
   void _socket(Canvas canvas, Offset c, Paint stroke) {
