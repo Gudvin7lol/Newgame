@@ -12,6 +12,7 @@ import 'scan/scan_calibration.dart';
 import 'scan/scan_refine.dart';
 import 'scan/scan_apartment_screen.dart';
 import 'scan/scan_color_view.dart';
+import 'scan/scan_mesh_view.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -55,6 +56,8 @@ class _ScanLabState extends State<ScanLab> {
   bool fusing=false;
   String? plyPath;
   int plyCount=0;
+  String? meshPath;
+  int meshFaces=0;
   String? error;
 
   Future<void> capture() async {
@@ -73,7 +76,7 @@ class _ScanLabState extends State<ScanLab> {
       }
       if(!mounted)return;
       setState((){
-        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;plyPath=null;plyCount=0;}
+        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;plyPath=null;plyCount=0;meshPath=null;meshFaces=0;}
         visualError=result['visualError'] as String?;
       });
       final raw = result['corners'] as List;
@@ -230,6 +233,18 @@ class _ScanLabState extends State<ScanLab> {
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>fusing=false);}
   }
+  Future<void> buildMesh()async{
+    final path=visualPath;
+    if(path==null||busy||fusing)return;
+    setState(()=>fusing=true);
+    try{
+      final r=await channel.invokeMapMethod<String,dynamic>('meshVisual',{'path':path});
+      if(!mounted||r==null)return;
+      setState((){meshPath=r['path'] as String;meshFaces=(r['faces'] as num).toInt();});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Сетка: $meshFaces граней')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>fusing=false);}
+  }
   Future<void> shareVisual()async{
     final p=visualPath;
     if(p==null||!await File(p).exists()||!mounted)return;
@@ -246,7 +261,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S8'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S9'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -265,6 +280,11 @@ class _ScanLabState extends State<ScanLab> {
           icon:const Icon(Icons.archive_outlined),label:Text('Экспорт RGB-D · $visualFrames фото / $visualDepthFrames глубина')),
         if(visualPath!=null)FilledButton.icon(onPressed:busy||fusing||visualDepthFrames==0?null:fuseVisual,
           icon:const Icon(Icons.bubble_chart),label:Text(fusing?'Обработка RGB-D…':'Построить цветное облако')),
+        if(visualPath!=null)FilledButton.icon(onPressed:busy||fusing||visualDepthFrames==0?null:buildMesh,
+          icon:const Icon(Icons.polyline),label:const Text('Построить 3D-поверхности')),
+        if(meshPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
+          builder:(_)=>ScanMeshView(path:meshPath!))),
+          icon:const Icon(Icons.view_in_ar),label:Text('Открыть сетку · $meshFaces граней')),
         if(fusing)const LinearProgressIndicator(),
         if(plyPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
           builder:(_)=>ScanColorView(path:plyPath!,count:plyCount))),

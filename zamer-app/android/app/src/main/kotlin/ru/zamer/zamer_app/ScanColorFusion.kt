@@ -13,9 +13,21 @@ import kotlin.math.*
 internal object ScanColorFusion {
     private data class Key(val x:Int,val y:Int,val z:Int)
     private data class Cell(var x:Double,var y:Double,var z:Double,
-        var r:Double,var g:Double,var b:Double,var n:Int)
+        var r:Double,var g:Double,var b:Double,var n:Int,val index:Int)
+    private data class Face(val a:Int,val b:Int,val c:Int)
+    private data class FaceKey(val a:Int,val b:Int,val c:Int)
+    private const val faceLimit=180000
     private const val voxel=0.025
     private const val limit=120000
+    private fun validTriangle(a:Cell,b:Cell,c:Cell):Boolean{
+        fun d(p:Cell,q:Cell)=(p.x-q.x).pow(2)+(p.y-q.y).pow(2)+(p.z-q.z).pow(2)
+        val ab=d(a,b);val bc=d(b,c);val ca=d(c,a)
+        if(maxOf(ab,bc,ca)>0.12*0.12||minOf(ab,bc,ca)<0.003*0.003)return false
+        val ux=b.x-a.x;val uy=b.y-a.y;val uz=b.z-a.z
+        val vx=c.x-a.x;val vy=c.y-a.y;val vz=c.z-a.z
+        val cross=(uy*vz-uz*vy).pow(2)+(uz*vx-ux*vz).pow(2)+(ux*vy-uy*vx).pow(2)
+        return cross>1e-10 && cross/(maxOf(ab,bc,ca).pow(2))>0.0025
+    }
     private fun read(zip:ZipFile,name:String,max:Int):ByteArray {
         require(name.matches(Regex("[A-Za-z0-9_.-]+")))
         val e=zip.getEntry(name)?:throw IllegalArgumentException("Нет файла $name")
@@ -28,11 +40,14 @@ internal object ScanColorFusion {
             out.toByteArray()
         }
     }
-    fun build(root:File,path:String):Map<String,Any> {
+    fun build(root:File,path:String,mesh:Boolean=false):Map<String,Any> {
         val source=File(path).canonicalFile
         require(source.parentFile==root.canonicalFile&&source.extension=="zip"&&source.isFile)
         require(source.length()<=130_000_000L)
-        val cells=HashMap<Key,Cell>()
+        val cells=LinkedHashMap<Key,Cell>()
+        val faces=ArrayList<Face>()
+        val faceKeys=HashSet<FaceKey>()
+        val vertices=ArrayList<Cell>()
         var used=0;var skipped=0;var saturated=false
         ZipFile(source).use{zip->
             val manifest=JSONObject(String(read(zip,"manifest.json",4_000_000),Charsets.UTF_8))
@@ -69,6 +84,9 @@ internal object ScanColorFusion {
                     require(uv.all{it.isFinite()})
                     val step=maxOf(1,ceil(sqrt(w*h/10000.0)).toInt())
                     var accepted=0
+                    val gw=(w+step-1)/step;val gh=(h+step-1)/step
+                    val ids=if(mesh)IntArray(gw*gh){-1}else IntArray(0)
+                    val depths=if(mesh)IntArray(gw*gh)else IntArray(0)
                     for(y in 0 until h step step)for(x in 0 until w step step){
                         val j=y*w+x;val confidence=conf[j].toInt() and 255
                         if(confidence<96)continue
@@ -87,36 +105,70 @@ internal object ScanColorFusion {
                         val old=cells[key]
                         if(old==null){
                             if(cells.size>=limit){saturated=true;continue}
-                            cells[key]=Cell(p[0].toDouble(),p[1].toDouble(),p[2].toDouble(),
-                                Color.red(color).toDouble(),Color.green(color).toDouble(),Color.blue(color).toDouble(),1)
+                            val cell=Cell(p[0].toDouble(),p[1].toDouble(),p[2].toDouble(),
+                                Color.red(color).toDouble(),Color.green(color).toDouble(),Color.blue(color).toDouble(),1,vertices.size)
+                            cells[key]=cell;vertices.add(cell)
                         }else{
                             val n=minOf(old.n+1,32)
                             old.x+=(p[0]-old.x)/n;old.y+=(p[1]-old.y)/n;old.z+=(p[2]-old.z)/n
                             old.r+=(Color.red(color)-old.r)/n;old.g+=(Color.green(color)-old.g)/n;old.b+=(Color.blue(color)-old.b)/n
                             old.n=n
                         }
+                        if(mesh){val k=(y/step)*gw+x/step;ids[k]=cells.getValue(key).index;depths[k]=mm}
                         accepted++
+                    }
+                    if(mesh){
+                        fun tri(i:Int,j:Int,k:Int){
+                            if(faces.size>=faceLimit){saturated=true;return}
+                            val a=ids[i];val b=ids[j];val c=ids[k]
+                            if(a<0||b<0||c<0||a==b||b==c||a==c)return
+                            val lo=minOf(depths[i],depths[j],depths[k]);val hi=maxOf(depths[i],depths[j],depths[k])
+                            if(hi-lo>maxOf(45.0,lo*0.035).coerceAtMost(110.0))return
+                            if(!validTriangle(vertices[a],vertices[b],vertices[c]))return
+                            val key=FaceKey(minOf(a,b,c),a+b+c-minOf(a,b,c)-maxOf(a,b,c),maxOf(a,b,c))
+                            if(faceKeys.add(key))faces.add(Face(a,b,c))
+                        }
+                        for(y in 0 until gh-1)for(x in 0 until gw-1){
+                            val a=y*gw+x;val b=a+1;val c=a+gw;val d=c+1
+                            if(ids[a]>=0&&ids[b]>=0&&ids[c]>=0&&ids[d]>=0){
+                                if(abs(depths[a]-depths[d])<=abs(depths[b]-depths[c])){tri(a,c,d);tri(a,d,b)}
+                                else{tri(a,c,b);tri(b,c,d)}
+                            }else{
+                                if(ids[a]<0)tri(b,c,d)
+                                else if(ids[b]<0)tri(a,c,d)
+                                else if(ids[c]<0)tri(a,d,b)
+                                else if(ids[d]<0)tri(a,c,b)
+                            }
+                        }
                     }
                     if(accepted>0)used++ else skipped++
                 }finally{image.recycle()}
             }
         }
         require(cells.isNotEmpty()){"Нет подходящих RGB-D кадров. Повторите запись с Depth."}
-        val output=File(root,source.nameWithoutExtension+".ply")
-        val temp=File(root,source.nameWithoutExtension+".ply.part")
+        val validFaces=if(mesh)faces.filter{validTriangle(vertices[it.a],vertices[it.b],vertices[it.c])}else emptyList()
+        if(mesh)require(validFaces.isNotEmpty()){"Недостаточно соседних измерений для сетки"}
+        val suffix=if(mesh)"_mesh.ply" else ".ply"
+        val output=File(root,source.nameWithoutExtension+suffix)
+        val temp=File(root,source.nameWithoutExtension+suffix+".part")
         try{
             DataOutputStream(temp.outputStream().buffered()).use{out->
-                out.writeBytes("ply\nformat binary_little_endian 1.0\ncomment Zamer S8 metres Y up\nelement vertex ${cells.size}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
-                for(c in cells.values){
+                out.writeBytes("ply\nformat binary_little_endian 1.0\ncomment Zamer metres Y up\nelement vertex ${vertices.size}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n"+
+                    (if(mesh)"element face ${validFaces.size}\nproperty list uchar int vertex_indices\n" else "")+"end_header\n")
+                for(c in vertices){
                     out.writeInt(Integer.reverseBytes(c.x.toFloat().toRawBits()))
                     out.writeInt(Integer.reverseBytes(c.y.toFloat().toRawBits()))
                     out.writeInt(Integer.reverseBytes(c.z.toFloat().toRawBits()))
                     out.writeByte(c.r.roundToInt().coerceIn(0,255));out.writeByte(c.g.roundToInt().coerceIn(0,255));out.writeByte(c.b.roundToInt().coerceIn(0,255))
                 }
+                for(f in validFaces){
+                    out.writeByte(3)
+                    out.writeInt(Integer.reverseBytes(f.a));out.writeInt(Integer.reverseBytes(f.b));out.writeInt(Integer.reverseBytes(f.c))
+                }
             }
             if(!temp.renameTo(output))throw IllegalStateException("PLY rename")
         }finally{temp.delete()}
         return mapOf("path" to output.absolutePath,"points" to cells.size,"frames" to used,
-            "skipped" to skipped,"saturated" to saturated)
+            "skipped" to skipped,"saturated" to saturated,"faces" to validFaces.size)
     }
 }

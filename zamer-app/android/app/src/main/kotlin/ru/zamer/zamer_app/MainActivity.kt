@@ -12,14 +12,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"zamer/scan").setMethodCallHandler { call,result ->
-            if(call.method=="fuseVisual"){
+            if(call.method=="fuseVisual"||call.method=="meshVisual"){
+                val mesh=call.method=="meshVisual"
                 val path=call.argument<String>("path")
                 if(path==null){result.error("input","Нет RGB-D архива",null);return@setMethodCallHandler}
                 if(fusionRunning){result.error("busy","Обработка уже запущена",null);return@setMethodCallHandler}
                 fusionRunning=true
                 Thread{
                     try{
-                        val data=ScanColorFusion.build(java.io.File(filesDir,"visual_scans"),path)
+                        val data=ScanColorFusion.build(java.io.File(filesDir,"visual_scans"),path,mesh)
                         runOnUiThread{fusionRunning=false;result.success(data)}
                     }catch(e:Exception){runOnUiThread{fusionRunning=false;result.error("fusion",e.message,null)}}
                 }.start()
