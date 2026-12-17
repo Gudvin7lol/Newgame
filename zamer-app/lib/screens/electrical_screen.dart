@@ -100,6 +100,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   bool _showPower = true;
   bool _showJunctions = true;
   bool _showPointLabels = true;
+  bool _showLabFurniture = true;
   bool _highlightNamedGroup = false;
 
   Set<ElectricalPointType> get _visiblePointTypes {
@@ -1615,7 +1616,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               Expanded(child: Text('Слои плана', style: Theme.of(context).textTheme.titleLarge)),
               TextButton(key: const ValueKey('electrical-lab-layer-reset'),
                 onPressed: () => change(() {
-                  _showLights = _showPower = _showJunctions = _showPointLabels = true;
+                  _showLights = _showPower = _showJunctions = _showPointLabels = _showLabFurniture = true;
                   _showMountingDimensions = _show3dRoutes = _showLegacyLines =
                       _showCrossings = _highlightNamedGroup = false;
                   _routeCircuitFilterId = null;
@@ -1625,6 +1626,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
             toggle('lights', 'Освещение', _showLights, (v) => _showLights = v),
             toggle('junctions', 'Распределительные коробки', _showJunctions, (v) => _showJunctions = v),
             const Divider(),
+            toggle('furniture', 'Мебель и сантехника', _showLabFurniture, (v) => _showLabFurniture = v),
             toggle('labels', 'Названия точек', _showPointLabels, (v) => _showPointLabels = v),
             toggle('dimensions', 'Все монтажные размеры', _showMountingDimensions, (v) => _showMountingDimensions = v),
             toggle('group', 'Подсветка одноимённой группы', _highlightNamedGroup, (v) => _highlightNamedGroup = v),
@@ -1685,7 +1687,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               key: const ValueKey('electrical-plan-layers'),
               tooltip: 'Слои плана',
               icon: Icon(Icons.layers_outlined, color:
-                  !_showLights || !_showPower || !_showJunctions || !_showPointLabels ||
+                  !_showLights || !_showPower || !_showJunctions || !_showPointLabels || !_showLabFurniture ||
                   _showMountingDimensions || _show3dRoutes || _showLegacyLines ||
                   _showCrossings || _highlightNamedGroup ? ZamerColors.accent : null),
               onPressed: _showLabLayers,
@@ -3027,7 +3029,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
               final size = Size(c.maxWidth, c.maxHeight);
               _viewportSize = size;
               final t = _tx(size);
-              return Stack(key: _planCanvasKey, children: [Listener(
+              return Stack(key: _planCanvasKey, children: [
+              if (widget.labCompactUi && !widget.embedded)
+                Positioned.fill(child: IgnorePointer(child: CustomPaint(
+                  key: const ValueKey('electrical-lab-cad-background'),
+                  painter: CadPlanPainter(
+                    floor: widget.floor, mmToPx: t.scale, origin: t.origin,
+                    showGrid: true, showDimensions: false,
+                    visibleCategories: <PlanDisplayLayer>{
+                      PlanDisplayLayer.floorFinishes,
+                      PlanDisplayLayer.walls,
+                      PlanDisplayLayer.openings,
+                      PlanDisplayLayer.structures,
+                      if (_showLabFurniture) ...[
+                        PlanDisplayLayer.furniture, PlanDisplayLayer.sanitary,
+                      ],
+                    },
+                  ),
+                ))),
+              Listener(
                 onPointerDown: _touchDown,
                 onPointerMove: _touchMove,
                 onPointerUp: _touchEnd,
@@ -3062,6 +3082,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                       ..remove(PlanDisplayLayer.electrical),
                   ) : ElectricalPlanPainter(
                     darkMode: true,
+                    overlayOnly: widget.labCompactUi,
+                    avoidLabelCollisions: widget.labCompactUi,
                     floor: widget.floor,
                     scale: t.scale,
                     origin: t.origin,

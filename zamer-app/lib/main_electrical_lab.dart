@@ -8,6 +8,34 @@ import 'screens/electrical_screen.dart';
 
 const labStorageKey = 'electrical_lab_p01_floor_v1';
 
+// Only enrich known synthetic fixture objects with missing catalog metadata.
+// Existing authored catalog IDs, object geometry and electrical data stay intact.
+const _labCatalog = <String, (String, String)>{
+  'k1': ('Кухня', 'kitchen-base'),
+  'k2': ('Мойка', 'kitchen-sink'),
+  'k3': ('Варочная', 'kitchen-oven'),
+  'k4': ('Холодильник', 'fridge'),
+  'table': ('Стол', 'table-rect'),
+  'sofa': ('Диван', 'sofa-3'),
+  'tv': ('ТВ-тумба', 'tv-console-1600'),
+  'bed': ('Кровать', 'bed-160'),
+  'wardrobe': ('Шкаф', 'wardrobe-2'),
+  'bath': ('Ванна', 'bath'),
+  'basin': ('Раковина', 'sink'),
+  'washer': ('Стиральная машина', 'washer'),
+  'hall': ('Обувница', 'wardrobe-2'),
+};
+
+void enrichElectricalLabFixture(FloorPlan floor) {
+  if (floor.id != 'lab-p18') return;
+  for (final object in floor.planObjects) {
+    final entry = _labCatalog[object.id];
+    if (entry != null && object.label == entry.$1 && object.catalogId.isEmpty) {
+      object.catalogId = entry.$2;
+    }
+  }
+}
+
 FloorPlan electricalLabFixture() {
   // Synthetic 9 x 7 m apartment; not a surveyed or approved installation.
   PlanNode n(String id, double x, double y) => PlanNode(id: id, xMm: x, yMm: y);
@@ -22,7 +50,8 @@ FloorPlan electricalLabFixture() {
   PlanObject obj(String id, String label, double x, double y,
       double width, double depth, {PlanObjectType type = PlanObjectType.furniture}) =>
       PlanObject(id: id, type: type, label: label, xMm: x, yMm: y,
-        widthMm: width, depthMm: depth);
+        widthMm: width, depthMm: depth,
+        catalogId: _labCatalog[id]?.$2 ?? '');
   ElectricalPoint wallPoint(String id, ElectricalPointType type, String wall,
       double x, double y, double u, double z, int side, String label, String group,
       {List<ElectricalModuleType>? modules}) => ElectricalPoint(
@@ -101,6 +130,7 @@ Future<void> main() async {
     try { floor = FloorPlan.fromJson(Map<String, dynamic>.from(jsonDecode(saved) as Map)); }
     catch (_) { /* Invalid lab state falls back to the fixture. */ }
   }
+  enrichElectricalLabFixture(floor);
   runApp(ElectricalLabApp(floor: floor, onChanged: () async {
     await prefs.setString(labStorageKey, jsonEncode(floor.toJson()));
   }));

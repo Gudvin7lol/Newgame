@@ -25,6 +25,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.visiblePointTypes,
     this.showPointLabels = true,
     this.highlightNamedGroup = false,
+    this.avoidLabelCollisions = false,
     this.iconAssets,
     this.showMountingDimensions = false,
     this.reservedRect,
@@ -50,6 +51,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final Set<ElectricalPointType>? visiblePointTypes;
   final bool showPointLabels;
   final bool highlightNamedGroup;
+  final bool avoidLabelCollisions;
 
   Offset p(double x, double y) => origin + Offset(x * scale, y * scale);
 
@@ -103,6 +105,15 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.square);
     }
 
+    final occupiedLabels = <Rect>[
+      if (avoidLabelCollisions && reservedRect != null) reservedRect!,
+      if (avoidLabelCollisions)
+        for (final point in floor.electricalPoints)
+          if (visiblePointTypes == null || visiblePointTypes!.contains(point.type))
+            Rect.fromCenter(center: p(point.xMm, point.yMm),
+              width: math.max(38.0, point.modules.length * 18.0 + 10),
+              height: 38),
+    ];
     for (final point in floor.electricalPoints) {
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
       final pos = p(point.xMm, point.yMm);
@@ -156,7 +167,29 @@ class ElectricalPlanPainter extends CustomPainter {
             fontWeight: FontWeight.w600)),
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: 120);
-        tp.paint(canvas, pos + const Offset(9, -18));
+        if (!avoidLabelCollisions) {
+          tp.paint(canvas, pos + const Offset(9, -18));
+        } else {
+          final bounds = (Offset.zero & size).deflate(4);
+          final candidates = <Offset>[
+            pos + Offset(16, -tp.height - 18),
+            pos + Offset(-tp.width - 18, -tp.height / 2),
+            pos + Offset(18, -tp.height / 2),
+            pos + Offset(-tp.width / 2, 20),
+            pos + Offset(-tp.width / 2, -tp.height - 20),
+          ];
+          for (final at in candidates) {
+            final rect = at & Size(tp.width, tp.height);
+            if (!bounds.contains(rect.topLeft) ||
+                !bounds.contains(rect.bottomRight) ||
+                occupiedLabels.any((r) => r.overlaps(rect.inflate(3)))) continue;
+            canvas.drawRRect(RRect.fromRectAndRadius(rect.inflate(2),
+              const Radius.circular(3)), Paint()..color = const Color(0xE2222428));
+            tp.paint(canvas, at);
+            occupiedLabels.add(rect);
+            break;
+          }
+        }
       }
     }
     _drawDimensions(canvas, size);
