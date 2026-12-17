@@ -25,6 +25,8 @@ import kotlin.math.hypot
 /** Experimental guided capture. No synthetic points or inferred dimensions. */
 class ScanActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var surface: GLSurfaceView
+    private var visual: ScanVisualRecorder? = null
+    private var finalizing = false
     private lateinit var status: TextView
     private var session: Session? = null
     private var installRequested = false
@@ -64,6 +66,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if(intent.getBooleanExtra("visual",false))visual=ScanVisualRecorder(this)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         surface = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
@@ -160,6 +163,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
         super.onPause()
     }
     override fun onDestroy() {
+        visual?.cancel()
         clearOpenings()
         closureAnchor?.detach()
         floorOrigin?.detach()
@@ -204,7 +208,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         val s = session ?: return
-        if (!running || width <= 0 || height <= 0 || texture == 0) return
+        if (!running || finalizing || width <= 0 || height <= 0 || texture == 0) return
         try {
             @Suppress("DEPRECATION")
             s.setDisplayGeometry(windowManager.defaultDisplay.rotation,width,height)
@@ -223,6 +227,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 try { cloud.addFrame(frame,originAnchor) }
                 catch (e: Exception) { cloud.lastIssue = e.javaClass.simpleName }
             }
+            if(tracked && originAnchor!=null)visual?.capture(frame,originAnchor,depthEnabled)
             val cmd = action.getAndSet(null)
             val target = if(tracked) ScanFloorTarget.find(frame,width/2f,height/2f,floors,floorOrigin) else null
             if(frame.timestamp-lastCloudAt>500_000_000L){
@@ -355,14 +360,33 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                         .filter { it in 1800f..5000f }.sorted()
                     val ceiling = if (ceilings.isEmpty() || ceilings.last()-ceilings.first()>200f) -1f
                         else ceilings[ceilings.size/2]
-                    runOnUiThread {
-                        setResult(RESULT_OK,Intent().putExtra("corners",result).putExtra("estimatedFloor",estimatedFloor).putExtra("closureMm",closureMm)
+                    finalizing=true
+                    val payload=Intent().putExtra("corners",result).putExtra("estimatedFloor",estimatedFloor).putExtra("closureMm",closureMm)
                             .putExtra("cloud",snapshot).putExtra("ceilingMm",ceiling)
                             .putExtra("automatic",automatic).putExtra("openings",openingData)
                             .putExtra("wallPlanes",wallData)
-                            .putExtra("depthEnabled",depthEnabled))
-                        finish()
+                            .putExtra("depthEnabled",depthEnabled)
+                    val recorder=visual
+                    fun deliver(){
+                        runOnUiThread{
+                            if(!isFinishing&&!isDestroyed){setResult(RESULT_OK,payload);finish()}
+                        }
                     }
+                    if(recorder==null)deliver()
+                    else{
+                        showStatus("Сохранение визуального скана…")
+                        val geometry=org.json.JSONObject()
+                            .put("units","mm").put("cornersXZ",org.json.JSONArray(result.toList()))
+                            .put("cloudXYZ",org.json.JSONArray(snapshot.toList()))
+                            .put("ceilingMm",ceiling).put("estimatedFloor",estimatedFloor)
+                            .put("automatic",automatic)
+                        recorder.finish(geometry){v->
+                            payload.putExtra("visualPath",v.path).putExtra("visualFrames",v.count)
+                                .putExtra("visualDepthFrames",v.depthCount).putExtra("visualError",v.error)
+                            deliver()
+                        }
+                    }
+                    return
                 }
             }
             if(frame.timestamp-lastStatusAt>250_000_000L || cmd!=null){
@@ -377,7 +401,7 @@ class ScanActivity : Activity(), GLSurfaceView.Renderer {
                 showStatus("$tracking · Пол: $floorState\n"+
                     "Стены: ${vertical.size} · Углы: ${anchors.size} · Точки: ${cloud.size}\n"+
                     "Жёлтые точки — трекинг, мятные — глубина\n"+
-                    instruction+"\nDepth: ${if(depthEnabled)"ON" else "OFF"} · ${cloud.freshFrames} кадров"+
+                    instruction+(visual?.let{"\nФото: ${it.count}/160 · RGB-D: ${it.depthCount} ${it.issue}"}?:"")+"\nDepth: ${if(depthEnabled)"ON" else "OFF"} · ${cloud.freshFrames} кадров"+
                     if(cloud.lastIssue.isNotEmpty())" · ${cloud.lastIssue}" else "")
                 val count=anchors.size
                 runOnUiThread{ angleButton.text="Угол + ($count)" }

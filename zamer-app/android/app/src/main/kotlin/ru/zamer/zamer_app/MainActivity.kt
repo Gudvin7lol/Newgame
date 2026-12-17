@@ -15,7 +15,7 @@ class MainActivity : FlutterActivity() {
             if (scanResult != null) { result.error("busy","Scanner already open",null); return@setMethodCallHandler }
             scanResult = result
             try {
-                startActivityForResult(Intent(this,ScanActivity::class.java),731)
+                startActivityForResult(Intent(this,ScanActivity::class.java).putExtra("visual",call.argument<Boolean>("visual") == true),731)
             } catch (e: Exception) {
                 scanResult = null
                 result.error("launch",e.message,null)
@@ -31,6 +31,10 @@ class MainActivity : FlutterActivity() {
         val error = data?.getStringExtra("error")
         if (resultCode == Activity.RESULT_OK && corners != null) {
             result.success(mapOf("corners" to corners.toList(),
+                "visualPath" to data?.getStringExtra("visualPath"),
+                "visualFrames" to (data?.getIntExtra("visualFrames",0) ?: 0),
+                "visualDepthFrames" to (data?.getIntExtra("visualDepthFrames",0) ?: 0),
+                "visualError" to data?.getStringExtra("visualError"),
                 "closureMm" to (data?.getDoubleExtra("closureMm",-1.0) ?: -1.0),
                 "estimatedFloor" to (data?.getBooleanExtra("estimatedFloor",false) ?: false),
                 "wallPlanes" to (data?.getDoubleArrayExtra("wallPlanes")?.toList() ?: emptyList<Double>()),

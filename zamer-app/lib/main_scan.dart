@@ -1,4 +1,7 @@
 import 'dart:math' as math;
+import 'dart:io';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'scan/scan_room.dart';
@@ -45,13 +48,30 @@ class _ScanLabState extends State<ScanLab> {
   bool estimatedFloor = false;
   bool showCloud = true, showWalls = true;
   bool busy = false, depth = false, is3d = true;
+  bool visualCapture = false;
+  String? visualPath,visualError;
+  int visualFrames=0,visualDepthFrames=0;
   String? error;
 
   Future<void> capture() async {
     setState(() { busy = true; error = null; });
     try {
-      final result = await channel.invokeMapMethod<String, dynamic>('captureRoom');
+      final result = await channel.invokeMapMethod<String, dynamic>('captureRoom',{'visual':visualCapture});
       if (!mounted || result == null) return;
+      final vp=result['visualPath'] as String?;
+      final vf=(result['visualFrames'] as num?)?.toInt()??0;
+      final vd=(result['visualDepthFrames'] as num?)?.toInt()??0;
+      if(vp!=null){
+        final prefs=await SharedPreferences.getInstance();
+        await prefs.setString('scan.visual.latest',vp);
+        await prefs.setInt('scan.visual.frames',vf);
+        await prefs.setInt('scan.visual.depthFrames',vd);
+      }
+      if(!mounted)return;
+      setState((){
+        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;}
+        visualError=result['visualError'] as String?;
+      });
       final raw = result['corners'] as List;
       if (raw.length < 2 || raw.length.isOdd) {
         throw const FormatException('Некорректный контур');
@@ -182,6 +202,24 @@ class _ScanLabState extends State<ScanLab> {
   }
 
   @override
+  void initState(){super.initState();restoreVisual();}
+  Future<void> restoreVisual()async{
+    try{
+      final prefs=await SharedPreferences.getInstance();
+      final p=prefs.getString('scan.visual.latest');
+      if(p!=null&&await File(p).exists()&&mounted)setState((){
+        visualPath=p;visualFrames=prefs.getInt('scan.visual.frames')??0;
+        visualDepthFrames=prefs.getInt('scan.visual.depthFrames')??0;
+      });
+    }catch(_){}
+  }
+  Future<void> shareVisual()async{
+    final p=visualPath;
+    if(p==null||!await File(p).exists()||!mounted)return;
+    try{await Share.shareXFiles([XFile(p)],text:'Zamer Scan RGB-D');}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  @override
   void dispose() { height.dispose(); super.dispose(); }
 
   @override
@@ -191,7 +229,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S6'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S7'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -203,6 +241,12 @@ class _ScanLabState extends State<ScanLab> {
           decoration: const InputDecoration(labelText: 'Измеренная высота потолка, мм',
             border: OutlineInputBorder()), onChanged: (_) => rebuild()),
         const SizedBox(height: 12),
+        SwitchListTile(title:const Text('Сохранить внешний вид (RGB-D)'),
+          subtitle:const Text('Фото и координаты камеры. До 160 кадров, локально. Не готовая 3D-модель.'),
+          value:visualCapture,onChanged:busy?null:(v)=>setState(()=>visualCapture=v)),
+        if(visualPath!=null)OutlinedButton.icon(onPressed:busy?null:shareVisual,
+          icon:const Icon(Icons.archive_outlined),label:Text('Экспорт RGB-D · $visualFrames фото / $visualDepthFrames глубина')),
+        if(visualError!=null)Text(visualError!,style:const TextStyle(color:Colors.orangeAccent)),
         FilledButton.icon(onPressed: busy ? null : capture,
           icon: const Icon(Icons.view_in_ar), label: Text(busy ? 'Камера открыта' : 'Сканировать камерой')),
         if (error != null) Padding(padding: const EdgeInsets.all(8),

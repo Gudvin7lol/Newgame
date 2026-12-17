@@ -1,4 +1,4 @@
-name: Zamer Scan Lab S6
+name: Zamer Scan Lab S7
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zamer-scan-lab-s6-${{ github.ref }}
+  group: zamer-scan-lab-s7-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -41,12 +41,12 @@ jobs:
       - run: flutter build apk --release --target lib/main_scan.dart --target-platform android-arm64
       - name: Prepare APK
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Scan-S6-arm64.apk"
-          sha256sum "$RUNNER_TEMP/Zamer-Scan-S6-arm64.apk" > "$RUNNER_TEMP/Zamer-Scan-S6-arm64.apk.sha256"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Scan-S7-arm64.apk"
+          sha256sum "$RUNNER_TEMP/Zamer-Scan-S7-arm64.apk" > "$RUNNER_TEMP/Zamer-Scan-S7-arm64.apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Zamer-Scan-S6-APK
+          name: Zamer-Scan-S7-APK
           path: |
-            ${{ runner.temp }}/Zamer-Scan-S6-arm64.apk
-            ${{ runner.temp }}/Zamer-Scan-S6-arm64.apk.sha256
+            ${{ runner.temp }}/Zamer-Scan-S7-arm64.apk
+            ${{ runner.temp }}/Zamer-Scan-S7-arm64.apk.sha256
           retention-days: 14
