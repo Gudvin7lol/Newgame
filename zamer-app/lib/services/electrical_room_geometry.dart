@@ -27,6 +27,39 @@ class ElectricalRoomGeometry {
     return Offset(-v.dy,v.dx)/v.distance*point.wallSide.toDouble();
   }
 
+  /// Display-only displacement; canonical coordinates remain on the wall axis.
+  static Offset markerOffset(FloorPlan floor, ElectricalPoint point, double scale) {
+    final normal = sideNormal(floor, point);
+    final wall = point.wallId == null ? null : floor.wallById(point.wallId!);
+    if (normal == null || wall == null || !scale.isFinite || scale <= 0 ||
+        !wall.thicknessMm.isFinite || wall.thicknessMm < 0) return Offset.zero;
+    return normal * math.max(16.0, wall.thicknessMm * scale / 2 + 12);
+  }
+
+  /// Pick the displayed face marker first. Retain the axis as a fallback.
+  static ElectricalPoint? hitMarker(FloorPlan floor, Iterable<ElectricalPoint> points,
+      Offset worldMm, double scale, double radiusPx, {String? selectedId}) {
+    if (!scale.isFinite || scale <= 0) return null;
+    ElectricalPoint? best;
+    double bestDistance = radiusPx;
+    for (final p in points) {
+      final center = Offset(p.xMm,p.yMm) * scale;
+      final distance = (worldMm * scale - center - markerOffset(floor,p,scale)).distance;
+      if (distance < bestDistance || (distance == bestDistance && p.id == selectedId)) {
+        best = p; bestDistance = distance;
+      }
+    }
+    if (best != null) return best;
+    bestDistance = radiusPx;
+    for (final p in points) {
+      final distance = (worldMm - Offset(p.xMm,p.yMm)).distance * scale;
+      if (distance < bestDistance || (distance == bestDistance && p.id == selectedId)) {
+        best = p; bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
   static RoomFace? roomFor(FloorPlan floor, ElectricalPoint point, List<RoomFace> faces) {
     var pos = Offset(point.xMm,point.yMm);
     if (point.wallId != null) {

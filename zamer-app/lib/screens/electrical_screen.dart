@@ -12,6 +12,7 @@ import '../services/electrical_design_engine.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
 import '../services/electrical_mounting_service.dart';
 import '../services/electrical_frame_geometry.dart';
+import '../services/electrical_room_geometry.dart';
 import '../services/electrical_batch_edit.dart';
 import '../services/electrical_snap_service.dart';
 import '../widgets/electrical_mounting_editor.dart';
@@ -362,6 +363,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
   }
 
   ElectricalPoint? _near(math.Point<double> p, double thresholdMm) {
+    if (widget.labCompactUi) {
+      final scale = _activePlanScale();
+      return ElectricalRoomGeometry.hitMarker(widget.floor,
+        widget.floor.electricalPoints.where((e)=>_visiblePointTypes.contains(e.type)),
+        Offset(p.x,p.y),scale,thresholdMm*scale,selectedId:_selectedId);
+    }
     ElectricalPoint? best;
     var dBest = thresholdMm;
     for (final e in widget.floor.electricalPoints) {
@@ -377,9 +384,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     return best;
   }
 
-  _WallHit? _nearestWall(math.Point<double> p, {double maxDistanceMm = 550}) {
+  _WallHit? _nearestWall(math.Point<double> p, {double maxDistanceMm = 550, String? lockedWallId}) {
     _WallHit? best;
     for (final wall in widget.floor.walls) {
+      if (lockedWallId != null && wall.id != lockedWallId) continue;
+      if (widget.labCompactUi && (wall.demolition || wall.isCurved || wall.projectLayer == ProjectLayer.demolition)) continue;
       final a = widget.floor.nodeById(wall.startNodeId);
       final b = widget.floor.nodeById(wall.endNodeId);
       if (a == null || b == null) continue;
@@ -497,7 +506,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
 
   void _movePoint(ElectricalPoint point, math.Point<double> raw) {
     if (_needsWall(point.type) || (point.type == ElectricalPointType.junctionBox && (point.wallId != null || widget.labCompactUi))) {
-      final rawHit = _nearestWall(raw,
+      final lockedWallId = widget.labCompactUi ? point.wallId : null;
+      final rawHit = _nearestWall(raw, lockedWallId: lockedWallId,
           maxDistanceMm: ElectricalSnapService.captureMm(
               _activePlanScale(), capturePx: 32));
       final hit = rawHit == null
@@ -505,7 +515,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
           : _clearOfDoor(_snapWallHit(rawHit),
               _hasSwitch(point.type, point.modules));
       if (hit != null) {
-        point.wallSide = _sideOfWall(hit.wall, raw, point.wallSide);
+        if (lockedWallId == null) point.wallSide = _sideOfWall(hit.wall, raw, point.wallSide);
         point.xMm = hit.point.x;
         point.yMm = hit.point.y;
         point.wallId = hit.wall.id;
@@ -632,6 +642,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     final point = widget.floor.electricalPoints
         .where((p) => p.id == _dragPointId).firstOrNull;
     if (point == null) return;
+    if (widget.labCompactUi && (point.mounting != null || point.datumAssignment != null)) {
+      setState(() => _dragProblem = 'Точная монтажная база: измени числовой размер.');
+      return;
+    }
     // Evaluate a detached point: invalid drag frames must never mutate plan.
     final proposed = ElectricalPoint.fromJson(point.toJson());
     _movePoint(proposed, _screenToMm(d.localPosition, size));
@@ -3477,6 +3491,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
                     batchSelectedIds: Set<String>.of(_labSelection),
+                    faceMarkers: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
                     floor: widget.floor,
                     scale: t.scale,

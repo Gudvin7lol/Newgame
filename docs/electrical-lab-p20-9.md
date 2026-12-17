@@ -1,0 +1,2 @@
+# P20.9 — face markers and wall lock
+Lab wall symbols are offset to their assigned face with an axis leader. Selection uses the same display offsets; axis fallback stays available. CAD coordinates remain canonical. Drag on bound devices cannot switch wall or side silently; precise mounting/datum devices require numeric edit rather than erasing evidence. Lab excludes curved/demolition walls for placement. Existing face flip remains explicit. Tests added for opposite face picking; device drag and visual checks pending. No new topology or wiring behavior.

@@ -16,6 +16,7 @@ class ElectricalPlanPainter extends CustomPainter {
     required this.origin,
     this.selectedPointId,
     this.batchSelectedIds = const <String>{},
+    this.faceMarkers = false,
     this.wireStartPointId,
     this.darkMode = false,
     this.overlayOnly = false,
@@ -41,6 +42,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final Offset origin;
   final String? selectedPointId;
   final Set<String> batchSelectedIds;
+  final bool faceMarkers;
   final String? wireStartPointId;
   final bool darkMode;
   /// Retain CAD flooring, furniture, walls below electrical layer.
@@ -58,6 +60,9 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool detailedMountingDimensions;
 
   Offset p(double x, double y) => origin + Offset(x * scale, y * scale);
+
+  Offset marker(ElectricalPoint point) => p(point.xMm,point.yMm) +
+    (faceMarkers ? ElectricalRoomGeometry.markerOffset(floor,point,scale) : Offset.zero);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -114,13 +119,14 @@ class ElectricalPlanPainter extends CustomPainter {
       if (avoidLabelCollisions)
         for (final point in floor.electricalPoints)
           if (visiblePointTypes == null || visiblePointTypes!.contains(point.type))
-            Rect.fromCenter(center: p(point.xMm, point.yMm),
+            Rect.fromCenter(center: marker(point),
               width: math.max(38.0, point.modules.length * 18.0 + 10),
               height: 38),
     ];
     for (final point in floor.electricalPoints) {
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
-      final pos = p(point.xMm, point.yMm);
+      final axis = p(point.xMm, point.yMm);
+      final pos = marker(point);
       final batchSelected = batchSelectedIds.contains(point.id);
       final selected = point.id == selectedPointId || point.id == wireStartPointId || batchSelected;
       if (batchSelected) {
@@ -136,7 +142,10 @@ class ElectricalPlanPainter extends CustomPainter {
         if (a != null && b != null) angle = math.atan2(b.yMm - a.yMm, b.xMm - a.xMm);
       }
       final normal = ElectricalRoomGeometry.sideNormal(floor, point);
-      if (normal != null) {
+      if (normal != null && faceMarkers) {
+        canvas.drawLine(axis, pos, Paint()..color = const Color(0xFFFFC28C).withValues(alpha: selected ? .95 : .65)..strokeWidth = selected ? 1.8 : 1.2);
+        canvas.drawCircle(axis, 2.5, Paint()..color = const Color(0xFFFFC28C));
+      } else if (normal != null) {
         final tip = pos + normal * 23;
         final tangent = Offset(-normal.dy, normal.dx);
         final color = const Color(0xFFFFC28C);
