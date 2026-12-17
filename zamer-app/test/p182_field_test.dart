@@ -33,7 +33,10 @@ Future<void> home(WidgetTester t) async {
     ),
   );
   await t.pumpAndSettle();
-  await tap(t, find.text('Продолжить').first);
+  final continueButton = find.byKey(const ValueKey('home-continue-project'));
+  expect(continueButton, findsOneWidget);
+  expect(find.descendant(of: continueButton, matching: find.text('Продолжить работу')), findsOneWidget);
+  await tap(t, continueButton);
 }
 
 void main() {

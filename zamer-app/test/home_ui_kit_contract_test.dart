@@ -11,7 +11,11 @@ void main() {
       'ЗАМЕР',
       'Обмер • проект • рабочая документация',
       'Продолжить работу',
-      'АКТИВНЫЙ ПРОЕКТ',
+      'ТЕКУЩИЙ ПРОЕКТ',
+      'Ход ремонта',
+      'Готовность объекта',
+      'Смета и расходы',
+      'Контроль работ',
       'Новый проект',
       'Сканировать',
       'Импорт плана',
@@ -30,6 +34,9 @@ void main() {
       );
     }
 
+    expect(source.contains("Text('Помещения',"), isFalse);
+    expect(source.contains('HomeRepairSummary.fromProject(project'), isTrue);
+    expect(source.contains("ValueKey('home-continue-project')"), isTrue);
     expect(source.contains('HomeConceptAssets.logo'), isTrue);
     expect(source.contains('HomeConceptAssets.currentProject'), isTrue);
     expect(source.contains('const _bg = ZamerColors.background'), isTrue);

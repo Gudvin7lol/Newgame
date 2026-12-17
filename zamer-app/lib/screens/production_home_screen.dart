@@ -927,7 +927,7 @@ class _ActiveProjectCard extends StatelessWidget {
                   style: ZamerTypography.caption.copyWith(color: ZamerColors.textSecondary)),
             const SizedBox(height: 14),
             Row(children: [
-              Expanded(child: FilledButton(onPressed: onOpen,
+              Expanded(child: FilledButton(key: const ValueKey('home-continue-project'), onPressed: onOpen,
                 style: FilledButton.styleFrom(backgroundColor: ZamerColors.accent,
                   foregroundColor: ZamerColors.accentInk, minimumSize: const Size(0, 50),
                   padding: const EdgeInsets.fromLTRB(14, 5, 5, 5), shape: const StadiumBorder()),
