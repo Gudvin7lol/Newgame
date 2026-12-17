@@ -10,6 +10,7 @@ flat in int materialKind;
 in vec2 refUV;
 flat in vec4 projectFinish;
 flat in float projectStagger;
+uniform int projectPlanView;
 uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
@@ -875,6 +876,13 @@ void main(){
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
         }
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
+        // Presentation lighting is exclusive to the cutaway plan; the interior
+        // walk and photo retain measured daylight and the actual materials.
+        if(projectPlanView==1){
+            vec3 key=normalize(vec3(-.6,1.,.4)),fill=normalize(vec3(.8,.65,-.5));
+            lit=a*(1.-metal)*(.34+.22*max(dot(n,fill),0.))*mix(.48,1.,ao)*materialAO
+                +1.25*brdf(n,v,key,a,rough,metal)+.28*spec;
+        }
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
     }

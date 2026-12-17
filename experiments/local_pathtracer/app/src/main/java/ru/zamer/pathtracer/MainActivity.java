@@ -413,7 +413,8 @@ public final class MainActivity extends Activity {
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN){pinching=false;lastX=e.getX();lastY=e.getY();renderer.touchActive=true;return true;}
                 if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                     float dx=e.getX()-lastX,dy=e.getY()-lastY;lastX=e.getX();lastY=e.getY();
-                    if(!pinching)submit(()->renderer.rotatePlan(dx,dy));
+                    final float density=Math.max(1f,getResources().getDisplayMetrics().density);
+                    if(!pinching)submit(()->renderer.rotatePlan(dx/density,dy/density));
                     pinching=false;return true;
                 }
                 if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){renderer.touchActive=false;pinching=false;surface.requestRender();}
@@ -451,9 +452,9 @@ public final class MainActivity extends Activity {
             projectChrome=new CashmereProjectChrome(this,root,viewport,status,new CashmereProjectChrome.Actions(){
                 public void back(){finish();}
                 public void quality(){showProjectQuality();}
-                public void center(){submit(()->renderer.homeCamera());}
+                public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->projectChrome.roofState(false));});}
                 public void pause(){toggleProjectPause();}
-                public void roof(){submit(()->renderer.togglePlanRoof());}
+                public void roof(){submit(()->{renderer.togglePlanRoof();boolean visible=renderer.planRoof;runOnUiThread(()->projectChrome.roofState(visible));});}
                 public void photo(){startOrEditPhoto();}
                 public void save(){submit(()->renderer.exportProjectPhoto());}
                 public void fullscreen(){projectChrome.toggleFullscreen();}
@@ -464,6 +465,7 @@ public final class MainActivity extends Activity {
     }
     private void selectProjectMode(int selected){
         if(selected==projectUiMode)return;
+        uiHandler.removeCallbacks(settle);renderer.touchActive=false;pinching=false;
         projectUiMode=selected;viewMode=1;paused=false;photoStarted=false;
         setWalkUi(selected==1);
         final int nativeMode=viewMode;
@@ -479,6 +481,7 @@ public final class MainActivity extends Activity {
     }
     private void startOrEditPhoto(){
         if(projectUiMode!=2)return;
+        uiHandler.removeCallbacks(settle);renderer.touchActive=false;
         photoStarted=!photoStarted;paused=false;final boolean render=photoStarted;
         submit(()->{renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
         projectChrome.photoState(render);
@@ -498,7 +501,7 @@ public final class MainActivity extends Activity {
             .setTitle(photo?"Качество фото":"Качество 3D")
             .setSingleChoiceItems(options,photo?projectPhotoQuality:projectQuality,(dialog,which)->{
                 if(photo){
-                    projectPhotoQuality=which;final int[] px={640,960,1280},spp={32,64,128};
+                    projectPhotoQuality=which;projectChrome.setPhotoQuality(which);final int[] px={640,960,1280},spp={32,64,128};
                     paused=false;photoStarted=false;projectChrome.update(projectUiMode,false);projectChrome.photoState(false);
                     submit(()->{renderer.mode=1;renderer.paused=false;renderer.requestedWidth=px[which];renderer.requestedSamples=spp[which];renderer.resize();});
                 }else{
@@ -507,6 +510,11 @@ public final class MainActivity extends Activity {
                 }
                 dialog.dismiss();
             }).setNegativeButton("Отмена",null).show();
+    }
+    @Override public void onBackPressed(){
+        if(projectMode&&projectChrome!=null&&projectChrome.isExpanded()){projectChrome.toggleFullscreen();return;}
+        if(projectMode&&projectUiMode==2&&photoStarted){startOrEditPhoto();return;}
+        super.onBackPressed();
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void setWalkUi(boolean enabled){
@@ -664,8 +672,8 @@ public final class MainActivity extends Activity {
             taaValid=false;screenGiSamples=0;exposureValid=false;cameraTranslated();
         }
         void rotatePlan(float dx,float dy){
-            planYaw=(float)Math.IEEEremainder(planYaw+dx*.004,2*Math.PI);
-            planPitch=Math.max(-1.48f,Math.min(-.20f,planPitch+dy*.004f));
+            planYaw=(float)Math.IEEEremainder(planYaw+dx*.009,2*Math.PI);
+            planPitch=Math.max(-1.48f,Math.min(-.20f,planPitch+dy*.009f));
             yaw=planYaw;pitch=planPitch;cameraTranslated();reset();
         }
         void zoomPlan(float scale){planZoom=Math.max(.35f,Math.min(3f,planZoom/scale));cameraTranslated();reset();}
@@ -694,6 +702,7 @@ public final class MainActivity extends Activity {
         private void eyeUniform(int program){
             GLES30.glUniform3f(loc(program,"cameraEye"),eyeX(),eyeY(),eyeZ());
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
+            GLES30.glUniform1i(loc(program,"projectPlanView"),planView()?1:0);
             GLES30.glUniform1i(loc(program,"projectTexturesReady"),projectMaps!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectNormalReady"),projectMode&&refNormal!=0?1:0);
             GLES30.glUniform1i(loc(program,"projectOrmReady"),projectMode&&refOrm!=0?1:0);

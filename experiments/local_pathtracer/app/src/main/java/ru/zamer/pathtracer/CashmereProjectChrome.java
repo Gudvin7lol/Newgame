@@ -27,7 +27,10 @@ final class CashmereProjectChrome {
     private TextView pause;
     private final TextView quality;
     private final LinearLayout tools,header,footer;
-    private final TextView roof,fullscreen,photoButton,center,saveButton;
+    private final TextView roof,fullscreen,photoButton,center,photoSecondary;
+    private final LinearLayout photoActions;
+    private String photoQuality="960 px · 64 spp";
+    private boolean photoComplete=false,roofVisible=false;
     private final View grid,line;
     private boolean expanded=false,rendering=false;
     private int currentMode;
@@ -92,26 +95,57 @@ final class CashmereProjectChrome {
             if(i>0)item.leftMargin=dp(3);group.addView(v,item);
             setIcon(v,glyphs[i],MUTED,true);
         }
-        photoButton=label("Рендер",15,INK,true);photoButton.setGravity(Gravity.CENTER);photoButton.setBackground(ripple(ACCENT,Color.TRANSPARENT,14,true));photoButton.setOnClickListener(v->a.photo());
-        LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoButton,renderParams);
-        saveButton=label("Сохранить PNG",14,ACCENT,true);saveButton.setGravity(Gravity.CENTER);saveButton.setBackground(ripple(SURFACE,OUTLINE,14,false));saveButton.setOnClickListener(v->a.save());saveButton.setVisibility(View.GONE);
-        LinearLayout.LayoutParams saveParams=new LinearLayout.LayoutParams(-1,dp(44));saveParams.bottomMargin=dp(8);footer.addView(saveButton,saveParams);
+        // Fixed-height composition actions; no empty export row and no resize
+        // when an accumulated photo becomes ready.
+        photoActions=new LinearLayout(c);photoActions.setGravity(Gravity.CENTER_VERTICAL);
+        photoSecondary=label(photoQuality,12,TEXT,true);photoSecondary.setGravity(Gravity.CENTER);
+        photoSecondary.setSingleLine(true);photoSecondary.setBackground(ripple(SURFACE,OUTLINE,14,false));
+        photoSecondary.setOnClickListener(v->{if(rendering)a.photo();else a.quality();});
+        photoActions.addView(photoSecondary,new LinearLayout.LayoutParams(0,dp(48),1));
+        photoButton=label("Рендер",15,INK,true);photoButton.setGravity(Gravity.CENTER);
+        photoButton.setBackground(ripple(ACCENT,Color.TRANSPARENT,14,true));
+        photoButton.setOnClickListener(v->{if(rendering&&photoComplete)a.save();else if(!rendering)a.photo();else a.pause();});
+        LinearLayout.LayoutParams primary=new LinearLayout.LayoutParams(0,dp(48),1.2f);primary.leftMargin=dp(8);
+        photoActions.addView(photoButton,primary);
+        LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoActions,renderParams);
         footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
-        update(0,false);
+        update(0,false);roofState(false);
     }
+    boolean isExpanded(){return expanded;}
     void toggleFullscreen(){
         expanded=!expanded;
         header.setVisibility(expanded?View.GONE:View.VISIBLE);footer.setVisibility(expanded?View.GONE:View.VISIBLE);line.setVisibility(expanded?View.GONE:View.VISIBLE);
+        setIcon(fullscreen,expanded?Glyph.COLLAPSE:Glyph.EXPAND,ACCENT,false);
+        fullscreen.setContentDescription(expanded?"Выйти из полноэкранного вида":"Полноэкранный вид");
     }
-    void photoReady(boolean ready){saveButton.setVisibility(currentMode!=2?View.GONE:rendering&&ready?View.VISIBLE:View.INVISIBLE);}
-    void photoState(boolean active){rendering=active;photoButton.setText(active?"Вернуться к кадру":"Рендер");grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);pause.setVisibility(currentMode==2&&active?View.VISIBLE:View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);photoReady(false);}
+    void roofState(boolean visible){
+        roofVisible=visible;
+        roof.setSelected(visible);
+        roof.setContentDescription(visible?"Скрыть потолок":"Показать потолок");
+        roof.setBackground(ripple(visible?ACCENT:0xe628231f,0xff77695b,14,visible));
+        setIcon(roof,Glyph.ROOF,visible?INK:ACCENT,false);
+    }
+    void setPhotoQuality(int choice){
+        photoQuality=new String[]{"640 px · 32 spp","960 px · 64 spp","1280 px · 128 spp"}[choice];
+        if(!rendering)photoSecondary.setText(photoQuality);
+    }
+    void photoReady(boolean ready){
+        photoComplete=ready;
+        if(rendering&&ready){photoButton.setText("Сохранить PNG");pause.setVisibility(View.GONE);}
+    }
+    void photoState(boolean active){
+        rendering=active;photoComplete=false;photoSecondary.setText(active?"К кадру":photoQuality);
+        photoButton.setText(active?"Пауза":"Рендер");
+        grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);
+        pause.setVisibility(View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);
+    }
     void update(int mode,boolean paused){
         currentMode=mode;
         if(mode!=1&&expanded)toggleFullscreen();
         roof.setVisibility(mode==0?View.VISIBLE:View.GONE);
         fullscreen.setVisibility(mode==1?View.VISIBLE:View.GONE);
         center.setVisibility(mode==2&&rendering?View.GONE:View.VISIBLE);
-        photoButton.setVisibility(mode==2?View.VISIBLE:View.GONE);
+        photoActions.setVisibility(mode==2?View.VISIBLE:View.GONE);
         grid.setVisibility(mode==2&&!rendering?View.VISIBLE:View.GONE);
         int[] icons={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<tabs.length;i++){
@@ -120,7 +154,8 @@ final class CashmereProjectChrome {
             setIcon(v,icons[i],active?INK:MUTED,true);
             v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,12,active));
         }
-        pause.setVisibility(mode==2&&rendering?View.VISIBLE:View.GONE);
+        pause.setVisibility(View.GONE);
+        if(mode==2&&rendering&&!photoComplete)photoButton.setText(paused?"Продолжить":"Пауза");
         setIcon(pause,paused?Glyph.PLAY:Glyph.PAUSE,ACCENT,false);
         pause.setContentDescription(paused?"Продолжить фоторендер":"Приостановить фоторендер");
         quality.setContentDescription(mode==2?"Качество фоторендера":"Качество 3D");
@@ -153,7 +188,7 @@ final class CashmereProjectChrome {
     }
     /** Small resolution-independent line icons matching the Flutter icon weights. */
     private static final class Glyph extends Drawable{
-        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7,EXPAND=8;
+        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7,EXPAND=8,ROOF=9,COLLAPSE=10;
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int type,size;
         Glyph(int type,int color,int size){this.type=type;this.size=size;p.setColor(color);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
@@ -165,9 +200,12 @@ final class CashmereProjectChrome {
             Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
             switch(type){
                 case BACK:path(c,14,5,7,12,14,19);line(c,7,12,20,12);break;
-                case SETTINGS:
-                    line(c,4,6,20,6);line(c,4,12,20,12);line(c,4,18,20,18);
-                    c.drawCircle(9,6,2,p);c.drawCircle(15,12,2,p);c.drawCircle(10,18,2,p);break;
+                case SETTINGS:{
+                    Path gear=new Path();
+                    for(int i=0;i<32;i++){double a=i*Math.PI/16.;float r=i%4==0||i%4==3?8f:10f;float x=12+r*(float)Math.cos(a),y=12+r*(float)Math.sin(a);if(i==0)gear.moveTo(x,y);else gear.lineTo(x,y);}
+                    gear.close();c.drawPath(gear,p);c.drawCircle(12,12,3.2f,p);break;}
+                case ROOF:path(c,3,10,12,4,21,10,12,16,3,10);path(c,3,14,3,17,12,22,21,17,21,14);break;
+                case COLLAPSE:path(c,3,9,9,9,9,3);path(c,21,9,15,9,15,3);path(c,15,21,15,15,21,15);path(c,9,21,9,15,3,15);break;
                 case CENTER:
                     c.drawCircle(12,12,6,p);c.drawCircle(12,12,1.3f,p);
                     line(c,12,2,12,6);line(c,12,18,12,22);line(c,2,12,6,12);line(c,18,12,22,12);break;
