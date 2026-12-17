@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'scan/scan_room.dart';
+import 'scan/scan_wall_fit.dart';
+import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -19,6 +21,10 @@ class _ScanLabState extends State<ScanLab> {
   final height = TextEditingController();
   List<ScanPoint> points = [];
   ScanRoom? room;
+  List<DepthSample> cloud = [];
+  List<WallCandidate> candidates = [];
+  double? detectedCeiling;
+  bool showCloud = true, showWalls = true;
   bool busy = false, depth = false, is3d = true;
   String? error;
 
@@ -33,9 +39,21 @@ class _ScanLabState extends State<ScanLab> {
       }
       final captured = List.generate(raw.length ~/ 2, (i) =>
         ScanPoint((raw[i*2] as num).toDouble(), (raw[i*2+1] as num).toDouble()));
+      final rawCloud = (result['cloud'] as List?) ?? [];
+      final samples = <DepthSample>[];
+      for (var i = 0; i + 2 < rawCloud.length && samples.length < 4000; i += 3) {
+        final x = (rawCloud[i] as num).toDouble();
+        final y = (rawCloud[i+1] as num).toDouble();
+        final z = (rawCloud[i+2] as num).toDouble();
+        if (x.isFinite && y.isFinite && z.isFinite) samples.add(DepthSample(x,y,z));
+      }
+      final walls = await compute(findWallCandidates, samples);
       if (!mounted) return;
+      final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
         points = captured; room = null; depth = result['depthEnabled'] == true;
+        cloud = samples; candidates = walls;
+        detectedCeiling = ceiling != null && ceiling >= 1800 && ceiling <= 5000 ? ceiling : null;
       });
       rebuild();
     } catch (e) {
@@ -69,13 +87,13 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S2')),
+      appBar: AppBar(title: const Text('Замер Scan · S3')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         const Text('Наведите камеру на каждый угол пола по порядку. '
-          'Измерьте высоту отдельно. Размеры сканирования предварительные.'),
+          'После первого угла медленно осмотрите стены и потолок. Размеры предварительные.'),
         const SizedBox(height: 16),
         TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Измеренная высота потолка, мм',
@@ -87,13 +105,24 @@ class _ScanLabState extends State<ScanLab> {
           child: Text(error!, style: const TextStyle(color: Colors.orangeAccent))),
         if (points.isNotEmpty) Text('Получено углов: ${points.length} · '
           '${depth ? "Depth включён" : "Режим плоскостей"}'),
+        if (points.isNotEmpty) ...[
+          Text('Облако: ${cloud.length} точек · Стены-кандидаты: ${candidates.length}'),
+          if (detectedCeiling != null) OutlinedButton(
+            onPressed: () { height.text = detectedCeiling!.round().toString(); rebuild(); },
+            child: Text('Принять оценку потолка: ${detectedCeiling!.round()} мм')),
+          if (cloud.isEmpty && depth) const Text('Недостаточно данных глубины. Используется ручной контур.'),
+          SwitchListTile(title: const Text('Показать облако точек'), value: showCloud,
+            onChanged: (v) => setState(() => showCloud = v)),
+          SwitchListTile(title: const Text('Показать найденные стены'), value: showWalls,
+            onChanged: (v) => setState(() => showWalls = v)),
+        ],
         if (room != null) ...[
           const SizedBox(height: 16),
           SegmentedButton<bool>(segments: const [
             ButtonSegment(value: false, label: Text('План')),
             ButtonSegment(value: true, label: Text('3D')),
           ], selected: {is3d}, onSelectionChanged: (v) => setState(() => is3d = v.first)),
-          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d))),
+          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d, showCloud ? cloud : const [], showWalls ? candidates : const []))),
           Text('Площадь: ${room!.areaM2.toStringAsFixed(2)} м² · '
             'Объём: ${room!.volumeM3.toStringAsFixed(2)} м³'),
           for (var i = 0; i < room!.walls.length; i++)
@@ -109,7 +138,9 @@ class _ScanLabState extends State<ScanLab> {
 class _RoomPainter extends CustomPainter {
   final ScanRoom room;
   final bool is3d;
-  _RoomPainter(this.room, this.is3d);
+  final List<DepthSample> cloud;
+  final List<WallCandidate> candidates;
+  _RoomPainter(this.room, this.is3d, this.cloud, this.candidates);
   @override
   void paint(Canvas canvas, Size size) {
     Offset project(ScanPoint p, double y) => is3d
@@ -138,11 +169,23 @@ class _RoomPainter extends CustomPainter {
         canvas.drawPath(wall,edge);
       }
     }
+    final dot = Paint()..color=const Color(0x8878D8B7);
+    for (final p in cloud) {
+      final q = fit(project(ScanPoint(p.x,p.z),p.y));
+      if (q.dx >= 0 && q.dx <= size.width && q.dy >= 0 && q.dy <= size.height) {
+        canvas.drawCircle(q,1.3,dot);
+      }
+    }
+    final candidate = Paint()..color=const Color(0xffffb85c)..strokeWidth=2.5;
+    for (final w in candidates) {
+      canvas.drawLine(fit(project(w.start,0)),fit(project(w.end,0)),candidate);
+    }
     for (final p in floor) {
       canvas.drawCircle(fit(p),3,Paint()..color=Colors.white);
     }
   }
   @override
   bool shouldRepaint(covariant _RoomPainter oldDelegate) =>
-    oldDelegate.room != room || oldDelegate.is3d != is3d;
+    oldDelegate.room != room || oldDelegate.is3d != is3d ||
+    oldDelegate.cloud != cloud || oldDelegate.candidates != candidates;
 }
