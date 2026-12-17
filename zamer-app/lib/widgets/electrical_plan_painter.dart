@@ -18,6 +18,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.batchSelectedIds = const <String>{},
     this.faceMarkers = false,
     this.cornerDimensions = false,
+    this.logicalLightGroup,
     this.wireStartPointId,
     this.darkMode = false,
     this.overlayOnly = false,
@@ -45,6 +46,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final Set<String> batchSelectedIds;
   final bool faceMarkers;
   final bool cornerDimensions;
+  final ElectricalLightGroup? logicalLightGroup;
   final String? wireStartPointId;
   final bool darkMode;
   /// Retain CAD flooring, furniture, walls below electrical layer.
@@ -116,6 +118,24 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.square);
     }
 
+    final logical=logicalLightGroup;
+    if(logical!=null){
+      final controller=byId[logical.pointId];
+      if(controller!=null){
+        for(final id in logical.lightIds){
+          final light=byId[id];
+          if(light==null)continue;
+          final a=marker(controller),b=marker(light);
+          final delta=b-a,length=delta.distance;
+          if(length<1)continue;
+          final u=delta/length;
+          final ink=Paint()..color=const Color(0xFFBDA5FF)..strokeWidth=1.6;
+          for(var x=0.0;x<length;x+=11){
+            canvas.drawLine(a+u*x,a+u*math.min(length,x+6),ink);
+          }
+        }
+      }
+    }
     final occupiedLabels = <Rect>[
       if (avoidLabelCollisions && reservedRect != null) reservedRect!,
       if (avoidLabelCollisions)

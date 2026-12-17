@@ -143,6 +143,24 @@ class ProjectRevision {
       );
 }
 
+/// Logical lighting intent only. No conductor, circuit or terminal is inferred.
+class ElectricalLightGroup {
+  ElectricalLightGroup({required this.id,required this.name,
+    required this.pointId,required this.mechanismId,required this.channel,
+    required Iterable<String> lightIds}):lightIds=List.unmodifiable(lightIds);
+  final String id,name,pointId,mechanismId;
+  final int channel;
+  final List<String> lightIds;
+  ElectricalLightGroup withLights(Iterable<String> ids)=>ElectricalLightGroup(
+    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:ids);
+  Map<String,dynamic> toJson()=>{'id':id,'name':name,'pointId':pointId,
+    'mechanismId':mechanismId,'channel':channel,'lightIds':lightIds.toList()};
+  factory ElectricalLightGroup.fromJson(Map<String,dynamic> json)=>ElectricalLightGroup(
+    id:json['id'] as String,name:json['name'] as String,
+    pointId:json['pointId'] as String,mechanismId:json['mechanismId'] as String,
+    channel:json['channel'] as int,lightIds:(json['lightIds'] as List).cast<String>());
+}
+
 class FloorPlan {
   FloorPlan({
     required this.id,
@@ -157,6 +175,7 @@ class FloorPlan {
     List<ElectricalRun>? electricalRuns,
     ElectricalNetwork? electricalNetwork,
     ElectricalDesignDraft? electricalDesignDraft,
+    List<ElectricalLightGroup>? lightGroups,
     List<ServiceRun>? serviceRuns,
     List<PlanObject>? planObjects,
     Map<String, DimensionRecord>? dimensionRecords,
@@ -174,6 +193,7 @@ class FloorPlan {
        electricalRuns = electricalRuns ?? [],
        electricalNetwork = electricalNetwork,
        electricalDesignDraft = electricalDesignDraft,
+       lightGroups = List<ElectricalLightGroup>.of(lightGroups ?? []),
        serviceRuns = serviceRuns ?? [],
        planObjects = planObjects ?? [],
        dimensionRecords = dimensionRecords ?? {},
@@ -192,6 +212,7 @@ class FloorPlan {
   ElectricalNetwork? electricalNetwork;
   /// Optional engineering assumptions; legacy projects remain readable.
   ElectricalDesignDraft? electricalDesignDraft;
+  final List<ElectricalLightGroup> lightGroups;
   final List<ServiceRun> serviceRuns;
   final List<PlanObject> planObjects;
   final Map<String, DimensionRecord> dimensionRecords;
@@ -269,6 +290,7 @@ class FloorPlan {
     electricalDesignDraft = other.electricalDesignDraft == null
         ? null
         : ElectricalDesignDraft.fromJson(other.electricalDesignDraft!.toJson());
+    lightGroups..clear()..addAll(other.lightGroups.map((g)=>ElectricalLightGroup.fromJson(g.toJson())));
     serviceRuns
       ..clear()
       ..addAll(other.serviceRuns.map((e) => ServiceRun.fromJson(e.toJson())));
@@ -308,6 +330,7 @@ class FloorPlan {
       'electricalNetwork': electricalNetwork!.toJson(),
     if (electricalDesignDraft != null)
       'electricalDesignDraft': electricalDesignDraft!.toJson(),
+    if(lightGroups.isNotEmpty) 'lightGroups':lightGroups.map((g)=>g.toJson()).toList(),
     'serviceRuns': serviceRuns.map((e) => e.toJson()).toList(),
     'planObjects': planObjects.map((e) => e.toJson()).toList(),
     'dimensionRecords': dimensionRecords.map((k, v) => MapEntry(k, v.toJson())),
@@ -353,6 +376,7 @@ class FloorPlan {
     electricalDesignDraft: json['electricalDesignDraft'] is Map
         ? ElectricalDesignDraft.fromJson(Map<String, dynamic>.from(
             json['electricalDesignDraft'] as Map)) : null,
+    lightGroups: ((json['lightGroups'] as List?) ?? const []).map((g)=>ElectricalLightGroup.fromJson(Map<String,dynamic>.from(g as Map))).toList(),
     serviceRuns: ((json['serviceRuns'] as List?) ?? const [])
         .map((e) => ServiceRun.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),
