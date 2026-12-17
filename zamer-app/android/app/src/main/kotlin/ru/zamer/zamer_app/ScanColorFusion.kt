@@ -14,7 +14,7 @@ internal object ScanColorFusion {
     private data class Key(val x:Int,val y:Int,val z:Int)
     private data class Cell(var x:Double,var y:Double,var z:Double,
         var r:Double,var g:Double,var b:Double,var n:Int,val index:Int)
-    private data class Face(val a:Int,val b:Int,val c:Int)
+    private data class Face(val a:Int,val b:Int,val c:Int,val frame:Int=-1,val uv:FloatArray?=null,val quality:Double=0.0)
     private data class FaceKey(val a:Int,val b:Int,val c:Int)
     private const val faceLimit=180000
     private const val voxel=0.025
@@ -40,13 +40,14 @@ internal object ScanColorFusion {
             out.toByteArray()
         }
     }
-    fun build(root:File,path:String,mesh:Boolean=false):Map<String,Any> {
+    fun build(root:File,path:String,mesh:Boolean=false,textured:Boolean=false):Map<String,Any> {
         val source=File(path).canonicalFile
         require(source.parentFile==root.canonicalFile&&source.extension=="zip"&&source.isFile)
         require(source.length()<=130_000_000L)
         val cells=LinkedHashMap<Key,Cell>()
         val faces=ArrayList<Face>()
-        val faceKeys=HashSet<FaceKey>()
+        val faceKeys=HashMap<FaceKey,Int>()
+        val imageNames=HashMap<Int,String>()
         val vertices=ArrayList<Cell>()
         var used=0;var skipped=0;var saturated=false;var denseFrames=0;var estimatedSamples=0
         ZipFile(source).use{zip->
@@ -116,6 +117,9 @@ internal object ScanColorFusion {
                     val gw=(w+step-1)/step;val gh=(h+step-1)/step
                     val ids=if(mesh)IntArray(gw*gh){-1}else IntArray(0)
                     val depths=if(mesh)IntArray(gw*gh)else IntArray(0)
+                    val tex=if(textured)FloatArray(gw*gh*2)else FloatArray(0)
+                    val reliability=if(textured)FloatArray(gw*gh)else FloatArray(0)
+                    if(textured)imageNames[i]=f.getString("rgb")
                     for(y in 0 until h step step)for(x in 0 until w step step){
                         val j=y*w+x;val confidence=conf[j].toInt() and 255
                         if(!mesh&&confidence<96)continue
@@ -143,19 +147,40 @@ internal object ScanColorFusion {
                             old.r+=(Color.red(color)-old.r)/n;old.g+=(Color.green(color)-old.g)/n;old.b+=(Color.blue(color)-old.b)/n
                             old.n=n
                         }
-                        if(mesh){val k=(y/step)*gw+x/step;ids[k]=cells.getValue(key).index;depths[k]=mm}
+                        if(mesh){
+                            val k=(y/step)*gw+x/step
+                            ids[k]=cells.getValue(key).index;depths[k]=mm
+                            if(textured){
+                                tex[k*2]=(px/image.width).toFloat()
+                                tex[k*2+1]=(1.0-py/image.height).toFloat()
+                                reliability[k]=if(confidence>=96)confidence/255f else 0.25f
+                            }
+                        }
                         accepted++
                     }
                     if(mesh){
+                        val iFrame=i
                         fun tri(i:Int,j:Int,k:Int){
-                            if(faces.size>=faceLimit){saturated=true;return}
+                            // Existing faces may receive better photo observations even at the cap.
                             val a=ids[i];val b=ids[j];val c=ids[k]
                             if(a<0||b<0||c<0||a==b||b==c||a==c)return
                             val lo=minOf(depths[i],depths[j],depths[k]);val hi=maxOf(depths[i],depths[j],depths[k])
                             if(hi-lo>maxOf(45.0,lo*0.035).coerceAtMost(110.0))return
                             if(!validTriangle(vertices[a],vertices[b],vertices[c]))return
                             val key=FaceKey(minOf(a,b,c),a+b+c-minOf(a,b,c)-maxOf(a,b,c),maxOf(a,b,c))
-                            if(faceKeys.add(key))faces.add(Face(a,b,c))
+                            val existing=faceKeys[key]
+                            if(existing==null&&faces.size>=faceLimit){saturated=true;return}
+                            if(!textured){
+                                if(existing==null){faceKeys[key]=faces.size;faces.add(Face(a,b,c))}
+                                return
+                            }
+                            val ax=tex[i*2];val ay=tex[i*2+1];val bx=tex[j*2];val by=tex[j*2+1];val cx=tex[k*2];val cy=tex[k*2+1]
+                            val area=abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)).toDouble()*image.width*image.height
+                            val quality=area*(reliability[i]+reliability[j]+reliability[k])/3.0
+                            if(quality<0.5)return
+                            val face=Face(a,b,c,iFrame,floatArrayOf(ax,ay,bx,by,cx,cy),quality)
+                            if(existing==null){faceKeys[key]=faces.size;faces.add(face)}
+                            else if(quality>faces[existing].quality*1.1)faces[existing]=face
                         }
                         for(y in 0 until gh-1)for(x in 0 until gw-1){
                             val a=y*gw+x;val b=a+1;val c=a+gw;val d=c+1
@@ -177,6 +202,7 @@ internal object ScanColorFusion {
         require(cells.isNotEmpty()){"Нет подходящих RGB-D кадров. Повторите запись с Depth."}
         val validFaces=if(mesh)faces.filter{validTriangle(vertices[it.a],vertices[it.b],vertices[it.c])}else emptyList()
         if(mesh)require(validFaces.isNotEmpty()){"Недостаточно соседних измерений для сетки"}
+        if(textured)return writeTextured(root,source,vertices,validFaces,imageNames,used,skipped,saturated)
         val suffix=if(mesh)"_mesh.ply" else ".ply"
         val output=File(root,source.nameWithoutExtension+suffix)
         val temp=File(root,source.nameWithoutExtension+suffix+".part")
@@ -200,4 +226,54 @@ internal object ScanColorFusion {
         return mapOf("path" to output.absolutePath,"points" to cells.size,"frames" to used,
             "skipped" to skipped,"saturated" to saturated,"faces" to validFaces.size,"denseFrames" to denseFrames,"estimatedSamples" to estimatedSamples)
     }
+    /** Each triangle uses one actual camera observation; textures are not synthesized. */
+    private fun writeTextured(root:File,source:File,vertices:List<Cell>,faces:List<Face>,
+        images:Map<Int,String>,used:Int,skipped:Int,saturated:Boolean):Map<String,Any>{
+        require(faces.isNotEmpty()&&faces.all{it.uv!=null&&it.frame in images})
+        val output=File(root,source.nameWithoutExtension+"_textured.zip")
+        val temp=File(root,output.name+".part")
+        val groups=faces.groupBy{it.frame}.toSortedMap()
+        fun material(i:Int)="photo_"+i.toString().padStart(4,'0')
+        try{
+            java.util.zip.ZipOutputStream(temp.outputStream().buffered()).use{zip->
+                fun entry(name:String,write:(java.io.Writer)->Unit){
+                    zip.putNextEntry(java.util.zip.ZipEntry(name))
+                    val writer=java.io.OutputStreamWriter(zip,Charsets.UTF_8).buffered()
+                    write(writer);writer.flush();zip.closeEntry()
+                }
+                entry("apartment.obj"){w->
+                    w.write("# Zamer S10, metres, Y up. Source-view projected UV.\nmtllib apartment.mtl\n")
+                    for(v in vertices)w.write("v ${v.x.toFloat()} ${v.y.toFloat()} ${v.z.toFloat()}\n")
+                    // OBJ UV indices are independent of welded spatial vertices.
+                    for(group in groups.values)for(f in group){
+                        val uv=f.uv!!
+                        for(k in 0..2)w.write("vt ${uv[k*2]} ${uv[k*2+1]}\n")
+                    }
+                    var uvIndex=1
+                    for((i,group)in groups){
+                        w.write("usemtl ${material(i)}\n")
+                        for(f in group){
+                            w.write("f ${f.a+1}/$uvIndex ${f.b+1}/${uvIndex+1} ${f.c+1}/${uvIndex+2}\n")
+                            uvIndex+=3
+                        }
+                    }
+                }
+                entry("apartment.mtl"){w->
+                    for(i in groups.keys)w.write("newmtl ${material(i)}\nKa 0 0 0\nKd 1 1 1\nKs 0 0 0\nillum 1\nmap_Kd textures/${material(i)}.jpg\n\n")
+                }
+                ZipFile(source).use{input->
+                    for(i in groups.keys){
+                        val bytes=read(input,images.getValue(i),12_000_000)
+                        zip.putNextEntry(java.util.zip.ZipEntry("textures/${material(i)}.jpg"))
+                        zip.write(bytes);zip.closeEntry()
+                    }
+                }
+                entry("README.txt"){it.write("Zamer S10. Unpack all files together, open apartment.obj in Blender. Metres, Y-up. Textures are original camera frames; seams, exposure differences and drift may remain. Do not use for verified measurement.\n")}
+            }
+            if(!temp.renameTo(output))throw IllegalStateException("Texture ZIP rename")
+        }finally{temp.delete()}
+        return mapOf("path" to output.absolutePath,"points" to vertices.size,"faces" to faces.size,
+            "textures" to groups.size,"frames" to used,"skipped" to skipped,"saturated" to saturated)
+    }
+
 }

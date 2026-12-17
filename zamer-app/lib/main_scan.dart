@@ -58,6 +58,8 @@ class _ScanLabState extends State<ScanLab> {
   int plyCount=0;
   String? meshPath;
   int meshFaces=0;
+  String? texturePath;
+  int textureFaces=0,textureCount=0;
   String? error;
 
   Future<void> capture() async {
@@ -76,7 +78,7 @@ class _ScanLabState extends State<ScanLab> {
       }
       if(!mounted)return;
       setState((){
-        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;plyPath=null;plyCount=0;meshPath=null;meshFaces=0;}
+        if(vp!=null){visualPath=vp;visualFrames=vf;visualDepthFrames=vd;plyPath=null;plyCount=0;meshPath=null;meshFaces=0;texturePath=null;textureFaces=0;textureCount=0;}
         visualError=result['visualError'] as String?;
       });
       final raw = result['corners'] as List;
@@ -245,6 +247,24 @@ class _ScanLabState extends State<ScanLab> {
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>fusing=false);}
   }
+  Future<void> buildTexture()async{
+    final path=visualPath;
+    if(path==null||busy||fusing)return;
+    setState(()=>fusing=true);
+    try{
+      final r=await channel.invokeMapMethod<String,dynamic>('textureVisual',{'path':path});
+      if(!mounted||r==null)return;
+      setState((){texturePath=r['path'] as String;textureFaces=(r['faces'] as num).toInt();textureCount=(r['textures'] as num).toInt();});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Текстуры: $textureCount · $textureFaces граней')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>fusing=false);}
+  }
+  Future<void> shareTexture()async{
+    final path=texturePath;
+    if(path==null)return;
+    try{await Share.shareXFiles([XFile(path)],text:'Zamer textured OBJ');}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
   Future<void> shareVisual()async{
     final p=visualPath;
     if(p==null||!await File(p).exists()||!mounted)return;
@@ -261,7 +281,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S9.1'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S10'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -285,6 +305,11 @@ class _ScanLabState extends State<ScanLab> {
         if(meshPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
           builder:(_)=>ScanMeshView(path:meshPath!))),
           icon:const Icon(Icons.view_in_ar),label:Text('Открыть сетку · $meshFaces граней')),
+        if(visualPath!=null)FilledButton.icon(onPressed:busy||fusing||visualDepthFrames==0?null:buildTexture,
+          icon:const Icon(Icons.texture),label:const Text('Построить модель с фототекстурами')),
+        if(texturePath!=null)OutlinedButton.icon(onPressed:busy||fusing?null:shareTexture,
+          icon:const Icon(Icons.archive_outlined),label:Text('Экспорт OBJ + JPEG · $textureCount текстур')),
+        if(texturePath!=null)const Text('Распакуйте ZIP и откройте apartment.obj. Встроенный просмотр пока использует цвет вершин.'),
         if(fusing)const LinearProgressIndicator(),
         if(plyPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
           builder:(_)=>ScanColorView(path:plyPath!,count:plyCount))),
