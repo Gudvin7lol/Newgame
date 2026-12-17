@@ -46,6 +46,33 @@ List<WallCandidate> findWallCandidates(List<DepthSample> samples) {
       }
     }
     if (best.length < 35) break;
+    // Refine random two-point hypothesis using the whole inlier set.
+    // Robust iterations reject far residuals without forcing Manhattan geometry.
+    for(var iteration=0;iteration<3;iteration++){
+      var weight=0.0,mx=0.0,mz=0.0;
+      for(final i in best){
+        final p=remaining[i];
+        final residual=((p.x-bx)*dz-(p.z-bz)*dx).abs();
+        final w=1.0/math.max(1.0,residual/25.0);
+        weight+=w;mx+=w*p.x;mz+=w*p.z;
+      }
+      if(weight<=0)break;
+      mx/=weight;mz/=weight;
+      var xx=0.0,xz=0.0,zz=0.0;
+      for(final i in best){
+        final p=remaining[i];
+        final residual=((p.x-bx)*dz-(p.z-bz)*dx).abs();
+        final w=1.0/math.max(1.0,residual/25.0);
+        final x=p.x-mx,z=p.z-mz;
+        xx+=w*x*x;xz+=w*x*z;zz+=w*z*z;
+      }
+      if(xx+zz<1)break;
+      final angle=0.5*math.atan2(2*xz,xx-zz);
+      var ux=math.cos(angle),uz=math.sin(angle);
+      if(ux*dx+uz*dz<0){ux=-ux;uz=-uz;}
+      if(ux*dx+uz*dz<0.985)break;
+      bx=mx;bz=mz;dx=ux;dz=uz;
+    }
     final offsets = <double>[], normal = <double>[];
     final heights = <double>[];
     for (final i in best) {

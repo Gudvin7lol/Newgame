@@ -5,6 +5,7 @@ import 'scan/scan_room.dart';
 import 'scan/scan_wall_fit.dart';
 import 'scan/scan_contour.dart';
 import 'scan/scan_opening.dart';
+import 'scan/scan_calibration.dart';
 import 'package:flutter/foundation.dart';
 
 void main() => runApp(const MaterialApp(
@@ -23,6 +24,11 @@ class _ScanLabState extends State<ScanLab> {
   final height = TextEditingController();
   List<ScanPoint> points = [];
   ScanRoom? room;
+  ScanRoom? rawRoom;
+  Map<int,double> references = {};
+  ScanCalibration calibration = const ScanCalibration(1,0,0);
+  List<DepthSample> displayCloud = [];
+  List<WallCandidate> displayWalls = [];
   List<OpeningObservation> observations = [];
   OpeningFit openingFit = const OpeningFit([],0);
   List<DepthSample> cloud = [];
@@ -81,6 +87,9 @@ class _ScanLabState extends State<ScanLab> {
       final auto = result['automatic'] == true;
       final ceiling = (result['ceilingMm'] as num?)?.toDouble();
       setState(() {
+        references = {};
+        calibration = const ScanCalibration(1,0,0);
+        rawRoom = null;
         observations = capturedOpenings;
         estimatedFloor = result['estimatedFloor'] == true;
         openingFit = const OpeningFit([],0);
@@ -109,11 +118,55 @@ class _ScanLabState extends State<ScanLab> {
       if (h == null || !h.isFinite || h <= 0) {
         throw const FormatException('Укажите измеренную высоту потолка, мм');
       }
-      final next = ScanRoom(points, heightMm: h);
-      setState(() { room = next; openingFit = fitOpenings(next,observations); error = null; });
+      final raw = ScanRoom(points, heightMm: h);
+      final fit = ScanCalibration.fit(raw,references);
+      final next = fit.room(raw);
+      setState(() {
+        rawRoom = raw; calibration = fit; room = next;
+        displayCloud = cloud.map(fit.sample).toList();
+        displayWalls = candidates.map(fit.wall).toList();
+        openingFit = fitOpenings(next,observations.map(fit.opening).toList());
+        error = null;
+      });
     } catch (e) {
       setState(() { room = null; error = e.toString(); });
     }
+  }
+
+  Future<void> editReference(int index) async {
+    final raw=rawRoom;
+    if(raw==null||busy)return;
+    var value=(references[index]??room!.walls[index].lengthMm).round().toString();
+    final result=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('Контрольный размер стены ${index+1}'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('Камера: ${raw.walls[index].lengthMm.round()} мм. Измерьте всю стену от угла до угла.'),
+        const SizedBox(height:12),
+        TextFormField(initialValue:value,autofocus:true,
+          keyboardType:const TextInputType.numberWithOptions(decimal:true),
+          decoration:const InputDecoration(labelText:'Фактическая длина, мм'),
+          onChanged:(v)=>value=v),
+      ]),
+      actions:[
+        if(references.containsKey(index))TextButton(onPressed:()=>Navigator.pop(ctx,'remove'),child:const Text('Удалить')),
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,value),child:const Text('Применить')),
+      ],
+    ));
+    if(!mounted||result==null)return;
+    final next=Map<int,double>.of(references);
+    if(result=='remove'){next.remove(index);}else{
+      final n=double.tryParse(result.replaceAll(',','.'));
+      if(n==null||!n.isFinite||n<100){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Введите длину в миллиметрах')));
+        return;
+      }
+      next[index]=n;
+    }
+    try{ScanCalibration.fit(raw,next);}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;}
+    setState(()=>references=next);
+    rebuild();
   }
 
   @override
@@ -126,7 +179,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S5.2')),
+      appBar: AppBar(title: const Text('Замер Scan · S5.3')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -148,13 +201,13 @@ class _ScanLabState extends State<ScanLab> {
           if (estimatedFloor) const Text('Уровень пола оценочный. Проверьте высоту и размеры.', style: TextStyle(color: Colors.orangeAccent)),
           if (proposal != null) OutlinedButton(
             onPressed: busy ? null : () {
-              setState(() { points = proposal!.corners; automatic = true; room = null; });
+              setState(() { points = proposal!.corners; automatic = true; room = null; references = {}; });
               rebuild();
             },
             child: Text('Предложенный контур: ${proposal!.corners.length} углов')),
           if (manualPoints.length >= 3) OutlinedButton(
             onPressed: busy ? null : () {
-              setState(() { points = manualPoints; automatic = false; room = null; });
+              setState(() { points = manualPoints; automatic = false; room = null; references = {}; });
               rebuild();
             },
             child: const Text('Использовать ручные углы')),
@@ -176,12 +229,25 @@ class _ScanLabState extends State<ScanLab> {
             ButtonSegment(value: false, label: Text('План')),
             ButtonSegment(value: true, label: Text('3D')),
           ], selected: {is3d}, onSelectionChanged: (v) => setState(() => is3d = v.first)),
-          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d, showCloud ? cloud : const [], showWalls ? candidates : const [], openingFit.accepted))),
+          SizedBox(height: 300, child: CustomPaint(painter: _RoomPainter(room!, is3d, showCloud ? displayCloud : const [], showWalls ? displayWalls : const [], openingFit.accepted))),
           Text('Площадь: ${room!.areaM2.toStringAsFixed(2)} м² · '
             'Объём: ${room!.volumeM3.toStringAsFixed(2)} м³'),
+          const SizedBox(height:16),
+          const Text('Контрольные замеры',style:TextStyle(fontSize:18,fontWeight:FontWeight.w600)),
+          const Text('Нажмите на стену и введите длину по рулетке или лазеру. Лучше проверить длинную и короткую стены.'),
+          if(references.isNotEmpty)...[
+            Text('Контрольных размеров: ${references.length} · масштаб: ${((calibration.scale-1)*100).toStringAsFixed(2)}%'),
+            Text('Макс. остаточное расхождение: ${calibration.maxResidualMm.toStringAsFixed(1)} мм',
+              style:TextStyle(color:calibration.maxResidualMm>20?Colors.orangeAccent:Colors.white70)),
+            if(references.length==1)const Text('Один размер корректирует масштаб, но не подтверждает точность других стен.'),
+            TextButton(onPressed:(){setState(()=>references={});rebuild();},child:const Text('Сбросить калибровку')),
+          ],
           for (var i = 0; i < room!.walls.length; i++)
-            ListTile(dense: true, title: Text('Стена ${i+1}'),
-              trailing: Text('${room!.walls[i].lengthMm.round()} мм')),
+            ListTile(dense:true,onTap:busy?null:()=>editReference(i),
+              title:Text('Стена ${i+1} · ${room!.walls[i].lengthMm.round()} мм'),
+              subtitle:Text('Камера: ${rawRoom!.walls[i].lengthMm.round()} мм'+
+                (references.containsKey(i)?' · контроль: ${references[i]!.round()} мм':' · нет контроля')),
+              trailing:const Icon(Icons.straighten)),
           Text('Проёмы: ${openingFit.accepted.length} · отклонено: ${openingFit.rejected}'),
           for (final o in openingFit.accepted)
             ListTile(dense: true,
