@@ -39,12 +39,12 @@ void main() {
     expect(tester.widget<TextField>(pitch).controller!.text,'74.5');
     final preview=find.byKey(const ValueKey('electrical-frame-preview-size'));
     await tester.ensureVisible(preview);
-    expect(find.text('229 × 80 мм'),findOneWidget);
-    expect(find.byKey(const ValueKey('electrical-frame-preview-issue')),findOneWidget);
+    expect(find.text('229 × 80 мм'),findsOneWidget);
+    expect(find.byKey(const ValueKey('electrical-frame-preview-issue')),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('point-save')));
     await tester.pumpAndSettle();
     expect(saved,isNull);
-    expect(find.byKey(const ValueKey('point-save')),findOneWidget);
+    expect(find.byKey(const ValueKey('point-save')),findsOneWidget);
     expect(floor.toJson(),before);
     expect(tester.takeException(),isNull);
   });
