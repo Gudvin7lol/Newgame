@@ -246,6 +246,28 @@ class ElectricalPlanPainter extends CustomPainter {
             const Offset(-32, 29), const Offset(32, 29),
             const Offset(0, -58), const Offset(0, 58),
             const Offset(-64, 0), const Offset(64, 0)];
+          if (point.id == selectedPointId) {
+            // Search a finer local grid for the selected point. A clipped
+            // label near a viewport edge may need a small diagonal offset.
+            Rect? best;
+            var bestDistance = 72.001;
+            for (var dx = -72; dx <= 72; dx += 4) {
+              for (var dy = -72; dy <= 72; dy += 4) {
+                if (dx * dx + dy * dy > 72 * 72) continue;
+                final rect = fit(at + Offset(dx.toDouble(), dy.toDouble()));
+                final distance = (rect.center - at).distance;
+                if (distance > 72 || distance >= bestDistance ||
+                    occupied.any((r) => r.overlaps(rect.inflate(3)))) continue;
+                best = rect;
+                bestDistance = distance;
+              }
+            }
+            if (best != null) {
+              occupied.add(best);
+              return best;
+            }
+            return Rect.zero;
+          }
           for (final offset in offsets) {
             final rect = fit(at + offset);
             if ((rect.center - at).distance > 72 ||
@@ -277,11 +299,11 @@ class ElectricalPlanPainter extends CustomPainter {
         pointCenter: center, preview: d?.preview ?? false,
         heightRect: place(center + const Offset(0, 36), detailedMountingDimensions ? 86 : 100),
         baseText: valid ? (detailedMountingDimensions
-            ? '${d.baseName}${d.preview ? '' : d.finished ? ' · чистовая' : ' · ось'}'
+            ? (d.preview ? (d.baseName.startsWith('Начало') ? 'Начало · ось' : 'Конец · ось') : '${d.baseName}${d.finished ? ' · чистовая' : ' · ось'}')
             : '$name · ${d.baseName} → $target${d.finished ? " · чистовая" : " · ось"}') : '$name · $target',
         baseRect: (showMountingDimensions ||
             (detailedMountingDimensions && point.id == selectedPointId)) && valid
-            ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), detailedMountingDimensions ? 154 : 190) : Rect.zero));
+            ? place(detailedMountingDimensions ? a + shift : center + const Offset(0, 66), detailedMountingDimensions ? (d.preview ? 106 : 140) : 190) : Rect.zero));
     }
     return result;
   }

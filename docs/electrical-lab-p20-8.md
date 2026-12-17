@@ -1,0 +1,2 @@
+# P20.8 — compact integrated lab tool palette and local dimension fix
+P20.7 failed the required selected axis-base label test. The finer local search (selected point only) and short axis base label aim to preserve it within the existing 72dp displacement limit; dense labels may still be omitted. New Lab palette is a connected glass dock with Select/Add/Delete and ten visible categories, no paging; animated size, tap and long press preserved. Legacy radial fan unchanged. Explicit device visual validation and CI remain pending.
