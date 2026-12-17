@@ -261,8 +261,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     final points = _touches.values.toList();
     final midpoint = (points[0] + points[1]) / 2;
     final spread = math.max(1, (points[1] - points[0]).distance);
+    final fit = widget.labCompactUi ? _fitTx(_viewportSize).scale : .004;
+    // Keep at least 85% of the fit-to-plan size, without lowering the
+    // maximum detail zoom. This limit depends on the actual project bounds.
+    final minimum = widget.labCompactUi ? (fit * .85).clamp(.004, .8).toDouble() : .004;
     final scale = (_pinchStartScale * spread / _pinchStartDistance)
-        .clamp(.004, .8).toDouble();
+        .clamp(minimum, .8).toDouble();
     final origin = Offset(
       midpoint.dx - _pinchWorldAnchor!.x * scale,
       midpoint.dy - _pinchWorldAnchor!.y * scale,
@@ -335,6 +339,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
         size.height / 2 - linked.centerYMm * scale,
       ));
     }
+    return _fitTx(size);
+  }
+
+  _Tx _fitTx(Size size) {
     final pts = <math.Point<double>>[];
     for (final n in widget.floor.nodes) pts.add(math.Point(n.xMm, n.yMm));
     for (final e in widget.floor.electricalPoints)

@@ -166,6 +166,48 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
     return s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
   }
 
+  Future<void> _pickVariant() async {
+    final variants = ElectricalDeviceCatalog.forType(widget.point.type);
+    final choice = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true, isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .68),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 12),
+            children: [
+              const ListTile(title: Text('Тип механизма / оборудования'),
+                subtitle: Text('Тип для проекта, не схема подключения')),
+              ListTile(
+                key: const ValueKey('electrical-variant-unspecified'),
+                title: const Text('Не указан'),
+                trailing: draft.deviceCatalogId == null ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(sheet, '')),
+              for (final v in variants)
+                ListTile(
+                  key: ValueKey('electrical-variant-${v.id}'),
+                  title: Text(v.title),
+                  trailing: draft.deviceCatalogId == v.id ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(sheet, v.id)),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    setState(() {
+      draft.deviceCatalogId = choice.isEmpty ? null : choice;
+      final v = ElectricalDeviceCatalog.byId(draft.deviceCatalogId);
+      if (v?.module != null && draft.modules.length == 1) {
+        draft.modules[0] = v!.module!;
+      }
+      error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups =
@@ -242,32 +284,16 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                           suffixText: 'мм',
                         ),
                       ),
-                    if (widget.floor != null && ElectricalDeviceCatalog.forType(widget.point.type).isNotEmpty)
-                      ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
+                    if (widget.floor != null && draft.modules.length <= 1 &&
+                        ElectricalDeviceCatalog.forType(widget.point.type).isNotEmpty)
+                      ListTile(
+                        key: const ValueKey('electrical-variant-picker'),
+                        contentPadding: EdgeInsets.zero,
                         title: const Text('Тип механизма / оборудования'),
                         subtitle: Text(ElectricalDeviceCatalog.title(draft) ??
                           (draft.deviceCatalogId == null ? 'Не указан' : 'Уточни тип')),
-                        children: [
-                          ListTile(
-                            key: const ValueKey('electrical-variant-unspecified'),
-                            title: const Text('Не указан'),
-                            trailing: draft.deviceCatalogId==null?const Icon(Icons.check):null,
-                            onTap:()=>setState(()=>draft.deviceCatalogId=null)),
-                          for(final v in ElectricalDeviceCatalog.forType(widget.point.type))
-                            ListTile(
-                              key: ValueKey('electrical-variant-${v.id}'),
-                              title: Text(v.title),
-                              trailing: draft.deviceCatalogId==v.id?const Icon(Icons.check):null,
-                              onTap:()=>setState((){
-                                draft.deviceCatalogId=v.id;
-                                if(v.module!=null){
-                                  draft.modules..clear()..add(v.module!);
-                                }
-                              })),
-                          const Padding(padding: EdgeInsets.all(8),
-                            child: Text('Обозначение для проекта. Подключение и характеристики производителя задаются отдельно.')),
-                        ],
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _pickVariant,
                       ),
                     if (widget.floor == null || widget.point.type != ElectricalPointType.switchPoint)
                     ExpansionTile(
@@ -294,8 +320,8 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                       ExpansionTile(
                         tilePadding: EdgeInsets.zero,
                         title: const Text('Состав рамки'),
-                        initiallyExpanded: widget.floor != null,
-                        subtitle: Text('${draft.modules.length} мест'),
+                        initiallyExpanded: widget.floor != null && draft.modules.length > 1,
+                        subtitle: Text(draft.modules.length == 1 ? '1 механизм · дополнительные настройки' : '${draft.modules.length} мест'),
                         children: [
                           TextField(
                             key: const ValueKey('point-module-pitch'),
@@ -339,6 +365,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                           ),
                           for (var i = 0; i < draft.modules.length; i++)
                             Padding(
+                              key: ValueKey('point-module-row-$i-${draft.modules[i].name}'),
                               padding: const EdgeInsets.only(top: 12),
                               child:
                                   DropdownButtonFormField<ElectricalModuleType>(

@@ -1,0 +1,2 @@
+# P21.1.1 — feedback from 12065.mp4
+Lab-only relative minimum zoom (85% fit scale), still supports zoom-in and pan. Point properties replace long variant accordion with a dedicated compact picker and collapse single-device frame settings by default. Multi-post frames keep their expanded editor. Unknown IDs remain unspecified and no wiring is inferred. Added widget tests for variant save and minimum zoom. Dense marker handling and per-mechanism identities remain open. CI/device validation pending.
