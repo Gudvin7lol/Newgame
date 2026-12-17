@@ -31,7 +31,7 @@ class MainActivity : FlutterActivity() {
         val error = data?.getStringExtra("error")
         if (resultCode == Activity.RESULT_OK && corners != null) {
             result.success(mapOf("corners" to corners.toList(),
-                "depthEnabled" to data.getBooleanExtra("depthEnabled",false)))
+                "depthEnabled" to (data?.getBooleanExtra("depthEnabled",false) ?: false)))
         } else if (error != null) result.error("ar",error,null)
         else result.success(null)
     }
