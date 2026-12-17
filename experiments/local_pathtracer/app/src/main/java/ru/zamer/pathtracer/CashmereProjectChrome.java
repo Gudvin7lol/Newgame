@@ -19,17 +19,22 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
+        void roof();void photo();void fullscreen();
     }
     private final Context context;
     private final Actions actions;
     private final TextView[] tabs=new TextView[3];
     private TextView pause;
     private final TextView quality;
-    private final LinearLayout tools;
+    private final LinearLayout tools,header,footer;
+    private final TextView roof,fullscreen,photoButton,center;
+    private final View grid,line;
+    private boolean expanded=false,rendering=false;
+    private int currentMode;
     CashmereProjectChrome(Context c,LinearLayout root,FrameLayout viewport,TextView status,Actions a){
         context=c;actions=a;
         root.setBackgroundColor(BACKGROUND);
-        LinearLayout header=new LinearLayout(c);
+        header=new LinearLayout(c);
         header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(12),dp(8),dp(12),dp(8));
         header.setBackgroundColor(BACKGROUND);
         TextView back=iconButton("Назад",Glyph.BACK,a::back);
@@ -48,12 +53,12 @@ final class CashmereProjectChrome {
         quality=iconButton("Настройки качества",Glyph.SETTINGS,a::quality);
         header.addView(quality,new LinearLayout.LayoutParams(dp(44),dp(44)));
         root.addView(header,0,new LinearLayout.LayoutParams(-1,-2));
-        View line=new View(c);line.setBackgroundColor(OUTLINE);
+        line=new View(c);line.setBackgroundColor(OUTLINE);
         root.addView(line,1,new LinearLayout.LayoutParams(-1,dp(1)));
 
         // Controls are placed above the SurfaceView, never on a second viewport.
         tools=new LinearLayout(c);tools.setOrientation(LinearLayout.VERTICAL);
-        TextView center=iconButton("Вернуть камеру в исходное положение",Glyph.CENTER,a::center);
+        center=iconButton("Вернуть камеру в исходное положение",Glyph.CENTER,a::center);
         center.setBackground(ripple(0xe628231f,0xff77695b,14,false));
         tools.addView(center,new LinearLayout.LayoutParams(dp(48),dp(48)));
         pause=iconButton("Приостановить фоторендер",Glyph.PAUSE,a::pause);
@@ -63,11 +68,21 @@ final class CashmereProjectChrome {
         FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
         dock.setMargins(dp(10),dp(14),dp(12),0);viewport.addView(tools,dock);
 
-        LinearLayout footer=new LinearLayout(c);footer.setOrientation(LinearLayout.VERTICAL);
+        roof=iconButton("Показать или скрыть потолок",Glyph.CUBE,a::roof);
+        roof.setBackground(ripple(0xe628231f,0xff77695b,14,false));
+        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(48),dp(48));rp.topMargin=dp(8);tools.addView(roof,rp);
+        fullscreen=iconButton("Полноэкранный вид",Glyph.EXPAND,a::fullscreen);
+        fullscreen.setBackground(ripple(0xe628231f,0xff77695b,14,false));
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.topMargin=dp(8);tools.addView(fullscreen,fp);
+        grid=new View(c){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas canvas){p.setColor(0x66ffffff);p.setStrokeWidth(dp(1));for(int i=1;i<=2;i++){float x=getWidth()*i/3f,y=getHeight()*i/3f;canvas.drawLine(x,0,x,getHeight(),p);canvas.drawLine(0,y,getWidth(),y,p);}}};
+        viewport.addView(grid,0,new FrameLayout.LayoutParams(-1,-1));
+        // SurfaceView is below the window layer; keep the noninteractive grid above it.
+        grid.bringToFront();tools.bringToFront();grid.setClickable(false);grid.setVisibility(View.GONE);
+        footer=new LinearLayout(c);footer.setOrientation(LinearLayout.VERTICAL);
         footer.setPadding(dp(12),dp(10),dp(12),dp(12));footer.setBackgroundColor(BACKGROUND);
         LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
         group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(SURFACE,OUTLINE,16));
-        String[] names={"3D","Прогулка","Фото"};int[] glyphs={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
+        String[] names={"3D-план","Прогулка","Фоторендер"};int[] glyphs={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<3;i++){
             final int mode=i;TextView v=label(names[i],12,MUTED,true);
             v.setGravity(Gravity.CENTER);v.setSingleLine(true);v.setClickable(true);v.setFocusable(true);
@@ -77,10 +92,24 @@ final class CashmereProjectChrome {
             if(i>0)item.leftMargin=dp(3);group.addView(v,item);
             setIcon(v,glyphs[i],MUTED,true);
         }
+        photoButton=label("Рендер",15,INK,true);photoButton.setGravity(Gravity.CENTER);photoButton.setBackground(ripple(ACCENT,Color.TRANSPARENT,14,true));photoButton.setOnClickListener(v->a.photo());
+        LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoButton,renderParams);
         footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         update(0,false);
     }
+    void toggleFullscreen(){
+        expanded=!expanded;
+        header.setVisibility(expanded?View.GONE:View.VISIBLE);footer.setVisibility(expanded?View.GONE:View.VISIBLE);line.setVisibility(expanded?View.GONE:View.VISIBLE);
+    }
+    void photoState(boolean active){rendering=active;photoButton.setText(active?"Вернуться к кадру":"Рендер");grid.setVisibility(currentMode==2&&!active?View.VISIBLE:View.GONE);pause.setVisibility(currentMode==2&&active?View.VISIBLE:View.GONE);}
     void update(int mode,boolean paused){
+        currentMode=mode;
+        if(mode!=1&&expanded)toggleFullscreen();
+        roof.setVisibility(mode==0?View.VISIBLE:View.GONE);
+        fullscreen.setVisibility(mode==1?View.VISIBLE:View.GONE);
+        center.setVisibility(mode==2&&rendering?View.GONE:View.VISIBLE);
+        photoButton.setVisibility(mode==2?View.VISIBLE:View.GONE);
+        grid.setVisibility(mode==2&&!rendering?View.VISIBLE:View.GONE);
         int[] icons={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<tabs.length;i++){
             boolean active=mode==i;TextView v=tabs[i];
@@ -88,7 +117,7 @@ final class CashmereProjectChrome {
             setIcon(v,icons[i],active?INK:MUTED,true);
             v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,12,active));
         }
-        pause.setVisibility(mode==2?View.VISIBLE:View.GONE);
+        pause.setVisibility(mode==2&&rendering?View.VISIBLE:View.GONE);
         setIcon(pause,paused?Glyph.PLAY:Glyph.PAUSE,ACCENT,false);
         pause.setContentDescription(paused?"Продолжить фоторендер":"Приостановить фоторендер");
         quality.setContentDescription(mode==2?"Качество фоторендера":"Качество 3D");
@@ -121,7 +150,7 @@ final class CashmereProjectChrome {
     }
     /** Small resolution-independent line icons matching the Flutter icon weights. */
     private static final class Glyph extends Drawable{
-        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7;
+        static final int BACK=0,SETTINGS=1,CENTER=2,CUBE=3,WALK=4,CAMERA=5,PAUSE=6,PLAY=7,EXPAND=8;
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int type,size;
         Glyph(int type,int color,int size){this.type=type;this.size=size;p.setColor(color);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
@@ -150,6 +179,7 @@ final class CashmereProjectChrome {
                     c.drawCircle(12,13,3.8f,p);break;
                 case PAUSE:line(c,9,6,9,18);line(c,15,6,15,18);break;
                 case PLAY:path(c,8,5,19,12,8,19,8,5);break;
+                case EXPAND:path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,21,15,21,21,15,21);path(c,9,21,3,21,3,15);break;
             }c.restore();
         }
         @Override public void setAlpha(int a){p.setAlpha(a);invalidateSelf();}

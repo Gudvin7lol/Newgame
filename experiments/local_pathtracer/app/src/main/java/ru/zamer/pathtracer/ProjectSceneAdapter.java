@@ -13,13 +13,14 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     final int bodyCount,roofCount,triangles;
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
-    final float homeX,homeZ;
+    final float homeX,homeZ,radius,height;
     static final int MAX_WINDOWS=8;
     final float[] windowCenter=new float[MAX_WINDOWS*4],windowAxis=new float[MAX_WINDOWS*4];
     int windowCount;
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
+        radius=scene.radius;height=scene.height;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;
