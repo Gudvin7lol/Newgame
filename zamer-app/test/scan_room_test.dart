@@ -1,7 +1,30 @@
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/scan/scan_room.dart';
+import '../lib/scan/scan_wall_fit.dart';
 
 void main() {
+  test('vertical wall evidence yields candidate without inventing closed room', () {
+    final points = <DepthSample>[
+      for (var x = 0; x <= 4000; x += 150)
+        for (var y = 300; y <= 2300; y += 180)
+          DepthSample(x.toDouble(), y.toDouble(), ((x+y)%17-8).toDouble()),
+      for (var z = 300; z <= 3000; z += 150)
+        for (var y = 300; y <= 2300; y += 180)
+          DepthSample(4000+((z+y)%17-8).toDouble(), y.toDouble(), z.toDouble()),
+    ];
+    final candidates = findWallCandidates(points);
+    expect(candidates.length, greaterThanOrEqualTo(2));
+    expect(candidates.every((w) => w.verticalSpanMm >= 850), isTrue);
+    expect(candidates.any((w) => w.start.z.abs()<100 && w.end.z.abs()<100), isTrue);
+  });
+  test('floor-only data and sparse depth do not yield walls', () {
+    expect(findWallCandidates([
+      for (var x=0;x<4000;x+=100)
+        for (var z=0;z<3000;z+=100) DepthSample(x.toDouble(),0,z.toDouble()),
+    ]), isEmpty);
+    expect(findWallCandidates(const [DepthSample(0,1000,0)]), isEmpty);
+  });
+
   const rectangle = [
     ScanPoint(0,0), ScanPoint(5000,0),
     ScanPoint(5000,4000), ScanPoint(0,4000),
