@@ -104,8 +104,16 @@ void main() {
     await tap(t,'electrical-load-inventory');
     await tap(t,'electrical-auto-groups');
     await tap(t,'auto-incomplete');
-    expect(find.byKey(const ValueKey('auto-load-l1')), findsOneWidget);
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+    final lamp = find.byKey(const ValueKey('auto-load-l1'));
+    await t.scrollUntilVisible(lamp, 140, scrollable: list);
+    await t.pumpAndSettle();
+    expect(lamp, findsOneWidget);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('auto-estimates')), -160, scrollable: list);
+    await t.pumpAndSettle();
     await tap(t,'auto-estimates');
+    await t.scrollUntilVisible(find.text('4,45 кВт'), -150, scrollable: list);
+    await t.pumpAndSettle();
     expect(find.text('4,45 кВт'), findsOneWidget);
     await t.pageBack();
     await t.pumpAndSettle();
