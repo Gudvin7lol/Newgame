@@ -667,6 +667,8 @@ class _RecoveredMeasureWorkspaceScreenState
         floor: widget.floor,
         onChanged: _commitChanged,
         sharedViewport: _sharedViewport,
+        livePlan: _livePlan,
+        onLivePlanChanged: _changePlanMode,
         viewportActive: _layer == 1,
         fanCommand: _floorFanCommands,
         onStartModeChanged: (active) {

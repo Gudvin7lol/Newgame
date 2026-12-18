@@ -17,6 +17,7 @@ import '../services/room_interior_dimensions_service.dart';
 import '../services/material_catalog.dart';
 import '../services/object_catalog.dart';
 import '../services/plan_direct_interaction.dart';
+import '../services/layout_service.dart';
 import '../services/orthogonal_wall_edit_service.dart';
 import '../services/node_move_constraint_service.dart';
 import '../services/opening_alignment_service.dart';
@@ -590,7 +591,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   }
 
   void _syncGroupedFloorOffsets(RoomMaterialSettings source) {
-    if (floor.carpetRoomIds.isEmpty) return;
+    if (!floor.roomMetas.any((room) => identical(room.materials, source) &&
+        floor.carpetRoomIds.contains(room.id))) return;
     for (final meta in floor.roomMetas) {
       if (!floor.carpetRoomIds.contains(meta.id) ||
           identical(meta.materials, source)) {
@@ -601,6 +603,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
       target.laminateOffsetYMm = source.laminateOffsetYMm;
       target.tileOffsetXMm = source.tileOffsetXMm;
       target.tileOffsetYMm = source.tileOffsetYMm;
+      target.floorLayoutStartXMm = source.floorLayoutStartXMm;
+      target.floorLayoutStartYMm = source.floorLayoutStartYMm;
     }
   }
 
@@ -608,8 +612,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     RoomMaterialSettings settings,
     DragUpdateDetails details,
   ) {
+    final face = _selectedRoomFace;
+    if (face == null) return;
     PlanDirectInteraction.shiftFloorLayout(
       settings,
+      anchor: LayoutService.floorPatternAnchor(floor, face),
       worldDxMm: details.delta.dx / _mmToPx,
       worldDyMm: details.delta.dy / _mmToPx,
     );

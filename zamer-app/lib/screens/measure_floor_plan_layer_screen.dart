@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/estimate_service.dart';
 import '../services/work_floor_surface_service.dart';
 import '../services/material_service.dart';
@@ -27,6 +28,8 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
     required this.onChanged,
     this.project,
     this.sharedViewport,
+    this.livePlan,
+    this.onLivePlanChanged,
     this.viewportActive = true,
     this.fanCommand,
     this.onStartModeChanged,
@@ -37,6 +40,8 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
   final Future<void> Function() onChanged;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
+  final bool? livePlan;
+  final ValueChanged<bool>? onLivePlanChanged;
   final ValueNotifier<String?>? fanCommand;
   final ValueChanged<bool>? onStartModeChanged;
 
@@ -55,6 +60,14 @@ class _MeasureFloorPlanLayerScreenState
   String? _selectedFaceKey;
   bool _placingLayoutStart = false;
   bool _shiftLayout = false;
+  bool _localLivePlan = true;
+  bool get _livePlan => widget.livePlan ?? _localLivePlan;
+
+  void _togglePlan() {
+    final next = !_livePlan;
+    setState(() => _localLivePlan = next);
+    widget.onLivePlanChanged?.call(next);
+  }
   RoomMeta? _dragRoom;
   bool _dragDirty = false;
   bool _centered = false;
@@ -127,11 +140,13 @@ class _MeasureFloorPlanLayerScreenState
 
   void _shiftUpdate(DragUpdateDetails details) {
     final room = _dragRoom;
-    if (room == null) return;
+    final face = _selectedFace;
+    if (room == null || face == null || room.faceKey != face.key) return;
     final s = room.materials;
     setState(() {
       PlanDirectInteraction.shiftFloorLayout(s, worldDxMm: details.delta.dx / _mmToPx,
-          worldDyMm: details.delta.dy / _mmToPx);
+          worldDyMm: details.delta.dy / _mmToPx,
+          anchor: LayoutService.floorPatternAnchor(widget.floor, face));
       if (widget.floor.carpetRoomIds.contains(room.id)) {
         for (final other in widget.floor.roomMetas) {
           if (other.id == room.id || !widget.floor.carpetRoomIds.contains(other.id)) continue;
@@ -139,7 +154,9 @@ class _MeasureFloorPlanLayerScreenState
             ..laminateOffsetXMm = s.laminateOffsetXMm
             ..laminateOffsetYMm = s.laminateOffsetYMm
             ..tileOffsetXMm = s.tileOffsetXMm
-            ..tileOffsetYMm = s.tileOffsetYMm;
+            ..tileOffsetYMm = s.tileOffsetYMm
+            ..floorLayoutStartXMm = s.floorLayoutStartXMm
+            ..floorLayoutStartYMm = s.floorLayoutStartYMm;
         }
       }
       _dragDirty = true;
@@ -149,7 +166,7 @@ class _MeasureFloorPlanLayerScreenState
   Future<void> _shiftEnd() async {
     _dragRoom = null;
     if (!_dragDirty) return;
-    _dragDirty = false;
+    setState(() => _dragDirty = false);
     await widget.onChanged();
   }
 
@@ -239,30 +256,15 @@ class _MeasureFloorPlanLayerScreenState
         final settings = widget.floor.roomMetaByKey(face.key)?.materials;
         if (settings != null) {
           final anchor = LayoutService.floorPatternAnchor(widget.floor, face);
-          final wood = LayoutService.patternLocalPoint(mm, anchor, settings.floorDirectionDeg);
-          final tile = LayoutService.patternLocalPoint(mm, anchor, LayoutService.tileDirection(settings));
-          settings.laminateOffsetXMm = wood.x;
-          settings.laminateOffsetYMm = wood.y;
-          settings.tileOffsetXMm = tile.x;
-          settings.tileOffsetYMm = tile.y;
+          LayoutService.setPatternStart(settings, mm, anchor);
           final meta = widget.floor.roomMetaByKey(face.key);
           if (meta != null && widget.floor.carpetRoomIds.length > 1 &&
               widget.floor.carpetRoomIds.contains(meta.id)) {
             for (final other in widget.floor.roomMetas) {
               if (other.id == meta.id || !widget.floor.carpetRoomIds.contains(other.id)) continue;
-              other.materials
-                ..laminateOffsetXMm = wood.x
-                ..laminateOffsetYMm = wood.y
-                ..tileOffsetXMm = tile.x
-                ..tileOffsetYMm = tile.y
-                ..floorLayoutStartXMm = mm.x
-                ..floorLayoutStartYMm = mm.y;
+              LayoutService.setPatternStart(other.materials, mm, anchor);
             }
           }
-          // Persist the actual chosen point, not just the repeated
-          // grid phase. Reopening the project must restore the marker.
-          settings.floorLayoutStartXMm = mm.x;
-          settings.floorLayoutStartYMm = mm.y;
           _selectedFaceKey = face.key;
           _setStartMode(false);
           await widget.onChanged();
@@ -337,8 +339,22 @@ class _MeasureFloorPlanLayerScreenState
   }
 
   Future<void> _rotate(double delta) => _mutate((settings) {
-        settings.floorDirectionDeg =
-            (settings.floorDirectionDeg + delta) % 360;
+        final face = _selectedFace;
+        final meta = _selectedMeta;
+        if (face == null || meta == null) return;
+        final anchor = LayoutService.floorPatternAnchor(widget.floor, face);
+        final grouped = widget.floor.carpetRoomIds;
+        for (final room in widget.floor.roomMetas) {
+          if (room.id != meta.id &&
+              !(grouped.contains(meta.id) && grouped.contains(room.id))) continue;
+          final material = room.materials;
+          material.floorDirectionDeg = (material.floorDirectionDeg + delta) % 360;
+          final x = material.floorLayoutStartXMm;
+          final y = material.floorLayoutStartYMm;
+          if (x != null && y != null) {
+            LayoutService.setPatternStart(material, math.Point<double>(x, y), anchor);
+          }
+        }
       });
 
   Future<void> _setPattern(String pattern) => _mutate((settings) {
@@ -581,6 +597,16 @@ class _MeasureFloorPlanLayerScreenState
               padding: const EdgeInsets.symmetric(horizontal: 10),
               scrollDirection: Axis.horizontal,
               children: [
+                if (widget.floor.walls.isNotEmpty) ...[
+                  IconButton(
+                    key: const ValueKey('floor-plan-mode'),
+                    tooltip: _livePlan ? 'Перейти в CAD' : 'Показать вид сверху',
+                    onPressed: _togglePlan,
+                    icon: Icon(_livePlan ? Icons.view_in_ar : Icons.view_in_ar_outlined,
+                      size: 20, color: _livePlan ? ZamerColors.accent : null),
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 ChoiceChip(
                   label: const Text('Ламинат'),
                   selected: settings != null && FloorFinish.mode(settings) == 'laminate',
@@ -637,60 +663,76 @@ class _MeasureFloorPlanLayerScreenState
                     }
                   });
                 }
-                return ClipRect(
-                  child: InteractiveViewer(
-                    transformationController: _transform,
-                    panEnabled: !_shiftLayout,
-                    scaleEnabled: !_shiftLayout,
-                    onInteractionEnd: (_) => _publishViewport(),
-                    minScale: PlanViewportSnapshot.minCanvasScale,
-                    maxScale: PlanViewportSnapshot.maxCanvasScale,
-                    boundaryMargin: const EdgeInsets.all(32000),
-                    constrained: false,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (details) => _selectAt(details.localPosition),
-                      onPanStart: _shiftLayout ? _shiftStart : null,
-                      onPanUpdate: _shiftLayout ? _shiftUpdate : null,
-                      onPanEnd: _shiftLayout ? (_) => _shiftEnd() : null,
-                      onPanCancel: _shiftLayout ? _shiftEnd : null,
-                      child: SizedBox(
-                        width: _canvasSize.width,
-                        height: _canvasSize.height,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            CustomPaint(
+                return ClipRect(child: AnimatedBuilder(
+                  animation: _transform,
+                  builder: (context, _) {
+                    final camera = PlanViewportSnapshot.capture(
+                      viewport: _viewport, origin: _origin,
+                      mmToPx: _mmToPx, transform: _transform.value,
+                    );
+                    Widget drawFloor(bool projected) => Stack(
+                      key: const ValueKey('floor-interaction'),
+                      fit: StackFit.expand,
+                      children: [
+                        InteractiveViewer(
+                          transformationController: _transform,
+                          panEnabled: !_shiftLayout,
+                          scaleEnabled: !_shiftLayout,
+                          onInteractionEnd: (_) => _publishViewport(),
+                          minScale: PlanViewportSnapshot.minCanvasScale,
+                          maxScale: PlanViewportSnapshot.maxCanvasScale,
+                          boundaryMargin: const EdgeInsets.all(32000),
+                          constrained: false,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (details) => _selectAt(details.localPosition),
+                            onPanStart: _shiftLayout ? _shiftStart : null,
+                            onPanUpdate: _shiftLayout ? _shiftUpdate : null,
+                            onPanEnd: _shiftLayout ? (_) => _shiftEnd() : null,
+                            onPanCancel: _shiftLayout ? _shiftEnd : null,
+                            child: CustomPaint(
+                              size: _canvasSize,
                               painter: CadPlanPainter(
-                                floor: widget.floor,
-                                mmToPx: _mmToPx,
-                                origin: _origin,
-                                showGrid: true,
+                                floor: widget.floor, mmToPx: _mmToPx,
+                                origin: _origin, showGrid: true,
                                 showDimensions: false,
+                                projectionOverlay: projected,
                               ),
                             ),
-                            IgnorePointer(
-                              child: CustomPaint(
-                                painter: FloorFinishPlanOverlayPainter(
-                                  floor: widget.floor,
-                                  mmToPx: _mmToPx,
-                                  origin: _origin,
-                                  selectedFaceKey: _selectedFaceKey,
-                                  layoutStartMm: settings?.floorLayoutStartXMm != null &&
-                                      settings?.floorLayoutStartYMm != null
-                                      ? math.Point<double>(
-                                          settings!.floorLayoutStartXMm!,
-                                          settings.floorLayoutStartYMm!)
-                                      : null,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                );
+                        // Keep the marker and arrow in logical screen pixels.
+                        if (camera != null)
+                          IgnorePointer(child: CustomPaint(
+                            painter: FloorFinishPlanOverlayPainter(
+                              floor: widget.floor,
+                              mmToPx: camera.pixelsPerMm,
+                              origin: camera.worldToScreen(Offset.zero, _viewport),
+                              selectedFaceKey: _selectedFaceKey,
+                              layoutStartMm: settings?.floorLayoutStartXMm != null &&
+                                  settings?.floorLayoutStartYMm != null
+                                  ? math.Point<double>(settings!.floorLayoutStartXMm!,
+                                      settings.floorLayoutStartYMm!)
+                                  : null,
+                            ),
+                          )),
+                      ],
+                    );
+                    if (!_livePlan || !widget.viewportActive || camera == null ||
+                        widget.floor.walls.isEmpty || !_centered) {
+                      return drawFloor(false);
+                    }
+                    return ZamerGpuViewport(
+                      key: const ValueKey('floor-top-plan'),
+                      floor: widget.floor, rotation: 0, tilt: 1.42, zoom: 1,
+                      cutaway: false, pan: Offset.zero, walkMode: false,
+                      walkX: 0, walkY: 0, performanceMode: true,
+                      topPlanViewport: camera, topPlanHeightPx: _viewport.height,
+                      planBackdrop: true, deferPlanUpdates: _dragDirty,
+                      planForeground: drawFloor,
+                    );
+                  },
+                ));
               },
             ),
           ),

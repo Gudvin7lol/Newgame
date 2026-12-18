@@ -62,6 +62,20 @@ class LayoutService {
     );
   }
 
+  /// Recompute both material phases from a single installation point.
+  static void setPatternStart(RoomMaterialSettings settings,
+      math.Point<double> world, math.Point<double> anchor) {
+    final wood = patternLocalPoint(world, anchor, settings.floorDirectionDeg);
+    final tile = patternLocalPoint(world, anchor, tileDirection(settings));
+    settings
+      ..floorLayoutStartXMm = world.x
+      ..floorLayoutStartYMm = world.y
+      ..laminateOffsetXMm = wood.x
+      ..laminateOffsetYMm = wood.y
+      ..tileOffsetXMm = tile.x
+      ..tileOffsetYMm = tile.y;
+  }
+
   /// A herringbone layout repeats on a different pitch from straight planks.
   /// Preview, drag normalization and exact numeric input must use the same
   /// period, otherwise the pattern suddenly jumps after each gesture.
@@ -93,6 +107,8 @@ class LayoutService {
     to.floorTile = from.floorTile;
     to.floorMaterialId = from.floorMaterialId;
     to.floorDirectionDeg = from.floorDirectionDeg;
+    to.floorLayoutStartXMm = from.floorLayoutStartXMm;
+    to.floorLayoutStartYMm = from.floorLayoutStartYMm;
     to.laminatePlankLengthMm = from.laminatePlankLengthMm;
     to.laminatePlankWidthMm = from.laminatePlankWidthMm;
     to.laminateOffsetMode = from.laminateOffsetMode;

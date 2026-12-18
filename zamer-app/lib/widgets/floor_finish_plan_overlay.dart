@@ -6,6 +6,7 @@ import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
 import '../services/material_catalog.dart';
+import '../services/layout_service.dart';
 
 /// Highlights the active room on top of the measured CAD plan.
 ///
@@ -86,7 +87,10 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
         ..color = ZamerColors.background);
     }
 
-    final angle = settings.floorDirectionDeg * math.pi / 180;
+    final directionDeg = settings.floorTile || settings.floorMode == 'tile'
+        ? LayoutService.tileDirection(settings)
+        : settings.floorDirectionDeg;
+    final angle = directionDeg * math.pi / 180;
     final center = bounds.center;
     final radius = math.min(64.0, math.max(34.0, bounds.shortestSide * .24));
     final direction = Offset(math.cos(angle), math.sin(angle));
@@ -118,7 +122,7 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
             : settings.laminatePattern == 'herringbone'
             ? 'ЁЛОЧКА'
             : 'ЛАМИНАТ';
-    final label = '$mode • ${settings.floorDirectionDeg.round()}°';
+    final label = '$mode • ${directionDeg.round() % 360}°';
     final text = TextPainter(
       text: TextSpan(
         text: label,

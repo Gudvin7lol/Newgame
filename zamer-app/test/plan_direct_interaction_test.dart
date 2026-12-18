@@ -3,8 +3,36 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/plan_direct_interaction.dart';
+import 'package:zamer_app/services/layout_service.dart';
 
 void main() {
+  test('diagonal tile and wood share the picked point after drag and rotation', () {
+    const anchor = math.Point<double>(1200, -400);
+    final settings = RoomMaterialSettings(
+      floorMode: 'tile', floorTile: true, tilePattern: 'diagonal',
+      floorDirectionDeg: 0, laminatePattern: 'herringbone',
+    );
+    LayoutService.setPatternStart(settings, const math.Point<double>(1500, -100), anchor);
+    PlanDirectInteraction.shiftFloorLayout(settings,
+        worldDxMm: 1500, worldDyMm: -300, anchor: anchor);
+    expect(settings.floorLayoutStartXMm, 3000);
+    expect(settings.floorLayoutStartYMm, -400);
+    expect(settings.laminateOffsetXMm, 1800);
+    expect(settings.laminateOffsetYMm, 0);
+    expect(settings.tileOffsetXMm, closeTo(1800 / math.sqrt2, .001));
+    expect(settings.tileOffsetYMm, closeTo(-1800 / math.sqrt2, .001));
+    settings.floorDirectionDeg = 90;
+    LayoutService.setPatternStart(settings, const math.Point<double>(3000, -400), anchor);
+    expect(settings.laminateOffsetXMm, closeTo(0, .001));
+    expect(settings.laminateOffsetYMm, closeTo(-1800, .001));
+    expect(settings.tileOffsetXMm, closeTo(-1800 / math.sqrt2, .001));
+    expect(settings.tileOffsetYMm, closeTo(-1800 / math.sqrt2, .001));
+    final other = RoomMaterialSettings();
+    LayoutService.copyFloorPattern(settings, other);
+    expect(other.floorLayoutStartXMm, 3000);
+    expect(other.floorLayoutStartYMm, -400);
+  });
+
   test('direct object drag moves and snaps furniture in plan space', () {
     final object = PlanObject(
       id: 'chair-1',

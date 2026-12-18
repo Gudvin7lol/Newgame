@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'layout_service.dart';
 
 /// Shared math for direct manipulation in the main plan editor.
 ///
@@ -30,7 +31,17 @@ class PlanDirectInteraction {
     RoomMaterialSettings settings, {
     required double worldDxMm,
     required double worldDyMm,
+    math.Point<double>? anchor,
   }) {
+    if (!worldDxMm.isFinite || !worldDyMm.isFinite) return;
+    final x = settings.floorLayoutStartXMm;
+    final y = settings.floorLayoutStartYMm;
+    if (x != null && y != null && anchor != null) {
+      // Preserve whole rows and the exact marker even beyond a repeat.
+      LayoutService.setPatternStart(settings,
+          math.Point<double>(x + worldDxMm, y + worldDyMm), anchor);
+      return;
+    }
     final isTile = settings.floorMode == 'tile' || settings.floorTile;
     final extra = isTile && settings.tilePattern == 'diagonal' ? 45.0 : 0.0;
     final angle = (settings.floorDirectionDeg + extra) * math.pi / 180;
