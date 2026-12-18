@@ -3,8 +3,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/screens/planning_objects_screen.dart';
 import 'package:zamer_app/services/plan_viewport_link.dart';
+import 'package:zamer_app/services/demo_project_factory.dart';
 
 void main() {
+  testWidgets('furniture honours plan mode and releases the hidden scene', (tester) async {
+    final floor = DemoProjectFactory.create().floors.single;
+    const start = PlanViewportSnapshot(
+      centerXMm: 2400, centerYMm: -950, pixelsPerMm: .105,
+    );
+    final link = ValueNotifier<PlanViewportSnapshot?>(start);
+    addTearDown(link.dispose);
+    bool? request;
+    Widget screen(bool live, bool active) => MaterialApp(home: Scaffold(
+      body: PlanningObjectsScreen(
+        floor: floor, embedded: true, sharedViewport: link,
+        viewportActive: active, livePlan: live,
+        onLivePlanChanged: (value) => request = value,
+        onChanged: () async {},
+      ),
+    ));
+    final gpu = find.byKey(const ValueKey('furniture-top-plan'));
+    final cad = find.byKey(const ValueKey('objects-cad'));
+    await tester.pumpWidget(screen(false, true));
+    expect(cad, findsOneWidget);
+    expect(gpu, findsNothing);
+    await tester.tap(find.byTooltip('Показать вид сверху'));
+    await tester.pump();
+    expect(request, isTrue);
+    await tester.pumpWidget(screen(true, true));
+    expect(gpu, findsOneWidget);
+    // The first frame always has a usable CAD layer, even without Impeller.
+    expect(cad, findsOneWidget);
+    await tester.pumpWidget(screen(true, false));
+    expect(gpu, findsNothing);
+    expect(link.value, same(start));
+    await tester.pumpWidget(screen(false, true));
+    expect(cad, findsOneWidget);
+  });
+
   test('plan and floor retain the full electrical zoom range', () {
     for (final ppm in [.004, .022, .028, .1, .6, .8]) {
       final shot = PlanViewportSnapshot(

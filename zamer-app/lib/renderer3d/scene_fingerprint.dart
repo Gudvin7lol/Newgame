@@ -66,6 +66,8 @@ class ZamerSceneFingerprint {
         m.ceilingMaterialId,
         m.ceilingPaintColorArgb,
         m.floorDirectionDeg,
+        m.floorLayoutStartXMm,
+        m.floorLayoutStartYMm,
         m.tileWidthMm,
         m.tileHeightMm,
         m.tilePattern,

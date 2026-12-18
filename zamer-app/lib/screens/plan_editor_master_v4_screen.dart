@@ -44,6 +44,8 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
     this.onSelectionChanged,
     this.nativeKitV2 = false,
     this.sharedViewport,
+    this.livePlan,
+    this.onLivePlanChanged,
     this.viewportActive = true,
     required this.onOpenObjects,
     required this.onOpenReview,
@@ -66,6 +68,8 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
   final bool nativeKitV2;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
+  final bool? livePlan;
+  final ValueChanged<bool>? onLivePlanChanged;
   final VoidCallback onOpenObjects;
   final VoidCallback onOpenReview;
   final VoidCallback onOpenGeometry;
@@ -160,7 +164,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool _materialPickMode = true;
   bool _grid = true;
   // Keep the user's choice while a drawing tool or layer filter requires CAD.
-  bool _liveProjection = true;
+  bool _localLivePlan = true;
+  bool get _liveProjection => widget.livePlan ?? _localLivePlan;
+  bool get _draggingScene =>
+      _dragWallId != null || _dragObjectId != null || _layoutDragDirty;
 
   bool get _layersSupportProjection =>
       _visibleLayers.length == ProjectLayer.values.length &&
@@ -200,9 +207,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
 
   void _toggleProjection() {
     setState(() {
-      _liveProjection = !_liveProjection;
+      _localLivePlan = !_liveProjection;
       _projectionReady = false;
     });
+    widget.onLivePlanChanged?.call(_localLivePlan);
   }
   bool _snapping = true;
   bool _centered = false;
@@ -255,7 +263,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
         oldWidget.planTool == MeasurePlanTool.select;
     final isProjectionTool = widget.planTool == MeasurePlanTool.overview ||
         widget.planTool == MeasurePlanTool.select;
-    if (oldWidget.viewportActive != widget.viewportActive ||
+    if (oldWidget.livePlan != widget.livePlan ||
+        oldWidget.viewportActive != widget.viewportActive ||
         wasProjectionTool != isProjectionTool) {
       _projectionReady = false;
     }
@@ -3439,6 +3448,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       cutaway: false, pan: Offset.zero, walkMode: false,
                       walkX: 0, walkY: 0, performanceMode: true,
                       topPlanViewport: camera, topPlanHeightPx: _viewport.height,
+                      deferPlanUpdates: _draggingScene,
                       planBackdrop: true, onProjectionReady: _projectionStatus,
                     );
                   },
@@ -3501,7 +3511,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             origin: _origin,
                             selectedWallId: _selectedWallId,
                             showGrid: _grid,
-                            projectionOverlay: live && _projectionReady && _dragWallId == null,
+                            projectionOverlay: live && _projectionReady && !_draggingScene,
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{

@@ -15,6 +15,8 @@ class PlanEditorProductionScreen extends StatelessWidget {
     this.onSelectionChanged,
     this.nativeKitV2 = false,
     this.sharedViewport,
+    this.livePlan,
+    this.onLivePlanChanged,
     this.viewportActive = true,
     required this.onOpenObjects,
     required this.onOpenReview,
@@ -37,6 +39,8 @@ class PlanEditorProductionScreen extends StatelessWidget {
   final bool nativeKitV2;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
+  final bool? livePlan;
+  final ValueChanged<bool>? onLivePlanChanged;
   final VoidCallback onOpenObjects;
   final VoidCallback onOpenReview;
   final VoidCallback onOpenPlanGeometry;
@@ -59,6 +63,8 @@ class PlanEditorProductionScreen extends StatelessWidget {
       onSelectionChanged: onSelectionChanged,
       nativeKitV2: nativeKitV2,
       sharedViewport: sharedViewport,
+      livePlan: livePlan,
+      onLivePlanChanged: onLivePlanChanged,
       viewportActive: viewportActive,
       onOpenObjects: onOpenObjects,
       onOpenReview: onOpenReview,

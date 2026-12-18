@@ -140,6 +140,8 @@ class ZamerGpuViewport extends StatefulWidget {
     this.topPlanHeightPx = 0,
     this.onProjectionReady,
     this.planBackdrop = false,
+    this.deferPlanUpdates = false,
+    this.planForeground,
   });
 
   final FloorPlan floor;
@@ -162,6 +164,9 @@ class ZamerGpuViewport extends StatefulWidget {
   final double topPlanHeightPx;
   final ValueChanged<bool>? onProjectionReady;
   final bool planBackdrop;
+  // While geometry is being dragged, keep the GPU cache and draw CAD.
+  final bool deferPlanUpdates;
+  final Widget Function(bool sceneCurrent)? planForeground;
 
   @override
   State<ZamerGpuViewport> createState() => ZamerGpuViewportState();
@@ -187,6 +192,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   int _retryAttempt = 0;
   Timer? _retryTimer;
   int _lastFloorFingerprint = 0;
+  int? _renderedFingerprint;
   bool _liveRebuildInProgress = false;
   bool _liveRebuildPending = false;
 
@@ -237,6 +243,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   void didUpdateWidget(covariant ZamerGpuViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!ui.ImageFilter.isShaderFilterSupported) return;
+    if (widget.planBackdrop && widget.deferPlanUpdates) return;
     final fingerprint = _floorFingerprint();
     final performanceChanged =
         oldWidget.performanceMode != widget.performanceMode;
@@ -247,6 +254,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     if (performanceChanged || photoLightingChanged) _configureScene();
     if (!identical(oldWidget.floor, widget.floor) ||
         fingerprint != _lastFloorFingerprint ||
+        (oldWidget.deferPlanUpdates && _ready && _renderedFingerprint != fingerprint) ||
         performanceChanged) {
       _lastFloorFingerprint = fingerprint;
       _rebuildSceneAfterUpdate();
@@ -630,6 +638,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       return;
     }
 
+    final sourceFingerprint = widget.planBackdrop ? _floorFingerprint() : null;
     final geometry = ZamerSceneGeometry.fromFloor(widget.floor);
     final activeFinishTextures = await _ensureFinishTexturesForGeometry(
       geometry,
@@ -732,6 +741,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       scene.add(node);
     }
     _geometry = geometry;
+    _renderedFingerprint = sourceFingerprint;
     _wallVisuals
       ..clear()
       ..addAll(nextWallVisuals);
@@ -2735,7 +2745,18 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   Widget build(BuildContext context) {
-    final usable = _ready && _loadError == null && _scene != null;
+    final usable = _ready && _loadError == null && _scene != null &&
+        (!widget.planBackdrop || (!widget.deferPlanUpdates &&
+            _renderedFingerprint == _lastFloorFingerprint));
+    final foreground = widget.planForeground;
+    if (widget.planBackdrop && foreground != null) {
+      // Keep input outside this stack. Never show an outdated model behind
+      // the new hit target, even on a failed or superseded scene rebuild.
+      return Stack(fit: StackFit.expand, children: [
+        if (usable) IgnorePointer(child: _sceneView(context)),
+        foreground(usable),
+      ]);
+    }
     if (widget.onProjectionReady != null && _reportedProjectionReady != usable) {
       _reportedProjectionReady = usable;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2745,6 +2766,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       });
     }
     if (widget.planBackdrop && !usable) return const SizedBox.expand();
+    return _sceneView(context);
+  }
+
+  Widget _sceneView(BuildContext context) {
     if (_loadError != null) return _fallbackViewport(context);
     if (!_ready) {
       return const ColoredBox(

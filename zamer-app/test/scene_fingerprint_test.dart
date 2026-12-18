@@ -48,6 +48,17 @@ void main() {
     });
   });
 
+  test('moving either floor layout origin invalidates the plan scene', () {
+    expectMutationChanges((floor) {
+      final finish = floor.roomMetas.first.materials;
+      finish.floorLayoutStartXMm = (finish.floorLayoutStartXMm ?? 0) + 10;
+    });
+    expectMutationChanges((floor) {
+      final finish = floor.roomMetas.first.materials;
+      finish.floorLayoutStartYMm = (finish.floorLayoutStartYMm ?? 0) - 10;
+    });
+  });
+
   test('room height and floor phase anchor invalidate the GPU scene', () {
     expectMutationChanges((floor) {
       final room = floor.roomMetas.first;

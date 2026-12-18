@@ -8,6 +8,7 @@ import '../design_system/zamer_components.dart';
 import '../design_system/zamer_master_page_header.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/object_catalog.dart';
 import '../services/geometry_service.dart';
 import '../services/imported_top_view_assets.dart';
@@ -27,6 +28,8 @@ class PlanningObjectsScreen extends StatefulWidget {
     required this.onChanged,
     this.embedded = false,
     this.sharedViewport,
+    this.livePlan,
+    this.onLivePlanChanged,
     this.viewportActive = true,
     this.onSelectedObjectChanged,
     this.fanCommand,
@@ -39,6 +42,8 @@ class PlanningObjectsScreen extends StatefulWidget {
   final bool embedded;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
+  final bool? livePlan;
+  final ValueChanged<bool>? onLivePlanChanged;
   final ValueChanged<PlanObject?>? onSelectedObjectChanged;
   final ValueListenable<String?>? fanCommand;
 
@@ -57,6 +62,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   bool _gestureDirty = false;
   // Viewport transform is independent of object geometry.
   PlanViewportSnapshot? _camera;
+  bool _localLivePlan = true;
+  bool get _livePlan => widget.livePlan ?? _localLivePlan;
+
+  void _togglePlan() {
+    final next = !_livePlan;
+    setState(() => _localLivePlan = next);
+    widget.onLivePlanChanged?.call(next);
+  }
   Size _viewportSize = Size.zero;
   PlanViewportSnapshot? _pinchCamera;
   double _pinchStartScale = 1;
@@ -1557,7 +1570,26 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
             builder: (context, c) {
               final size = Size(c.maxWidth, c.maxHeight);
               _viewportSize = size;
-              final tx = _tx(size);
+              final camera = _camera ?? _fitCamera(size);
+              final tx = _ObjTx(
+                origin: camera.worldToScreen(Offset.zero, size),
+                scale: camera.pixelsPerMm,
+              );
+              final canProject = widget.embedded && widget.viewportActive &&
+                  widget.floor.walls.isNotEmpty && !size.isEmpty && camera.valid;
+              Widget drawPlan(bool projected) => CustomPaint(
+                key: ValueKey(projected ? 'objects-overlay' : 'objects-cad'),
+                painter: _PlanningPainter(
+                  floor: widget.floor,
+                  scale: tx.scale,
+                  origin: tx.origin,
+                  selectedId: _selectedId,
+                  snapAngleDeg: _gestureSnapAngleDeg,
+                  collisionIssues: spaceIssues,
+                  projectionOverlay: projected,
+                ),
+                child: const SizedBox.expand(),
+              );
 
               return Stack(children: [
                 // Hard clip the 2D raster to its actual viewport. Drawing
@@ -1577,17 +1609,18 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   onScaleStart: (d) => _objectScaleStart(d, size),
                   onScaleUpdate: (d) => _objectScaleUpdate(d, size),
                   onScaleEnd: _objectScaleEnd,
-                  child: CustomPaint(
-                    painter: _PlanningPainter(
-                      floor: widget.floor,
-                      scale: tx.scale,
-                      origin: tx.origin,
-                      selectedId: _selectedId,
-                      snapAngleDeg: _gestureSnapAngleDeg,
-                      collisionIssues: spaceIssues,
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
+                  child: canProject && _livePlan
+                      ? ZamerGpuViewport(
+                          key: const ValueKey('furniture-top-plan'),
+                          floor: widget.floor, rotation: 0, tilt: 1.42, zoom: 1,
+                          cutaway: false, pan: Offset.zero, walkMode: false,
+                          walkX: 0, walkY: 0, performanceMode: true,
+                          topPlanViewport: camera, topPlanHeightPx: size.height,
+                          planBackdrop: true,
+                          deferPlanUpdates: _gestureObjectId != null,
+                          planForeground: drawPlan,
+                        )
+                      : drawPlan(false),
                 )))),
                 // The shared tools fan occupies the lower right corner.
                 Positioned(
@@ -1603,6 +1636,16 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   const SizedBox(width: 5),
                   _viewportButton(Icons.center_focus_strong_rounded,
                     _resetViewport),
+                  if (canProject) ...[
+                    const SizedBox(width: 5),
+                    Tooltip(
+                      message: _livePlan ? 'Перейти в CAD' : 'Показать вид сверху',
+                      child: _viewportButton(
+                        _livePlan ? Icons.view_in_ar : Icons.view_in_ar_outlined,
+                        _togglePlan,
+                      ),
+                    ),
+                  ],
                 ])),
                 if (_objectById(_selectedId) case final selected?)
                   Positioned(
@@ -1776,9 +1819,8 @@ class _EquipmentChip extends StatelessWidget {
   }
 }
 
-/// The equipment workspace and the main plan must use the SAME renderer.
-/// All furniture, finishes, openings and top-view raster art are painted by
-/// CadPlanPainter. Only selection / angle-guide chrome lives in this overlay.
+/// CAD draws the whole plan until the projected scene is current. The
+/// selection, collision outlines and alignment guides remain interactive.
 class _PlanningPainter extends CustomPainter {
   _PlanningPainter({
     required this.floor,
@@ -1787,6 +1829,7 @@ class _PlanningPainter extends CustomPainter {
     this.selectedId,
     this.snapAngleDeg,
     this.darkPreview = false,
+    this.projectionOverlay = false,
     this.collisionIssues = const <SpaceIssue>[],
   }) : super(repaint: ImportedTopViewAssets.instance);
 
@@ -1796,6 +1839,7 @@ class _PlanningPainter extends CustomPainter {
   final String? selectedId;
   final double? snapAngleDeg;
   final bool darkPreview;
+  final bool projectionOverlay;
   final List<SpaceIssue> collisionIssues;
 
   Path _objectFootprint(PlanObject object) {
@@ -1949,15 +1993,12 @@ class _PlanningPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Same 2D pipeline as the Plan screen, including LOD0 top-view previews,
-    // shared fallback symbols, finish patterns, wall thickness and openings.
-    // CadPlanPainter ensures the optional asset pack is loaded asynchronously;
-    // our repaint listener updates this workspace when its images arrive.
     CadPlanPainter(
       floor: floor,
       mmToPx: scale,
       origin: origin,
       showGrid: !darkPreview,
+      projectionOverlay: projectionOverlay,
       // Furniture editing should not re-enable exterior dimension chains.
       showDimensions: false,
     ).paint(canvas, size);

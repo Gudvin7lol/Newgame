@@ -32,6 +32,7 @@ class MeasureBookmark {
   WorkspaceDomain domain;
   final ValueChanged<WorkspaceDomain>? onDomain;
   PlanViewportSnapshot? viewport;
+  bool livePlan = true;
 }
 
 /// Unified Measure preserved from the functional 1.5.7 line, with the
@@ -87,10 +88,17 @@ class _RecoveredMeasureWorkspaceScreenState
   final ValueNotifier<String?> _objectFanCommands = ValueNotifier(null);
   final ValueNotifier<String?> _floorFanCommands = ValueNotifier(null);
   late final ValueNotifier<PlanViewportSnapshot?> _sharedViewport;
+  late bool _livePlan;
+
+  void _changePlanMode(bool value) {
+    setState(() => _livePlan = value);
+    widget.bookmark?.livePlan = value;
+  }
 
   @override
   void initState() {
     super.initState();
+    _livePlan = widget.bookmark?.livePlan ?? true;
     _session.selectDomain(widget.bookmark?.domain ?? WorkspaceDomain.plan);
     _sharedViewport = ValueNotifier<PlanViewportSnapshot?>(
       widget.bookmark?.viewport,
@@ -634,6 +642,8 @@ class _RecoveredMeasureWorkspaceScreenState
         planTool: _planTool,
         nativeKitV2: true,
         sharedViewport: _sharedViewport,
+        livePlan: _livePlan,
+        onLivePlanChanged: _changePlanMode,
         viewportActive: _layer == 0,
         preferredOpeningType: _preferredOpeningType,
         onSelectionChanged: (kind) {
@@ -669,6 +679,8 @@ class _RecoveredMeasureWorkspaceScreenState
         onChanged: _commitChanged,
         embedded: true,
         sharedViewport: _sharedViewport,
+        livePlan: _livePlan,
+        onLivePlanChanged: _changePlanMode,
         viewportActive: _layer == 2,
         fanCommand: _objectFanCommands,
         onSelectedObjectChanged: (object) {
