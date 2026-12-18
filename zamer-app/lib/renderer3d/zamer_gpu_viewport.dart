@@ -173,6 +173,27 @@ class ZamerGpuViewport extends StatefulWidget {
   State<ZamerGpuViewport> createState() => ZamerGpuViewportState();
 }
 
+/// Only shown before the first projected frame. Controls outside the
+/// viewport remain available, including the manual switch to CAD.
+class PlanSceneLoading extends StatelessWidget {
+  const PlanSceneLoading({super.key});
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+    color: Color(0xFF181512),
+    child: Center(child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(dimension: 16, child: CircularProgressIndicator(
+          strokeWidth: 2, color: Color(0xFFEAB890))),
+        SizedBox(width: 10),
+        Text('Загружаем план…', style: TextStyle(
+          fontSize: 13, color: Color(0xFFE9DBCE))),
+      ],
+    )),
+  );
+}
+
 class ZamerGpuViewportState extends State<ZamerGpuViewport>
     with WidgetsBindingObserver {
   Scene? _scene;
@@ -188,6 +209,8 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   Object? _loadError;
   bool _ready = false;
   bool? _reportedProjectionReady;
+  Timer? _firstFrameTimer;
+  bool _allowPlanFallback = false;
   int _buildGeneration = 0;
   bool _initializing = false;
   int _retryAttempt = 0;
@@ -207,6 +230,11 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     if (!ui.ImageFilter.isShaderFilterSupported) {
       _loadError = UnsupportedError('Impeller unavailable');
       return;
+    }
+    if (widget.planBackdrop) {
+      _firstFrameTimer = Timer(const Duration(seconds: 8), () {
+        if (mounted) setState(() => _allowPlanFallback = true);
+      });
     }
     WidgetsBinding.instance.addObserver(this);
     _lastFloorFingerprint = _floorFingerprint();
@@ -2750,6 +2778,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   void dispose() {
+    _firstFrameTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _retryTimer?.cancel();
     _buildGeneration++;
@@ -2769,6 +2798,14 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
         (!widget.planBackdrop || (!widget.deferPlanUpdates &&
             _renderedFingerprint == _lastFloorFingerprint));
     final foreground = widget.planForeground;
+    if (widget.planBackdrop && !_allowPlanFallback) {
+      if (usable || _loadError != null || widget.deferPlanUpdates) {
+        _firstFrameTimer?.cancel();
+        _allowPlanFallback = true;
+      } else {
+        return const PlanSceneLoading();
+      }
+    }
     if (widget.planBackdrop && foreground != null) {
       // Keep input outside this stack. Never show an outdated model behind
       // the new hit target, even on a failed or superseded scene rebuild.

@@ -185,7 +185,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
         PlanDisplayLayer.floorFinishes, PlanDisplayLayer.furniture,
         PlanDisplayLayer.sanitary].every(_visibleCategories.contains);
 
-  bool _projectionReady = false;
+  bool? _projectionReady;
   bool _openingNativePlan = false;
 
   Future<void> _previewNativePlan() async {
@@ -218,7 +218,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   void _toggleProjection() {
     setState(() {
       _localLivePlan = !_liveProjection;
-      _projectionReady = false;
+      _projectionReady = null;
     });
     widget.onLivePlanChanged?.call(_localLivePlan);
   }
@@ -276,7 +276,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     if (oldWidget.livePlan != widget.livePlan ||
         oldWidget.viewportActive != widget.viewportActive ||
         wasProjectionTool != isProjectionTool) {
-      _projectionReady = false;
+      _projectionReady = null;
     }
     if (!identical(widget.floor, oldWidget.floor)) {
       _topologyGaps = WallTopologyDiagnostics.findGaps(floor);
@@ -2636,7 +2636,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                                   ..addAll(draftCategories);
                                 // A filtered scene is unmounted. Its old ready
                                 // flag must not hide CAD while it starts again.
-                                if (!_layersSupportProjection) _projectionReady = false;
+                                if (!_layersSupportProjection) _projectionReady = null;
                                 _collisionKinds
                                   ..clear()
                                   ..addAll(draftCollisions);
@@ -3491,7 +3491,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   },
                 ))),
               Positioned.fill(
-                child: InteractiveViewer(
+                child: IgnorePointer(
+                  ignoring: live && _projectionReady == null,
+                  child: Opacity(
+                    opacity: live && _projectionReady == null ? 0 : 1,
+                    child: InteractiveViewer(
                   transformationController: _transform,
                   minScale: PlanViewportSnapshot.minCanvasScale,
                   maxScale: PlanViewportSnapshot.maxCanvasScale,
@@ -3558,7 +3562,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             origin: _origin,
                             selectedWallId: _selectedWallId,
                             showGrid: _grid,
-                            projectionOverlay: live && _projectionReady && !_draggingScene,
+                            projectionOverlay: live && _projectionReady == true && !_draggingScene,
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{
@@ -3662,7 +3666,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                         ..._objectDragRegions(),
                     ],
                   )),
-                ),
+                ))),
               ),
 
               if (_topologyGaps.isNotEmpty &&

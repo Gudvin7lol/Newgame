@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      ZAMER_CASHMERE_PREVIEW: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && !inputs.stable_release }}
+      ZAMER_CASHMERE_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && !inputs.stable_release }}
       ZAMER_FIELD_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-p18-2-159' || github.ref == 'refs/heads/codex/zamer-cashmere-p19') && !inputs.stable_release }}
 
     steps:

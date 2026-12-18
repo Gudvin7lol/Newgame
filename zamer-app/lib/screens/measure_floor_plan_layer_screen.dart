@@ -718,10 +718,9 @@ class _MeasureFloorPlanLayerScreenState
                           )),
                       ],
                     );
-                    if (!_livePlan || !widget.viewportActive || camera == null ||
-                        widget.floor.walls.isEmpty || !_centered) {
-                      return drawFloor(false);
-                    }
+                    if (!_livePlan || !widget.viewportActive ||
+                        widget.floor.walls.isEmpty) return drawFloor(false);
+                    if (!_centered || camera == null) return const PlanSceneLoading();
                     return ZamerGpuViewport(
                       key: const ValueKey('floor-top-plan'),
                       floor: widget.floor, rotation: 0, tilt: 1.42, zoom: 1,

@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
@@ -32,8 +33,12 @@ void main() {
     expect(request, isTrue);
     await tester.pumpWidget(screen(true, true));
     expect(gpu, findsOneWidget);
-    // The first frame always has a usable CAD layer, even without Impeller.
-    expect(cad, findsOneWidget);
+    if (ui.ImageFilter.isShaderFilterSupported) {
+      expect(cad, findsNothing);
+      expect(find.text('Загружаем план…'), findsOneWidget);
+    } else {
+      expect(cad, findsOneWidget);
+    }
     await tester.pumpWidget(screen(true, false));
     expect(gpu, findsNothing);
     expect(link.value, same(start));
