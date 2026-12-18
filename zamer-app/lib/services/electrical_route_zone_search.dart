@@ -61,7 +61,8 @@ class ElectricalRouteZoneSearch {
     final xs=xSet.toList()..sort(),ys=ySet.toList()..sort();
     final nx=xs.length,ny=ys.length,count=nx*ny;
     int index(int x,int y)=>y*nx+x;
-    double x(int id)=>xs[id%nx],y(int id)=>ys[id~/nx];
+    double x(int id)=>xs[id%nx];
+    double y(int id)=>ys[id~/nx];
     final from=index(xs.indexOf(a.xMm),ys.indexOf(a.yMm));
     final to=index(xs.indexOf(b.xMm),ys.indexOf(b.yMm));
     double heuristic(int id)=>(x(id)-b.xMm).abs()+(y(id)-b.yMm).abs();
