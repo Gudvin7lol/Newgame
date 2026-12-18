@@ -81,12 +81,14 @@ class ElectricalConsumerDraft {
     this.isNonSwitchable = false,
     this.threePhase = false,
     this.lockedLineId,
+    this.estimated = false,
   });
   final String pointId;
   final String? catalogId, roomId, lockedLineId;
   final ElectricalConsumerKind kind;
   final double? installedWatts, demandFactor;
   final bool isDedicated, isWetZone, isNonSwitchable, threePhase;
+  final bool estimated;
 
   void validate() {
     if (pointId.isEmpty ||
@@ -110,6 +112,7 @@ class ElectricalConsumerDraft {
     'demandFactor': demandFactor, 'isDedicated': isDedicated,
     'isWetZone': isWetZone, 'isNonSwitchable': isNonSwitchable,
     'threePhase': threePhase, 'lockedLineId': lockedLineId,
+    if (estimated) 'estimated': true,
   };
 
   factory ElectricalConsumerDraft.fromJson(Map<String, dynamic> j) =>
@@ -126,6 +129,7 @@ class ElectricalConsumerDraft {
         isNonSwitchable: j['isNonSwitchable'] == true,
         threePhase: j['threePhase'] == true,
         lockedLineId: j['lockedLineId'] as String?,
+        estimated: j['estimated'] == true,
       );
 }
 

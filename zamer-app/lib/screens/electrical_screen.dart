@@ -9,6 +9,8 @@ import '../models/models.dart';
 import '../models/electrical_mounting.dart';
 import '../models/electrical_design_draft.dart';
 import '../services/electrical_design_engine.dart';
+import '../services/electrical_auto_groups.dart';
+import '../widgets/electrical_auto_groups_view.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
 import '../services/electrical_mounting_service.dart';
 import '../services/electrical_frame_geometry.dart';
@@ -1517,6 +1519,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     _pushUndo();
     point.label = next.label;
     point.circuit = next.circuit;
+    final design = widget.floor.electricalDesignDraft;
+    final load = design?.consumers[point.id];
+    if (load != null && point.powerW != next.powerW) {
+      design!.consumers[point.id] = ElectricalConsumerDraft.fromJson({
+        ...load.toJson(), 'estimated': false,
+        'installedWatts': next.powerW > 0 ? next.powerW : null,
+      });
+    }
     point.powerW = next.powerW;
     point.heightMm = next.heightMm;
     point.modules
@@ -3908,11 +3918,50 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     ]);
   }
 
+  Future<void> _autoGroupLoads() async {
+    final floor = widget.floor;
+    final before = jsonEncode(floor.toJson());
+    final design = await Navigator.of(context).push<ElectricalDesignDraft>(
+      MaterialPageRoute(builder: (_) => ElectricalAutoGroupsView(floor: floor)));
+    if (!mounted || design == null) return;
+    if (widget.floor != floor || jsonEncode(floor.toJson()) != before) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('План изменился. Открой автогруппировку ещё раз.')));
+      return;
+    }
+    final previous = floor.electricalDesignDraft;
+    floor.electricalDesignDraft = design;
+    try {
+      await widget.onChanged();
+    } catch (_) {
+      floor.electricalDesignDraft = previous;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Не удалось сохранить группы. Изменения отменены.')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _undo.add(before);
+      if (_undo.length > 50) _undo.removeAt(0);
+      _redo.clear();
+    });
+    final applied = jsonEncode(floor.toJson());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: const Text('Группы обновлены в щите'),
+        action: SnackBarAction(label: 'Отменить', onPressed: () {
+          if (mounted && _undo.isNotEmpty && _undo.last == before &&
+              jsonEncode(widget.floor.toJson()) == applied) _undoAction();
+        })));
+  }
+
   Widget _loadWorkspace() {
     final draft = widget.floor.electricalDesignDraft;
     final result = draft == null
         ? null : ElectricalDesignEngine.calculate(widget.floor, draft);
     final preview = draft == null ? ElectricalDesignEngine.calculate(widget.floor, ElectricalDesignDraft()) : null;
+    final inventory = result ?? preview!;
+    final names = ElectricalGroupNames(widget.floor);
     return ListView(
       key: const ValueKey('electrical-loads-workspace'),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
@@ -3927,26 +3976,31 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             label: const Text('Ввод'),
           ),
         ]),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ElectricalPowerSummary(totals: ElectricalGroupTotals(inventory), lines: inventory.lines.length),
+          const SizedBox(height: 10),
+          FilledButton.icon(key: const ValueKey('electrical-auto-groups'),
+            onPressed: _autoGroupLoads, icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+            label: const Text('Автогруппировка')),
+        ]))),
         if (draft == null) ...[
           const Card(child: ListTile(
             title: Text('Инженерный расчёт не настроен'),
-            subtitle: Text('Укажи параметры ввода и назначь приборам '
-                'профили мощности в карточках точек.'),
+            subtitle: Text('Проверь группы перед применением. Параметры сети можно задать в разделе «Ввод».'),
           )),
           // Keep existing user-assigned circuit labels separate from proposals.
-          for (final circuit in ElectricalBoardDraftService.create(widget.floor).circuits)
-            Card(child: ListTile(
-              title: Text(circuit.load.name),
-              subtitle: Text('Существующая группа · '
-                '${circuit.load.connectedWatts.toStringAsFixed(0)} Вт '
-                '(известные нагрузки)'),
-            )),
+          ExpansionTile(title: const Text('Группы на плане'), children: [
+            for (final circuit in ElectricalBoardDraftService.create(widget.floor).circuits)
+              ListTile(title: Text(circuit.load.name),
+                subtitle: Text('Существующая группа · ${circuit.load.loadCount} точек')),
+          ]),
           if (preview != null) ...[
             Text('Предложение групп · ${preview.lines.length}', style: ZamerTypography.h3),
             const Text('По помещениям и типам точек. Фазы и защита не подтверждены.',
               style: ZamerTypography.caption),
             for (final line in preview.lines)
-              Card(child: ListTile(title: Text(_lineTitle(line)),
+              Card(child: ListTile(title: Text(names.line(line, preview)), onTap: _autoGroupLoads,
                 subtitle: Text('${line.pointIds.length} точек · '
                   '${line.installedWatts == null ? "мощность не задана полностью" : "${line.installedWatts!.round()} Вт"}'))),
           ],
@@ -3971,7 +4025,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             )),
           for (final line in result.lines)
             Card(child: ListTile(
-              title: Text(_lineTitle(line), maxLines: 1,
+              title: Text(names.line(line, result), maxLines: 1,
                   overflow: TextOverflow.ellipsis),
               subtitle: Text(
                 '${line.pointIds.length} точек • '
@@ -3985,9 +4039,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             )),
           if (result.issues.isNotEmpty) ...[
             const SizedBox(height: 10),
+            if (result.issues.any((i) => i.code == 'MISSING_LOAD_ASSUMPTIONS'))
+              TextButton(onPressed: _autoGroupLoads, child: const Text('Заполнить мощности')),
             Text('Проверки и недостающие исходные данные',
                 style: Theme.of(context).textTheme.titleMedium),
-            for (final issue in result.issues.take(12))
+            for (final issue in result.issues.where((i) => i.code != 'MISSING_LOAD_ASSUMPTIONS').take(12))
               ListTile(
                 dense: true,
                 leading: Icon(
@@ -4186,6 +4242,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final design = widget.floor.electricalDesignDraft;
     final checks = design == null
         ? null : ElectricalDesignEngine.calculate(widget.floor, design);
+    final names = ElectricalGroupNames(widget.floor);
     return Column(
       children: [
         Padding(
@@ -4232,10 +4289,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   groups: checks != null
                     ? [
                         for (final line in checks.lines)
-                          (title: _lineTitle(line),
+                          (title: names.line(line, checks),
                            power: line.demandWatts == null ? 'Не задана'
-                             : '${line.demandWatts!.toStringAsFixed(0)} Вт',
-                           detail: '${line.pointIds.length} точек · ${line.phase.name.toUpperCase()}',
+                             : electricalWatts(line.demandWatts),
+                           detail: '${line.pointIds.length} точек · ${line.phase.name.toUpperCase()}'
+                             '${line.pointIds.any((id) => checks.consumers[id]?.estimated == true) ? " · Оценка" : ""}',
                            phase: line.phase.name.toUpperCase(),
                            edit: () => _selectManualPhase(line)),
                       ]
