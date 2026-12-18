@@ -3990,11 +3990,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             subtitle: Text('Проверь группы перед применением. Параметры сети можно задать в разделе «Ввод».'),
           )),
           // Keep existing user-assigned circuit labels separate from proposals.
-          ExpansionTile(title: const Text('Группы на плане'), children: [
+          const Text('Группы на плане', style: ZamerTypography.caption),
+          Wrap(spacing: 6, runSpacing: 4, children: [
             for (final circuit in ElectricalBoardDraftService.create(widget.floor).circuits)
-              ListTile(title: Text(circuit.load.name),
-                subtitle: Text('Существующая группа · ${circuit.load.loadCount} точек')),
+              Chip(label: Text(circuit.load.name), visualDensity: VisualDensity.compact),
           ]),
+          const SizedBox(height: 8),
           if (preview != null) ...[
             Text('Предложение групп · ${preview.lines.length}', style: ZamerTypography.h3),
             const Text('По помещениям и типам точек. Фазы и защита не подтверждены.',
@@ -4014,7 +4015,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 '${draft!.settings.phasesCount}Ф. '
                 'Данные для проектирования, не допуск к монтажу.'),
           )),
-          if (draft!.settings.phasesCount == 3)
+          if (draft.settings.phasesCount == 3)
             Card(child: ListTile(
               title: Text('Фазы • перекос ${result.imbalancePercent == null ?
                   'неизвестен' : '${result.imbalancePercent!.toStringAsFixed(1)}%'}'),

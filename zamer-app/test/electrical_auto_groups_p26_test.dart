@@ -84,7 +84,10 @@ void main() {
 
   Future<void> tap(WidgetTester t, String key) async {
     final target = find.byKey(ValueKey(key));
-    await t.ensureVisible(target);
+    if (target.hitTestable().evaluate().isEmpty) {
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+    }
     await t.tap(target);
     await t.pumpAndSettle();
   }
