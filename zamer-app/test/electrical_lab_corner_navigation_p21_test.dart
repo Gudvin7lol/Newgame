@@ -20,13 +20,15 @@ void main(){
    expect(electricModuleIconKind(ElectricalModuleType.data),electricIconKind(ElectricalPointType.dataSocket));
    expect(electricModuleIconKind(ElectricalModuleType.blank),isNull);
  });
- test('P21.1.5 corner dimension has plain Russian label',(){
+ test('P24 wall dimensions show only the distance and height',(){
    final f=fixture()..electricalPoints.add(socket('s',800,300));
    final p=ElectricalPlanPainter(floor:f,scale:.1,origin:const Offset(20,100),
      cornerDimensions:true,detailedMountingDimensions:true,selectedPointId:'s');
    final d=p.dimensionLayouts(const Size(430,600)).single;
-   expect(d.distanceText,contains('Черновой угол'));
-   expect(d.distanceText, isNot(contains('черн.')));
+   expect(d.distanceText,'${(800-f.wallById('w4')!.thicknessMm/2).round()} мм');
+   expect(d.distanceRect,isNot(Rect.zero));
+   expect(d.distanceRect.overlaps(d.heightRect),isFalse);
+   expect(d.baseRect,Rect.zero);
    expect(d.heightText,'Высота 300 мм');
  });
 

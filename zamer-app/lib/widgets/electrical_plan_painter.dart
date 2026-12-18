@@ -19,6 +19,9 @@ class ElectricalPlanPainter extends CustomPainter {
     this.faceMarkers = false,
     this.cornerDimensions = false,
     this.logicalLightGroup,
+    this.previewFocus = const <ElectricalLightGroup>[],
+    this.lightModePointIds,
+    this.busyLightIds = const <String>{},
     this.lightPreview=false,
     this.previewLightIds=const <String>{},
     this.previewLightLevels=const <String,double>{},
@@ -52,6 +55,9 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool faceMarkers;
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
+  final List<ElectricalLightGroup> previewFocus;
+  final Set<String>? lightModePointIds;
+  final Set<String> busyLightIds;
   final bool lightPreview;
   final Map<String,double> previewLightLevels;
   final Set<String> previewLightIds,previewControllerIds,previewActiveControllerIds;
@@ -126,8 +132,13 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.square);
     }
 
-    final logical=logicalLightGroup;
-    if(logical!=null){
+    if (lightPreview) {
+      canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x730E1118));
+    }
+    for (final logical in [
+      if (logicalLightGroup != null) logicalLightGroup!,
+      ...previewFocus,
+    ]) {
       for(final ref in logical.controllers){
         final controller=byId[ref.pointId];
         if(controller==null)continue;
@@ -138,7 +149,10 @@ class ElectricalPlanPainter extends CustomPainter {
           final delta=b-a,length=delta.distance;
           if(length<1)continue;
           final u=delta/length;
-          final ink=Paint()..color=const Color(0xFFBDA5FF)..strokeWidth=1.6;
+          final ink = Paint()
+            ..color = previewLightIds.contains(id)
+                ? const Color(0xFFFFDB75) : const Color(0xFFE0CAFF)
+            ..strokeWidth = 1.8;
           for(var x=0.0;x<length;x+=11){
             canvas.drawLine(a+u*x,a+u*math.min(length,x+6),ink);
           }
@@ -156,11 +170,14 @@ class ElectricalPlanPainter extends CustomPainter {
     ];
     for (final point in floor.electricalPoints) {
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
+      if (lightModePointIds != null && !lightModePointIds!.contains(point.id)) continue;
+      final lamp = point.type == ElectricalPointType.ceilingLight ||
+          point.type == ElectricalPointType.wallLight;
       final axis = p(point.xMm, point.yMm);
       final pos = marker(point);
       if(lightPreview && previewLightIds.contains(point.id)){
         final level=(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble();
-        final radius=(scale*450).clamp(22.0,65.0).toDouble();
+        final radius=(scale*650).clamp(38.0,95.0).toDouble();
         canvas.drawCircle(pos,radius,Paint()..shader=RadialGradient(
           colors:[const Color(0xFFFFD45A).withValues(alpha:.70*level),
             const Color(0xFFFFD45A).withValues(alpha:.33*level),const Color(0x00FFD45A)],
@@ -201,7 +218,23 @@ class ElectricalPlanPainter extends CustomPainter {
         canvas.drawCircle(pos, 18, Paint()..color = const Color(0xFFFFC28C)
           ..strokeWidth = 1.4..style = PaintingStyle.stroke);
       }
-      _symbol(canvas, pos, point, selected, angle: angle);
+      final muted = lamp && ((lightPreview && !previewLightIds.contains(point.id)) ||
+          busyLightIds.contains(point.id));
+      _symbol(canvas, pos, point, selected, angle: angle, muted: muted);
+      if (logicalLightGroup != null && lamp && !busyLightIds.contains(point.id)) {
+        final at = pos + const Offset(12, -12);
+        canvas.drawCircle(at, 7, Paint()..color = batchSelected
+            ? const Color(0xFF00794F) : const Color(0xFF493A2B));
+        final pen = Paint()..color = Colors.white..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+        if (batchSelected) {
+          canvas.drawPath(Path()..moveTo(at.dx-3, at.dy)
+              ..relativeLineTo(2, 2)..relativeLineTo(4, -4), pen);
+        } else {
+          canvas.drawLine(at-const Offset(3,0), at+const Offset(3,0), pen);
+          canvas.drawLine(at-const Offset(0,3), at+const Offset(0,3), pen);
+        }
+      }
       if(lightPreview && previewControllerIds.contains(point.id)){
         final color=previewActiveControllerIds.contains(point.id)?const Color(0xFF8CFFB4):const Color(0xFFBDA5FF);
         canvas.drawCircle(pos,18,Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=1.5);
@@ -269,7 +302,8 @@ class ElectricalPlanPainter extends CustomPainter {
       if (reservedRect != null) reservedRect!,
       for (final point in floor.electricalPoints)
         if (visiblePointTypes == null || visiblePointTypes!.contains(point.type))
-          Rect.fromCenter(center: p(point.xMm, point.yMm), width: 38, height: 38),
+          Rect.fromCenter(center: cornerDimensions ? marker(point) : p(point.xMm, point.yMm),
+              width: 38, height: 38),
     ];
     final points = floor.electricalPoints.toList()
       ..sort((a, b) => a.id == selectedPointId ? -1 : b.id == selectedPointId ? 1 : 0);
@@ -346,7 +380,7 @@ class ElectricalPlanPainter extends CustomPainter {
         return rect;
       }
       final valid = d != null && d.problem == null;
-      final distanceText = valid ? '${d.distanceMm.round()} мм${cornerDimensions ? (d.finished ? '\nЧистовой угол' : '\nЧерновой угол') : d.preview ? ' · ось' : ''}'
+      final distanceText = valid ? '${d.distanceMm.round()} мм${!cornerDimensions && d.preview ? ' · ось' : ''}'
           : d?.problem != null ? 'Привязка устарела' : 'Задать привязку';
       final name = point.label.trim().isEmpty ? point.type.label : point.label.trim();
       final target = point.modules.length > 1 ? 'центр рамки' : 'центр';
@@ -354,7 +388,7 @@ class ElectricalPlanPainter extends CustomPainter {
         lineA: a + shift, lineB: b + shift, valid: valid,
         distanceText: distanceText,
         distanceRect: cornerDimensions && valid
-            ? Rect.fromCenter(center:(a+b)/2+shift,width:108,height:36)
+            ? place((a+b)/2 + shift + (sideNormal ?? normal)*10, 68)
             : place((a + b) / 2 + shift, valid ? (d.preview ? 116 : 82) : 132),
         heightText: cornerDimensions ? 'Высота ${point.heightMm.round()} мм' : 'h ${point.heightMm.round()} мм',
         pointCenter: center, preview: d?.preview ?? false,
@@ -373,25 +407,28 @@ class ElectricalPlanPainter extends CustomPainter {
     for (final d in dimensionLayouts(size)) {
       final color = d.preview ? const Color(0xFFD8CCB4) : d.valid ? const Color(0xFFFFC28C) : const Color(0xFFFF967C);
       final stroke = Paint()..color = color..strokeWidth = 1.3;
-      if (cornerDimensions && d.valid) {
-        // Match ceiling-light annotations: direct line, endpoint dots and
-        // a single readable value on the line. No detached base card.
-        final direct=Paint()..color=const Color(0xFFFFD1A0)..strokeWidth=1.3;
-        canvas.drawLine(d.a,d.lineA,direct);
-        canvas.drawLine(d.b,d.lineB,direct);
-        canvas.drawLine(d.lineA,d.lineB,direct);
-        canvas.drawCircle(d.a,2.4,direct);
-        canvas.drawCircle(d.b,2.4,direct);
-        final markerPoint = floor.electricalPoints.where((p)=>p.id==d.pointId).firstOrNull;
-        if(markerPoint!=null) canvas.drawLine(d.b,marker(markerPoint),direct);
-        for(final label in [(d.distanceRect,d.distanceText),(d.heightRect,d.heightText)]){
-          if(label.$1==Rect.zero)continue;
-          final tp=TextPainter(text:TextSpan(text:label.$2,
-            style:const TextStyle(color:Color(0xFFFFD1A0),fontSize:11,fontWeight:FontWeight.w700)),
-            textDirection:TextDirection.ltr,textAlign:TextAlign.center,maxLines:2)..layout();
-          final r=Rect.fromCenter(center:label.$1.center,width:tp.width+10,height:tp.height+6);
-          canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(5)),Paint()..color=const Color(0xF0222428));
-          tp.paint(canvas,r.center-Offset(tp.width/2,tp.height/2));
+      if (cornerDimensions) {
+        if (d.valid) {
+          final direct=Paint()..color=const Color(0xFFFFD1A0)..strokeWidth=1.3;
+          canvas.drawLine(d.a,d.lineA,direct);
+          canvas.drawLine(d.b,d.lineB,direct);
+          canvas.drawLine(d.lineA,d.lineB,direct);
+          canvas.drawCircle(d.a,2.4,direct);
+          canvas.drawCircle(d.b,2.4,direct);
+          final markerPoint = floor.electricalPoints.where((p)=>p.id==d.pointId).firstOrNull;
+          if(markerPoint!=null) canvas.drawLine(d.b,marker(markerPoint),direct);
+        }
+        for (final label in [(d.distanceRect,d.distanceText),(d.heightRect,d.heightText)]) {
+          if (label.$1 == Rect.zero) continue;
+          final tp = TextPainter(text: TextSpan(text: label.$2,
+            style: TextStyle(color: d.valid ? const Color(0xFFFFE2BC) : color,
+              fontSize: 11, fontWeight: FontWeight.w700,
+              shadows: const [
+                Shadow(color: Color(0xFF241C15), blurRadius: 2),
+                Shadow(color: Color(0xFF241C15), offset: Offset(0, 1), blurRadius: 2),
+              ])), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+          tp.paint(canvas, label.$1.center - Offset(tp.width/2,tp.height/2));
+          tp.dispose();
         }
         continue;
       }
@@ -537,7 +574,8 @@ class ElectricalPlanPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _symbol(Canvas canvas, Offset c, ElectricalPoint point, bool selected, {double angle = 0}) {
+  void _symbol(Canvas canvas, Offset c, ElectricalPoint point, bool selected,
+      {double angle = 0, bool muted = false}) {
     // Preserve the six approved symbol shapes and their role colours.
     // Selection changes the stroke weight, not the semantic colour.
     final iconColor = switch (point.type) {
@@ -545,7 +583,7 @@ class ElectricalPlanPainter extends CustomPainter {
         const Color(0xFF0760FD),
       ElectricalPointType.switchPoint => const Color(0xFF00BB6D),
       ElectricalPointType.ceilingLight || ElectricalPointType.wallLight =>
-        const Color(0xFFFF9E0D),
+        muted ? const Color(0xFF9A9DA4) : const Color(0xFFFF9E0D),
       ElectricalPointType.tvSocket => const Color(0xFF7030FC),
       ElectricalPointType.dataSocket => const Color(0xFF02BED1),
       ElectricalPointType.panel => const Color(0xFFFF3435),
@@ -629,8 +667,14 @@ class ElectricalPlanPainter extends CustomPainter {
       if (selected) canvas.drawRRect(RRect.fromRectAndRadius(
         Rect.fromCenter(center: c, width: 34, height: 34), const Radius.circular(10)),
         Paint()..color = const Color(0xFFFFC28C)..style = PaintingStyle.stroke..strokeWidth = 2);
+      final brush = Paint()..filterQuality = FilterQuality.high;
+      if (muted) {
+        brush.colorFilter = const ColorFilter.matrix(<double>[
+          .13,.43,.04,0,0, .13,.43,.04,0,0, .13,.43,.04,0,0, 0,0,0,1,0,
+        ]);
+      }
       canvas.drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        Rect.fromCenter(center: c, width: 28, height: 28), Paint()..filterQuality = FilterQuality.high);
+        Rect.fromCenter(center: c, width: 28, height: 28), brush);
       return;
     }
     final radius = 7.0;
