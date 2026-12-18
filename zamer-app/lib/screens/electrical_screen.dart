@@ -24,6 +24,8 @@ import '../services/electrical_light_rooms.dart';
 import '../services/electrical_light_review.dart';
 import '../widgets/electrical_light_review_sheet.dart';
 import '../widgets/electrical_multiway_picker.dart';
+import '../services/electrical_auto_routes.dart';
+import '../widgets/electrical_auto_routes_view.dart';
 import '../widgets/electrical_route_editor.dart';
 import '../services/electrical_route_service.dart';
 import '../services/electrical_snap_service.dart';
@@ -232,6 +234,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     _labArcScroll = AnimationController.unbounded(vsync: this, value: 0);
     _loadIcons();
     _workspaceView = widget.initialWorkspaceView;
+    _show3dRoutes = widget.labCompactUi && (widget.floor.electricalNetwork?.cables.any(
+        (c) => c.circuitId.startsWith('draft27-') && c.route3dId != null) ?? false);
     _mode = widget.requestedMode ?? _mode;
     _type = widget.requestedType ?? _type;
     if (widget.embedded && widget.viewportActive) _camera = widget.sharedViewport?.value;
@@ -1915,6 +1919,56 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         },
       ),
     );
+  }
+
+  Future<void> _autoRoutes() async {
+    final floor = widget.floor;
+    final ElectricalAutoRoutes draft;
+    try {
+      draft = ElectricalAutoRoutes(floor);
+    } on FormatException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    final next = await Navigator.of(context).push<ElectricalNetwork>(
+      MaterialPageRoute(builder: (_) => ElectricalAutoRoutesView(draft: draft, fit: (size) {
+        final t = _fitTx(size);
+        return (scale: t.scale, origin: t.origin);
+      })));
+    if (!mounted || next == null) return;
+    if (widget.floor != floor || jsonEncode(floor.toJson()) != draft.sourceJson) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('План изменился. Открой трассы заново.')));
+      return;
+    }
+    final previous = floor.electricalNetwork;
+    floor.electricalNetwork = next;
+    try {
+      await widget.onChanged();
+    } catch (_) {
+      floor.electricalNetwork = previous;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Не удалось сохранить трассы. Изменения отменены.')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _undo.add(draft.sourceJson);
+      if (_undo.length > 50) _undo.removeAt(0);
+      _redo.clear();
+      _show3dRoutes = true;
+      _routeCircuitFilterId = null;
+      _selectedId = null;
+      _wireStartId = null;
+      _mode = ElectricalMode.select;
+      _workspaceView = ElectricalWorkspaceView.pointsRoutes;
+      _addArcOpen = false;
+    });
+    widget.onWorkspaceViewChanged?.call(_workspaceView);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Добавлено кабелей · ${draft.selected.length}'),
+        action: SnackBarAction(label: 'Журнал', onPressed: _showCableJournal)));
   }
 
   Future<void> _editJournalRoute(String cableId) async {
@@ -3983,6 +4037,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           FilledButton.icon(key: const ValueKey('electrical-auto-groups'),
             onPressed: _autoGroupLoads, icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             label: const Text('Автогруппировка')),
+          if (widget.labCompactUi)
+            OutlinedButton.icon(key: const ValueKey('electrical-auto-routes'),
+              onPressed: _autoRoutes, icon: const Icon(Icons.alt_route_rounded, size: 18),
+              label: const Text('Автотрассы от щита')),
         ]))),
         if (draft == null) ...[
           const Card(child: ListTile(
@@ -4704,6 +4762,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 ? 'Черновая линия: выбери первую точку'
                 : 'Выбери следующую точку · черновик',
                 style: ZamerTypography.bodySmall)),
+              if (widget.labCompactUi)
+                TextButton(key: const ValueKey('plan-auto-routes'),
+                  onPressed: _autoRoutes, child: const Text('Автотрассы')),
               TextButton(onPressed: () => setState(() {
                 _wireStartId = null; _mode = ElectricalMode.select;
               }), child: const Text('Готово')),

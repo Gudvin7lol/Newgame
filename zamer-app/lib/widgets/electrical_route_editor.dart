@@ -20,10 +20,13 @@ class ElectricalRouteEditor extends StatefulWidget {
     required this.floor,
     required this.cable,
     this.initial,
+    this.plane,
   });
   final FloorPlan floor;
   final ElectricalCableRecord cable;
   final ElectricalRoute3d? initial;
+  /// Only supplied for an untouched automatic candidate, never for a saved path.
+  final ({double z, ElectricalInstallationMethod method, bool xFirst})? plane;
 
   @override
   State<ElectricalRouteEditor> createState() => _ElectricalRouteEditorState();
@@ -55,6 +58,12 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
             methods: [],
           )
         : ElectricalRoute3d.fromJson(widget.initial!.toJson());
+    final plane = widget.plane;
+    if (plane != null && widget.initial != null) {
+      _visualZ = plane.z;
+      _visualMethod = plane.method;
+      _visualXFirst = plane.xFirst;
+    }
     reserve = TextEditingController(
       text: widget.cable.explicitReserveMm?.toString() ?? '',
     );
