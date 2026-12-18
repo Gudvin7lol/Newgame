@@ -47,9 +47,9 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
 
 class _MeasureFloorPlanLayerScreenState
     extends State<MeasureFloorPlanLayerScreen> {
-  static const _canvasSize = Size(7000, 12000);
-  static const _origin = Offset(3300, 1100);
-  static const _mmToPx = .10;
+  static const _canvasSize = Size(32000, 32000);
+  static const _origin = Offset(16000, 16000);
+  static const _mmToPx = PlanViewportSnapshot.canvasMmToPx;
 
   final TransformationController _transform = TransformationController();
   String? _selectedFaceKey;
@@ -295,7 +295,7 @@ class _MeasureFloorPlanLayerScreenState
     if (saved == null) return;
     final matrix = saved.toCanvasTransform(
       viewport: _viewport, origin: _origin,
-      mmToPx: _mmToPx, minScale: .22, maxScale: 6);
+      mmToPx: _mmToPx);
     if (matrix == null) return;
     _transform.value = matrix;
     setState(() => _centered = true);
@@ -643,9 +643,9 @@ class _MeasureFloorPlanLayerScreenState
                     panEnabled: !_shiftLayout,
                     scaleEnabled: !_shiftLayout,
                     onInteractionEnd: (_) => _publishViewport(),
-                    minScale: .22,
-                    maxScale: 6,
-                    boundaryMargin: const EdgeInsets.all(2400),
+                    minScale: PlanViewportSnapshot.minCanvasScale,
+                    maxScale: PlanViewportSnapshot.maxCanvasScale,
+                    boundaryMargin: const EdgeInsets.all(32000),
                     constrained: false,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,

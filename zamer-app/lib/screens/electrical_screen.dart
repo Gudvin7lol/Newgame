@@ -234,8 +234,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> {
     final points = _touches.values.toList();
     final midpoint = (points[0] + points[1]) / 2;
     final spread = math.max(1, (points[1] - points[0]).distance);
-    final scale = (_pinchStartScale * spread / _pinchStartDistance)
-        .clamp(.004, .8).toDouble();
+    final scale = PlanViewportSnapshot.limitScale(
+        _pinchStartScale * spread / _pinchStartDistance);
     final origin = Offset(
       midpoint.dx - _pinchWorldAnchor!.x * scale,
       midpoint.dy - _pinchWorldAnchor!.y * scale,

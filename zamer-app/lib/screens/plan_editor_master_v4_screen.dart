@@ -87,7 +87,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   // a 30–100 m run. Grid rendering is clipped to the visible camera region.
   static const _canvasSize = Size(32000, 32000);
   Offset _origin = const Offset(16000, 16000);
-  static const _mmToPx = .10;
+  static const _mmToPx = PlanViewportSnapshot.canvasMmToPx;
 
   final TransformationController _transform = TransformationController();
   final Set<ProjectLayer> _visibleLayers = ProjectLayer.values.toSet();
@@ -327,7 +327,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     if (mounted) setState(() {});
   }
 
-  double get _scale => math.max(.1, PlanViewportSnapshot.canvasScale(_transform.value));
+  double get _scale => math.max(PlanViewportSnapshot.minCanvasScale, PlanViewportSnapshot.canvasScale(_transform.value));
 
   Offset _toCanvas(PlanNode node) =>
       _origin + Offset(node.xMm * _mmToPx, node.yMm * _mmToPx);
@@ -677,7 +677,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     if (saved == null) return;
     final matrix = saved.toCanvasTransform(
       viewport: _viewport, origin: _origin,
-      mmToPx: _mmToPx, minScale: .28, maxScale: 6);
+      mmToPx: _mmToPx);
     if (matrix == null) return;
     _transform.value = matrix;
     setState(() => _centered = true);
@@ -722,7 +722,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
 
   void _zoom(double factor) {
     final current = PlanViewportSnapshot.canvasScale(_transform.value);
-    final next = (current * factor).clamp(.28, 6.0);
+    final next = (current * factor).clamp(PlanViewportSnapshot.minCanvasScale, PlanViewportSnapshot.maxCanvasScale);
     if (_viewport.isEmpty) return;
     final center = Offset(_viewport.width / 2, _viewport.height / 2);
     final scene = _transform.toScene(center);
@@ -2619,7 +2619,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   void _focusCollision(math.Point<double> position) {
     if (_viewport.isEmpty) return;
     final scale = math.max(1.0, PlanViewportSnapshot.canvasScale(_transform.value))
-        .clamp(.28, 6.0);
+        .clamp(PlanViewportSnapshot.minCanvasScale, PlanViewportSnapshot.maxCanvasScale);
     final point = _origin +
         Offset(position.x * _mmToPx, position.y * _mmToPx);
     final center = Offset(_viewport.width / 2, _viewport.height / 2);
@@ -2627,6 +2627,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
       ..translate(center.dx - point.dx * scale, center.dy - point.dy * scale)
       ..scale(scale);
     setState(() {});
+    _publishViewport();
   }
 
   Future<void> _collisionReport(List<PlanCollisionMark> marks) async {
@@ -3445,8 +3446,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
               Positioned.fill(
                 child: InteractiveViewer(
                   transformationController: _transform,
-                  minScale: .28,
-                  maxScale: 6,
+                  minScale: PlanViewportSnapshot.minCanvasScale,
+                  maxScale: PlanViewportSnapshot.maxCanvasScale,
                   onInteractionStart: _wallDragStart,
                   onInteractionUpdate: _wallDragUpdate,
                   onInteractionEnd: (_) {

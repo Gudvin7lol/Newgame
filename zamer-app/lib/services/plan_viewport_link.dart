@@ -15,6 +15,15 @@ class PlanViewportSnapshot {
     required this.pixelsPerMm,
   });
 
+  static const minPixelsPerMm = .004;
+  static const maxPixelsPerMm = .8;
+  static const canvasMmToPx = .10;
+  static const minCanvasScale = minPixelsPerMm / canvasMmToPx;
+  static const maxCanvasScale = maxPixelsPerMm / canvasMmToPx;
+
+  static double limitScale(double value) =>
+      value.clamp(minPixelsPerMm, maxPixelsPerMm).toDouble();
+
   final double centerXMm;
   final double centerYMm;
   final double pixelsPerMm;
@@ -57,8 +66,8 @@ class PlanViewportSnapshot {
     required Size viewport,
     required Offset origin,
     required double mmToPx,
-    double minScale = .22,
-    double maxScale = 6,
+    double minScale = minCanvasScale,
+    double maxScale = maxCanvasScale,
   }) {
     if (!valid || !viewport.isFinite || viewport.width <= 0 || viewport.height <= 0 ||
         !origin.isFinite || !mmToPx.isFinite || mmToPx <= 0) return null;
@@ -81,7 +90,7 @@ class PlanViewportSnapshot {
   }) {
     if (!valid || !scaleFactor.isFinite || scaleFactor <= 0 ||
         !focalBefore.isFinite || !focalAfter.isFinite) return this;
-    final next = (pixelsPerMm * scaleFactor).clamp(.028, .60).toDouble();
+    final next = limitScale(pixelsPerMm * scaleFactor);
     return PlanViewportSnapshot(
       centerXMm: centerXMm + focalBefore.dx / pixelsPerMm - focalAfter.dx / next,
       centerYMm: centerYMm + focalBefore.dy / pixelsPerMm - focalAfter.dy / next,

@@ -56,14 +56,34 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Offset _gestureGrabOffset = Offset.zero;
   bool _gestureDirty = false;
   // Viewport transform is independent of object geometry.
-  double _viewZoom = 1;
-  Offset _viewPan = Offset.zero;
+  PlanViewportSnapshot? _camera;
   Size _viewportSize = Size.zero;
-  bool _pinchingCamera = false;
-  double _pinchStartZoom = 1;
+  PlanViewportSnapshot? _pinchCamera;
   double _pinchStartScale = 1;
-  Offset _pinchStartPan = Offset.zero;
   Offset _pinchStartFocal = Offset.zero;
+  VoidCallback? _restoreDrag;
+  final _contacts = <int>{};
+  bool _navigationOnly = false;
+
+  void _pointerDown(PointerDownEvent event) {
+    _contacts.add(event.pointer);
+    _navigationOnly = _contacts.length > 1;
+    if (!_navigationOnly) return;
+    // ScaleGestureRecognizer may end the one-finger segment before
+    // starting the pinch. Cancel the tentative edit before that happens.
+    _cancelObjectDrag();
+  }
+
+  void _cancelObjectDrag() {
+    if (_gestureObjectId == null) return;
+    setState(() {
+      _restoreDrag?.call();
+      _restoreDrag = null;
+      _gestureObjectId = null;
+      _gestureDirty = false;
+      _gestureSnapAngleDeg = null;
+    });
+  }
 
   String _group = 'Мягкая мебель';
   String _catalogId = 'sofa-3';
@@ -75,9 +95,9 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   void initState() {
     super.initState();
     widget.fanCommand?.addListener(_handleFanCommand);
+    if (widget.viewportActive) _adoptViewport();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      if (widget.viewportActive) _adoptViewport();
       var changed = false;
       final liveFixtureIds = <String>{};
       for (final object in widget.floor.planObjects) {
@@ -107,7 +127,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _adoptViewport());
+      _adoptViewport();
     }
   }
 
@@ -312,38 +332,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (!widget.viewportActive || _viewportSize.isEmpty) return;
     final link = widget.sharedViewport;
     if (link == null) return;
-    final tx = _tx(_viewportSize);
-    if (!tx.scale.isFinite || tx.scale <= 0) return;
-    final center = Offset(_viewportSize.width / 2,
-        _viewportSize.height / 2);
-    final snapshot = PlanViewportSnapshot(
-      centerXMm: (center.dx - tx.origin.dx) / tx.scale,
-      centerYMm: (center.dy - tx.origin.dy) / tx.scale,
-      pixelsPerMm: tx.scale,
-    );
-    if (!snapshot.valid) return;
-    if (link.value case final previous?) {
-      if (previous.nearlyEquals(snapshot)) return;
-    }
+    final snapshot = _camera ?? _fitCamera(_viewportSize);
+    if (!snapshot.valid || (link.value?.nearlyEquals(snapshot) ?? false)) return;
     link.value = snapshot;
   }
 
   void _adoptViewport() {
-    if (!mounted || !widget.viewportActive || _viewportSize.isEmpty) return;
     final saved = widget.sharedViewport?.value;
-    if (saved == null || !saved.valid) return;
-    final oldTx = _tx(_viewportSize);
-    if (oldTx.scale <= 0) return;
-    // Keep zoom bounded for objects while centering the same world point.
-    final newZoom = (_viewZoom * saved.pixelsPerMm / oldTx.scale)
-        .clamp(.5, 6.0).toDouble();
-    setState(() => _viewZoom = newZoom);
-    final newTx = _tx(_viewportSize);
-    final center = Offset(_viewportSize.width / 2,
-        _viewportSize.height / 2);
-    final focus = newTx.origin + Offset(saved.centerXMm * newTx.scale,
-        saved.centerYMm * newTx.scale);
-    setState(() => _viewPan += center - focus);
+    if (saved != null && saved.valid) _camera = saved;
   }
 
   void _focusIssue(SpaceIssue issue) {
@@ -357,10 +353,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     setState(() {
       _mode = _ObjectMode.select;
       _selectedId = object.id;
-      _viewZoom = (_viewZoom * scale / tx.scale).clamp(.5, 6.0).toDouble();
-      final next = _tx(_viewportSize);
-      _viewPan += _viewportSize.center(Offset.zero) - next.origin -
-          Offset(object.xMm * next.scale, object.yMm * next.scale);
+      _camera = PlanViewportSnapshot(
+        centerXMm: object.xMm,
+        centerYMm: object.yMm,
+        pixelsPerMm: PlanViewportSnapshot.limitScale(scale),
+      );
     });
     _notifySelection();
     _publishViewport();
@@ -368,28 +365,36 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
 
   void _changeViewportZoom(double factor) {
     if (_viewportSize.isEmpty) return;
-    setState(() => _viewZoom = (_viewZoom * factor).clamp(.5, 6.0).toDouble());
+    final camera = _camera ?? _fitCamera(_viewportSize);
+    setState(() => _camera = camera.transformGesture(
+      focalBefore: Offset.zero, focalAfter: Offset.zero, scaleFactor: factor,
+    ));
     _publishViewport();
   }
 
   void _resetViewport() {
-    setState(() {
-      _viewZoom = 1;
-      _viewPan = Offset.zero;
-    });
+    setState(() => _camera = null);
     _publishViewport();
   }
 
   _ObjTx _tx(Size size) {
+    final camera = _camera ?? _fitCamera(size);
+    return _ObjTx(
+      scale: camera.pixelsPerMm,
+      origin: camera.worldToScreen(Offset.zero, size),
+    );
+  }
+
+  PlanViewportSnapshot _fitCamera(Size size) {
     final pts = <math.Point<double>>[];
     for (final n in widget.floor.nodes) pts.add(math.Point(n.xMm, n.yMm));
     // The viewport must be based on the fixed room geometry. Including the
     // dragged object's position rescales the plan on every touch update.
-    if (pts.isEmpty)
-      return _ObjTx(
-        scale: 0.08 * _viewZoom,
-        origin: Offset(size.width / 2, size.height / 2) + _viewPan,
+    if (pts.isEmpty) {
+      return const PlanViewportSnapshot(
+        centerXMm: 0, centerYMm: 0, pixelsPerMm: .08,
       );
+    }
     var minX = pts.first.x,
         maxX = pts.first.x,
         minY = pts.first.y,
@@ -403,14 +408,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final w = math.max(1800.0, maxX - minX + 1200);
     final h = math.max(1800.0, maxY - minY + 1200);
     final scale = math.min(size.width / w, size.height / h);
-    final center = Offset(size.width / 2, size.height / 2);
-    final fittedOrigin = Offset(
-      center.dx - (minX + maxX) / 2 * scale,
-      center.dy - (minY + maxY) / 2 * scale,
-    );
-    return _ObjTx(
-      scale: scale * _viewZoom,
-      origin: center + (fittedOrigin - center) * _viewZoom + _viewPan,
+    return PlanViewportSnapshot(
+      centerXMm: (minX + maxX) / 2,
+      centerYMm: (minY + maxY) / 2,
+      pixelsPerMm: PlanViewportSnapshot.limitScale(scale),
     );
   }
 
@@ -544,8 +545,25 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   }
 
   void _objectScaleStart(ScaleStartDetails d, Size size) {
-    _pinchingCamera = false;
+    _pinchCamera = null;
+    _restoreDrag = null;
+    if (_navigationOnly || d.pointerCount >= 2) {
+      _pinchCamera = _camera ?? _fitCamera(size);
+      _pinchStartFocal = d.localFocalPoint;
+      _pinchStartScale = 1;
+      return;
+    }
     final o = _near(_screenToMm(d.localFocalPoint, size));
+    if (o != null) {
+      final x = o.xMm, y = o.yMm, angle = o.rotationDeg;
+      final elevation = o.elevationMm;
+      _restoreDrag = () {
+        o.xMm = x;
+        o.yMm = y;
+        o.rotationDeg = angle;
+        o.elevationMm = elevation;
+      };
+    }
     final tx = _tx(size);
     setState(() {
       _gestureObjectId = o?.id;
@@ -561,26 +579,25 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
 
   void _objectScaleUpdate(ScaleUpdateDetails d, Size size) {
     // Two fingers always navigate the plan; rotation has its own controls.
-    if (d.pointerCount >= 2 || _pinchingCamera) {
-      if (!_pinchingCamera) {
-        _pinchingCamera = true;
-        _pinchStartZoom = _viewZoom;
-        _pinchStartPan = _viewPan;
+    if (d.pointerCount >= 2 || _pinchCamera != null) {
+      // Ignore the remaining finger until the pinch ends. Flutter resets
+      // its scale and focal point when the pointer count changes.
+      if (d.pointerCount < 2) return;
+      if (_pinchCamera == null) {
+        _cancelObjectDrag();
+        _pinchCamera = _camera ?? _fitCamera(size);
         _pinchStartFocal = d.localFocalPoint;
         _pinchStartScale = d.scale;
       }
-      final nextZoom = (_pinchStartZoom *
-          d.scale / math.max(.0001, _pinchStartScale))
-          .clamp(.5, 6.0).toDouble();
-      final ratio = nextZoom / _pinchStartZoom;
-      final center = Offset(size.width / 2, size.height / 2);
-      final nextPan = _pinchStartPan +
-          (d.localFocalPoint - _pinchStartFocal) +
-          (_pinchStartFocal - center - _pinchStartPan) * (1 - ratio);
+      final center = size.center(Offset.zero);
       setState(() {
-        _viewZoom = nextZoom;
-        _viewPan = nextPan;
+        _camera = _pinchCamera!.transformGesture(
+          focalBefore: _pinchStartFocal - center,
+          focalAfter: d.localFocalPoint - center,
+          scaleFactor: d.scale / math.max(.0001, _pinchStartScale),
+        );
       });
+      _publishViewport();
       return;
     }
     final o = _objectById(_gestureObjectId);
@@ -652,8 +669,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   }
 
   Future<void> _objectScaleEnd(ScaleEndDetails d) async {
-    if (_pinchingCamera) _publishViewport();
-    _pinchingCamera = false;
+    _restoreDrag = null;
+    if (_pinchCamera != null) {
+      _pinchCamera = null;
+      return;
+    }
     if (_gestureObjectId == null) return;
     final object = _objectById(_gestureObjectId);
     if (object != null && object.catalogId.startsWith('kitchen-')) {
@@ -1543,7 +1563,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 // Hard clip the 2D raster to its actual viewport. Drawing
                 // operations at high zoom must never paint over the parent
                 // mode/task header above this workspace.
-                Positioned.fill(child: ClipRect(child: GestureDetector(
+                Positioned.fill(child: ClipRect(child: Listener(
+                  onPointerDown: _pointerDown,
+                  onPointerUp: (e) => _contacts.remove(e.pointer),
+                  onPointerCancel: (e) {
+                    _contacts.remove(e.pointer);
+                    _cancelObjectDrag();
+                  },
+                  child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   key: const ValueKey('planning-objects-canvas'),
                   onTapUp: (d) => _tap(d, size),
@@ -1561,7 +1588,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                     ),
                     child: const SizedBox.expand(),
                   ),
-                ))),
+                )))),
                 // The shared tools fan occupies the lower right corner.
                 Positioned(
                   left: widget.embedded ? 8 : null,
