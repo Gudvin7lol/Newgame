@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/electrical_plan_dimension.dart';
+import '../services/electrical_light_rooms.dart';
 import '../services/electrical_room_geometry.dart';
 import 'electrical_icon_assets.dart';
 import '../services/electrical_route_service.dart';
@@ -19,6 +20,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.faceMarkers = false,
     this.cornerDimensions = false,
     this.logicalLightGroup,
+    this.lightRooms,
     this.previewFocus = const <ElectricalLightGroup>[],
     this.lightModePointIds,
     this.busyLightIds = const <String>{},
@@ -56,6 +58,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool faceMarkers;
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
+  final ElectricalLightRooms? lightRooms;
   final List<ElectricalLightGroup> previewFocus;
   final Set<String>? lightModePointIds;
   final Set<String> busyLightIds;
@@ -134,6 +137,22 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.square);
     }
 
+    if (lightRooms != null) {
+      for (final room in lightRooms!.rooms) {
+        if (room.available.isEmpty) continue;
+        final count = room.available.where(batchSelectedIds.contains).length;
+        final full = count == room.available.length;
+        final color = full ? const Color(0xFF76F1BE)
+            : count > 0 ? const Color(0xFFFFCF84) : const Color(0xFFFFE6C6);
+        final path = Path()..addPolygon([
+          for (final v in room.face.innerPolygon) p(v.x, v.y),
+        ], true);
+        canvas.drawPath(path, Paint()..color = color.withValues(alpha: full ? .23 : count > 0 ? .15 : .055));
+        canvas.drawPath(path, Paint()..color = color.withValues(alpha: count > 0 ? .95 : .7)
+          ..strokeJoin = StrokeJoin.round..style = PaintingStyle.stroke
+          ..strokeWidth = count > 0 ? 2.2 : 1.2);
+      }
+    }
     if (lightPreview) {
       canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x730E1118));
     }
@@ -223,7 +242,8 @@ class ElectricalPlanPainter extends CustomPainter {
       final muted = lamp && ((lightPreview && !previewLightIds.contains(point.id)) ||
           busyLightIds.contains(point.id));
       _symbol(canvas, pos, point, selected, angle: angle, muted: muted);
-      if (logicalLightGroup != null && lamp && !busyLightIds.contains(point.id)) {
+      if (!lightPreview && logicalLightGroup != null && lamp &&
+          !busyLightIds.contains(point.id) && !(lightRooms?.unplaced.contains(point.id) ?? false)) {
         final at = pos + const Offset(12, -12);
         canvas.drawCircle(at, 7, Paint()..color = batchSelected
             ? const Color(0xFF00794F) : const Color(0xFF493A2B));
