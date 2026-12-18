@@ -1,4 +1,4 @@
-name: Zamer Scan Lab S10
+name: Zamer Scan Lab S11
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zamer-scan-lab-s10-${{ github.ref }}
+  group: zamer-scan-lab-s11-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,18 +35,23 @@ jobs:
           flutter-version: '3.47.5'
           channel: stable
           cache: true
+      - name: Test native OBJ reader
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan-reader"
+          javac -d "$RUNNER_TEMP/scan-reader" android/app/src/main/java/ru/zamer/zamer_app/ScanTextureModel.java tools/scan/ScanTextureModelTest.java
+          java -cp "$RUNNER_TEMP/scan-reader" ru.zamer.zamer_app.ScanTextureModelTest
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/scan lib/main_scan.dart test/scan_room_test.dart test/scan_wall_fit_test.dart test/scan_contour_test.dart test/scan_opening_test.dart test/scan_calibration_test.dart test/scan_refine_test.dart test/scan_apartment_test.dart test/scan_color_ply_test.dart test/scan_mesh_ply_test.dart
       - run: flutter test test/scan_room_test.dart test/scan_wall_fit_test.dart test/scan_contour_test.dart test/scan_opening_test.dart test/scan_calibration_test.dart test/scan_refine_test.dart test/scan_apartment_test.dart test/scan_color_ply_test.dart test/scan_mesh_ply_test.dart
       - run: flutter build apk --release --target lib/main_scan.dart --target-platform android-arm64
       - name: Prepare APK
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Scan-S10-arm64.apk"
-          sha256sum "$RUNNER_TEMP/Zamer-Scan-S10-arm64.apk" > "$RUNNER_TEMP/Zamer-Scan-S10-arm64.apk.sha256"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Zamer-Scan-S11-arm64.apk"
+          sha256sum "$RUNNER_TEMP/Zamer-Scan-S11-arm64.apk" > "$RUNNER_TEMP/Zamer-Scan-S11-arm64.apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Zamer-Scan-S10-APK
+          name: Zamer-Scan-S11-APK
           path: |
-            ${{ runner.temp }}/Zamer-Scan-S10-arm64.apk
-            ${{ runner.temp }}/Zamer-Scan-S10-arm64.apk.sha256
+            ${{ runner.temp }}/Zamer-Scan-S11-arm64.apk
+            ${{ runner.temp }}/Zamer-Scan-S11-arm64.apk.sha256
           retention-days: 14

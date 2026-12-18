@@ -216,10 +216,22 @@ class _ScanLabState extends State<ScanLab> {
     try{
       final prefs=await SharedPreferences.getInstance();
       final p=prefs.getString('scan.visual.latest');
-      if(p!=null&&await File(p).exists()&&mounted)setState((){
-        visualPath=p;visualFrames=prefs.getInt('scan.visual.frames')??0;
-        visualDepthFrames=prefs.getInt('scan.visual.depthFrames')??0;
-      });
+      if(p!=null&&p.endsWith('.zip')&&await File(p).exists()){
+        final candidate='${p.substring(0,p.length-4)}_textured.zip';
+        final hasTexture=await File(candidate).exists();
+        if(!mounted||visualPath!=null)return;
+        setState((){
+          visualPath=p;visualFrames=prefs.getInt('scan.visual.frames')??0;
+          visualDepthFrames=prefs.getInt('scan.visual.depthFrames')??0;
+          if(hasTexture){
+            texturePath=candidate;
+            if(prefs.getString('scan.texture.source')==p){
+              textureFaces=prefs.getInt('scan.texture.faces')??0;
+              textureCount=prefs.getInt('scan.texture.count')??0;
+            }
+          }
+        });
+      }
     }catch(_){}
   }
   Future<void> fuseVisual()async{
@@ -256,8 +268,18 @@ class _ScanLabState extends State<ScanLab> {
       if(!mounted||r==null)return;
       setState((){texturePath=r['path'] as String;textureFaces=(r['faces'] as num).toInt();textureCount=(r['textures'] as num).toInt();});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Текстуры: $textureCount · $textureFaces граней')));
+      final prefs=await SharedPreferences.getInstance();
+      await prefs.setInt('scan.texture.faces',textureFaces);
+      await prefs.setInt('scan.texture.count',textureCount);
+      await prefs.setString('scan.texture.source',path);
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>fusing=false);}
+  }
+  Future<void> openTexture()async{
+    final path=texturePath;
+    if(path==null||busy||fusing)return;
+    try{await channel.invokeMethod<void>('viewTexture',{'path':path});}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
   Future<void> shareTexture()async{
     final path=texturePath;
@@ -281,7 +303,7 @@ class _ScanLabState extends State<ScanLab> {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff76dcb4),
         brightness: Brightness.dark)),
     child: Scaffold(
-      appBar: AppBar(title: const Text('Замер Scan · S10'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
+      appBar: AppBar(title: const Text('Замер Scan · S11'),actions:[IconButton(tooltip:'Проект квартиры',icon:const Icon(Icons.apartment),onPressed:busy?null:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const ScanApartmentScreen())))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Сканирование комнаты', style: TextStyle(fontSize: 24,
           fontWeight: FontWeight.w600)),
@@ -307,9 +329,11 @@ class _ScanLabState extends State<ScanLab> {
           icon:const Icon(Icons.view_in_ar),label:Text('Открыть сетку · $meshFaces граней')),
         if(visualPath!=null)FilledButton.icon(onPressed:busy||fusing||visualDepthFrames==0?null:buildTexture,
           icon:const Icon(Icons.texture),label:const Text('Построить модель с фототекстурами')),
+        if(texturePath!=null)FilledButton.icon(onPressed:busy||fusing?null:openTexture,
+          icon:const Icon(Icons.view_in_ar),label:const Text('Открыть фотоскан в 3D')),
         if(texturePath!=null)OutlinedButton.icon(onPressed:busy||fusing?null:shareTexture,
-          icon:const Icon(Icons.archive_outlined),label:Text('Экспорт OBJ + JPEG · $textureCount текстур')),
-        if(texturePath!=null)const Text('Распакуйте ZIP и откройте apartment.obj. Встроенный просмотр пока использует цвет вершин.'),
+          icon:const Icon(Icons.archive_outlined),label:Text(textureCount>0?'Экспорт OBJ + JPEG · $textureCount текстур':'Экспорт OBJ + JPEG')),
+        if(texturePath!=null)const Text('В просмотре используется оригинальный цвет фотографий с ограничением разрешения. Исходные фото доступны в ZIP.'),
         if(fusing)const LinearProgressIndicator(),
         if(plyPath!=null)OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(
           builder:(_)=>ScanColorView(path:plyPath!,count:plyCount))),

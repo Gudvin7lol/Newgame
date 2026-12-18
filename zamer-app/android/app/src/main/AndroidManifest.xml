@@ -9,6 +9,9 @@
             android:name="io.flutter.embedding.android.EnableFlutterGPU"
             android:value="true" />
         <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity android:name=".ScanTextureActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" android:hardwareAccelerated="true" />
         <activity android:name=".ScanActivity" android:exported="false"
             android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity

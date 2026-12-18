@@ -12,6 +12,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"zamer/scan").setMethodCallHandler { call,result ->
+            if(call.method=="viewTexture"){
+                try {
+                    val path=call.argument<String>("path") ?: throw IllegalArgumentException("Нет фотоскана")
+                    val root=java.io.File(filesDir,"visual_scans").canonicalFile
+                    val file=java.io.File(path).canonicalFile
+                    require(file.parentFile==root && file.name.endsWith("_textured.zip") && file.isFile){"Фотоскан не найден"}
+                    startActivity(Intent(this,ScanTextureActivity::class.java).putExtra("path",file.absolutePath))
+                    result.success(null)
+                } catch(e:Exception){result.error("viewer",e.message,null)}
+                return@setMethodCallHandler
+            }
             if(call.method=="fuseVisual"||call.method=="meshVisual"||call.method=="textureVisual"){
                 val textured=call.method=="textureVisual"
                 val mesh=call.method!="fuseVisual"

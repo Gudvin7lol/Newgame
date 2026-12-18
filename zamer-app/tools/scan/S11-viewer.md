@@ -1,0 +1,5 @@
+# S11 native photo mesh viewer
+
+Open a generated S10/S11 textured ZIP directly in Scan Lab. The parser accepts the bounded generated OBJ subset only, uses the independent position/UV indices, and flips OBJ V for Android bitmap upload. OpenGL ES 2 draws all triangles as one static interleaved VBO with material ranges, depth testing and no face culling. Textures are loaded one at a time; per-image maximum side is based on nominal 48/96 MiB RGBA budget and GL limits, capped at 1024 px. Original JPEGs in the ZIP are unchanged. Orbit, zoom, two-finger pan, top and reset. The last generated textured archive is rediscovered on app restart; legacy S10 archives work without a new scan.
+
+The desktop Java test checks material ranges, separate indices, UV orientation, bounds of used vertices and invalid OBJ input. Android GPU behavior, memory, frame rates and real scans require device testing. This viewer does not correct geometry drift, triangle overlap, exposure differences, holes or texture seams. No first-person collision navigation or verified measurement from visual mesh.
