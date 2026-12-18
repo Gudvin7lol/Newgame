@@ -31,9 +31,9 @@ class ElectricalLightRooms {
   final List<ElectricalLightRoom> rooms;
   final Set<String> unplaced;
 
-  factory ElectricalLightRooms.inspect(FloorPlan floor, String draftId) {
+  factory ElectricalLightRooms.inspect(FloorPlan floor, String draftId, {Set<String>? reserved}) {
     final faces = GeometryService.roomFaces(floor);
-    final occupied = <String>{
+    final occupied = reserved ?? <String>{
       for (final g in floor.lightGroups)
         if (g.id != draftId) ...g.lightIds,
     };

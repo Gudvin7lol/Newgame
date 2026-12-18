@@ -17,6 +17,7 @@ import '../services/electrical_room_geometry.dart';
 import '../services/electrical_batch_edit.dart';
 import '../services/electrical_mechanism_edit.dart';
 import '../services/electrical_light_control_service.dart';
+import '../services/electrical_key_draft.dart';
 import '../services/electrical_light_rooms.dart';
 import '../services/electrical_light_review.dart';
 import '../widgets/electrical_light_review_sheet.dart';
@@ -108,13 +109,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Set<String> _activeLightGroups=<String>{};
   final _previewDimmerLevels=<String,double>{};
   String? _previewControllerId;
-  ElectricalLightGroup? _lightDraft;
+  ElectricalKeyDraft? _keys;
+  ElectricalLightGroup? _singleDraft;
+  ElectricalLightGroup? get _lightDraft => _keys?.current ?? _singleDraft;
   String? _lightBefore;
-  final _lightTargets=<String>{};
+  final _singleTargets = <String>{};
+  Set<String> get _lightTargets => _keys?.slots[_keys!.index] ?? _singleTargets;
+  bool get _hasDraftLights => _keys?.hasLamps ?? _lightTargets.isNotEmpty;
   _LightPick _lightPick = _LightPick.single;
   ElectricalLightRooms? _lightRooms;
   bool _draftLit = false;
-  final _selectionHistory = <Set<String>>[];
+  final _selectionHistory = <({int key, List<Set<String>> slots})>[];
   String? _lightHint;
   String? _returnToPoint;
   bool _savingLight = false;
@@ -141,7 +146,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Set<String> get _busyLights => {
     for (final g in widget.floor.lightGroups)
-      if (g.id != _lightDraft?.id) ...g.lightIds,
+      if (!(_keys?.owns(g.id) ?? (g.id == _lightDraft?.id))) ...g.lightIds,
+    ...?_keys?.otherLamps,
   };
 
   String _pointName(ElectricalPoint p) =>
@@ -899,7 +905,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         });
       } else if (point != null && ElectricalLightControlService.isLight(point)) {
         final owner = widget.floor.lightGroups.where((g) =>
-            g.id != _lightDraft!.id && g.lightIds.contains(point.id)).firstOrNull;
+            !(_keys?.owns(g.id) ?? (g.id == _lightDraft!.id)) && g.lightIds.contains(point.id)).firstOrNull;
         setState(() {
           if (owner != null) {
             _lightHint = 'Уже подключено · ${owner.name}';
@@ -907,6 +913,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           }
           _lightHint = null;
           _rememberLightSelection();
+          final keys = _keys;
+          if (keys != null) {
+            for (var i = 0; i < keys.slots.length; i++) {
+              if (i != keys.index && keys.slots[i].remove(point.id)) {
+                _lightHint = 'Перенесено с клавиши ${i+1} на клавишу ${keys.index+1}';
+              }
+            }
+          }
           if (!_lightTargets.add(point.id)) _lightTargets.remove(point.id);
         });
       }
@@ -2337,7 +2351,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           final ids = valid.map((g) => g.id).toSet();
           _activeLightGroups.removeWhere((id) => !ids.contains(id));
           _previewDimmerLevels.removeWhere((id, _) => !ids.contains(id));
-          final id = _editingLamp == null ? _lightDraft?.id : _lampTarget?.id;
+          final id = _editingLamp != null ? _lampTarget?.id :
+              _lightTargets.isNotEmpty ? _lightDraft?.id :
+              _keys?.groups.where((g) => ids.contains(g.id)).firstOrNull?.id;
           final group = valid.where((g) => g.id == id).firstOrNull;
           _previewControllerId = group?.pointId;
           _previewLampId = _editingLamp?.id ?? group?.lightIds.first;
@@ -2353,7 +2369,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       _editingLamp = null;
       _lampTarget = null;
       _resetLightTools();
-      _lightDraft = null;
+      _singleDraft = null;
       _lightHint = null;
       _lightBefore = null;
       _lightTargets.clear();
@@ -2364,11 +2380,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Future<void> _connectSwitch(ElectricalPoint point) async {
     final keys = ElectricalLightControlService.options(point);
-    if (keys.length != 1 || keys.single.kind == ElectricalLightControlKind.intermediate) {
+    final direct = keys.length > 1 && keys.every((k) =>
+        k.kind == ElectricalLightControlKind.direct && k.mechanismId == keys.first.mechanismId);
+    if (!direct && (keys.length != 1 || keys.single.kind == ElectricalLightControlKind.intermediate)) {
       await _openLightGroups(only: point);
       return;
     }
-    final key = keys.single;
+    final key = keys.first;
     final existing = widget.floor.lightGroups.where(key.matches).firstOrNull;
     await _beginLightEdit(existing ?? ElectricalLightGroup(
       id: _id('light-group'), name: _pointName(point), pointId: point.id,
@@ -2441,11 +2459,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     setState((){
       _pausePreviewForEdit();
       _resetLightTools();
-      _lightDraft=draft;
+      _singleDraft = draft;
+      _keys = ElectricalKeyDraft.open(floor, draft);
       _lightBefore=jsonEncode(floor.toJson());
       _returnToPoint = sourceId ?? draft.pointId;
       _lightHint = null;
-      _lightTargets..clear()..addAll(draft.lightIds);
+      _singleTargets..clear()..addAll(draft.lightIds);
       _labMulti=false;_labSelection.clear();_mode=ElectricalMode.select;
       _addArcOpen=false;_wireStartId=null;_selectedId=null;
     });
@@ -2532,6 +2551,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final draft=_lightDraft;
     final lamp = _editingLamp;
     if ((draft == null && lamp == null) || _savingLight) return;
+    final keys = _keys;
+    if (keys != null && keys.detached.isNotEmpty) {
+      final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+        title: Text(keys.detached.length == 1 ? 'Освободить клавишу ${keys.detached.single}?'
+            : 'Освободить клавиши ${keys.detached.join(', ')}?'),
+        content: const Text('Прежние связи будут сняты. Все светильники останутся на плане.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Вернуться')),
+          FilledButton(key: const ValueKey('confirm-empty-keys'),
+              onPressed: () => Navigator.pop(dialog, true), child: const Text('Сохранить')),
+        ],
+      ));
+      if (!mounted || confirmed != true || keys != _keys || _savingLight) return;
+    }
     if(_lightBefore!=jsonEncode(widget.floor.toJson())){
       _cancelLightEdit();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('План изменился. Открой группу ещё раз.')));
@@ -2539,7 +2572,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     }
     try{
       final next = lamp == null
-          ? ElectricalLightControlService.put(widget.floor, draft!.withLights(_lightTargets))
+          ? keys?.propose(widget.floor) ?? ElectricalLightControlService.put(widget.floor, draft!.withLights(_lightTargets))
           : ElectricalLightControlService.assignLamp(widget.floor, lamp.id, _lampTarget);
       if(jsonEncode(next.toJson())!=_lightBefore){
         setState(() => _savingLight = true);
@@ -2569,6 +2602,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   void _resetLightTools() {
+    _keys = null;
     _lightPick = _LightPick.single;
     _draftLit = false;
     _lightRooms = null;
@@ -2576,14 +2610,23 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   void _rememberLightSelection() {
-    _selectionHistory.add(Set<String>.of(_lightTargets));
+    _selectionHistory.add((key: _keys?.index ?? 0, slots: [
+      for (final s in _keys?.slots ?? [_singleTargets]) Set<String>.of(s),
+    ]));
     if (_selectionHistory.length > 32) _selectionHistory.removeAt(0);
   }
 
   void _undoLightSelection() {
     if (_savingLight || _selectionHistory.isEmpty) return;
     setState(() {
-      _lightTargets..clear()..addAll(_selectionHistory.removeLast());
+      final previous = _selectionHistory.removeLast();
+      final keys = _keys;
+      if (keys != null) keys.index = previous.key;
+      final slots = keys?.slots ?? [_singleTargets];
+      for (var i = 0; i < slots.length; i++) {
+        slots[i]..clear()..addAll(previous.slots[i]);
+      }
+      _refreshDraftRooms();
       _lightHint = null;
     });
   }
@@ -2592,18 +2635,33 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final draft = _lightDraft;
     if (draft == null || _savingLight) return;
     if (pick == _LightPick.test) {
-      final issue = ElectricalLightControlService.problem(widget.floor, draft.withLights(_lightTargets));
+      String? issue;
+      if (_keys != null) {
+        try {
+          _keys!.propose(widget.floor);
+        } on FormatException catch (e) {
+          issue = e.message;
+        }
+      } else {
+        issue = ElectricalLightControlService.problem(widget.floor, draft.withLights(_lightTargets));
+      }
       if (issue != null || _lightBefore != jsonEncode(widget.floor.toJson())) {
         setState(() => _lightHint = issue ?? 'План изменился. Открой группу ещё раз.');
         return;
       }
     }
     setState(() {
-      if (pick == _LightPick.rooms) {
-        _lightRooms ??= ElectricalLightRooms.inspect(widget.floor, draft.id);
-      }
       _lightPick = pick;
+      _refreshDraftRooms();
       _draftLit = pick == _LightPick.test;
+      final keys = _keys;
+      if (keys != null) {
+        keys.lit.clear();
+        if (_draftLit) {
+          if (_lightTargets.isEmpty) keys.index = keys.slots.indexWhere((s) => s.isNotEmpty);
+          keys.lit.add(keys.index);
+        }
+      }
       _lightHint = null;
     });
   }
@@ -2634,6 +2692,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   String _pickHint() {
     if (_lightHint != null) return _lightHint!;
     if (_lightPick == _LightPick.test) {
+      if (_keys != null) return 'Нажимай клавиши ниже, чтобы проверить свет';
       return _draftLit ? 'Свет включён. Нажми выключатель, чтобы погасить'
           : 'Свет выключен. Нажми выключатель, чтобы включить';
     }
@@ -2646,6 +2705,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     if (!widget.floor.electricalPoints.any(ElectricalLightControlService.isLight)) {
       return 'Сначала добавь светильник на план';
     }
+    if (_keys != null) return 'Выбери клавишу и нажми на лампу. Цифра на лампе покажет её клавишу';
     return _lightTargets.isEmpty ? 'Нажми на лампы с плюсом на плане' : 'Повторное нажатие снимает выбор';
   }
 
@@ -2659,7 +2719,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         foregroundColor: chosen ? colors.onPrimary : colors.onSurface,
         backgroundColor: chosen ? colors.primary : Colors.transparent,
       ),
-      onPressed: _savingLight || (mode == _LightPick.test && _lightTargets.isEmpty)
+      onPressed: _savingLight || (mode == _LightPick.test && !_hasDraftLights)
           ? null : () => _changeLightPick(mode),
       child: FittedBox(child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 16), const SizedBox(width: 4), Text(label),
@@ -2669,10 +2729,68 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   void _toggleDraftLight() {
     if (_savingLight || _lightPick != _LightPick.test) return;
+    if (_keys != null) {
+      _selectDraftKey(_keys!.index);
+      return;
+    }
     setState(() {
       _lightHint = null;
       _draftLit = !_draftLit;
     });
+  }
+
+  void _refreshDraftRooms() {
+    _lightRooms = _lightPick == _LightPick.rooms
+        ? ElectricalLightRooms.inspect(widget.floor, _lightDraft!.id, reserved: _busyLights)
+        : null;
+  }
+
+  void _selectDraftKey(int i) {
+    final keys = _keys;
+    if (keys == null || _savingLight) return;
+    setState(() {
+      keys.index = i;
+      _lightHint = null;
+      if (_lightPick == _LightPick.test) {
+        if (!keys.lit.add(i)) keys.lit.remove(i);
+        _draftLit = keys.lit.contains(i);
+      }
+      _refreshDraftRooms();
+    });
+  }
+
+  String _draftPointTitle(ElectricalLightGroup group) {
+    final point = widget.floor.electricalPoints.where((p) => p.id == group.pointId).firstOrNull;
+    return point == null ? group.name : _pointName(point);
+  }
+
+  Widget _draftKeyRow(ElectricalKeyDraft keys) {
+    final testing = _lightPick == _LightPick.test;
+    final colors = Theme.of(context).colorScheme;
+    Widget button(int i) {
+      final g = keys.groups[i];
+      final active = testing ? keys.lit.contains(i) : keys.index == i;
+      final count = keys.slots[i].length;
+      final caption = testing
+          ? count == 0 ? 'Свободна' : active ? 'Вкл' : 'Выкл'
+          : count == 0 ? 'Свободна' : 'Ламп · $count';
+      return Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Semantics(selected: active, child: TextButton(
+          key: ValueKey('light-controller-${g.pointId}-${g.mechanismId}-${g.channel}'),
+          style: TextButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            backgroundColor: active ? (testing ? const Color(0xFFFFD576) : colors.primary)
+                : colors.onSurface.withValues(alpha: .07),
+            foregroundColor: active ? (testing ? const Color(0xFF2C1A00) : colors.onPrimary) : colors.onSurface,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6)),
+          onPressed: _savingLight || (testing && count == 0) ? null : () => _selectDraftKey(i),
+          child: FittedBox(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Клавиша ${g.channel}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(caption, style: const TextStyle(fontSize: 11)),
+          ])),
+        ))));
+    }
+    return Row(children: [for (var i = 0; i < keys.groups.length; i++) button(i)]);
   }
 
   Widget _lightEditBar(){
@@ -2680,11 +2798,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(radius:16,padding:const EdgeInsets.all(10),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children: [
-          Expanded(child: Text(draft.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+          Expanded(child: Text(_keys == null ? draft.name : _draftPointTitle(draft), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: ZamerTypography.bodySmall)),
           const SizedBox(width: 6),
-          Text('Выбрано ${_lightTargets.length}', style: ZamerTypography.caption),
-          if (_lightPick == _LightPick.test)
+          if (_keys == null) Text('Выбрано ${_lightTargets.length}', style: ZamerTypography.caption),
+          if (_lightPick == _LightPick.test && _keys != null)
+            SizedBox(height: 48, child: Center(child: Text('Горит ${_keys!.glowing.length}',
+                style: ZamerTypography.caption)))
+          else if (_lightPick == _LightPick.test)
             IconButton(key: const ValueKey('light-draft-toggle'),
               tooltip: _draftLit ? 'Погасить' : 'Включить',
               onPressed: _savingLight ? null : _toggleDraftLight,
@@ -2696,6 +2817,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               onPressed: _selectionHistory.isEmpty || _savingLight ? null : _undoLightSelection,
               icon: const Icon(Icons.undo_rounded, size: 20)),
         ]),
+        if (_keys != null) _draftKeyRow(_keys!),
         Row(children: [
           _lightPickButton(_LightPick.single, 'По одной', Icons.touch_app_outlined),
           _lightPickButton(_LightPick.rooms, 'Комнаты', Icons.meeting_room_outlined),
@@ -2708,8 +2830,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           Expanded(child:OutlinedButton(onPressed:_savingLight ? null : _cancelLightEdit,child:const Text('Отмена'))),
           const SizedBox(width:8),
           Expanded(child:FilledButton(key:const ValueKey('light-group-save'),
-            onPressed:_lightTargets.isEmpty || _savingLight ? null : _saveLightGroup,
-            child:Text(widget.floor.lightGroups.any((g) => g.id == draft.id) ? 'Сохранить' : 'Подключить'))),
+            onPressed: _savingLight || (!_hasDraftLights && (_keys?.detached.isEmpty ?? true))
+                ? null : _saveLightGroup,
+            child: Text(_keys != null ? 'Сохранить всё' :
+                widget.floor.lightGroups.any((g) => g.id == draft.id) ? 'Сохранить' : 'Подключить'))),
         ]),
       ])));
   }
@@ -4406,7 +4530,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         : ElectricalLightControlService.levelsForPreview(widget.floor, previewGroups,
             _activeLightGroups, _previewDimmerLevels);
     final testingDraft = _lightDraft != null && _lightPick == _LightPick.test;
-    final litIds = testingDraft && _draftLit ? Set<String>.of(_lightTargets) : previewLevels.keys.toSet();
+    final litIds = testingDraft && _keys != null ? _keys!.glowing :
+        testingDraft && _draftLit ? Set<String>.of(_lightTargets) : previewLevels.keys.toSet();
     final previewControllers = testingDraft
         ? _lightDraft!.controllers.map((c) => c.pointId).toSet()
         : previewGroups.expand((g) => g.controllers).map((r) => r.pointId).toSet();
@@ -4544,8 +4669,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                         ? {_editingLamp!.id, ...?_lampTarget?.controllers.map((c) => c.pointId)}
                         : _lightDraft == null ? Set<String>.of(_labSelection)
                         : {..._lightTargets, ..._lightDraft!.controllers.map((r) => r.pointId)},
+                    draftChannels: _keys?.channels ?? const <String, int>{},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
                     previewFocus: [
+                      if (testingDraft && _keys != null)
+                        for (final i in _keys!.lit)
+                          if (i != _keys!.index) _keys!.groups[i].withLights(_keys!.slots[i]),
                       ...previewGroups.where(_previewMatches),
                       if (focusedLamp != null && lampLink != null)
                         lampLink.withLights([focusedLamp.id]),
@@ -4560,7 +4689,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     previewLightIds: litIds,
                     previewLightLevels: previewLevels,
                     previewControllerIds: previewControllers,
-                    previewActiveControllerIds: testingDraft && _draftLit ? previewControllers :
+                    previewActiveControllerIds: testingDraft && litIds.isNotEmpty ? previewControllers :
                         previewGroups.where((g) => _activeLightGroups.contains(g.id))
                             .expand((g) => g.controllers).map((r) => r.pointId).toSet(),
                     lightPreview: _lightPreview || testingDraft,

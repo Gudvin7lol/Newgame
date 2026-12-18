@@ -21,6 +21,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.cornerDimensions = false,
     this.logicalLightGroup,
     this.lightRooms,
+    this.draftChannels = const <String, int>{},
     this.previewFocus = const <ElectricalLightGroup>[],
     this.lightModePointIds,
     this.busyLightIds = const <String>{},
@@ -59,6 +60,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
   final ElectricalLightRooms? lightRooms;
+  final Map<String, int> draftChannels;
   final List<ElectricalLightGroup> previewFocus;
   final Set<String>? lightModePointIds;
   final Set<String> busyLightIds;
@@ -242,7 +244,19 @@ class ElectricalPlanPainter extends CustomPainter {
       final muted = lamp && ((lightPreview && !previewLightIds.contains(point.id)) ||
           busyLightIds.contains(point.id));
       _symbol(canvas, pos, point, selected, angle: angle, muted: muted);
-      if (!lightPreview && logicalLightGroup != null && lamp &&
+      final channel = draftChannels[point.id];
+      if (lamp && channel != null) {
+        final at = pos + const Offset(12, -12);
+        final active = lightPreview ? previewLightIds.contains(point.id) : batchSelected;
+        canvas.drawCircle(at, 9, Paint()..color = const Color(0xFF2C2520));
+        canvas.drawCircle(at, 8, Paint()..color = active
+            ? const Color(0xFFFFDC94) : const Color(0xFFE0D2FF));
+        final label = TextPainter(text: TextSpan(text: '$channel',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+              color: Color(0xFF2A211D))), textDirection: TextDirection.ltr)..layout();
+        label.paint(canvas, at - Offset(label.width / 2, label.height / 2));
+        label.dispose();
+      } else if (!lightPreview && logicalLightGroup != null && lamp &&
           !busyLightIds.contains(point.id) && !(lightRooms?.unplaced.contains(point.id) ?? false)) {
         final at = pos + const Offset(12, -12);
         canvas.drawCircle(at, 7, Paint()..color = batchSelected
