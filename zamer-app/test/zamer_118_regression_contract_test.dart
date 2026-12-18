@@ -70,8 +70,8 @@ void main() {
     expect(source, contains('setState(() => _selectedId = null)'));
     expect(source, contains('_notifySelection();'));
     // Version +148 uses two fingers for canvas navigation, not object rotation.
-    expect(source, contains('if (d.pointerCount >= 2 || _pinchingCamera)'));
-    expect(source, contains('_viewZoom = nextZoom'));
+    expect(source, contains('if (d.pointerCount >= 2 || _pinchCamera != null)'));
+    expect(source, contains('_camera = _pinchCamera!.transformGesture('));
     expect(source, contains('onPressed: () => _rotateSelected(15)'));
     expect(source, contains('onScaleUpdate: (d) => _objectScaleUpdate'));
   });

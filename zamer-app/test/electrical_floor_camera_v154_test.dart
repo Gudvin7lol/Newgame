@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'package:zamer_app/services/layout_service.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
@@ -81,14 +83,19 @@ void main() {
   test('start of floor installation is in world coordinates', () {
     final src = File('lib/screens/measure_floor_plan_layer_screen.dart')
         .readAsStringSync();
-    expect(src, contains('LayoutService.patternLocalPoint(mm, anchor, settings.floorDirectionDeg)'));
-    expect(src, contains('LayoutService.patternLocalPoint(mm, anchor, LayoutService.tileDirection(settings))'));
-    expect(src, contains('settings.laminateOffsetXMm = wood.x'));
-    expect(src, contains('settings.laminateOffsetYMm = wood.y'));
-    expect(src, contains('settings.tileOffsetXMm = tile.x'));
-    expect(src, contains('settings.tileOffsetYMm = tile.y'));
-    expect(src, contains('settings.floorLayoutStartXMm = mm.x'));
-    expect(src, contains('settings.floorLayoutStartYMm = mm.y'));
+    expect(src, contains('LayoutService.floorPatternAnchor(widget.floor, face)'));
+    expect(src, contains('LayoutService.setPatternStart(settings, mm, anchor)'));
+    final settings = RoomMaterialSettings(
+      floorDirectionDeg: 90, tilePattern: 'diagonal',
+    );
+    LayoutService.setPatternStart(settings, const math.Point<double>(-700, 500),
+        const math.Point<double>(-800, 300));
+    expect(settings.floorLayoutStartXMm, -700);
+    expect(settings.floorLayoutStartYMm, 500);
+    expect(settings.laminateOffsetXMm, closeTo(200, .001));
+    expect(settings.laminateOffsetYMm, closeTo(-100, .001));
+    expect(settings.tileOffsetXMm, closeTo(100 / math.sqrt2, .001));
+    expect(settings.tileOffsetYMm, closeTo(-300 / math.sqrt2, .001));
   });
 
   test('objects canvas is clipped beneath fixed mode task toolbar', () {

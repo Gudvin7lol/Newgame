@@ -21,12 +21,8 @@ void main() {
         .readAsStringSync();
     expect(src, contains('_placingLayoutStart'));
     expect(src, contains('Future<void> _selectAt(Offset canvasPoint)'));
-    expect(src, contains('settings.laminateOffsetXMm ='));
-    expect(src, contains('settings.laminateOffsetYMm ='));
-    expect(src, contains('settings.tileOffsetXMm ='));
-    expect(src, contains('settings.tileOffsetYMm ='));
-    expect(src, contains('settings.floorLayoutStartXMm = mm.x'));
-    expect(src, contains('settings.floorLayoutStartYMm = mm.y'));
+    expect(src, contains('LayoutService.setPatternStart(settings, mm, anchor)'));
+    expect(src, contains('LayoutService.setPatternStart(other.materials, mm, anchor)'));
     expect(src, contains('layoutStartMm: settings?.floorLayoutStartXMm'));
 
     expect(src, contains("tooltip: _placingLayoutStart"));

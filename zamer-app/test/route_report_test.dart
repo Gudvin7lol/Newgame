@@ -87,11 +87,13 @@ void main() {
     await openWorkspace(tester, width: 360);
     final toggle = find.byKey(const ValueKey('cashmere-live-plan-toggle'));
     expect(toggle, findsOneWidget);
-    await tap(tester, toggle);
     expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsOneWidget);
     expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
     await tap(tester, toggle);
     expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsNothing);
+    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    await tap(tester, toggle);
+    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsOneWidget);
     expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

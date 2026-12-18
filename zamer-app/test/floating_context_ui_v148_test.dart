@@ -26,9 +26,9 @@ void main() {
   test('furniture camera pinch navigates instead of changing rotation', () {
     final src = File('lib/screens/planning_objects_screen.dart')
         .readAsStringSync();
-    expect(src, contains('if (d.pointerCount >= 2 || _pinchingCamera)'));
-    expect(src, contains('_viewZoom = nextZoom'));
-    expect(src, contains('_viewPan = nextPan'));
+    expect(src, contains('if (d.pointerCount >= 2 || _pinchCamera != null)'));
+    expect(src, contains('_camera = _pinchCamera!.transformGesture('));
+    expect(src, contains('focalAfter: d.localFocalPoint - center'));
     expect(src, contains("ValueKey('floating-object-inspector')"));
     expect(src, contains('Icons.center_focus_strong_rounded'));
     expect(src, isNot(contains('o.rotationDeg = _gestureBaseRotation')));
