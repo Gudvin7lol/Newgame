@@ -73,6 +73,9 @@ class ElectricalLightControlService {
     final multi=kinds.length>=2&&kinds.first==ElectricalLightControlKind.twoWay&&
       kinds.last==ElectricalLightControlKind.twoWay&&
       kinds.skip(1).take(kinds.length-2).every((k)=>k==ElectricalLightControlKind.intermediate);
+    if (multi && refs.map((r) => r.pointId).toSet().length != refs.length) {
+      return 'Для управления из разных мест выбери разные точки.';
+    }
     final impulse=kinds.isNotEmpty&&kinds.every((k)=>k==ElectricalLightControlKind.button);
     if(!direct&&!multi&&!impulse)return 'Нужна совместимая группа: обычная, проходная, диммер или кнопки реле.';
     if(impulse&&(g.relayId==null||g.relayId!.trim().isEmpty))return 'Для кнопок укажи импульсное реле.';

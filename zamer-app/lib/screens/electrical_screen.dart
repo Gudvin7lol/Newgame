@@ -21,6 +21,7 @@ import '../services/electrical_key_draft.dart';
 import '../services/electrical_light_rooms.dart';
 import '../services/electrical_light_review.dart';
 import '../widgets/electrical_light_review_sheet.dart';
+import '../widgets/electrical_multiway_picker.dart';
 import '../widgets/electrical_route_editor.dart';
 import '../services/electrical_route_service.dart';
 import '../services/electrical_snap_service.dart';
@@ -110,6 +111,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   final _previewDimmerLevels=<String,double>{};
   String? _previewControllerId;
   ElectricalKeyDraft? _keys;
+  final _testedPoints = <String>{};
   ElectricalLightGroup? _singleDraft;
   ElectricalLightGroup? get _lightDraft => _keys?.current ?? _singleDraft;
   String? _lightBefore;
@@ -875,7 +877,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       }
       final point = _near(_screenToMm(d.localPosition, size), 24 / _tx(size).scale);
       if (_lightDraft != null && _lightPick == _LightPick.test) {
-        if (point != null && _lightDraft!.usesPoint(point.id)) _toggleDraftLight();
+        if (point != null && _lightDraft!.usesPoint(point.id)) _toggleDraftLight(point.id);
         return;
       }
       if (_editingLamp != null) {
@@ -1473,6 +1475,35 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ),
     );
     if (!mounted || next == null) return;
+    await _savePointProperties(point, next);
+  }
+
+  Future<void> _switchType(ElectricalPoint point) async {
+    final next = ElectricalPoint.fromJson(point.toJson());
+    ElectricalMechanismEdit.initialize(next);
+    final old = next.mechanismRecords.single;
+    final id = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true, useSafeArea: true,
+      builder: (sheet) => SafeArea(top: false, child: ListView(shrinkWrap: true, children: [
+        const ListTile(title: Text('Тип выключателя')),
+        for (final (id, title, detail) in const [
+          ('switch.one', 'Обычный', 'Управление из одного места'),
+          ('switch.twoWay', 'Проходной', 'Выбери этот тип в двух разных точках'),
+          ('switch.intermediate', 'Перекрёстный', 'Дополнительная точка между двумя проходными'),
+        ])
+          ListTile(key: ValueKey('light-type-$id'), title: Text(title), subtitle: Text(detail),
+            trailing: (old.catalogId ?? 'switch.one') == id ? const Icon(Icons.check) : null,
+            onTap: () => Navigator.pop(sheet, id)),
+      ])),
+    );
+    if (!mounted || id == null || id == (old.catalogId ?? 'switch.one') ||
+        ElectricalLightControlService.pointInUse(widget.floor, point.id)) return;
+    ElectricalMechanismEdit.update(next, 0, catalogId: id, label: old.label, group: old.group);
+    next.deviceCatalogId = id;
+    await _savePointProperties(point, next);
+  }
+
+  Future<void> _savePointProperties(ElectricalPoint point, ElectricalPoint next) async {
     final lightIssue=ElectricalLightControlService.editProblem(widget.floor,next);
     if(lightIssue!=null){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(lightIssue)));return;}
     final frameIssue = ElectricalFrameGeometry.placementIssue(
@@ -2502,49 +2533,31 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ])))));
   }
 
-  Future<ElectricalLightGroup?> _chooseAdditionalControllers(ElectricalLightGroup draft) async {
-    final floor=widget.floor;
-    final first=draft.controllers.first;
-    final options=floor.electricalPoints.expand(ElectricalLightControlService.options)
-      .where((o)=>!o.ref.same(first)&&(o.kind==ElectricalLightControlKind.twoWay||o.kind==ElectricalLightControlKind.intermediate)&&
-        !floor.lightGroups.any((g)=>g.id!=draft.id&&o.matches(g))).toList();
-    final selected=<ElectricalLightControlRef>[...draft.additionalControllers];
-    return showModalBottomSheet<ElectricalLightGroup>(context:context,
-      showDragHandle:true,useSafeArea:true,isScrollControlled:true,
-      builder:(sheet)=>StatefulBuilder(builder:(context,update){
-        final ends=selected.where((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.twoWay).toList();
-        return SafeArea(top:false,child:ConstrainedBox(
-          constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(sheet).height*.78),
-          child:Column(mainAxisSize:MainAxisSize.min,children:[
-            const ListTile(title:Text('Управление из нескольких мест'),
-              subtitle:Text('Выбери второй проходной и при необходимости перекрёстные. Это логическая группа, не схема проводки.')),
-            Flexible(child:ListView(shrinkWrap:true,children:[
-              for(final o in options)
-                CheckboxListTile(
-                  key:ValueKey('light-extra-${o.pointId}-${o.mechanismId}-${o.channel}'),
-                  title:Text(o.name),
-                  subtitle:Text(o.kind==ElectricalLightControlKind.twoWay?'Проходной · второй конец':'Перекрёстный'),
-                  value:selected.any(o.ref.same),
-                  onChanged:(v)=>update((){
-                    if(v==true){
-                      if(o.kind==ElectricalLightControlKind.twoWay){
-                        selected.removeWhere((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.twoWay);
-                      }
-                      selected.add(o.ref);
-                    }else{selected.removeWhere(o.ref.same);}
-                  }),
-                ),
-              if(options.isEmpty)const ListTile(title:Text('Нет свободного второго проходного. Добавь его в свойствах механизма.')),
-            ])),
-            Padding(padding:const EdgeInsets.all(12),child:FilledButton(
-              key:const ValueKey('light-extra-confirm'),
-              onPressed:ends.length!=1?null:()=>Navigator.pop(sheet,draft.withControllers([
-                ...selected.where((r)=>ElectricalLightControlService.kindFor(floor,r)==ElectricalLightControlKind.intermediate),
-                ends.single,
-              ])),child: Text(_editingLamp == null ? 'Выбрать светильники' : 'Продолжить'))),
-          ]),
-        ));
-      }));
+  Future<ElectricalLightGroup?> _chooseAdditionalControllers(ElectricalLightGroup draft) {
+    return Navigator.of(context).push<ElectricalLightGroup>(MaterialPageRoute(
+      builder: (_) => ElectricalMultiwayPicker(
+        floor: widget.floor, initial: draft, assets: _iconAssets, furniture: _showLabFurniture,
+        nextLabel: _editingLamp != null ? 'Продолжить' :
+            _lightDraft != null ? 'Готово' : 'Выбрать светильники',
+        fit: (size) {
+          final t = _fitTx(size);
+          return (scale: t.scale, origin: t.origin);
+        },
+      ),
+    ));
+  }
+
+  Future<void> _reviseMultiway(ElectricalLightGroup current) async {
+    final edited = await _chooseAdditionalControllers(current.withLights(_lightTargets));
+    if (!mounted || edited == null || _singleDraft != current) return;
+    setState(() {
+      _singleDraft = edited;
+      _lightPick = _LightPick.single;
+      _lightHint = null;
+      _lightRooms = null;
+      _draftLit = false;
+      _testedPoints.clear();
+    });
   }
 
   Future<void> _saveLightGroup() async {
@@ -2603,6 +2616,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   void _resetLightTools() {
     _keys = null;
+    _testedPoints.clear();
     _lightPick = _LightPick.single;
     _draftLit = false;
     _lightRooms = null;
@@ -2651,6 +2665,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       }
     }
     setState(() {
+      _testedPoints.clear();
       _lightPick = pick;
       _refreshDraftRooms();
       _draftLit = pick == _LightPick.test;
@@ -2693,6 +2708,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     if (_lightHint != null) return _lightHint!;
     if (_lightPick == _LightPick.test) {
       if (_keys != null) return 'Нажимай клавиши ниже, чтобы проверить свет';
+      final group = _lightDraft!;
+      if (group.additionalControllers.isNotEmpty && group.relayId == null) {
+        final state = _draftLit ? 'включён' : 'выключен';
+        return 'Проверено ${_testedPoints.length} из ${group.controllers.length} · свет $state. Нажимай выключатели на плане';
+      }
       return _draftLit ? 'Свет включён. Нажми выключатель, чтобы погасить'
           : 'Свет выключен. Нажми выключатель, чтобы включить';
     }
@@ -2727,13 +2747,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     )));
   }
 
-  void _toggleDraftLight() {
+  void _toggleDraftLight([String? pointId]) {
     if (_savingLight || _lightPick != _LightPick.test) return;
     if (_keys != null) {
       _selectDraftKey(_keys!.index);
       return;
     }
     setState(() {
+      if (pointId != null) _testedPoints.add(pointId);
       _lightHint = null;
       _draftLit = !_draftLit;
     });
@@ -2798,8 +2819,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     return Padding(padding:const EdgeInsets.all(8),child:ZamerGlassSurface(radius:16,padding:const EdgeInsets.all(10),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children: [
-          Expanded(child: Text(_keys == null ? draft.name : _draftPointTitle(draft), maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: ZamerTypography.bodySmall)),
+          if (draft.relayId == null && draft.additionalControllers.isNotEmpty)
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+              key: const ValueKey('light-change-places'),
+              onPressed: _savingLight ? null : () => _reviseMultiway(draft),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text('Точки · ${draft.controllers.length}', maxLines: 1))))
+          else
+            Expanded(child: Text(_keys == null ? draft.name : _draftPointTitle(draft), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: ZamerTypography.bodySmall)),
           const SizedBox(width: 6),
           if (_keys == null) Text('Выбрано ${_lightTargets.length}', style: ZamerTypography.caption),
           if (_lightPick == _LightPick.test && _keys != null)
@@ -4441,6 +4469,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final keys = ElectricalLightControlService.options(point);
     final linked = widget.floor.lightGroups.where((g) => g.usesPoint(point.id)).toList();
     final count = linked.expand((g) => g.lightIds).toSet().length;
+    final quickType = point.type == ElectricalPointType.switchPoint && linked.isEmpty &&
+        point.modules.length == 1 && point.modules.single == ElectricalModuleType.switch1 &&
+        keys.length == 1 && const {ElectricalLightControlKind.direct, ElectricalLightControlKind.twoWay,
+          ElectricalLightControlKind.intermediate}.contains(keys.first.kind);
+    final typeLabel = !quickType ? '' : switch (keys.first.kind) {
+      ElectricalLightControlKind.twoWay => 'Проходной',
+      ElectricalLightControlKind.intermediate => 'Перекрёстный',
+      _ => 'Обычный',
+    };
     final lamp = ElectricalLightControlService.isLight(point);
     final owner = lamp ? _ownerOf(point.id) : null;
     return Padding(
@@ -4497,11 +4534,18 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             ],
           ]),
           if (keys.isNotEmpty) Row(children: [
+            if (quickType)
+              TextButton(key: const ValueKey('light-switch-type'), onPressed: () => _switchType(point),
+                child: Text('$typeLabel ▾', style: const TextStyle(fontSize: 12))),
+            if (quickType && keys.first.kind == ElectricalLightControlKind.intermediate)
+              const Expanded(child: Text('Начни с проходного', style: TextStyle(fontSize: 12)))
+            else
             Expanded(child: FilledButton.icon(
               key: const ValueKey('light-connect-selected'),
               onPressed: () => _connectSwitch(point),
               icon: const Icon(Icons.link, size: 18),
-              label: Text(linked.isEmpty ? 'Подключить свет' : 'Изменить связь'),
+              label: Text(linked.isEmpty ? 'Подключить свет' : 'Изменить связь',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
             )),
             if (linked.isNotEmpty) ...[
               const SizedBox(width: 4),
@@ -4530,6 +4574,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         : ElectricalLightControlService.levelsForPreview(widget.floor, previewGroups,
             _activeLightGroups, _previewDimmerLevels);
     final testingDraft = _lightDraft != null && _lightPick == _LightPick.test;
+    final focus = _lightDraft ?? _lampTarget ?? previewGroups.where(_previewMatches).firstOrNull;
+    final sequence = focus != null && focus.relayId == null && focus.additionalControllers.isNotEmpty
+        ? focus.controllers : const <ElectricalLightControlRef>[];
     final litIds = testingDraft && _keys != null ? _keys!.glowing :
         testingDraft && _draftLit ? Set<String>.of(_lightTargets) : previewLevels.keys.toSet();
     final previewControllers = testingDraft
@@ -4664,6 +4711,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     darkMode: true,
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
+                    controllerBadges: {
+                      for (var i = 0; i < sequence.length; i++) sequence[i].pointId: '${i + 1}',
+                    },
+                    checkedControllers: testingDraft ? Set.of(_testedPoints) : const <String>{},
                     lightRooms: _lightPick == _LightPick.rooms ? _lightRooms : null,
                     batchSelectedIds: testingDraft ? const <String>{} : _editingLamp != null
                         ? {_editingLamp!.id, ...?_lampTarget?.controllers.map((c) => c.pointId)}

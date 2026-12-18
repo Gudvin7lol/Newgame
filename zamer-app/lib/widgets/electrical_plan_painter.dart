@@ -22,6 +22,9 @@ class ElectricalPlanPainter extends CustomPainter {
     this.logicalLightGroup,
     this.lightRooms,
     this.draftChannels = const <String, int>{},
+    this.controllerBadges = const <String, String>{},
+    this.controllerPath = const <String>[],
+    this.checkedControllers = const <String>{},
     this.previewFocus = const <ElectricalLightGroup>[],
     this.lightModePointIds,
     this.busyLightIds = const <String>{},
@@ -61,6 +64,9 @@ class ElectricalPlanPainter extends CustomPainter {
   final ElectricalLightGroup? logicalLightGroup;
   final ElectricalLightRooms? lightRooms;
   final Map<String, int> draftChannels;
+  final Map<String, String> controllerBadges;
+  final List<String> controllerPath;
+  final Set<String> checkedControllers;
   final List<ElectricalLightGroup> previewFocus;
   final Set<String>? lightModePointIds;
   final Set<String> busyLightIds;
@@ -157,6 +163,18 @@ class ElectricalPlanPainter extends CustomPainter {
     }
     if (lightPreview) {
       canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x730E1118));
+    }
+    for (var i = 1; i < controllerPath.length; i++) {
+      final a = byId[controllerPath[i - 1]], b = byId[controllerPath[i]];
+      if (a == null || b == null) continue;
+      final start = marker(a), delta = marker(b) - start;
+      final length = delta.distance;
+      if (length < 1) continue;
+      final u = delta / length;
+      final ink = Paint()..color = const Color(0xFFFFE2AF)..strokeWidth = 2.2;
+      for (var x = 0.0; x < length; x += 10) {
+        canvas.drawLine(start + u * x, start + u * math.min(length, x + 5), ink);
+      }
     }
     for (final logical in [
       if (logicalLightGroup != null) logicalLightGroup!,
@@ -284,6 +302,25 @@ class ElectricalPlanPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round;
         canvas.drawLine(badge - const Offset(3, 0), badge + const Offset(3, 0), pen);
         canvas.drawLine(badge - const Offset(0, 3), badge + const Offset(0, 3), pen);
+      }
+      final code = controllerBadges[point.id];
+      if (code != null) {
+        final at = pos + Offset(pos.dx > size.width - 24 ? -13 : 13,
+            pos.dy < 24 ? 13 : -13);
+        final checked = checkedControllers.contains(point.id);
+        final color = checked ? const Color(0xFF8CFFB4) : switch (code) {
+          'П' => const Color(0xFFDED2FF),
+          'К' => const Color(0xFF8CE4ED),
+          '–' => const Color(0xFFBCB9B8),
+          _ => const Color(0xFFFFD49E),
+        };
+        canvas.drawCircle(at, 10, Paint()..color = const Color(0xFF2C2520));
+        canvas.drawCircle(at, 9, Paint()..color = color);
+        final label = TextPainter(text: TextSpan(text: checked ? '✓' : code,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+              color: Color(0xFF211A19))), textDirection: TextDirection.ltr)..layout();
+        label.paint(canvas, at - Offset(label.width / 2, label.height / 2));
+        label.dispose();
       }
       if(lightPreview && previewLightIds.contains(point.id)){
         canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A).withValues(alpha:(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble())..style=PaintingStyle.stroke..strokeWidth=2);
