@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/services/plan_viewport_link.dart';
@@ -16,10 +15,14 @@ void main() {
       closeTo(plan.centerYMm + before.dy / plan.pixelsPerMm, 1e-8));
   });
 
-  test('Perspective top view matches floor plane scale', () {
-    const plan = PlanViewportSnapshot(centerXMm: 0, centerYMm: 0, pixelsPerMm: .05);
-    const fov = 8 * math.pi / 180;
-    final height = plan.topCameraHeightM(500, fov);
-    expect(1000 * 2 * height * math.tan(fov / 2) * plan.pixelsPerMm, closeTo(500, 1e-8));
+  test('top plan uses the same scale after a viewport resize', () {
+    const plan = PlanViewportSnapshot(
+      centerXMm: 0, centerYMm: 0, pixelsPerMm: .05,
+    );
+    for (final height in [500.0, 720.0]) {
+      final visible = plan.visibleWorldMm(Size(360, height));
+      expect(visible.height, closeTo(height / .05, 1e-8));
+      expect(visible.width, closeTo(7200, 1e-8));
+    }
   });
 }

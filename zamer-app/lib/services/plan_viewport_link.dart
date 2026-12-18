@@ -106,11 +106,6 @@ class PlanViewportSnapshot {
     screenToWorld(Offset(viewport.width, viewport.height), viewport),
   );
 
-  /// Perspective fallback for flutter_scene 0.23: exact scale at floor Y=0,
-  /// but not at the top of elevated geometry. Do not call this orthographic.
-  double topCameraHeightM(double viewportHeightPx, double fovRadians) =>
-      viewportHeightPx / (2000 * pixelsPerMm * math.tan(fovRadians / 2));
-
   bool nearlyEquals(PlanViewportSnapshot other) =>
       (centerXMm - other.centerXMm).abs() < 1 &&
       (centerYMm - other.centerYMm).abs() < 1 &&

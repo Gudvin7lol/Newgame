@@ -15,6 +15,7 @@ import '../services/object_catalog.dart';
 import '../services/runtime_material_pack_v4.dart';
 import '../widgets/floor_3d_painter.dart';
 import 'camera_clip_policy.dart';
+import 'orthographic_plan_camera.dart';
 import 'ceiling_visibility_policy.dart';
 import 'floor_grout_geometry.dart';
 import 'herringbone_surface_geometry.dart';
@@ -2364,7 +2365,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   double _mx(double xMm, ZamerSceneBounds b) => (xMm - b.centerX) / 1000;
   double _mz(double yMm, ZamerSceneBounds b) => (yMm - b.centerY) / 1000;
 
-  PerspectiveCamera _camera() {
+  Camera _camera() {
     final g = _geometry;
     if (g == null) return PerspectiveCamera();
     final bounds = g.bounds;
@@ -2372,21 +2373,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     final plan = widget.topPlanViewport;
     if (!widget.walkMode && !widget.photoPreview &&
         plan != null && plan.valid && widget.topPlanHeightPx > 0) {
-      // v0.23 has no supported orthographic camera. This overhead camera
-      // matches the CAD plane centre and scale; elevated surfaces retain perspective.
-      // A long-lens top view minimizes elevation parallax until the scene
-      // package supports a true orthographic camera.
-      const fov = 1 * math.pi / 180;
-      final height = plan.topCameraHeightM(widget.topPlanHeightPx, fov);
-      final x = _mx(plan.centerXMm, bounds);
-      final z = _mz(plan.centerYMm, bounds);
-      return PerspectiveCamera(
-        fovRadiansY: fov,
-        position: vm.Vector3(x, height, z),
-        target: vm.Vector3(x, 0, z),
-        up: vm.Vector3(0, 0, -1),
-        fovNear: math.max(.05, height * .02),
-        fovFar: math.max(120, height * 2),
+      return buildPlanCamera(
+        plan,
+        sceneCenterXMm: bounds.centerX,
+        sceneCenterYMm: bounds.centerY,
       );
     }
 
@@ -2474,7 +2464,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     );
   }
 
-  void _applyCutaway(PerspectiveCamera camera) {
+  void _applyCutaway(Camera camera) {
     if (!_ready) return;
     for (final ceiling in _ceilingNodes) {
       ceiling.visible = ZamerCeilingVisibilityPolicy.visible(
