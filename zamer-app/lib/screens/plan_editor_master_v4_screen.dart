@@ -159,7 +159,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   String _materialCategory = 'Пол';
   bool _materialPickMode = true;
   bool _grid = true;
-  bool _liveProjection = false;
+  // Keep the user's choice while a drawing tool or layer filter requires CAD.
+  bool _liveProjection = true;
+
+  bool get _layersSupportProjection =>
+      _visibleLayers.length == ProjectLayer.values.length &&
+      const [PlanDisplayLayer.walls, PlanDisplayLayer.openings,
+        PlanDisplayLayer.floorFinishes, PlanDisplayLayer.furniture,
+        PlanDisplayLayer.sanitary].every(_visibleCategories.contains);
+
   bool _projectionReady = false;
   bool _openingNativePlan = false;
 
@@ -319,7 +327,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     if (mounted) setState(() {});
   }
 
-  double get _scale => math.max(.1, _transform.value.getMaxScaleOnAxis());
+  double get _scale => math.max(.1, PlanViewportSnapshot.canvasScale(_transform.value));
 
   Offset _toCanvas(PlanNode node) =>
       _origin + Offset(node.xMm * _mmToPx, node.yMm * _mmToPx);
@@ -713,7 +721,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   }
 
   void _zoom(double factor) {
-    final current = _transform.value.getMaxScaleOnAxis();
+    final current = PlanViewportSnapshot.canvasScale(_transform.value);
     final next = (current * factor).clamp(.28, 6.0);
     if (_viewport.isEmpty) return;
     final center = Offset(_viewport.width / 2, _viewport.height / 2);
@@ -2580,6 +2588,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                                 _visibleCategories
                                   ..clear()
                                   ..addAll(draftCategories);
+                                // A filtered scene is unmounted. Its old ready
+                                // flag must not hide CAD while it starts again.
+                                if (!_layersSupportProjection) _projectionReady = false;
                                 _collisionKinds
                                   ..clear()
                                   ..addAll(draftCollisions);
@@ -2607,7 +2618,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
 
   void _focusCollision(math.Point<double> position) {
     if (_viewport.isEmpty) return;
-    final scale = math.max(1.0, _transform.value.getMaxScaleOnAxis())
+    final scale = math.max(1.0, PlanViewportSnapshot.canvasScale(_transform.value))
         .clamp(.28, 6.0);
     final point = _origin +
         Offset(position.x * _mmToPx, position.y * _mmToPx);
@@ -3409,10 +3420,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
               floor.walls.isNotEmpty &&
               (widget.planTool == MeasurePlanTool.overview ||
                widget.planTool == MeasurePlanTool.select) &&
-              _visibleLayers.length == ProjectLayer.values.length &&
-              const [PlanDisplayLayer.walls, PlanDisplayLayer.openings,
-                PlanDisplayLayer.floorFinishes, PlanDisplayLayer.furniture,
-                PlanDisplayLayer.sanitary].every(_visibleCategories.contains);
+              _layersSupportProjection;
           final live = _liveProjection && canProject;
           return Stack(
             children: [
@@ -3757,7 +3765,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                         key: const ValueKey('cashmere-live-plan-toggle'),
                         compact: true, subtleActive: true,
                         icon: _liveProjection ? Icons.view_in_ar : Icons.view_in_ar_outlined,
-                        tooltip: _liveProjection ? 'Технический план' : 'Живая 3D-проекция',
+                        tooltip: _liveProjection ? 'Перейти в CAD' : 'Показать вид сверху',
                         active: _liveProjection,
                         onPressed: _toggleProjection,
                       ),
@@ -3766,7 +3774,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                           key: const ValueKey('native-orthographic-plan-preview'),
                           compact: true, subtleActive: true,
                           icon: Icons.map_outlined,
-                          tooltip: 'GPU-план · тест камеры',
+                          tooltip: 'Открыть ортографический вид',
                           active: _openingNativePlan,
                           onPressed: _previewNativePlan,
                         ),
@@ -3780,10 +3788,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       tooltip: 'Слои и коллизии',
                       active: _collisionKinds.isNotEmpty ||
                         _visibleCategories.length != PlanDisplayLayer.values.length,
-                      onPressed: () {
-                        if (_liveProjection) setState(() { _liveProjection = false; _projectionReady = false; });
-                        _layersSheet();
-                      },
+                      onPressed: _layersSheet,
                     ),
                     const SizedBox(width: 5),
                     ZMeasureCanvasAction(
@@ -3806,14 +3811,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   ],
                 ),
               ),
-              if (live && !_projectionReady)
-                Positioned(left: 8, top: 8,
-                  child: IgnorePointer(child: DecoratedBox(
-                    decoration: BoxDecoration(color: ZamerColors.surface,
-                      borderRadius: BorderRadius.circular(10)),
-                    child: const Padding(padding: EdgeInsets.all(7),
-                      child: Text('CAD · GPU не готов', style: ZamerTypography.caption)),
-                  ))),
               if (roomSummaryVisible)
                 if (_selectedRoomFace case final face?)
                   if (_selectedRoomMeta case final meta?)

@@ -22,16 +22,23 @@ class PlanViewportSnapshot {
   bool get valid => centerXMm.isFinite && centerYMm.isFinite &&
       pixelsPerMm.isFinite && pixelsPerMm > 0;
 
+  // A 2D transform can leave Z at 1 even when XY is zoomed out.
+  // The maximum 3D axis scale would then shift the camera and hit targets.
+  static double canvasScale(Matrix4 transform) {
+    final m = transform.storage;
+    return math.sqrt(m[0] * m[0] + m[1] * m[1]);
+  }
+
   static PlanViewportSnapshot? capture({
     required Size viewport,
     required Offset origin,
     required double mmToPx,
     required Matrix4 transform,
   }) {
-    if (viewport.width <= 0 || viewport.height <= 0 || mmToPx <= 0) {
+    if (!viewport.isFinite || viewport.width <= 0 || viewport.height <= 0 || !origin.isFinite || !mmToPx.isFinite || mmToPx <= 0) {
       return null;
     }
-    final scale = transform.getMaxScaleOnAxis();
+    final scale = canvasScale(transform);
     if (!scale.isFinite || scale <= 0) return null;
     final center = Offset(viewport.width / 2, viewport.height / 2);
     final worldPx = Offset(
@@ -53,8 +60,8 @@ class PlanViewportSnapshot {
     double minScale = .22,
     double maxScale = 6,
   }) {
-    if (!valid || viewport.width <= 0 || viewport.height <= 0 ||
-        mmToPx <= 0) return null;
+    if (!valid || !viewport.isFinite || viewport.width <= 0 || viewport.height <= 0 ||
+        !origin.isFinite || !mmToPx.isFinite || mmToPx <= 0) return null;
     final scale = (pixelsPerMm / mmToPx)
         .clamp(minScale, maxScale).toDouble();
     final worldCenter = origin +
