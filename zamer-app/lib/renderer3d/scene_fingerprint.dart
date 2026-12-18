@@ -7,7 +7,18 @@ import '../models/models.dart';
 class ZamerSceneFingerprint {
   const ZamerSceneFingerprint._();
 
-  static int of(FloorPlan floor) {
+  static int of(FloorPlan floor) => _hash(floor, plan: false);
+
+  // The overhead editor updates these transforms on retained scene nodes.
+  // Lights, hosted equipment and the other 3D views keep full invalidation.
+  static bool movable(PlanObject object) =>
+      object.layer != ProjectLayer.demolition &&
+      (object.type == PlanObjectType.furniture ||
+       object.type == PlanObjectType.sanitary);
+
+  static int planGeometry(FloorPlan floor) => _hash(floor, plan: true);
+
+  static int _hash(FloorPlan floor, {required bool plan}) {
     final values = <Object?>[
       floor.defaultHeightMm,
       floor.carpetAnchorX,
@@ -116,13 +127,15 @@ class ZamerSceneFingerprint {
         object.catalogId,
         object.type,
         object.layer,
-        object.xMm,
-        object.yMm,
+        if (!plan || !movable(object)) ...[
+          object.xMm,
+          object.yMm,
+          object.rotationDeg,
+        ],
         object.widthMm,
         object.depthMm,
         object.heightMm,
         object.elevationMm,
-        object.rotationDeg,
       ]);
     }
 

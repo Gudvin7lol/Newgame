@@ -9,6 +9,7 @@ import '../design_system/zamer_master_page_header.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
+import '../renderer3d/scene_fingerprint.dart';
 import '../services/object_catalog.dart';
 import '../services/geometry_service.dart';
 import '../services/imported_top_view_assets.dart';
@@ -1575,6 +1576,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 origin: camera.worldToScreen(Offset.zero, size),
                 scale: camera.pixelsPerMm,
               );
+              final dragging = _objectById(_gestureObjectId);
               final canProject = widget.embedded && widget.viewportActive &&
                   widget.floor.walls.isNotEmpty && !size.isEmpty && camera.valid;
               Widget drawPlan(bool projected) => CustomPaint(
@@ -1617,7 +1619,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                           walkX: 0, walkY: 0, performanceMode: true,
                           topPlanViewport: camera, topPlanHeightPx: size.height,
                           planBackdrop: true,
-                          deferPlanUpdates: _gestureObjectId != null,
+                          deferPlanUpdates: dragging != null &&
+                              !ZamerSceneFingerprint.movable(dragging),
                           planForeground: drawPlan,
                         )
                       : drawPlan(false),

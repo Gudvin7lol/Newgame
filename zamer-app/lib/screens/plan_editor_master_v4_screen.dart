@@ -30,6 +30,7 @@ import '../services/wall_topology_repair_service.dart';
 import '../services/wall_drag_touch_policy.dart';
 import '../widgets/cad_plan_painter.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
+import '../renderer3d/scene_fingerprint.dart';
 import '../widgets/wall_draft_guide_painter.dart';
 import '../widgets/wall_topology_gap_painter.dart';
 
@@ -158,6 +159,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   Offset? _lastObjectDragGlobal;
   bool _dragObjectBlocked = false;
   bool _dragObjectDirty = false;
+  Offset? _dragStartMm;
+  Offset _dragRemainderMm = Offset.zero;
+  final _planTouches = <int>{};
   bool _layoutDragDirty = false;
   bool _materialsExpanded = false;
   bool _roomSummaryHidden = false;
@@ -167,8 +171,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   // Keep the user's choice while a drawing tool or layer filter requires CAD.
   bool _localLivePlan = true;
   bool get _liveProjection => widget.livePlan ?? _localLivePlan;
-  bool get _draggingScene =>
-      _dragWallId != null || _dragObjectId != null || _layoutDragDirty;
+  bool get _draggingScene {
+    if (_dragWallId != null || _layoutDragDirty) return true;
+    final id = _dragObjectId;
+    if (id == null) return false;
+    return !floor.planObjects.any((o) =>
+        o.id == id && ZamerSceneFingerprint.movable(o));
+  }
 
   bool get _layersSupportProjection =>
       _visibleLayers.length == ProjectLayer.values.length &&
@@ -492,17 +501,21 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     _lastObjectDragGlobal = details.globalPosition;
     if (previousGlobal == null) return;
     final screenDelta = details.globalPosition - previousGlobal;
+    final deltaMm = screenDelta / (_mmToPx * _scale) + _dragRemainderMm;
     final oldX = object.xMm;
     final oldY = object.yMm;
     PlanDirectInteraction.moveObjectByMm(
       object,
       // Local delta is rotated by the hit target and affected by zoom.
       // Global screen delta divided by zoom follows the user's finger.
-      dxMm: screenDelta.dx / (_mmToPx * _scale),
-      dyMm: screenDelta.dy / (_mmToPx * _scale),
+      dxMm: deltaMm.dx,
+      dyMm: deltaMm.dy,
       snapMm: _snapping ? 10 : 0,
     );
+    // Retain sub-grid movement so slow drags at high zoom still advance.
+    _dragRemainderMm = deltaMm - Offset(object.xMm - oldX, object.yMm - oldY);
     if (SpaceCheckService.intersectsWall(floor, object)) {
+      _dragRemainderMm = Offset.zero;
       object.xMm = oldX;
       object.yMm = oldY;
       _dragObjectBlocked = true;
@@ -513,12 +526,26 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     setState(() {});
   }
 
+  void _cancelObjectDrag() {
+    final start = _dragStartMm;
+    if (_dragObjectId == null || start == null) return;
+    for (final item in floor.planObjects) {
+      if (item.id != _dragObjectId) continue;
+      item.xMm = start.dx;
+      item.yMm = start.dy;
+      break;
+    }
+    _dragObjectDirty = false;
+    unawaited(_finishObjectDrag());
+  }
+
   Future<void> _finishObjectDrag() async {
     if (_dragObjectId == null) return;
     final changed = _dragObjectDirty;
     setState(() {
       _dragObjectId = null;
       _lastObjectDragGlobal = null;
+      _dragStartMm = null;
       _dragObjectBlocked = false;
       _dragObjectDirty = false;
     });
@@ -561,6 +588,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
             onTap: () => setState(() => _selectedObjectId = object.id),
             onPanStart: (details) => setState(() {
               _selectedObjectId = object.id;
+              if (_planTouches.length > 1) return;
+              _dragStartMm = Offset(object.xMm, object.yMm);
+              _dragRemainderMm = Offset.zero;
               _dragObjectId = object.id;
               _lastObjectDragGlobal = details.globalPosition;
               _dragObjectBlocked = false;
@@ -568,7 +598,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
             }),
             onPanUpdate: (details) => _movePlanObject(object, details),
             onPanEnd: (_) => _finishObjectDrag(),
-            onPanCancel: _finishObjectDrag,
+            onPanCancel: _cancelObjectDrag,
             child: Container(
               decoration: BoxDecoration(
                 color: _selectedObjectId == object.id
@@ -3481,7 +3511,17 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       _drawingWall || _cameraGestureEnabled,
                   boundaryMargin: const EdgeInsets.all(32000),
                   constrained: false,
-                  child: Stack(
+                  child: Listener(
+                    onPointerDown: (event) {
+                      _planTouches.add(event.pointer);
+                      if (_planTouches.length > 1) _cancelObjectDrag();
+                    },
+                    onPointerCancel: (event) {
+                      _planTouches.remove(event.pointer);
+                      _cancelObjectDrag();
+                    },
+                    onPointerUp: (event) => _planTouches.remove(event.pointer),
+                    child: Stack(
                     children: [
                       Listener(
                         onPointerDown: _wallPointerDown,
@@ -3621,7 +3661,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       if (widget.planTool == MeasurePlanTool.overview)
                         ..._objectDragRegions(),
                     ],
-                  ),
+                  )),
                 ),
               ),
 

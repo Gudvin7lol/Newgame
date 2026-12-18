@@ -31,6 +31,7 @@ import 'opening_render_policy.dart';
 import 'photo_render_quality_policy.dart';
 import 'photo_export_policy.dart';
 import 'scene_fingerprint.dart';
+import 'plan_object_transforms.dart';
 import 'scene_mesh_winding.dart';
 import 'surface_stability_policy.dart';
 import 'zamer_scene_geometry.dart';
@@ -193,6 +194,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   Timer? _retryTimer;
   int _lastFloorFingerprint = 0;
   int? _renderedFingerprint;
+  PlanObjectTransforms? _planTransforms;
   bool _liveRebuildInProgress = false;
   bool _liveRebuildPending = false;
 
@@ -245,6 +247,11 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     if (!ui.ImageFilter.isShaderFilterSupported) return;
     if (widget.planBackdrop && widget.deferPlanUpdates) return;
     final fingerprint = _floorFingerprint();
+    final bounds = _geometry?.bounds;
+    if (widget.planBackdrop && bounds != null &&
+        _renderedFingerprint == fingerprint) {
+      _planTransforms?.sync(widget.floor, bounds);
+    }
     final performanceChanged =
         oldWidget.performanceMode != widget.performanceMode;
     final photoLightingChanged =
@@ -306,6 +313,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     _concreteTexture = null;
     _plasterTexture = null;
     _geometry = null;
+    _planTransforms = null;
     _wallVisuals.clear();
     _hostedWallVisuals.clear();
     _ceilingNodes.clear();
@@ -363,7 +371,9 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     }
   }
 
-  int _floorFingerprint() => ZamerSceneFingerprint.of(widget.floor);
+  int _floorFingerprint() => widget.planBackdrop
+      ? ZamerSceneFingerprint.planGeometry(widget.floor)
+      : ZamerSceneFingerprint.of(widget.floor);
 
   Future<void> _initialize() async {
     if (_initializing || !mounted) return;
@@ -718,6 +728,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       );
     }
 
+    final transforms = widget.planBackdrop ? PlanObjectTransforms() : null;
     for (final object in geometry.objects) {
       if (generation != _buildGeneration) return;
       final node = await _buildObjectNode(
@@ -728,11 +739,16 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
         activeModelPaths: activeModelPaths,
       );
       if (generation != _buildGeneration) return;
+      transforms?.bind(object.id, node,
+          ZamerModelAssetCatalog.byId(object.catalogId)?.yawCorrectionRad ?? 0.0);
       nextNodes.add(node);
     }
 
     if (!mounted || generation != _buildGeneration) return;
 
+    // Capture moves that happened while models were loading.
+    transforms?.sync(widget.floor, geometry.bounds);
+    _planTransforms = transforms;
     // Keep the last valid frame visible while GLBs and materials are prepared.
     // Only touch the active Scene after the replacement graph is complete, so
     // editing a plan never produces an empty or half-populated 3D viewport.
@@ -2232,7 +2248,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
         photoQuality: photoQuality,
       );
     }
-    _markStatic(root);
+    if (!widget.planBackdrop || (object.type != PlanObjectType.furniture &&
+        object.type != PlanObjectType.sanitary)) {
+      _markStatic(root);
+    }
     // Light emitters and imported GLB transforms are attached after the root is
     // created. Refresh the subtree bounds once so the renderer never reuses a
     // stale box when frustum culling is enabled for dense/performance scenes.
@@ -2736,6 +2755,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     _buildGeneration++;
     _scene?.removeAll();
     _modelTemplates.clear();
+    _planTransforms = null;
     _wallVisuals.clear();
     _hostedWallVisuals.clear();
     _ceilingNodes.clear();
