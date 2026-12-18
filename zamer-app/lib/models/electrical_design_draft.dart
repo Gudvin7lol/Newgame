@@ -1,3 +1,5 @@
+import 'electrical_din_draft.dart';
+
 /// Explicit, provisional electrical engineering assumptions.
 /// These are NOT approved wiring directions, breaker recommendations,
 /// statutory cable ratings or evidence of verified installation conditions.
@@ -222,16 +224,19 @@ class ElectricalDesignDraft {
   ElectricalDesignDraft({
     this.settings = const ElectricalSupplyDraft(),
     Map<String, ElectricalConsumerDraft>? consumers,
+    this.din,
     Map<String, ElectricalLineManualDraft>? lineOverrides,
   }) : consumers = consumers ?? {},
        lineOverrides = lineOverrides ?? {};
 
   ElectricalSupplyDraft settings;
+  ElectricalDinDraft? din;
   final Map<String, ElectricalConsumerDraft> consumers;
   final Map<String, ElectricalLineManualDraft> lineOverrides;
 
   void validate() {
     settings.validate();
+    din?.validate();
     for (final entry in consumers.entries) {
       entry.value.validate();
       if (entry.key != entry.value.pointId) {
@@ -250,11 +255,14 @@ class ElectricalDesignDraft {
     'schemaVersion': 1,
     'settings': settings.toJson(),
     'consumers': consumers.map((k, v) => MapEntry(k, v.toJson())),
+    if (din != null) 'din': din!.toJson(),
     'lineOverrides': lineOverrides.map((k, v) => MapEntry(k, v.toJson())),
   };
 
   factory ElectricalDesignDraft.fromJson(Map<String, dynamic> j) {
     final state = ElectricalDesignDraft(
+      din: j['din'] == null ? null :
+          ElectricalDinDraft.fromJson(Map<String, dynamic>.from(j['din'] as Map)),
       settings: ElectricalSupplyDraft.fromJson(
         Map<String, dynamic>.from((j['settings'] as Map?) ?? const {})),
       consumers: ((j['consumers'] as Map?) ?? const {}).map(

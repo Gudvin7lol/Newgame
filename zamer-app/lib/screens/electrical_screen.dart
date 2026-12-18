@@ -9,6 +9,8 @@ import '../models/models.dart';
 import '../models/electrical_mounting.dart';
 import '../models/electrical_design_draft.dart';
 import '../services/electrical_design_engine.dart';
+import '../services/electrical_din_layout.dart';
+import '../widgets/electrical_din_view.dart';
 import '../services/electrical_auto_groups.dart';
 import '../widgets/electrical_auto_groups_view.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
@@ -4120,11 +4122,54 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     );
   }
 
-  /// The Cashmere rack is a visual index of actual project groups.
-  /// Its cells intentionally have no physical DIN width or device rating.
+  Future<void> _editDin() async {
+    final floor = widget.floor;
+    final ElectricalDinLayout layout;
+    try {
+      layout = ElectricalDinLayout(floor);
+    } on FormatException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    final next = await Navigator.of(context).push<ElectricalDesignDraft>(
+        MaterialPageRoute(builder: (_) => ElectricalDinView(layout: layout)));
+    if (!mounted || next == null) return;
+    if (widget.floor != floor || jsonEncode(floor.toJson()) != layout.before) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('План изменился. Открой компоновку заново.')));
+      return;
+    }
+    final previous = floor.electricalDesignDraft;
+    if (jsonEncode(previous?.toJson()) == jsonEncode(next.toJson())) return;
+    floor.electricalDesignDraft = next;
+    try {
+      await widget.onChanged();
+    } catch (_) {
+      floor.electricalDesignDraft = previous;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Не удалось сохранить компоновку. Изменения отменены.')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _undo.add(layout.before);
+      if (_undo.length > 50) _undo.removeAt(0);
+      _redo.clear();
+    });
+    final applied = jsonEncode(floor.toJson());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: const Text('Компоновка сохранена'),
+        action: SnackBarAction(label: 'Отменить', onPressed: () {
+          if (mounted && _undo.isNotEmpty && _undo.last == layout.before &&
+              jsonEncode(widget.floor.toJson()) == applied) _undoAction();
+        })));
+  }
+
   Widget _cashmereBoardLayout({
     required List<({String title, String power, String detail,
       String phase, VoidCallback? edit})> groups,
+    ElectricalDinLayout? din,
     required VoidCallback openLoads,
   }) {
     const accents = <Color>[
@@ -4150,8 +4195,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               Text(group.power, style: ZamerTypography.h2),
               Text(group.detail, style: ZamerTypography.bodySmall),
               const SizedBox(height: 8),
-              const Text('Тип защиты, номинал и DIN-ширина не определены.',
-                style: ZamerTypography.caption),
+              if (din == null)
+                const Text('Тип защиты, номинал и DIN-ширина не определены.',
+                  style: ZamerTypography.caption)
+              else ...[
+                Text('${din.width(i)} мод. · ${din.stale(i) ? "Проверь группу" : din.getItem(i)?.model.isNotEmpty == true ? din.getItem(i)!.model : "Модель не задана"}'),
+                const Text('Номинал и защита требуют проверки.', style: ZamerTypography.caption),
+              ],
               const SizedBox(height: 14),
               if (group.edit != null)
                 FilledButton.icon(
@@ -4182,6 +4232,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ]),
         const SizedBox(height: 6),
+        if (widget.labCompactUi) ...[
+          FilledButton.icon(key: const ValueKey('electrical-din-layout'),
+            onPressed: _editDin, icon: const Icon(Icons.view_week_outlined, size: 18),
+            label: Text(din == null ? 'Расставить на DIN-рейках' : 'Изменить компоновку')),
+          const SizedBox(height: 8),
+        ],
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -4193,14 +4249,19 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             Row(children: [
               Expanded(child: Text('${groups.length} групп',
                 style: ZamerTypography.h2.copyWith(color: ZamerColors.accent))),
-              const Flexible(child: Text('DIN не рассчитан',
+              Flexible(child: Text(din == null ? 'DIN не рассчитан' :
+                'Свободно ${din.free} из ${din.capacity} мод.',
                 textAlign: TextAlign.end, style: ZamerTypography.caption)),
             ]),
             const SizedBox(height: 12),
             if (groups.isEmpty)
               const Text('Нет групп. Добавь точки и исходные данные.',
                 style: ZamerTypography.bodySmall)
-            else
+            else if (din != null) ...[
+              ElectricalDinRails(layout: din, open: openGroup, summary: true),
+              if (!din.complete) const Text('Проверь размещение групп в редакторе DIN.'),
+              const SizedBox(height: 10),
+            ] else
               LayoutBuilder(builder: (context, constraints) {
                 final columns = (constraints.maxWidth / 56).floor().clamp(2, 8).toInt();
                 final width = (constraints.maxWidth - 2 - 4 * (columns - 1)) / columns;
@@ -4302,6 +4363,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final checks = design == null
         ? null : ElectricalDesignEngine.calculate(widget.floor, design);
     final names = ElectricalGroupNames(widget.floor);
+    final din = widget.labCompactUi && design?.din != null
+        ? ElectricalDinLayout(widget.floor) : null;
     return Column(
       children: [
         Padding(
@@ -4345,6 +4408,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             children: [
               if (_boardView == ElectricalBoardView.layout)
                 _cashmereBoardLayout(
+                  din: din,
                   groups: checks != null
                     ? [
                         for (final line in checks.lines)
@@ -4390,6 +4454,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 Text('Инженерные проверки',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
+                if (din != null)
+                  for (final entry in din.issues.entries)
+                    Card(child: ListTile(leading: const Icon(Icons.view_week_outlined),
+                      title: Text('C${entry.key+1} · ${din.title(entry.key)}'),
+                      subtitle: Text(entry.value), onTap: _editDin)),
                 if (checks == null)
                   const Card(
                     child: ListTile(
