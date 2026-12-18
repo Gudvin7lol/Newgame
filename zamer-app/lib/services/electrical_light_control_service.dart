@@ -132,7 +132,52 @@ class ElectricalLightControlService {
 
   /// Initialize mechanism identities only in detached proposal; commit atomically.
   static FloorPlan put(FloorPlan f,ElectricalLightGroup g){
-    final copy=FloorPlan.fromJson(f.toJson());
+    return _putOnCopy(FloorPlan.fromJson(f.toJson()), g);
+  }
+
+  /// Move one load on a detached floor. All other lamps, controller references,
+  /// relay identities and physical circuits are retained. Null means disconnect.
+  static FloorPlan assignLamp(FloorPlan floor, String lampId,
+      ElectricalLightGroup? destination) {
+    final lamps = floor.electricalPoints.where((p) => p.id == lampId);
+    if (lamps.length != 1 || !isLight(lamps.single)) {
+      throw const FormatException('Светильник недоступен.');
+    }
+    final copy = FloorPlan.fromJson(floor.toJson());
+    final owners = copy.lightGroups.where((g) => g.lightIds.contains(lampId)).toList();
+    if (owners.length > 1) {
+      throw const FormatException('Проверь повторяющиеся связи светильника.');
+    }
+    final old = owners.firstOrNull;
+    final target = copy.lightGroups.where((g) => g.id == destination?.id).toList();
+    if (target.length > 1 || (old != null &&
+        copy.lightGroups.where((g) => g.id == old.id).length > 1)) {
+      throw const FormatException('Повторяющийся идентификатор группы.');
+    }
+    if (destination != null && target.isNotEmpty) {
+      final saved = target.single;
+      if (problem(copy, saved) != null ||
+          !saved.controllers.first.same(destination.controllers.first)) {
+        throw const FormatException('Проверь связь выбранной клавиши.');
+      }
+      if (old?.id == saved.id) return copy;
+    }
+    if (old != null) {
+      final rest = old.lightIds.where((id) => id != lampId).toList();
+      if (rest.isEmpty) {
+        copy.lightGroups.remove(old);
+      } else {
+        copy.lightGroups[copy.lightGroups.indexOf(old)] = old.withLights(rest);
+      }
+    }
+    if (destination == null) return copy;
+    final group = target.firstOrNull ?? destination;
+    return _putOnCopy(copy, group.withLights([
+      if (target.isNotEmpty) ...group.lightIds, lampId,
+    ]));
+  }
+
+  static FloorPlan _putOnCopy(FloorPlan copy, ElectricalLightGroup g) {
     final matches=copy.lightGroups.where((x)=>x.id==g.id).length;
     if(matches>1)throw const FormatException('Повторяющийся идентификатор группы.');
     final issue=problem(copy,g);
