@@ -69,7 +69,8 @@ void main() {
     await press(t, 'light-preview-connect');
     await tapPoint(t, f, 'l1');
     await press(t, 'light-group-save');
-    await press(t, 'electrical-light-preview');
+    expect(paint(t).lightPreview, isTrue);
+    expect(paint(t).previewLightIds, {'l1'});
     await tapPoint(t, f, 's2');
     await press(t, 'light-preview-connect');
     await tapPoint(t, f, 'l1');

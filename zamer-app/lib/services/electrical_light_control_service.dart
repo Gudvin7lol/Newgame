@@ -119,9 +119,14 @@ class ElectricalLightControlService {
   /// A requested level is a normalized preview value, not lumens or watts.
   static double normalizedLevel(double level)=>level.isFinite?level.clamp(0.0,1.0).toDouble():0.0;
 
-  static Map<String,double> lightLevels(FloorPlan f,Set<String> active,Map<String,double> dimmerLevels){
+  static Map<String,double> lightLevels(FloorPlan f,Set<String> active,Map<String,double> dimmerLevels) =>
+      levelsForPreview(f, validGroups(f), active, dimmerLevels);
+
+  /// Reuse the validated groups from the current preview frame.
+  static Map<String,double> levelsForPreview(FloorPlan f, Iterable<ElectricalLightGroup> groups,
+      Set<String> active, Map<String,double> dimmerLevels) {
     final levels=<String,double>{};
-    for(final g in validGroups(f)){
+    for(final g in groups){
       if(!active.contains(g.id))continue;
       final level=isDimmer(f,g)?normalizedLevel(dimmerLevels[g.id]??1):1.0;
       if(level<=0)continue;

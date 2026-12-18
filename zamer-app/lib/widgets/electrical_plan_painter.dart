@@ -24,6 +24,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.busyLightIds = const <String>{},
     this.lightPreview=false,
     this.previewLightIds=const <String>{},
+    this.previewUnlinkedIds = const <String>{},
     this.previewLightLevels=const <String,double>{},
     this.previewControllerIds=const <String>{},
     this.previewActiveControllerIds=const <String>{},
@@ -60,6 +61,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final Set<String> busyLightIds;
   final bool lightPreview;
   final Map<String,double> previewLightLevels;
+  final Set<String> previewUnlinkedIds;
   final Set<String> previewLightIds,previewControllerIds,previewActiveControllerIds;
   final String? wireStartPointId;
   final bool darkMode;
@@ -239,6 +241,15 @@ class ElectricalPlanPainter extends CustomPainter {
         final color=previewActiveControllerIds.contains(point.id)?const Color(0xFF8CFFB4):const Color(0xFFBDA5FF);
         canvas.drawCircle(pos,18,Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=1.5);
         canvas.drawCircle(pos+const Offset(13,-13),4,Paint()..color=color);
+      }
+      if (lightPreview && previewUnlinkedIds.contains(point.id)) {
+        final badge = pos + const Offset(12, -12);
+        canvas.drawCircle(badge, 7, Paint()..color = const Color(0xFF30271F));
+        canvas.drawCircle(badge, 6, Paint()..color = const Color(0xFFFFCF93));
+        final pen = Paint()..color = const Color(0xFF372514)..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(badge - const Offset(3, 0), badge + const Offset(3, 0), pen);
+        canvas.drawLine(badge - const Offset(0, 3), badge + const Offset(0, 3), pen);
       }
       if(lightPreview && previewLightIds.contains(point.id)){
         canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A).withValues(alpha:(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble())..style=PaintingStyle.stroke..strokeWidth=2);
