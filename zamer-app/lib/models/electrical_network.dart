@@ -95,6 +95,7 @@ class ElectricalCableRecord {
     this.route3dId,
     this.explicitReserveMm,
     List<ElectricalCableCore>? cores,
+    this.cableSpec,
     this.description = '',
   }) : cores = cores ?? [];
 
@@ -109,6 +110,8 @@ class ElectricalCableRecord {
   /// Unknown unless provided by the user; never assume zero reserve.
   double? explicitReserveMm;
   String description;
+  /// Editable inventory label only. Does not specify or verify core assignments.
+  String? cableSpec;
   final List<ElectricalCableCore> cores;
 
   Map<String, dynamic> toJson() => {
@@ -120,6 +123,7 @@ class ElectricalCableRecord {
     'route3dId': route3dId,
     'explicitReserveMm': explicitReserveMm,
     'description': description,
+    if (cableSpec != null) 'cableSpec': cableSpec,
     'cores': cores.map((e) => e.toJson()).toList(),
   };
 
@@ -132,6 +136,7 @@ class ElectricalCableRecord {
         routeRunId: json['routeRunId'] as String?,
         route3dId: json['route3dId'] as String?,
         explicitReserveMm: (json['explicitReserveMm'] as num?)?.toDouble(),
+        cableSpec: json['cableSpec'] as String?,
         description: json['description'] as String? ?? '',
         cores: ((json['cores'] as List?) ?? const [])
             .map((e) => ElectricalCableCore.fromJson(

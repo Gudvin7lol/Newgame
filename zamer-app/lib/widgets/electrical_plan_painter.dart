@@ -22,6 +22,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.logicalLightGroup,
     this.lightRooms,
     this.draftChannels = const <String, int>{},
+    this.focusCableId,
     this.controllerBadges = const <String, String>{},
     this.controllerPath = const <String>[],
     this.checkedControllers = const <String>{},
@@ -62,6 +63,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool faceMarkers;
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
+  final String? focusCableId;
   final ElectricalLightRooms? lightRooms;
   final Map<String, int> draftChannels;
   final Map<String, String> controllerBadges;
@@ -325,20 +327,16 @@ class ElectricalPlanPainter extends CustomPainter {
       if(lightPreview && previewLightIds.contains(point.id)){
         canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A).withValues(alpha:(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble())..style=PaintingStyle.stroke..strokeWidth=2);
       }
-      if (point.id == selectedPointId && point.type == ElectricalPointType.ceilingLight) {
+      if ((point.id == selectedPointId || showMountingDimensions) && point.wallId == null &&
+          (point.type == ElectricalPointType.ceilingLight || point.type == ElectricalPointType.junctionBox)) {
         for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {
           final start = p(base.dx,base.dy);
           final stroke = Paint()..color=const Color(0xFFFFD1A0)..strokeWidth=1.3;
           canvas.drawLine(start,pos,stroke);
           canvas.drawCircle(start,2.4,stroke);
           final value = (Offset(point.xMm,point.yMm)-base).distance.round();
-          final tp=TextPainter(text:TextSpan(text:'$value мм',
-            style:const TextStyle(color:Color(0xFFFFD1A0),fontSize:11,fontWeight:FontWeight.w700)),
-            textDirection:TextDirection.ltr)..layout();
           final mid=(start+pos)/2;
-          final r=Rect.fromCenter(center:mid,width:tp.width+10,height:tp.height+6);
-          canvas.drawRRect(RRect.fromRectAndRadius(r,const Radius.circular(5)),Paint()..color=const Color(0xF0222428));
-          tp.paint(canvas,mid-Offset(tp.width/2,tp.height/2));
+          _dimensionText(canvas, '$value мм', mid, const Color(0xFFFFE2BC));
         }
       }
 
@@ -392,7 +390,8 @@ class ElectricalPlanPainter extends CustomPainter {
     for (final point in points) {
       if (point.id != selectedPointId && !showMountingDimensions) continue;
       if (visiblePointTypes != null && !visiblePointTypes!.contains(point.type)) continue;
-      if (point.type == ElectricalPointType.ceilingLight && point.wallId == null) continue;
+      if ((point.type == ElectricalPointType.ceilingLight ||
+          point.type == ElectricalPointType.junctionBox) && point.wallId == null) continue;
       final saved = ElectricalPlanDimension.resolve(floor, point);
       final d = cornerDimensions
         ? (saved?.problem != null ? saved : ElectricalPlanDimension.roomCornerPreview(floor,point))
@@ -485,6 +484,17 @@ class ElectricalPlanPainter extends CustomPainter {
     return result;
   }
 
+  void _dimensionText(Canvas canvas, String text, Offset center, Color color) {
+    final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(
+      color: color, fontSize: 11, fontWeight: FontWeight.w700,
+      shadows: const [
+        Shadow(color: Color(0xFF241C15), blurRadius: 2),
+        Shadow(color: Color(0xFF241C15), offset: Offset(0, 1), blurRadius: 2),
+      ])), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+    tp.paint(canvas, center - Offset(tp.width/2,tp.height/2));
+    tp.dispose();
+  }
+
   void _drawDimensions(Canvas canvas, Size size) {
     for (final d in dimensionLayouts(size)) {
       final color = d.preview ? const Color(0xFFD8CCB4) : d.valid ? const Color(0xFFFFC28C) : const Color(0xFFFF967C);
@@ -502,15 +512,7 @@ class ElectricalPlanPainter extends CustomPainter {
         }
         for (final label in [(d.distanceRect,d.distanceText),(d.heightRect,d.heightText)]) {
           if (label.$1 == Rect.zero) continue;
-          final tp = TextPainter(text: TextSpan(text: label.$2,
-            style: TextStyle(color: d.valid ? const Color(0xFFFFE2BC) : color,
-              fontSize: 11, fontWeight: FontWeight.w700,
-              shadows: const [
-                Shadow(color: Color(0xFF241C15), blurRadius: 2),
-                Shadow(color: Color(0xFF241C15), offset: Offset(0, 1), blurRadius: 2),
-              ])), textDirection: TextDirection.ltr, maxLines: 1)..layout();
-          tp.paint(canvas, label.$1.center - Offset(tp.width/2,tp.height/2));
-          tp.dispose();
+          _dimensionText(canvas, label.$2, label.$1.center, d.valid ? const Color(0xFFFFE2BC) : color);
         }
         continue;
       }
@@ -570,7 +572,10 @@ class ElectricalPlanPainter extends CustomPainter {
     ];
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    for (final cable in network.cables) {
+    for (final cable in [
+      ...network.cables.where((c) => c.id != focusCableId),
+      ...network.cables.where((c) => c.id == focusCableId),
+    ]) {
       if (circuitFilterId != null && cable.circuitId != circuitFilterId) {
         continue;
       }
@@ -591,7 +596,11 @@ class ElectricalPlanPainter extends CustomPainter {
       for (final code in cable.circuitId.codeUnits) {
         hash = (hash * 31 + code) & 0x7fffffff;
       }
-      final color = colors[hash % colors.length];
+      final strong = focusCableId == null || focusCableId == cable.id;
+      final color = (focusCableId == cable.id ? const Color(0xFFFFE593) :
+          colors[hash % colors.length]).withValues(alpha: strong ? 1 : .26);
+      final outline = Paint()..color = const Color(0xFF211D1A).withValues(alpha: strong ? .8 : .18)
+        ..strokeWidth = 5..strokeCap = StrokeCap.round;
       final stroke = Paint()
         ..color = color
         ..strokeWidth = 2.8
@@ -608,6 +617,7 @@ class ElectricalPlanPainter extends CustomPainter {
           canvas.drawCircle(pb, 6, stroke);
           canvas.drawCircle(pb, 2.1, dot);
         } else {
+          canvas.drawLine(pa, pb, outline);
           canvas.drawLine(pa, pb, stroke);
           if (index < points.length - 1) canvas.drawCircle(pb, 2.4, dot);
         }

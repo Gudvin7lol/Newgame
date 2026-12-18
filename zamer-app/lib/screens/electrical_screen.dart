@@ -26,7 +26,7 @@ import '../services/electrical_light_rooms.dart';
 import '../services/electrical_light_review.dart';
 import '../widgets/electrical_light_review_sheet.dart';
 import '../widgets/electrical_multiway_picker.dart';
-import '../services/electrical_auto_routes.dart';
+import '../services/electrical_plan_tools.dart';
 import '../widgets/electrical_auto_routes_view.dart';
 import '../widgets/electrical_route_editor.dart';
 import '../services/electrical_route_service.dart';
@@ -104,6 +104,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   double _fanScrollAccumulation = 0;
   late final AnimationController _labArcScroll;
   Offset _labArcTangent = Offset.zero;
+  bool _ceilingBox = false, _busyPlan = false;
+  PlanCableSession? _routes;
+  ElectricalPoint? _pairNext;
+  String? _inlineBefore, _wireSpec;
+  List<ElectricalPoint>? _boxes;
+  ElectricalWorkspaceView? _inlineBack;
+  bool get _inline => _routes != null || _pairNext != null || _boxes != null;
   final GlobalKey _planCanvasKey = GlobalKey();
   final GlobalKey _fanGeometryKey = GlobalKey();
   Offset? _placingAt;
@@ -195,7 +202,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   bool _highlightNamedGroup = false;
 
   Set<ElectricalPointType> get _visiblePointTypes {
-    if (_inLightMode) return ElectricalPointType.values.toSet();
+    if (_inLightMode || _inline) return ElectricalPointType.values.toSet();
     final all = <ElectricalPointType>{};
     if (_showLights) all.addAll([
       ElectricalPointType.ceilingLight,
@@ -237,7 +244,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     _loadIcons();
     _workspaceView = widget.initialWorkspaceView;
     _show3dRoutes = widget.labCompactUi && (widget.floor.electricalNetwork?.cables.any(
-        (c) => c.circuitId.startsWith('draft27-') && c.route3dId != null) ?? false);
+        (c) => c.route3dId != null) ?? false);
+    _showLegacyLines = widget.labCompactUi && widget.floor.electricalRuns.isNotEmpty;
     _mode = widget.requestedMode ?? _mode;
     _type = widget.requestedType ?? _type;
     if (widget.embedded && widget.viewportActive) _camera = widget.sharedViewport?.value;
@@ -606,7 +614,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   void _movePoint(ElectricalPoint point, math.Point<double> raw) {
-    if (_needsWall(point.type) || (point.type == ElectricalPointType.junctionBox && (point.wallId != null || widget.labCompactUi))) {
+    if (_needsWall(point.type) || (point.type == ElectricalPointType.junctionBox && point.wallId != null)) {
       final lockedWallId = widget.labCompactUi ? point.wallId : null;
       final rawHit = _nearestWall(raw, lockedWallId: lockedWallId,
           maxDistanceMm: ElectricalSnapService.captureMm(
@@ -681,7 +689,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     if (_pinchingCamera || _touches.length > 1 || _labSuppressTap) return;
     final tx = _tx(size);
     final hit = _near(_screenToMm(d.localPosition, size), 20 / tx.scale);
-    final movingSelected = !_inLightMode && !_labMulti && _mode == ElectricalMode.select &&
+    final movingSelected = !_inline && !_inLightMode && !_labMulti && _mode == ElectricalMode.select &&
         hit != null && hit.id == _selectedId;
     setState(() {
       _camera = PlanViewportSnapshot(
@@ -856,7 +864,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ElectricalPointType.ceilingLight => widget.floor.defaultHeightMm,
       ElectricalPointType.wallLight => widget.floor.defaultWallLightHeightMm,
       ElectricalPointType.switchPoint => widget.floor.defaultSwitchHeightMm,
-      ElectricalPointType.junctionBox => 2200,
+      ElectricalPointType.junctionBox => _ceilingBox ? widget.floor.defaultHeightMm : 2200,
       ElectricalPointType.panel => 1500,
       ElectricalPointType.appliance => widget.floor.defaultSocketHeightMm,
       _ => widget.floor.defaultSocketHeightMm,
@@ -872,11 +880,38 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ElectricalModuleType.socket220,
           ElectricalModuleType.socket220,
         ],
+        ElectricalPointType.junctionBox => [ElectricalModuleType.blank],
         _ => [ElectricalModuleType.socket220],
       };
 
   Future<void> _tap(TapUpDetails d, Size size) async {
     if (_pinchingCamera || (widget.labCompactUi && _labSuppressTap)) return;
+    if (_busyPlan) return;
+    if (_inline) {
+      final mm = _screenToMm(d.localPosition, size);
+      final radius = 23 / _tx(size).scale;
+      final point = _near(mm, radius);
+      try {
+        if (_routes != null) {
+          setState(() => _routes!.hit(point?.id, Offset(mm.x, mm.y)));
+        } else if (_boxes != null) {
+          final hit = _boxes!.where((p) => (Offset(p.xMm-mm.x,p.yMm-mm.y)).distance < radius).firstOrNull;
+          if (hit != null) setState(() => _boxes!.remove(hit));
+        } else if (_pairNext != null) {
+          final next = _pairNext!;
+          if (point == null || !PlanTools.canPair(widget.floor,point)) {
+            _notice('Выбери свободный одноклавишный выключатель со знаком +.');
+            return;
+          }
+          await _commitPlan(PlanTools.convert(widget.floor,next,partner:point.id), selected:next.id);
+        }
+      } on FormatException catch (e) {
+        if (!mounted) return;
+        if (_routes != null) { setState(() => _routes!.issue=e.message); }
+        else { _notice(e.message); }
+      }
+      return;
+    }
     if (_inLightMode) {
       if (_savingLight) return;
       if (_lightDraft != null && _lightPick == _LightPick.rooms) {
@@ -985,7 +1020,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       String? wallId;
       double? wallOffset;
       var wallSide = 1;
-      if (_needsWall(_type) || (widget.labCompactUi && _type == ElectricalPointType.junctionBox)) {
+      if (_needsWall(_type) || (widget.labCompactUi && !_ceilingBox && _type == ElectricalPointType.junctionBox)) {
         final rawHit = _nearestWall(mm,
             maxDistanceMm: ElectricalSnapService.captureMm(
                 scale, capturePx: 32));
@@ -1019,6 +1054,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         wallId: wallId,
         wallOffsetMm: wallOffset,
         wallSide: wallSide,
+        deviceCatalogId: _type == ElectricalPointType.junctionBox && widget.labCompactUi
+            ? (_ceilingBox ? 'box.ceiling' : 'box.wall') : null,
         modules: _defaultModules(_type),
       );
       final frameIssue = ElectricalFrameGeometry.placementIssue(
@@ -1073,12 +1110,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       );
       if (!exists) {
         _pushUndo();
+        _showLegacyLines = true;
         widget.floor.electricalRuns.add(
           ElectricalRun(
             id: _id('er'),
             startPointId: _wireStartId!,
             endPointId: point.id,
-            cable: _cable,
+            cable: !widget.labCompactUi ? _cable : _wireSpec ?? PlanCables.forPair(
+              widget.floor.electricalPoints.firstWhere((p) => p.id == _wireStartId), point),
             routeMode: _routeMode,
           ),
         );
@@ -1499,13 +1538,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ('switch.twoWay', 'Проходной', 'Выбери этот тип в двух разных точках'),
           ('switch.intermediate', 'Перекрёстный', 'Дополнительная точка между двумя проходными'),
         ])
+          if (id != 'switch.intermediate' || !ElectricalLightControlService.pointInUse(widget.floor,point.id))
           ListTile(key: ValueKey('light-type-$id'), title: Text(title), subtitle: Text(detail),
             trailing: (old.catalogId ?? 'switch.one') == id ? const Icon(Icons.check) : null,
             onTap: () => Navigator.pop(sheet, id)),
       ])),
     );
-    if (!mounted || id == null || id == (old.catalogId ?? 'switch.one') ||
-        ElectricalLightControlService.pointInUse(widget.floor, point.id)) return;
+    if (!mounted || id == null || id == (old.catalogId ?? 'switch.one')) return;
     ElectricalMechanismEdit.update(next, 0, catalogId: id, label: old.label, group: old.group);
     next.deviceCatalogId = id;
     await _savePointProperties(point, next);
@@ -1513,13 +1552,42 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Future<void> _savePointProperties(ElectricalPoint point, ElectricalPoint next) async {
     final lightIssue=ElectricalLightControlService.editProblem(widget.floor,next);
-    if(lightIssue!=null){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(lightIssue)));return;}
     final frameIssue = ElectricalFrameGeometry.placementIssue(
         widget.floor, next) ??
         ElectricalFrameGeometry.conflictWithFrames(widget.floor, next);
     if (frameIssue != null) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(frameIssue)));
+      return;
+    }
+    if (lightIssue != null) {
+      final links = widget.floor.lightGroups.where((g) => g.usesPoint(point.id)).toList();
+      final options = ElectricalLightControlService.options(next);
+      if (next.type == ElectricalPointType.switchPoint && options.length == 1 &&
+          links.length == 1 && links.single.relayId == null && next.modules.length == 1 &&
+          next.modules.single == ElectricalModuleType.switch1) {
+        if (options.single.kind == ElectricalLightControlKind.twoWay && links.single.controllers.length == 1) {
+          _openInline(() => _pairNext = next);
+          return;
+        }
+        if (options.single.kind == ElectricalLightControlKind.direct) {
+          final confirmed = await showDialog<bool>(context:context,builder:(ctx) => AlertDialog(
+            title:const Text('Сделать обычным?'),
+            content:const Text('Свет останется на этой клавише. Другие выключатели группы останутся на плане без связи с ней.'),
+            actions:[
+              TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Отмена')),
+              FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Изменить')),
+            ]));
+          if (confirmed != true || !mounted) return;
+          try {
+            await _commitPlan(PlanTools.convert(widget.floor,next),selected:next.id);
+          } on FormatException catch (e) {
+            if (mounted) _notice(e.message);
+          }
+          return;
+        }
+      }
+      _notice(lightIssue);
       return;
     }
     _pushUndo();
@@ -1700,19 +1768,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ));
       return;
     } else if (action == 'delete') {
-      if (ElectricalJunctionEditService.pointInUse(
-        widget.floor.electricalNetwork, p.id,
-      )) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Точка участвует в схеме. Сначала удалите её связи.'),
-        ));
-        return;
-      }
-      _pushUndo();
-      widget.floor.electricalRuns.removeWhere(
-        (r) => r.startPointId == p.id || r.endPointId == p.id,
-      );
-      widget.floor.electricalPoints.removeWhere((e) => e.id == p.id);
+      await _deleteSelectedPoint(p);
+      return;
     }
     await widget.onChanged();
     if (!mounted) return;
@@ -1923,54 +1980,105 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     );
   }
 
-  Future<void> _autoRoutes() async {
-    final floor = widget.floor;
-    final ElectricalAutoRoutes draft;
+  void _notice(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(duration:const Duration(seconds:3),content:Text(message)));
+  }
+
+  void _openInline(VoidCallback open) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    setState(() {
+      _inlineBack = _workspaceView;
+      _inlineBefore = jsonEncode(widget.floor.toJson());
+      _workspaceView = ElectricalWorkspaceView.pointsRoutes;
+      _mode = ElectricalMode.select;
+      _labMulti = _addArcOpen = false;
+      _labSelection.clear();
+      _wireStartId = _selectedId = _routeCircuitFilterId = null;
+      _camera = null;
+      open();
+    });
+    widget.onWorkspaceViewChanged?.call(_workspaceView);
+  }
+
+  void _finishInline() {
+    _routes = null;
+    _boxes = null;
+    _pairNext = null;
+    _inlineBack = null;
+    _inlineBefore = null;
+  }
+
+  void _cancelInline() {
+    if (_busyPlan) return;
+    setState(() {
+      _workspaceView = _inlineBack ?? ElectricalWorkspaceView.pointsRoutes;
+      _selectedId = _pairNext?.id;
+      _finishInline();
+    });
+    widget.onWorkspaceViewChanged?.call(_workspaceView);
+  }
+
+  void _autoRoutes({bool journal = false}) {
     try {
-      draft = ElectricalAutoRoutes(floor);
+      final session = PlanCableSession(widget.floor,journal:journal);
+      _openInline(() => _routes=session);
     } on FormatException catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      _notice(e.message);
+    }
+  }
+
+  void _boxStart() {
+    final boxes = PlanTools.boxes(widget.floor);
+    if (boxes.isEmpty) {
+      _notice('Нет свободных комнат с точками. Проверь стены и уже добавленные коробки.');
       return;
     }
-    final next = await Navigator.of(context).push<ElectricalNetwork>(
-      MaterialPageRoute(builder: (_) => ElectricalAutoRoutesView(draft: draft, fit: (size) {
-        final t = _fitTx(size);
-        return (scale: t.scale, origin: t.origin);
-      })));
-    if (!mounted || next == null) return;
-    if (widget.floor != floor || jsonEncode(floor.toJson()) != draft.sourceJson) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('План изменился. Открой трассы заново.')));
+    _openInline(() => _boxes=boxes);
+  }
+
+  Future<void> _commitPlan(FloorPlan next, {String? selected}) async {
+    if (_busyPlan) return;
+    final floor = widget.floor;
+    final before = jsonEncode(floor.toJson());
+    if (_inlineBefore != null && before != _inlineBefore) {
+      _notice('План изменился. Открой инструмент заново.');
       return;
     }
-    final previous = floor.electricalNetwork;
-    floor.electricalNetwork = next;
-    try {
-      await widget.onChanged();
-    } catch (_) {
-      floor.electricalNetwork = previous;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Не удалось сохранить трассы. Изменения отменены.')));
-      return;
+    final changed = before != jsonEncode(next.toJson());
+    if (changed) {
+      _busyPlan = true;
+      floor.restoreFrom(next);
+      try {
+        await widget.onChanged();
+      } catch (_) {
+        floor.restoreFrom(FloorPlan.fromJson(jsonDecode(before) as Map<String,dynamic>));
+        if (mounted) _notice(_routes == null ? 'Изменения не сохранены.' :
+          'Не удалось сохранить трассы. Изменения отменены.');
+        return;
+      } finally {
+        _busyPlan = false;
+      }
     }
     if (!mounted) return;
     setState(() {
-      _undo.add(draft.sourceJson);
-      if (_undo.length > 50) _undo.removeAt(0);
-      _redo.clear();
-      _show3dRoutes = true;
-      _routeCircuitFilterId = null;
-      _selectedId = null;
+      if (changed) {
+        _undo.add(before);
+        if (_undo.length > 50) _undo.removeAt(0);
+        _redo.clear();
+      }
+      if (_routes != null) {
+        _show3dRoutes = true;
+        _routeCircuitFilterId = null;
+      }
+      if (_boxes != null) _showJunctions = true;
+      _selectedId = selected;
       _wireStartId = null;
       _mode = ElectricalMode.select;
-      _workspaceView = ElectricalWorkspaceView.pointsRoutes;
       _addArcOpen = false;
+      _finishInline();
     });
-    widget.onWorkspaceViewChanged?.call(_workspaceView);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Добавлено кабелей · ${draft.selected.length}'),
-        action: SnackBarAction(label: 'Журнал', onPressed: _showCableJournal)));
   }
 
   Future<void> _editJournalRoute(String cableId) async {
@@ -2965,7 +3073,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             key: const ValueKey('electrical-cable-journal'),
             tooltip: 'Кабельный журнал',
             icon: const Icon(Icons.inventory_2_outlined),
-            onPressed: _showCableJournal,
+            onPressed: widget.labCompactUi ? () => _autoRoutes(journal:true) : _showCableJournal,
           ),
           if (widget.labCompactUi)
             IconButton(
@@ -3448,9 +3556,6 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   Future<void> _deleteSelectedPoint(ElectricalPoint point) async {
-    if(ElectricalLightControlService.pointInUse(widget.floor,point.id)){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сначала удали связь в разделе Свет.')));return;
-    }
     if (ElectricalJunctionEditService.pointInUse(
         widget.floor.electricalNetwork, point.id)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -3461,7 +3566,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Удалить электроточку?'),
-        content: const Text('Ручные линии, подключённые к точке, будут удалены.'),
+        content: Text(ElectricalLightControlService.pointInUse(widget.floor,point.id)
+          ? 'Остальные приборы останутся на плане. Неполные связи света и ручные линии этой точки будут удалены.'
+          : 'Ручные линии, подключённые к точке, будут удалены.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false),
               child: const Text('Отмена')),
@@ -3471,15 +3578,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ),
     );
     if (!mounted || confirmed != true) return;
-    _pushUndo();
-    widget.floor.electricalRuns.removeWhere((run) =>
-        run.startPointId == point.id || run.endPointId == point.id);
-    widget.floor.electricalPoints.removeWhere((p) => p.id == point.id);
-    await widget.onChanged();
-    if (mounted) setState(() {
-      _selectedId = null;
-      _addArcOpen = false;
-    });
+    await _commitPlan(PlanTools.remove(widget.floor,point.id));
   }
 
   Future<void> _showPointActions(ElectricalPoint point) async {
@@ -3844,7 +3943,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   Offset _placementPreview(Offset raw, Size size) {
-    if (!_needsWall(_type) && !(widget.labCompactUi && _type == ElectricalPointType.junctionBox)) return raw;
+    if (!_needsWall(_type) && !(widget.labCompactUi && !_ceilingBox && _type == ElectricalPointType.junctionBox)) return raw;
     final hit = _nearestWall(_screenToMm(raw, size),
         maxDistanceMm: ElectricalSnapService.captureMm(
             _activePlanScale(), capturePx: 32));
@@ -4003,8 +4102,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     });
     final applied = jsonEncode(floor.toJson());
     ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: const Text('Группы обновлены в щите'),
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(persist:false,duration:const Duration(seconds:3),showCloseIcon:true,
+        content: const Text('Группы обновлены в щите'),
         action: SnackBarAction(label: 'Отменить', onPressed: () {
           if (mounted && _undo.isNotEmpty && _undo.last == before &&
               jsonEncode(widget.floor.toJson()) == applied) _undoAction();
@@ -4158,8 +4258,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     });
     final applied = jsonEncode(floor.toJson());
     ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: const Text('Компоновка сохранена'),
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(persist:false,duration:const Duration(seconds:3),showCloseIcon:true,
+        content: const Text('Компоновка сохранена'),
         action: SnackBarAction(label: 'Отменить', onPressed: () {
           if (mounted && _undo.isNotEmpty && _undo.last == layout.before &&
               jsonEncode(widget.floor.toJson()) == applied) _undoAction();
@@ -4655,7 +4756,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final keys = ElectricalLightControlService.options(point);
     final linked = widget.floor.lightGroups.where((g) => g.usesPoint(point.id)).toList();
     final count = linked.expand((g) => g.lightIds).toSet().length;
-    final quickType = point.type == ElectricalPointType.switchPoint && linked.isEmpty &&
+    final quickType = point.type == ElectricalPointType.switchPoint &&
         point.modules.length == 1 && point.modules.single == ElectricalModuleType.switch1 &&
         keys.length == 1 && const {ElectricalLightControlKind.direct, ElectricalLightControlKind.twoWay,
           ElectricalLightControlKind.intermediate}.contains(keys.first.kind);
@@ -4719,11 +4820,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 label: const Text('Проверить')),
             ],
           ]),
+          if (quickType && linked.isNotEmpty)
+            Align(alignment:Alignment.centerLeft,child:TextButton(key: const ValueKey('light-switch-type'),
+              onPressed: () => _switchType(point), child: Text('Тип · $typeLabel ▾'))),
           if (keys.isNotEmpty) Row(children: [
-            if (quickType)
+            if (quickType && linked.isEmpty)
               TextButton(key: const ValueKey('light-switch-type'), onPressed: () => _switchType(point),
                 child: Text('$typeLabel ▾', style: const TextStyle(fontSize: 12))),
-            if (quickType && keys.first.kind == ElectricalLightControlKind.intermediate)
+            if (quickType && linked.isEmpty && keys.first.kind == ElectricalLightControlKind.intermediate)
               const Expanded(child: Text('Начни с проходного', style: TextStyle(fontSize: 12)))
             else
             Expanded(child: FilledButton.icon(
@@ -4772,9 +4876,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
+    final planFloor = _routes?.preview ?? (_boxes == null ? widget.floor :
+        (FloorPlan.fromJson(widget.floor.toJson())..electricalPoints.addAll(_boxes!)));
+    final partners = _pairNext == null ? <String>{} : {
+      for (final p in widget.floor.electricalPoints) if (PlanTools.canPair(widget.floor,p)) p.id,
+    };
     return PopScope(
-      canPop: !widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_inLightMode),
+      canPop: !_inline && (!widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_inLightMode)),
       onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _inline) { _cancelInline(); return; }
         if(!didPop&&_lightPreview){_closeLightPreview();return;}
         if (!didPop && (_lightDraft != null || _editingLamp != null)) {
           _cancelLightEdit();
@@ -4786,12 +4896,22 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       color: ZamerColors.background,
       child: Column(
       children: [
-        _workspaceTabs(),
+        if (!_inline) _workspaceTabs() else Row(
+          key: ValueKey(_routes != null ? 'auto-route-map' : 'plan-inline'),
+          children:[
+            BackButton(onPressed:_cancelInline),
+            Expanded(child:Text(_boxes != null ? 'Коробки на потолке' :
+              _pairNext != null ? 'Второй выключатель' :
+              _routes!.saved ? 'Кабели на плане' : 'Автотрассы',
+              maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),
+            IconButton(tooltip:'Вписать план',onPressed:()=>setState(()=>_camera=null),
+              icon:const Icon(Icons.fit_screen_outlined)),
+          ]),
         if (_workspaceView != ElectricalWorkspaceView.pointsRoutes)
           Expanded(child: widget.labCompactUi ? _labAuxWorkspace() :
               _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace()),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
-            !widget.embedded && !_inLightMode)
+            !widget.embedded && !_inLightMode && !_inline)
           Row(
             children: [
               IconButton(
@@ -4822,8 +4942,28 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 onPressed: _heightDefaults, icon: const Icon(Icons.height)),
             ],
           ),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode)
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline)
           _routeControls(),
+        if (widget.labCompactUi && !_inline && !_inLightMode && !_labMulti &&
+            _workspaceView == ElectricalWorkspaceView.pointsRoutes && !_addArcOpen &&
+            _mode == ElectricalMode.add && _type == ElectricalPointType.junctionBox)
+          Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+            for (final top in [false,true])
+              ChoiceChip(key:ValueKey(top ? 'box-ceiling':'box-wall'),selected:_ceilingBox==top,
+                showCheckmark:false,label:Text(top?'Потолок':'Стена'),
+                onSelected:(_)=>setState(()=>_ceilingBox=top)),
+            TextButton(onPressed:_boxStart,child:const Text('Авто')),
+          ]),
+        if (widget.labCompactUi && _workspaceView == ElectricalWorkspaceView.pointsRoutes && _mode == ElectricalMode.wire)
+          Padding(padding:const EdgeInsets.symmetric(horizontal:12), child:Row(children:[
+            Expanded(child:DropdownButton<String>(key:const ValueKey('wire-catalog'),isExpanded:true,
+              value:_wireSpec ?? 'Авто',style:Theme.of(context).textTheme.bodySmall,
+              items:[for (final value in const ['Авто',...PlanCables.all])
+                DropdownMenuItem(value:value,child:Text(value=='Авто'?'Кабель по типу точки':value,
+                  maxLines:1,overflow:TextOverflow.ellipsis))],
+              onChanged:(v)=>setState(()=>_wireSpec=v=='Авто'?null:v))),
+            TextButton(key:const ValueKey('plan-boxes'),onPressed:_boxStart,child:const Text('Автокоробки')),
+          ])),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _mode == ElectricalMode.wire)
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             child: Row(children: [
@@ -4901,12 +5041,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
                     controllerBadges: {
+                      if (_pairNext != null) _pairNext!.id:'1',
+                      for (final id in partners) id:'+',
                       for (var i = 0; i < sequence.length; i++) sequence[i].pointId: '${i + 1}',
                     },
                     checkedControllers: testingDraft ? Set.of(_testedPoints) : const <String>{},
                     lightRooms: _lightPick == _LightPick.rooms ? _lightRooms : null,
                     batchSelectedIds: testingDraft ? const <String>{} : _editingLamp != null
                         ? {_editingLamp!.id, ...?_lampTarget?.controllers.map((c) => c.pointId)}
+                        : _boxes != null ? _boxes!.map((p)=>p.id).toSet()
                         : _lightDraft == null ? Set<String>.of(_labSelection)
                         : {..._lightTargets, ..._lightDraft!.controllers.map((r) => r.pointId)},
                     draftChannels: _keys?.channels ?? const <String, int>{},
@@ -4936,25 +5079,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
-                    floor: widget.floor,
+                    floor: planFloor, focusCableId: _routes?.cableId,
                     scale: t.scale,
                     origin: t.origin,
                     selectedPointId: _selectedId,
                     wireStartPointId: _wireStartId,
                     showLegacyLines: !_inLightMode && (_showLegacyLines || _mode == ElectricalMode.wire),
-                    show3dRoutes: !_inLightMode && _show3dRoutes,
+                    show3dRoutes: !_inLightMode && (_show3dRoutes || _routes!=null),
                     showCrossings: !_inLightMode && _showCrossings,
                     circuitFilterId: _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
-                    showPointLabels: !_inLightMode && _showPointLabels,
+                    showPointLabels: !_inLightMode && !_inline && _showPointLabels,
                     highlightNamedGroup: _highlightNamedGroup,
                     iconAssets: _iconAssets,
-                    showMountingDimensions: _showMountingDimensions && !_inLightMode,
-                    reservedRect: _inLightMode ? null : _fanRect(size),
+                    showMountingDimensions: _showMountingDimensions && !_inLightMode && !_inline,
+                    reservedRect: _inLightMode || _inline ? null : _fanRect(size),
                   ),
                   foregroundPainter: widget.embedded
                       ? ElectricalPlanPainter(
-                          floor: widget.floor,
+                          floor: planFloor, focusCableId:_routes?.cableId,
                           scale: t.scale,
                           origin: t.origin,
                           selectedPointId: _selectedId,
@@ -4962,7 +5105,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                           darkMode: true,
                           overlayOnly: true,
                           showLegacyLines: _showLegacyLines || _mode == ElectricalMode.wire,
-                          show3dRoutes: _show3dRoutes,
+                          show3dRoutes: _show3dRoutes || _routes!=null,
                     showCrossings: _showCrossings,
                           circuitFilterId: _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
@@ -4997,7 +5140,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                   ),
                 ),
-              if (!_labMulti && !_inLightMode) Positioned(
+              if (!_labMulti && !_inLightMode && !_inline) Positioned(
                 right: 12,
                 bottom: 12,
                 child: Transform.scale(
@@ -5010,12 +5153,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             },
           ),
         ),
+        if (_routes != null)
+          InlineRoutes(session:_routes!,changed:()=>setState((){}),cancel:_cancelInline,
+            save:()=>_commitPlan(_routes!.preview)),
+        if (_boxes != null)
+          Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+            const Expanded(child:Text('Нажми на лишнюю коробку, чтобы убрать её.')),
+            FilledButton(key:const ValueKey('apply-boxes'),onPressed:_boxes!.isEmpty ? null :
+              ()=>_commitPlan(planFloor),child:Text('Добавить · ${_boxes!.length}')),
+          ])),
+        if (_pairNext != null)
+          Padding(padding:const EdgeInsets.all(14),child:Text(partners.isEmpty ?
+            'Нет свободной клавиши. Вернись и добавь ещё один одноклавишный выключатель.' :
+            'Нажми выключатель со знаком +. Оба станут проходными и сохранят управление светом.')),
         if (review != null) _lightPreviewBar(review, litIds.length),
         if (_editingLamp != null) _lampEditBar(_editingLamp!),
         if(_lightDraft!=null) _lightEditBar(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _labMulti)
           _labBatchBar(),
-        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode &&
+        if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline &&
             selected != null)
           if (widget.labCompactUi)
              _labSelectedSummary(selected)

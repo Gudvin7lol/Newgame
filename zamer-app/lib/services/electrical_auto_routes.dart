@@ -5,6 +5,7 @@ import '../models/electrical_network.dart';
 import '../models/electrical_route_3d.dart';
 import '../models/models.dart';
 import 'electrical_auto_groups.dart';
+import 'electrical_plan_tools.dart';
 import 'electrical_design_engine.dart';
 import 'electrical_route_service.dart';
 
@@ -71,6 +72,7 @@ class ElectricalAutoRoutes {
   double floorLevel = 0;
   double? reserveMm;
   bool ceiling = true, xFirst = true;
+  final specs = <String,String>{};
   double get z => ceiling ? height : floorLevel;
   ElectricalInstallationMethod get method => ceiling
       ? ElectricalInstallationMethod.aboveCeiling : ElectricalInstallationMethod.inFloor;
@@ -153,6 +155,9 @@ class ElectricalAutoRoutes {
         final cableId = unique(usedCables, 'c27-${Uri.encodeComponent(id)}');
         final cable = ElectricalCableRecord(id: cableId, circuitId: circuit.id,
           fromPointId: panel, toPointId: id,
+          cableSpec: specs[id] ?? (line.threePhase ? null :
+              line.kind == ElectricalConsumerKind.lighting ? PlanCables.light :
+              line.kind == ElectricalConsumerKind.sockets ? PlanCables.socket : null),
           explicitReserveMm: manual == null ? reserveMm : manual.$2,
           description: 'Черновик от щита · ${names.point(id)}');
         final pathId = unique(usedPaths, 'route-$cableId');

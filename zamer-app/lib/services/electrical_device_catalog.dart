@@ -45,6 +45,7 @@ class ElectricalDeviceCatalog {
     ElectricalDeviceVariant('tv.coax', ElectricalPointType.tvSocket, 'Коаксиальная TV', module: ElectricalModuleType.tv),
     ElectricalDeviceVariant('data.rj45', ElectricalPointType.dataSocket, 'RJ-45', module: ElectricalModuleType.data),
     ElectricalDeviceVariant('box.wall', ElectricalPointType.junctionBox, 'Настенная распредкоробка'),
+    ElectricalDeviceVariant('box.ceiling', ElectricalPointType.junctionBox, 'Потолочная распредкоробка'),
     ElectricalDeviceVariant('panel.recessed', ElectricalPointType.panel, 'Встраиваемый щит'),
     ElectricalDeviceVariant('panel.surface', ElectricalPointType.panel, 'Накладной щит'),
   ];

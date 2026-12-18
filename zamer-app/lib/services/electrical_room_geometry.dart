@@ -91,7 +91,8 @@ class ElectricalRoomGeometry {
   /// Nearest perpendicular distances to two independent wall directions.
   /// Only projections landing on the actual finite wall segment are used.
   static List<Offset> lightBases(FloorPlan floor, ElectricalPoint point) {
-    if (point.type != ElectricalPointType.ceilingLight || point.wallId != null) return [];
+    if ((point.type != ElectricalPointType.ceilingLight &&
+        point.type != ElectricalPointType.junctionBox) || point.wallId != null) return [];
     final room = roomFor(floor,point,GeometryService.roomFaces(floor));
     if (room == null) return [];
     final center = Offset(point.xMm,point.yMm);

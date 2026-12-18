@@ -131,6 +131,7 @@ class _ElectricalCableJournalSheetState extends State<ElectricalCableJournalShee
                           ? row.cable.id : row.cable.description),
                       subtitle: Text(
                         row.fromLabel + ' → ' + row.toLabel + '\n' +
+                        (row.cable.cableSpec == null ? '' : '${row.cable.cableSpec} · эскиз\n') +
                         'Жил: ' + row.cable.cores.length.toString() +
                         ' · Геометрия: ' + meters(row.geometricMm) + '\n' +
                         'Запас: ' + (row.reserveMm == null
