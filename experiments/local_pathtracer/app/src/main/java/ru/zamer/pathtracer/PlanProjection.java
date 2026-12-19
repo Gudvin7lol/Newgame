@@ -50,8 +50,20 @@ public final class PlanProjection {
             check(eglChooseConfig(d,attrs,0,config,0,1,count,0)&&count[0]>0,"config");
             ctx=eglCreateContext(d,config[0],EGL_NO_CONTEXT,new int[]{EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE},0);
             check(ctx!=EGL_NO_CONTEXT,"context");
-            surface=eglCreatePbufferSurface(d,config[0],new int[]{EGL_WIDTH,w,EGL_HEIGHT,h,EGL_NONE},0);
+            surface=eglCreatePbufferSurface(d,config[0],new int[]{EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE},0);
             check(surface!=EGL_NO_SURFACE&&eglMakeCurrent(d,surface,surface,ctx),"surface");
+            // Use an explicit framebuffer: emulator window buffers may not
+            // support large pbuffers, and their alpha format is not guaranteed.
+            glGenFramebuffers(1,count,0);
+            glBindFramebuffer(GL_FRAMEBUFFER,count[0]);
+            for(int format:new int[]{GL_RGBA8,GL_DEPTH_COMPONENT24}){
+                glGenRenderbuffers(1,count,0);
+                glBindRenderbuffer(GL_RENDERBUFFER,count[0]);
+                glRenderbufferStorage(GL_RENDERBUFFER,format,w,h);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER,format==GL_RGBA8?GL_COLOR_ATTACHMENT0:GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,count[0]);
+            }
+            check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE,"framebuffer");
+            android.util.Log.i("ZamerPlan","P91 compiling");
             int p=glCreateProgram();
             glAttachShader(p,shader(assets,GL_VERTEX_SHADER,"preview.vert"));
             glAttachShader(p,shader(assets,GL_FRAGMENT_SHADER,"preview.frag"));
@@ -89,6 +101,7 @@ public final class PlanProjection {
             glEnable(GL_DEPTH_TEST);
             glClearColor(0,0,0,0);
             glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            android.util.Log.i("ZamerPlan","P91 drawing");
             ProjectSceneAdapter.draw(body);
             ByteBuffer pixels=ByteBuffer.allocateDirect(w*h*4);
             glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);

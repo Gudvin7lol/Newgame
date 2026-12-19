@@ -19,7 +19,7 @@ def adb(*args, timeout=30):
 
 
 def capture(name):
-    (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
+    (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", timeout=100))
 
 
 def dump():
@@ -44,6 +44,7 @@ def screen(name, *markers):
         except (ET.ParseError, subprocess.SubprocessError) as err:
             print("Waiting for UI:", err)
             continue
+        (OUT / (name + "-latest.xml")).write_bytes(xml)
         if any(m in label for m in markers for label, _ in nodes):
             capture(name)
             (OUT / (name + ".xml")).write_bytes(xml)
@@ -79,9 +80,8 @@ print(adb("install", "--no-streaming", "--abi", "x86_64", "apk/app-release.apk",
 adb("logcat", "-c")
 first_home = home()
 if os.environ.get("ZAMER_CHECK_PLAN") == "true":
-    tap(first_home, "Продолжить")
-    plan = screen("plan", "Стены", "Проёмы", "Перегородки")
-    for _ in range(16):
+    tap(first_home, "Замер")
+    for _ in range(90):
         logs = adb("logcat", "-d", "-s", "ZamerPlan")
         if b"P91 frame" in logs or b"P91 unavailable" in logs:
             break
@@ -89,6 +89,7 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     print(logs.decode(errors="replace"))
     time.sleep(1)
     capture("plan-rendered")
+    plan = screen("plan", "Стены", "Проёмы", "Перегородки", "Объекты")
     assert b"P91 frame" in logs, "No native P91 frame in the plan editor"
     tap(plan, "Пол")
     floor = screen("floor", "Подложка", "Плинтус", "Раскладка")

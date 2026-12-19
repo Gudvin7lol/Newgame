@@ -38,7 +38,7 @@ class P91PlanFrame {
     final request = ++_sequence;
     final pixels = await _channel.invokeMethod<Uint8List>('renderPlanProjection',
         {'scene': scene, 'width': width, 'height': height})
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 18));
     if (pixels == null || pixels.length != width * height * 4) {
       throw StateError('Invalid P91 frame');
     }

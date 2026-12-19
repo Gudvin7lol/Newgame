@@ -607,7 +607,8 @@ jobs:
           emulator -avd p182 -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
           cleanup() {
-            adb -s emulator-5554 logcat -d -s flutter AndroidRuntime >android-proof/runtime.log 2>&1 || true
+            adb -s emulator-5554 logcat -d -s flutter AndroidRuntime ZamerPlan EGL_emulation >android-proof/runtime.log 2>&1 || true
+            grep ZamerPlan android-proof/runtime.log || true
             kill "$pid" || true
           }
           trap cleanup EXIT
