@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../services/electrical_trace.dart';
 
 import '../models/models.dart';
 import '../services/electrical_plan_dimension.dart';
@@ -23,6 +24,8 @@ class ElectricalPlanPainter extends CustomPainter {
     this.lightRooms,
     this.draftChannels = const <String, int>{},
     this.focusCableId,
+    this.litCircuits=const <String>{},
+    this.measureCableId,
     this.controllerBadges = const <String, String>{},
     this.controllerPath = const <String>[],
     this.checkedControllers = const <String>{},
@@ -64,6 +67,8 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool cornerDimensions;
   final ElectricalLightGroup? logicalLightGroup;
   final String? focusCableId;
+  final Set<String> litCircuits;
+  final String? measureCableId;
   final ElectricalLightRooms? lightRooms;
   final Map<String, int> draftChannels;
   final Map<String, String> controllerBadges;
@@ -122,8 +127,11 @@ class ElectricalPlanPainter extends CustomPainter {
       final pa = p(a.xMm, a.yMm);
       final pb = p(b.xMm, b.yMm);
       final paint = Paint()
-        ..color = darkMode ? const Color(0xFF6BBDED) : const Color(0xFF3867A8)
-        ..strokeWidth = 2
+        ..color = selectedPointId!=null && (a.id==selectedPointId||b.id==selectedPointId||
+            (byId[selectedPointId]?.circuit.trim().isNotEmpty==true &&
+             [a.circuit,b.circuit].contains(byId[selectedPointId]?.circuit)))
+          ? const Color(0xffffd18f) : darkMode ? const Color(0xFF6BBDED) : const Color(0xFF3867A8)
+        ..strokeWidth = a.id==selectedPointId||b.id==selectedPointId?3.5:2
         ..style = PaintingStyle.stroke;
       final path = Path()..moveTo(pa.dx, pa.dy);
       if (run.routeMode == 'orthogonal') path.lineTo(pb.dx, pa.dy);
@@ -327,7 +335,7 @@ class ElectricalPlanPainter extends CustomPainter {
       if(lightPreview && previewLightIds.contains(point.id)){
         canvas.drawCircle(pos,17,Paint()..color=const Color(0xFFFFD45A).withValues(alpha:(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble())..style=PaintingStyle.stroke..strokeWidth=2);
       }
-      if ((point.id == selectedPointId || showMountingDimensions) && point.wallId == null &&
+      if (measureCableId==null && (point.id == selectedPointId || showMountingDimensions) && point.wallId == null &&
           (point.type == ElectricalPointType.ceilingLight || point.type == ElectricalPointType.junctionBox)) {
         for (final base in ElectricalRoomGeometry.lightBases(floor,point)) {
           final start = p(base.dx,base.dy);
@@ -372,11 +380,16 @@ class ElectricalPlanPainter extends CustomPainter {
         }
       }
     }
-    _drawDimensions(canvas, size);
+    if(measureCableId!=null && show3dRoutes) {
+      _cableDimensions(canvas,size);
+    } else {
+      _drawDimensions(canvas, size);
+    }
   }
 
   /// Shared by painting and tap handling: the visible number is the hit target.
   List<ElectricalDimensionLayout> dimensionLayouts(Size size) {
+    if(measureCableId!=null) return [];
     final result = <ElectricalDimensionLayout>[];
     final occupied = <Rect>[
       if (reservedRect != null) reservedRect!,
@@ -563,6 +576,41 @@ class ElectricalPlanPainter extends CustomPainter {
     }
   }
 
+  void _cableDimensions(Canvas canvas,Size size){
+    final net=floor.electricalNetwork;
+    if(net==null)return;
+    final cable=net.cables.where((c)=>c.id==measureCableId).firstOrNull;
+    final path=net.routes3d.where((r)=>r.id==cable?.route3dId).firstOrNull;
+    if(cable==null||path==null)return;
+    try{ ElectricalRouteService.measureCable(floor,cable); }on FormatException{ return; }
+    final taken=<Rect>[if(reservedRect!=null)reservedRect!,
+      for(final point in floor.electricalPoints) Rect.fromCenter(center:marker(point),width:38,height:38)];
+    void tag(Offset at,String value,Color color){
+      for(final shift in const [Offset(0,-16),Offset(0,16),Offset(62,0),Offset(-62,0),Offset(0,39),Offset(0,-39)]){
+        final center=at+shift;
+        final box=Rect.fromCenter(center:center,width:math.max(76.0,value.length*7.5+12),height:24);
+        if(box.left<2||box.right>size.width-2||box.top<1||box.bottom>size.height-1||taken.any(box.overlaps))continue;
+        taken.add(box);
+        canvas.drawLine(at,center,Paint()..color=color..strokeWidth=1);
+        _dimensionText(canvas,value,center,color);
+        break;
+      }
+    }
+    const cyan=Color(0xff94d8ff),gold=Color(0xffffd295);
+    for(var i=1;i<path.vertices.length;i++){
+      final a=path.vertices[i-1],b=path.vertices[i];
+      final mid=(p(a.xMm,a.yMm)+p(b.xMm,b.yMm))/2;
+      tag(mid,CableTrace.leg(a,b),gold);
+      final face=CableTrace.wallFace(floor,a,b);
+      if(face==null)continue;
+      final edge=p(face.x,face.y);
+      final pen=Paint()..color=cyan..strokeWidth=1.2;
+      canvas.drawLine(mid,edge,pen);
+      canvas.drawCircle(edge,2.4,pen);
+      tag((mid+edge)/2,'Стена ${((mid-edge).distance/scale).round()} мм',cyan);
+    }
+  }
+
   void _drawPhysicalRoutes(Canvas canvas, Size size) {
     final network = floor.electricalNetwork;
     if (network == null) return;
@@ -574,9 +622,11 @@ class ElectricalPlanPainter extends CustomPainter {
     ];
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    bool picked(String id)=>id==focusCableId || id==measureCableId;
     for (final cable in [
-      ...network.cables.where((c) => c.id != focusCableId),
-      ...network.cables.where((c) => c.id == focusCableId),
+      ...network.cables.where((c)=>!picked(c.id)&&!litCircuits.contains(c.circuitId)),
+      ...network.cables.where((c)=>!picked(c.id)&&litCircuits.contains(c.circuitId)),
+      ...network.cables.where((c)=>picked(c.id)),
     ]) {
       if (circuitFilterId != null && cable.circuitId != circuitFilterId) {
         continue;
@@ -598,14 +648,15 @@ class ElectricalPlanPainter extends CustomPainter {
       for (final code in cable.circuitId.codeUnits) {
         hash = (hash * 31 + code) & 0x7fffffff;
       }
-      final strong = focusCableId == null || focusCableId == cable.id;
-      final color = (focusCableId == cable.id ? const Color(0xFFFFE593) :
-          colors[hash % colors.length]).withValues(alpha: strong ? 1 : .26);
+      final hit=litCircuits.contains(cable.circuitId);
+      final strong=picked(cable.id) || (focusCableId==null && (hit||litCircuits.isEmpty));
+      final color=(picked(cable.id)?const Color(0xffffed97):hit?const Color(0xffffae56):
+        colors[hash % colors.length]).withValues(alpha:strong?1:.18);
       final outline = Paint()..color = const Color(0xFF211D1A).withValues(alpha: strong ? .8 : .18)
         ..strokeWidth = 5..strokeCap = StrokeCap.round;
       final stroke = Paint()
         ..color = color
-        ..strokeWidth = 2.8
+        ..strokeWidth = picked(cable.id)?4.5:hit?3.7:2.8
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
       final dot = Paint()..color = color;

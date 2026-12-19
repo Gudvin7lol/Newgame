@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_interactive.dart';
 import '../models/models.dart';
 import '../services/electrical_frame_geometry.dart';
 import '../services/electrical_device_catalog.dart';
@@ -283,28 +284,52 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .72,
+        height: MediaQuery.sizeOf(context).height * .84,
         child: SafeArea(
           child: Column(
             children: [
-              ListTile(
-                title: const Text('Свойства точки'),
-                subtitle: Text(widget.point.type.label),
+              SoftEntry(child:Container(
+                margin:const EdgeInsets.fromLTRB(12,10,12,8),padding:const EdgeInsets.symmetric(vertical:6),
+                decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),
+                  gradient:LinearGradient(colors:[Theme.of(context).colorScheme.primary.withValues(alpha:.16),
+                    Theme.of(context).colorScheme.surfaceContainerHigh])),
+                child:ListTile(
+                  leading:CircleAvatar(child:Icon(switch(draft.type){
+                    ElectricalPointType.ceilingLight||ElectricalPointType.wallLight=>Icons.lightbulb_outline,
+                    ElectricalPointType.switchPoint=>Icons.toggle_on_outlined,
+                    ElectricalPointType.junctionBox=>Icons.hub_outlined,
+                    ElectricalPointType.panel=>Icons.view_week_outlined,
+                    _=>Icons.power_outlined,
+                  })),
+                  title:const Text('Свойства точки',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700)),
+                  subtitle:Text(widget.point.type.label),
                 trailing: IconButton(
                   tooltip: 'Закрыть без сохранения',
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(context),
                 ),
-              ),
+              ))),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 18),
                   children: [
+                    AnimatedBuilder(animation:Listenable.merge([power,height,circuit,label]),builder:(_,child)=>
+                      Padding(padding:const EdgeInsets.only(top:4,bottom:14),child:Column(
+                        crossAxisAlignment:CrossAxisAlignment.start,children:[
+                          Text(label.text.trim().isEmpty?widget.point.type.label:label.text,
+                            style:Theme.of(context).textTheme.titleLarge,maxLines:1,overflow:TextOverflow.ellipsis),
+                          Text([if(circuit.text.trim().isNotEmpty)circuit.text.trim(),
+                            if(height.text.isNotEmpty)'${height.text.replaceFirst(RegExp(r"\.0$"),"")} мм',
+                            if((double.tryParse(power.text.replaceAll(',','.'))??0)>0)'${power.text} Вт',
+                            if(draft.modules.length>1)'Мест · ${draft.modules.length}',
+                          ].join('   ·   '),style:Theme.of(context).textTheme.bodySmall),
+                        ]))),
                     TextField(
                       key: const ValueKey('point-label'),
                       controller: label,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
+                        filled:true,prefixIcon:Icon(Icons.edit_outlined),border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(14))),
                         labelText: 'Подпись',
                         hintText: 'Например: у рабочего стола',
                       ),
@@ -314,6 +339,8 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                       key: const ValueKey('point-circuit'),
                       controller: circuit,
                       decoration: InputDecoration(
+                        filled:true,prefixIcon:const Icon(Icons.account_tree_outlined),
+                        border:OutlineInputBorder(borderRadius:BorderRadius.circular(14)),
                         labelText: 'Группа / линия',
                         hintText: 'Без группы',
                         helperText: 'Выберите существующую или введите новую',
@@ -334,7 +361,12 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                               ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    if(groups.isNotEmpty) SizedBox(height:48,child:ListView(
+                      scrollDirection:Axis.horizontal,children:[for(final g in groups)
+                        Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(g),
+                          selected:g==circuit.text,onSelected:(on)=>setState(()=>circuit.text=on?g:''))),
+                      ])),
+                    const SizedBox(height:12),
                     if (!canMount)
                       TextField(
                         key: const ValueKey('point-height'),
@@ -351,7 +383,9 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                         ElectricalDeviceCatalog.forType(widget.point.type).isNotEmpty)
                       ListTile(
                         key: const ValueKey('electrical-variant-picker'),
-                        contentPadding: EdgeInsets.zero,
+                        tileColor:Theme.of(context).colorScheme.surfaceContainerHigh,
+                        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)),
+                        leading:const Icon(Icons.tune),contentPadding:const EdgeInsets.symmetric(horizontal:10),
                         title: const Text('Тип механизма / оборудования'),
                         subtitle: Text(ElectricalDeviceCatalog.title(draft) ??
                           (draft.deviceCatalogId == null ? 'Не указан' : 'Уточни тип')),
@@ -361,6 +395,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                     if (widget.floor == null || widget.point.type != ElectricalPointType.switchPoint)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
+                      leading:const Icon(Icons.bolt_outlined),
                       title: const Text('Нагрузка'),
                       subtitle: Text('${power.text} Вт'),
                       children: [
@@ -382,6 +417,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                     if (canFrame)
                       ExpansionTile(
                         tilePadding: EdgeInsets.zero,
+                        leading:const Icon(Icons.view_column_outlined),
                         title: const Text('Состав рамки'),
                         initiallyExpanded: widget.floor != null && draft.modules.length > 1,
                         subtitle: Text(draft.modules.length == 1 ? '1 механизм · дополнительные настройки' : '${draft.modules.length} мест'),
@@ -491,7 +527,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.fromLTRB(18,8,18,12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

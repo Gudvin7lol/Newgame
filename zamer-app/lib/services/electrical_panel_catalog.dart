@@ -177,6 +177,41 @@ class PanelEditor {
     return list;
   }
 
+  /// Only fills gaps in this detached preview. Never overwrites recorded equipment.
+  List<String> fillMissing({String? brand,bool differential=false}){
+    final report=<String>[];
+    var added=0;
+    for(var i=0;i<plan.lines.length;i++){
+      final m=plan.device(i),name='C${i+1}';
+      if(plan.stale(i)||d.stale(i)||m?.breakerAmps!=null || m?.curve!=null ||
+          m?.poles!=null || m?.breakingKa!=null || m?.locked('breaker')==true ||
+          d.getItem(i)?.model.isNotEmpty==true){
+        report.add('$name · сохранены ручные данные');
+        continue;
+      }
+      final rcbo=m?.protection==ElectricalProtection.rcbo ||
+        ((differential||plan.lines[i].wet) && (m==null||m.protection==ElectricalProtection.unknown));
+      final role=rcbo?PanelRole.rcbo:PanelRole.breaker;
+      if(rcbo && ((m?.rcdType!=null && m!.rcdType!='A') ||
+        (m?.rcdLeakageMa!=null && m!.rcdLeakageMa!=30) || m?.rcdId!=null || m?.rcdRatedAmps!=null)){
+        report.add('$name · проверь параметры дифзащиты');
+        continue;
+      }
+      final possible=candidates(i,role,brand);
+      if(possible.isEmpty){
+        final options=panelCatalog.where((p)=>p.role==role && (brand==null||p.brand==brand));
+        final reasons=options.map((p)=>block(i,p,strict:true)).whereType<String>().toSet();
+        report.add('$name · ${reasons.isEmpty?"Нет моделей этой марки":reasons.join(" / ")}');
+        continue;
+      }
+      final p=possible.first;
+      choose(i,p);
+      added++;
+      report.add('$name · ${p.mark} · ${p.sku}');
+    }
+    return ['Подобрано $added из ${plan.lines.length}',...report];
+  }
+
   void choose(int i,PanelProduct p,{String? group}){
     final reason=block(i,p);
     if(reason!=null) throw FormatException(reason);

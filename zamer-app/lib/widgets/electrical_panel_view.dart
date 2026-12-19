@@ -143,6 +143,8 @@ class _CatalogState extends State<PanelCatalogView>{
         editor.plan.device(i)?.protection==ElectricalProtection.rcbo?PanelRole.rcbo:PanelRole.breaker;
     })) { scroll.jumpTo(0); }
   }
+  List<String> report=[];
+  bool preferDiff=false;
 
   @override
   Widget build(BuildContext context){
@@ -202,6 +204,27 @@ class _CatalogState extends State<PanelCatalogView>{
             Wrap(spacing:6,children:[for(final name in [null,'IEK','Schneider'])
               ChoiceChip(label:Text(name??'Все'),selected:brand==name,showCheckmark:false,
                 onSelected:(_)=>update(()=>brand=name))]),
+            Container(decoration:BoxDecoration(
+              color:ZamerColors.surfaceLow,borderRadius:BorderRadius.circular(16)),
+              padding:const EdgeInsets.all(10),margin:const EdgeInsets.symmetric(vertical:8),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                const Text('Весь щит',style:ZamerTypography.h3),
+                SwitchListTile.adaptive(contentPadding:EdgeInsets.zero,dense:true,
+                  title:const Text('Дифавтоматы для свободных линий'),value:preferDiff,
+                  onChanged:(v)=>setState(()=>preferDiff=v)),
+                const Text('По подтверждённым нагрузкам, вводу, КЗ и Iz. Во влажных зонах без общего УЗО ищем дифавтомат. Ручные номиналы сохранятся.',style:ZamerTypography.caption),
+                FilledButton.tonalIcon(key:const ValueKey('panel-auto-fill'),icon:const Icon(Icons.auto_awesome,size:17),
+                  onPressed:()=>update((){
+                    report=editor.fillMissing(brand:brand,differential:preferDiff);
+                    message=report.first;
+                  }),label:const Text('Подобрать автоматы')),
+                if(report.isNotEmpty) ExpansionTile(key:ValueKey(report),initiallyExpanded:true,
+                  tilePadding:EdgeInsets.zero,title:Text(report.first),children:[
+                    for(final (index,row) in report.skip(1).indexed)
+                      ListTile(contentPadding:EdgeInsets.zero,dense:true,title:Text(row),
+                        trailing:const Icon(Icons.chevron_right),onTap:()=>select(index)),
+                  ]),
+              ])),
             if(pending) const Text('Для подбора нужны подтверждённая нагрузка и ток Iz.',style:ZamerTypography.caption),
             Text(recommended==null?'Подбор · $missing':role==PanelRole.input?
               'Совпадение по вводу и кА':'Первый вариант по фильтру · ${recommended.sku}',

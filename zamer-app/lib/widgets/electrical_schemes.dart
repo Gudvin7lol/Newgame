@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_interactive.dart';
 import '../services/electrical_generation.dart';
 import '../models/models.dart';
 import '../models/electrical_design_draft.dart';
@@ -318,6 +319,14 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
               child:Text('C${i+1} · ${plan.title(i)}',overflow:TextOverflow.ellipsis))],
             onChanged:(v)=>setState(()=>line=v)),
           if(line!=null) Text(plan.lines[line!].pointIds.map(label).join(' · ')),
+          if(line!=null && source!=null)...[
+            FilledButton.icon(key:const ValueKey('box-auto-connect'),
+              onPressed:()=>perform(()=>ElectricalGeneration.forBox(widget.floor,net,
+                box:box,sourcePanel:source,line:plan.lines[line!].id)),
+              icon:const Icon(Icons.hub_outlined),label:const Text('Соединить автоматически')),
+            const Text('Для света сначала свяжи лампы и клавиши на плане. Проходные и перекрёстные войдут в схему автоматически.',style:_small),
+            const Divider(),const Text('Вручную · только кабели',style:_strong),
+          ],
           const Text('Количество жил в каждом кабеле',style:_small),
           Wrap(spacing:6,children:[for(final v in [2,3,4,5])
             ChoiceChip(label:Text('$v'),selected:cores==v,onSelected:(_)=>setState(()=>cores=v))]),
@@ -346,6 +355,8 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
           filter:local.map((c)=>c.circuitId).toSet())) Text(warning,style:_small.copyWith(color:_red)),
       if(local.isEmpty) const Text('Добавь группу щита или создай цепь и кабели ниже.',style:_small),
       create(),
+      if(local.any((c)=>c.cores.isNotEmpty) && terminals.isNotEmpty)
+        BoxTrace(cables:local,terminals:terminals,name:(c)=>label(other(c))),
       for(final t in terminals)
         Container(key:ValueKey('splice-${t.id}'),margin:const EdgeInsets.symmetric(vertical:4),
           decoration:_panel(_teal),padding:const EdgeInsets.fromLTRB(12,2,6,12),

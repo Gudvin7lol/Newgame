@@ -43,13 +43,29 @@ class GenerationBranch {
 }
 
 class ElectricalGeneration {
-  ElectricalGeneration(FloorPlan live):source=jsonEncode(live.toJson()),
+  ElectricalGeneration(FloorPlan live,{this.onlyLine,this.targetBox,String? sourcePanel}):source=jsonEncode(live.toJson()),
     base=FloorPlan.fromJson(live.toJson()) {
     if(names.points.length!=base.electricalPoints.length) {
       throw const FormatException('Проверь повторяющиеся точки.');
     }
     if(panels.length==1) panel=panels.single.id;
+    if(sourcePanel!=null){
+      if(!panels.any((p)=>p.id==sourcePanel)) throw const FormatException('Выбери щит.');
+      panel=sourcePanel;
+    }
     rebuild();
+  }
+  final String? onlyLine,targetBox;
+  static ElectricalNetwork forBox(FloorPlan floor, ElectricalNetwork draft,
+      {required String box,required String sourcePanel,required String line}) {
+    final copy=FloorPlan.fromJson(floor.toJson())..electricalNetwork=ElectricalJunctionEditService.copy(draft);
+    final g=ElectricalGeneration(copy,onlyLine:line,targetBox:box,sourcePanel:sourcePanel);
+    if(g.chosen.length!=1 || g.error!=null) {
+      throw FormatException(g.error??g.skipped.lastOrNull??'Проверь группу и связь выключателей.');
+    }
+    final result=g.preview.electricalNetwork!;
+    ElectricalJunctionEditService.validateForSave(floor,box,result);
+    return result;
   }
   final String source;
   final FloorPlan base;
@@ -156,6 +172,7 @@ class ElectricalGeneration {
       compose();return;
     }
     for(final (i,line) in design.lines.indexed) {
+      if(onlyLine!=null && line.id!=onlyLine) continue;
       final title=names.line(line,design);
       final ids=line.pointIds.toSet();
       final light=line.kind==ElectricalConsumerKind.lighting;
@@ -224,15 +241,17 @@ class ElectricalGeneration {
           return v+(p.xMm-q.xMm).abs()+(p.yMm-q.yMm).abs();
         });
         options.sort((a,b)=>distance(a).compareTo(distance(b)));
-        final box=options.firstOrNull ?? PlanTools.boxes(work,targets:ids).firstOrNull;
+        final box=targetBox==null ? options.firstOrNull ?? PlanTools.boxes(work,targets:ids).firstOrNull :
+          work.electricalPoints.where((p)=>p.type==ElectricalPointType.junctionBox && p.id==targetBox).firstOrNull;
+        final create=targetBox==null && options.isEmpty;
         if(box==null)throw const FormatException('нет свободного места для коробки');
         final draft=FloorPlan.fromJson(work.toJson());
-        if(options.isEmpty)draft.electricalPoints.add(box);
+        if(create)draft.electricalPoints.add(box);
         if(proposal!=null)draft.lightGroups.add(proposal);
-        final branch=_branch(draft,i+1,title,fresh(),line,box,options.isEmpty,controls,proposal);
+        final branch=_branch(draft,i+1,title,fresh(),line,box,create,controls,proposal);
         branches.add(branch);
         busy.addAll(branch.endpoints);
-        if(options.isEmpty)work.electricalPoints.add(box);
+        if(create)work.electricalPoints.add(box);
         if(proposal!=null)work.lightGroups.add(proposal);
       } on FormatException catch(e) { skipped.add('C${i+1} · $title — ${e.message}'); }
     }
