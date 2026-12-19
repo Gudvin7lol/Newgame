@@ -237,8 +237,8 @@ class ElectricalDesignDraft {
     Map<String, ElectricalConsumerDraft>? consumers,
     this.din,
     Map<String, ElectricalLineManualDraft>? lineOverrides,
-       electricalPrices=electricalPrices??{},installed=installed??{},
   }) : masters=masters??{}, consumers = consumers ?? {},
+       electricalPrices=electricalPrices??{},installed=installed??{},
        lineOverrides = lineOverrides ?? {};
   final Map<String,double> electricalPrices;
   final Set<String> installed;
