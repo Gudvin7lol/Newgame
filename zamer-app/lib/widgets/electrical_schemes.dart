@@ -349,7 +349,11 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
   void perform(ElectricalNetwork Function() fn) {
     try {
       final next=fn();
-      setState((){selected.clear();error=null;adding=false;line=null;});
+      // Keep the new connection visible when the list shrinks after a splice.
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted) Scrollable.ensureVisible(context,alignment:0,duration:const Duration(milliseconds:190));
+      });
+      setState((){if(selected.isNotEmpty)manual=true;selected.clear();error=null;adding=false;line=null;});
       widget.change(next);
     }on FormatException catch(e){setState(()=>error=e.message);}
   }
@@ -417,10 +421,10 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
       for(final warning in ElectricalGeneration.stale(widget.floor,plan.result,
           filter:local.map((c)=>c.circuitId).toSet())) Text(warning,style:_small.copyWith(color:_red)),
       if(local.isEmpty) const Text('Добавь группу щита или создай цепь и кабели ниже.',style:_small),
-      if(local.any((c)=>c.cores.isNotEmpty) && terminals.isNotEmpty)
+      if(!manual && local.any((c)=>c.cores.isNotEmpty) && terminals.isNotEmpty)
         BoxTrace(cables:local,terminals:terminals,name:(c)=>label(other(c))),
       if(terminals.isNotEmpty)TextButton.icon(icon:const Icon(Icons.tune),onPressed:()=>setState(()=>manual=!manual),
-        label:Text(manual?'Свернуть редактирование':'Изменить соединения')),
+        label:Text(manual?'Показать схему':'Изменить соединения')),
       if(manual||terminals.isEmpty)...[
       create(),
       for(final t in terminals)

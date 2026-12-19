@@ -612,9 +612,9 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children: [
             if(!widget.diagram) const Text('Черновая схема. Пересечение линий не создаёт соединение.'),
             const SizedBox(height: 12),
             Row(
@@ -712,7 +712,7 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
             Text('Не заменяет проверку монтажной схемы, допустимости '
                 'клемм и электробезопасности.',
                 style: Theme.of(context).textTheme.bodySmall),
-          ],
+          ]),
         ),
       ),
       bottomNavigationBar: SafeArea(
