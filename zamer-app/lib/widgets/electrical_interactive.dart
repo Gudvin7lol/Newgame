@@ -163,11 +163,11 @@ class _BoxTraceState extends State<BoxTrace> {
           TextButton.icon(icon:Icon(full?Icons.view_list_outlined:Icons.account_tree_outlined),
             onPressed:()=>setState(()=>full=!full),label:Text(full?'Кратко':'Показать все жилы')),
         if(!full && selected==null && chosen==null)...[
-          for(final (j,t) in terms.indexed) ListTile(
+          for(final (j,t) in terms.indexed) Material(color:Colors.transparent,child:ListTile(
             key:ValueKey('box-contact-${t.id}'),contentPadding:EdgeInsets.zero,
-            title:Text('${t.mark.isEmpty?"X${j+1}":t.mark} · ${caption(t)}',style:_bold),
+            title:Text('${t.mark.isEmpty?"X${j+1}":t.mark} · ${t.members.length} жил · ${caption(t)}',style:_bold),
             subtitle:Text([for(final c in cables)if(t.members.any((r)=>r.cableId==c.id))widget.name(c)].join('  ↔  '),style:_small),
-            trailing:const Icon(Icons.chevron_right),onTap:()=>pick(j)),
+            trailing:const Icon(Icons.chevron_right),onTap:()=>pick(j))),
         ]else ...[
         const Text('Кабель и жила    →    Клемма',style:_bold),
         if(active>=0 || chosen!=null)

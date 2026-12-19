@@ -83,6 +83,23 @@ void main(){
     expect(paint(t).previewLightIds,isEmpty);
     expect(t.takeException(),isNull);
   });
+  testWidgets('P36 signal preview, commit and isolate layers on plan',(t)async{
+    final f=electricalLabFixture();
+    await start(t,f,()async{});
+    await press(t,'electrical-direct-route');
+    await press(t,'plan-signal');
+    await t.tapAt(t.getTopLeft(plan)+paint(t).origin+const Offset(2250,2550)*paint(t).scale);
+    await t.pumpAndSettle();
+    expect(f.electricalNetwork,isNull);
+    expect(paint(t).signalOnly,isTrue);
+    await press(t,'signal-save');
+    expect(f.electricalNetwork!.routes3d.length,2);
+    await press(t,'signal-layer');
+    expect(paint(t).signalOnly,isFalse);
+    await press(t,'signal-layer');
+    expect(paint(t).signalOnly,isNull);
+    expect(t.takeException(),isNull);
+  });
   test('P33 selected junction auto-connects intermediate and both two-way switches once',(){
     final f=wired();
     final net=f.electricalNetwork!;

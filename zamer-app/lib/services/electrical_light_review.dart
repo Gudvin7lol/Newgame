@@ -48,6 +48,7 @@ class ElectricalLightReview {
         if (!usedLamps.contains(p.id)) lamps.add(p);
         continue;
       }
+      if(floor.electricalDesignDraft?.masters.containsKey(p.id)==true)continue;
       for (final o in ElectricalLightControlService.options(p)) {
         hasSwitch = true;
         if (!usedKeys.contains((o.pointId, o.mechanismId, o.channel))) keys.add(o);

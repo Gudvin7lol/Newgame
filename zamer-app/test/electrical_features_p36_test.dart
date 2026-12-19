@@ -1,4 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
+import 'package:zamer_app/widgets/electrical_p36.dart';
+import 'package:zamer_app/services/electrical_auto_groups.dart';
+import 'package:zamer_app/services/electrical_schemes.dart';
 import 'package:zamer_app/main_electrical_lab.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/models/electrical_network.dart';
@@ -8,6 +12,38 @@ import 'package:zamer_app/services/electrical_plan_tools.dart';
 import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'electrical_interactive_p33_test.dart' show key,connect;
 void main(){
+  testWidgets('P36 inline breaker selection waits for data and saves only on apply',(t)async{
+    final f=electricalLabFixture();
+    final data=(ElectricalAutoGroups(f)..setEstimates(true)).design;
+    for(final id in data.consumers.keys.toList()){
+      final c=data.consumers[id]!;
+      data.consumers[id]=ElectricalConsumerDraft.fromJson({
+        ...c.toJson(),'installedWatts':id=='r1'?2600:20,'demandFactor':1,'estimated':false,'isWetZone':false,
+      });
+    }
+    f.electricalDesignDraft=data;
+    final i=PanelPlan(f).lines.indexWhere((l)=>l.pointIds.contains('r1'));
+    FloorPlan? saved;
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:
+      AutoPanel(floor:f,save:(next)async{saved=next;})))));
+    await t.tap(find.byKey(const ValueKey('auto-board')));
+    await t.pumpAndSettle();
+    final apply=find.byKey(const ValueKey('apply-auto-board'));
+    expect(t.widget<FilledButton>(apply).onPressed,isNull);
+    for(final pair in [(-1,'32'),(-2,'5'),(i,'18')]){
+      final field=find.byKey(ValueKey('auto-field-${pair.$1}'));
+      await t.ensureVisible(field);
+      await t.enterText(field,pair.$2);
+      await t.pumpAndSettle();
+    }
+    expect(saved,isNull);
+    await t.ensureVisible(apply);
+    await t.pumpAndSettle();
+    await t.tap(apply);
+    await t.pumpAndSettle();
+    expect(PanelPlan(saved!).device(i)?.breakerAmps,16);
+    expect(PanelPlan(f).device(i)?.breakerAmps,isNull);
+  });
   test('P36 independent TV and network routes on the mixed frame',(){
     final f=electricalLabFixture();
     final s=SignalPlan(f,1650,2030);

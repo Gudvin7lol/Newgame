@@ -332,7 +332,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,children:[
             for(final (n,cable) in trace.cables.indexed)
               Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(showCheckmark:false,
-                visualDensity:VisualDensity.compact,label:Text('К${n+1} · ${name(cable.toPointId)}'),
+                visualDensity:VisualDensity.compact,label:Text('К${n+1} · ${PlanCables.signal.contains(cable.cableSpec)?cable.cableSpec:name(cable.toPointId)}'),
                 selected:cable.id==c.id,onSelected:(_)=>setState(()=>_measureCable=cable.id))),
           ])),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Text([
@@ -2526,6 +2526,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Future<void> _pickLampController(ElectricalPoint point) async {
     final lamp = _editingLamp;
     if (lamp == null || lamp.id == point.id) return;
+    if(_master(point.id)){
+      setState(()=>_lightHint='Мастер управляет группами. Выбери обычный выключатель.');
+      return;
+    }
     final options = ElectricalLightControlService.options(point);
     if (options.isEmpty) {
       setState(() => _lightHint = 'В этой точке нет доступной клавиши');
@@ -2635,7 +2639,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       _lightPreview = true;
       _activeLightGroups = {if (linked.length == 1) linked.single.id};
       _rockers.clear();
-      if(linked.length==1) _rockers.add((linked.single.id,linked.single.pointId,linked.single.channel));
+      if(linked.length==1){
+        final ref=linked.single.controllers.firstWhere((r)=>r.pointId==(lamp?linked.single.pointId:point?.id));
+        _rockers.add((linked.single.id,ref.pointId,ref.channel));
+      }
       _previewDimmerLevels.clear();
       _previewLampId = lamp ? point?.id : null;
       _previewControllerId = lamp ? linked.firstOrNull?.pointId : point?.id;
@@ -2901,7 +2908,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Future<void> _openLightGroups({ElectricalPoint? only}) async {
     final floor=widget.floor;
     final points = only == null ? floor.electricalPoints : [only];
-    final options = points.expand(ElectricalLightControlService.options)
+    final options = points.where((p)=>!_master(p.id)).expand(ElectricalLightControlService.options)
         .where((o) => o.kind != ElectricalLightControlKind.intermediate).toList();
     final linked = floor.lightGroups.where((g) => only == null || g.usesPoint(only.id));
     final free = options.where((o) => !floor.lightGroups.any(o.matches)).toList();

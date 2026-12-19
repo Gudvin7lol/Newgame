@@ -201,6 +201,10 @@ class ElectricalLightControlService {
     return copy;
   }
   static String? editProblem(FloorPlan f,ElectricalPoint next){
+    if(f.electricalDesignDraft?.masters.containsKey(next.id)==true &&
+      (next.type!=ElectricalPointType.switchPoint || next.modules.length!=1 ||
+      options(next).length!=1 || options(next).single.kind!=ElectricalLightControlKind.direct))
+      return 'Сначала отключи режим «Мастер» в карточке выключателя.';
     for(final g in f.lightGroups){
       for(final ref in g.controllers.where((r)=>r.pointId==next.id)){
         final oldKind=kindFor(f,ref);
