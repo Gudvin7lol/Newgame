@@ -72,7 +72,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final problems=data.problems(i);
     final points=l.pointIds;
     final rcbo=d?.protection==ElectricalProtection.rcbo;
-    final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??[];
+    final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??<ElectricalCircuitRecord>[];
     final stale=circuits.any((c)=>c.generatedSnapshot==null ||
       c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,points));
     final boxes=<String>{

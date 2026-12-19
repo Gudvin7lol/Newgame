@@ -6,7 +6,6 @@ import 'package:zamer_app/models/electrical_network.dart';
 import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'package:zamer_app/services/electrical_plan_tools.dart';
 import 'package:zamer_app/services/electrical_schemes.dart';
-import 'package:zamer_app/widgets/electrical_plan_painter.dart';
 
 import 'package:zamer_app/widgets/electrical_interactive.dart';
 import 'package:zamer_app/widgets/electrical_schemes.dart';

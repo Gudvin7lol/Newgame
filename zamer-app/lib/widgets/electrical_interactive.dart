@@ -179,7 +179,14 @@ class _BoxTraceState extends State<BoxTrace> {
       for(final (n,r) in rows.indexed)if(r.to!=null)
         (y:46*(n+.5),end:step*(r.to!+.5),color:tone(r.core),id:r.to!),
     ];
-    void pick(int id)=>setState(()=>focus=active==id?null:terms[id].id);
+    void pick(int id){
+      setState(()=>focus=active==id?null:terms[id].id);
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(!mounted)return;
+        Scrollable.ensureVisible(context,alignment:0,
+          duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:_time,curve:Curves.easeOutCubic);
+      });
+    }
     return Container(key:const ValueKey('box-trace'),margin:const EdgeInsets.symmetric(vertical:10),
       padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff1e1c1b),
         borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white12)),

@@ -24,7 +24,7 @@ class BranchRow extends StatelessWidget {
               if(detail.isNotEmpty)Text(detail,style:TextStyle(fontSize:12,height:1.4,color:color)),
             ])),
             if(tap!=null)const Icon(Icons.chevron_right,size:17,color:Colors.white60),
-          ])))))),
+          ]))))),
   ]);
 }
 
