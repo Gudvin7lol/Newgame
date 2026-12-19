@@ -69,6 +69,20 @@ void main(){
     f.electricalNetwork=next;
     return f;
   }
+  testWidgets('P36 assign master and operate its single rocker',(t)async{
+    final f=electricalLabFixture();
+    connect(f,'l1',[key(f,'s1')]);
+    await start(t,f,()async{});
+    await tapPoint(t,f,'s2');
+    await press(t,'master-setup');
+    await press(t,'master-save');
+    await press(t,'master-test');
+    await press(t,'master-key');
+    expect(paint(t).previewLightIds,contains('l1'));
+    await press(t,'master-key');
+    expect(paint(t).previewLightIds,isEmpty);
+    expect(t.takeException(),isNull);
+  });
   test('P33 selected junction auto-connects intermediate and both two-way switches once',(){
     final f=wired();
     final net=f.electricalNetwork!;
@@ -100,7 +114,9 @@ void main(){
     await press(t,'electrical-light-preview');
     await press(t,'rocker-gl1-s1-1');
     expect(paint(t).previewLightIds,contains('l1'));
-    await press(t,'peer-gl1-s3');
+    expect(find.byKey(const ValueKey('peer-gl1-s3')),findsNothing);
+    await tapPoint(t,f,'s3');
+    expect(find.byKey(const ValueKey('light-preview-key-gl1')),findsOneWidget);
     expect(paint(t).previewLightIds,isEmpty);
     expect(t.takeException(),isNull);
   });

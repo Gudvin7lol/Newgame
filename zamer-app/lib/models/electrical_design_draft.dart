@@ -232,14 +232,16 @@ class ElectricalLineManualDraft {
 class ElectricalDesignDraft {
   ElectricalDesignDraft({
     this.settings = const ElectricalSupplyDraft(),
+    Map<String,List<String>>? masters,
     Map<String, ElectricalConsumerDraft>? consumers,
     this.din,
     Map<String, ElectricalLineManualDraft>? lineOverrides,
-  }) : consumers = consumers ?? {},
+  }) : masters=masters??{}, consumers = consumers ?? {},
        lineOverrides = lineOverrides ?? {};
 
   ElectricalSupplyDraft settings;
   ElectricalDinDraft? din;
+  final Map<String,List<String>> masters;
   final Map<String, ElectricalConsumerDraft> consumers;
   final Map<String, ElectricalLineManualDraft> lineOverrides;
 
@@ -263,6 +265,7 @@ class ElectricalDesignDraft {
   Map<String, dynamic> toJson() => {
     'schemaVersion': 1,
     'settings': settings.toJson(),
+    if(masters.isNotEmpty)'masters':masters,
     'consumers': consumers.map((k, v) => MapEntry(k, v.toJson())),
     if (din != null) 'din': din!.toJson(),
     'lineOverrides': lineOverrides.map((k, v) => MapEntry(k, v.toJson())),
@@ -270,6 +273,7 @@ class ElectricalDesignDraft {
 
   factory ElectricalDesignDraft.fromJson(Map<String, dynamic> j) {
     final state = ElectricalDesignDraft(
+      masters:((j['masters'] as Map?)??const {}).map((k,v)=>MapEntry(k.toString(),List<String>.from(v as List))),
       din: j['din'] == null ? null :
           ElectricalDinDraft.fromJson(Map<String, dynamic>.from(j['din'] as Map)),
       settings: ElectricalSupplyDraft.fromJson(

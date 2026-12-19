@@ -5,7 +5,7 @@ import '../models/electrical_route_3d.dart';
 import 'electrical_route_service.dart';
 
 class CableTrace {
-  CableTrace(FloorPlan floor,String? id,{String? filter}){
+  CableTrace(FloorPlan floor,String? id,{String? filter,bool? signalOnly}){
     final net=floor.electricalNetwork;
     if(id==null || net==null)return;
     final points={id};
@@ -16,7 +16,9 @@ class CableTrace {
       }
     }
     bool touches(ElectricalCableRecord c)=>c.fromPointId==id||c.toPointId==id;
-    final candidates=net.cables.where((c)=>filter==null || c.circuitId==filter);
+    final weak=net.circuits.where((c)=>c.kind==ElectricalCircuitKind.lowVoltage).map((c)=>c.id).toSet();
+    final candidates=net.cables.where((c)=>(filter==null || c.circuitId==filter) &&
+      (signalOnly==null || signalOnly==weak.contains(c.circuitId)));
     for(final c in candidates.where(touches)) { circuits.add(c.circuitId); }
     if(circuits.isEmpty){
       for(final c in candidates){

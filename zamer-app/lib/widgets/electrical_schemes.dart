@@ -46,16 +46,29 @@ Widget _node({required String code,required String title,required String sub,req
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(code,style:_small.copyWith(color:color,fontWeight:FontWeight.w700,letterSpacing:.45)),
           const SizedBox(height:3),Text(title,style:_strong),
-          for(final row in sub.split('\n')) Text(row,style:_small),
+          if(sub.isNotEmpty)for(final row in sub.split('\n')) Text(row,style:_small),
           if(warn!=null) Text(warn,style:_small.copyWith(color:_red)),
         ])),
         const Icon(Icons.chevron_right,size:18,color:Colors.white54)
       ]))));
 
-class BoardDiagram extends StatelessWidget {
+class BoardDiagram extends StatefulWidget {
   const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox});
   final ElectricalDinLayout? din;
   final ValueChanged<ElectricalPoint>? openBox;
+  final PanelPlan data;
+  final ValueChanged<int> edit;
+  final VoidCallback supply;
+  @override
+  State<BoardDiagram> createState()=>_BoardDiagramState();
+}
+class _BoardDiagramState extends State<BoardDiagram>{
+  bool details=false;
+  ElectricalDinLayout? get din=>widget.din;
+  ValueChanged<ElectricalPoint>? get openBox=>widget.openBox;
+  PanelPlan get data=>widget.data;
+  ValueChanged<int> get edit=>widget.edit;
+  VoidCallback get supply=>widget.supply;
   String? placement(int i){
     final layout=din;
     if(layout==null)return null;
@@ -70,9 +83,6 @@ class BoardDiagram extends StatelessWidget {
     final idx=din?.heads.indexWhere((h)=>group==null?h.line==null:h.line!=null && h.name==group)??-1;
     return idx<0?'':'\n${placement(-3-idx)}';
   }
-  final PanelPlan data;
-  final ValueChanged<int> edit;
-  final VoidCallback supply;
   Widget line(int i) {
     final d=data.device(i), l=data.lines[i];
     final rcbo=d?.protection==ElectricalProtection.rcbo;
@@ -101,9 +111,13 @@ class BoardDiagram extends StatelessWidget {
       if(d?.breakingKa!=null) rating(d!.breakingKa,' кА'),
       if(d?.cableSectionMm2!=null) rating(d!.cableSectionMm2,' мм²'),
     ];
-    final node=_node(code:'${rcbo?"АВДТ":"QF"}${i+1}   ${data.label(i)}   ·   ${l.phase==ElectricalPhase.threePhase?"3Ф":l.phase==ElectricalPhase.unassigned?"Фаза ?":l.phase.name.toUpperCase()}',
+    final node=_node(code:!details?'${rcbo?"Дифавтомат":"Автомат"} · ${data.label(i)}':
+      '${rcbo?"АВДТ":"QF"}${i+1}   ${data.label(i)}   ·   ${l.phase==ElectricalPhase.threePhase?"3Ф":l.phase==ElectricalPhase.unassigned?"Фаза ?":l.phase.name.toUpperCase()}',
       title:'C${i+1} · ${data.title(i)}',
-      sub:[if(text.isNotEmpty) text.join(' · '),
+      sub:!details?[if(position!=null)position.split(' · ').take(2).join(' · '),
+        if(stale)'Связь изменилась · проверь коробку',
+        if(l.pointIds.any((id)=>data.result.consumers[id]?.estimated==true))'Оценочная нагрузка'].join('\n'):
+        [if(text.isNotEmpty) text.join(' · '),
         '${electricalWatts(l.demandWatts)}   /   ${data.amps(i)?.toStringAsFixed(2) ?? "—"} А   /   ${l.pointIds.length} точ.',
         if(cables.isNotEmpty && !stale) 'Кабелей · ${cables.length}   /   ${missing>0?"без геометрии · $missing":"${(mm/1000).toStringAsFixed(2)} м без запаса"}',
         if(stale)'Связь изменилась · проверь коробку',
@@ -129,11 +143,14 @@ class BoardDiagram extends StatelessWidget {
       const SizedBox(height:4),
       Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
-      const Text('Нажми ввод или линию, чтобы задать параметры по маркировке. Эскиз без монтажных клемм.',style:_small),
+      const Text('От ввода вниз к группам. Бирюзовый — УЗО или дифавтомат. Нажми на строку для настройки.',style:_small),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('board-details'),
+        onPressed:()=>setState(()=>details=!details),icon:Icon(details?Icons.unfold_less:Icons.unfold_more),
+        label:Text(details?'Кратко':'Токи, кабели и модели'))),
       for(final v in ElectricalGeneration.stale(data.floor,data.result))
         Text(v,style:_small.copyWith(color:_red)),
       const SizedBox(height:12),
-      _node(code:'QF0   ·   ВВОД',title:'Вводной автомат · ${rating(s.inputBreakerAmps," А")}',
+      _node(code:'ВВОД',title:'Вводной автомат · ${rating(s.inputBreakerAmps," А")}',
         sub:'${s.phasesCount}Ф   ·   ${rating(s.phasesCount==1?s.phaseVoltageV:s.lineVoltageV," В")}   ·   ${electricalWatts(data.result.demandWatts)}${head(null)}',
         tag:'scheme-supply',color:_gold,tap:supply),
       if(branches.isEmpty) const Padding(padding:EdgeInsets.all(14),child:Text('На плане нет групп нагрузки.')),
@@ -311,6 +328,7 @@ class JunctionDiagram extends StatefulWidget {
 class _JunctionDiagramState extends State<JunctionDiagram> {
   late final plan=PanelPlan(widget.floor);
   final selected=<String,ElectricalCoreReference>{};
+  bool manual=false;
   String? error;
   int? line, cores;
   String? panel;
@@ -399,9 +417,12 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
       for(final warning in ElectricalGeneration.stale(widget.floor,plan.result,
           filter:local.map((c)=>c.circuitId).toSet())) Text(warning,style:_small.copyWith(color:_red)),
       if(local.isEmpty) const Text('Добавь группу щита или создай цепь и кабели ниже.',style:_small),
-      create(),
       if(local.any((c)=>c.cores.isNotEmpty) && terminals.isNotEmpty)
         BoxTrace(cables:local,terminals:terminals,name:(c)=>label(other(c))),
+      if(terminals.isNotEmpty)TextButton.icon(icon:const Icon(Icons.tune),onPressed:()=>setState(()=>manual=!manual),
+        label:Text(manual?'Свернуть редактирование':'Изменить соединения')),
+      if(manual||terminals.isEmpty)...[
+      create(),
       for(final t in terminals)
         Container(key:ValueKey('splice-${t.id}'),margin:const EdgeInsets.symmetric(vertical:4),
           decoration:_panel(_teal),padding:const EdgeInsets.fromLTRB(12,2,6,12),
@@ -441,6 +462,7 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
         if(selected.isNotEmpty)
           FilledButton.icon(key:const ValueKey('box-connect-selected'),icon:const Icon(Icons.link),
             onPressed:selected.length<2?null:connect,label:Text('Соединить · ${selected.length}')),
+      ],
       ],
       if(error!=null) Text(error!,style:const TextStyle(color:_red)),
     ]);

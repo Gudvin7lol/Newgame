@@ -43,6 +43,7 @@ abstract final class PlanCables {
 
 abstract final class PlanTools {
   static bool canPair(FloorPlan f, ElectricalPoint p) {
+    if(f.electricalDesignDraft?.masters.containsKey(p.id)==true)return false;
     if (p.type != ElectricalPointType.switchPoint || p.modules.length != 1 ||
         p.modules.first != ElectricalModuleType.switch1 ||
         ElectricalLightControlService.pointInUse(f,p.id)) return false;
@@ -106,6 +107,7 @@ abstract final class PlanTools {
       f.lightGroups.remove(g);
     }
     f.electricalRuns.removeWhere((r) => r.startPointId == id || r.endPointId == id);
+    f.electricalDesignDraft?.masters.remove(id);
     f.electricalDesignDraft?.consumers.remove(id);
     f.electricalPoints.removeWhere((p) => p.id == id);
     return f;

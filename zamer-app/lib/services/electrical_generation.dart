@@ -149,8 +149,10 @@ class ElectricalGeneration {
     focus=null;
     final work=FloorPlan.fromJson(base.toJson());
     final net=work.electricalNetwork??ElectricalNetwork();
+    final weak=net.circuits.where((c)=>c.kind==ElectricalCircuitKind.lowVoltage).map((c)=>c.id).toSet();
     final busy=<String>{
-      for(final c in net.cables)...[c.fromPointId,c.toPointId],
+      for(final c in net.cables)if(!weak.contains(c.circuitId))...[c.fromPointId,c.toPointId]
+        else ...[c.fromPointId,c.toPointId].where((id)=>work.electricalPoints.any((p)=>p.id==id && p.type==ElectricalPointType.junctionBox)),
       for(final r in work.electricalRuns)...[r.startPointId,r.endPointId],
       for(final t in net.terminals)t.junctionPointId,
     };

@@ -25,26 +25,33 @@ class TestRocker extends StatelessWidget {
   final String label;
   final VoidCallback press;
   @override
-  Widget build(BuildContext context)=>Semantics(button:true,toggled:down,label:label,
-    child:GestureDetector(behavior:HitTestBehavior.opaque,onTap:press,
-      child:AnimatedContainer(duration:const Duration(milliseconds:140),width:116,
-        margin:const EdgeInsets.fromLTRB(2,3,6,5),padding:const EdgeInsets.all(4),
-        decoration:BoxDecoration(color:const Color(0xff181613),borderRadius:BorderRadius.circular(13),
-          border:Border.all(color:on?_amber:Colors.white24)),
-        child:AnimatedContainer(duration:const Duration(milliseconds:150),curve:Curves.easeOut,
-          padding:EdgeInsets.fromLTRB(5,down?9:4,5,down?4:9),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),
-            gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
-              colors:down?const [Color(0xff463d34),Color(0xff736659)]:const [Color(0xff615b55),Color(0xff37312c)])),
-          child:Column(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-            AnimatedContainer(duration:_time,width:21,height:3,decoration:BoxDecoration(
-              color:on?_amber:Colors.black38,borderRadius:BorderRadius.circular(2),
-              boxShadow:ifOn(on))),
-            Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:Colors.white),
-              maxLines:1,overflow:TextOverflow.ellipsis),
-            Text(on?'Свет включён':'Свет выключен',style:TextStyle(fontSize:10,color:on?_amber:Colors.white70)),
-          ])))));
-  List<BoxShadow> ifOn(bool v)=>v?const [BoxShadow(color:_amber,blurRadius:6)]:const [];
+  Widget build(BuildContext context){
+    final duration=MediaQuery.disableAnimationsOf(context)?Duration.zero:_time;
+    return Semantics(button:true,toggled:down,label:label,child:GestureDetector(
+      behavior:HitTestBehavior.opaque,onTap:press,
+      child:AnimatedContainer(duration:duration,width:124,margin:const EdgeInsets.fromLTRB(2,3,6,5),
+        padding:const EdgeInsets.all(3),decoration:BoxDecoration(
+          color:const Color(0xff171614),borderRadius:BorderRadius.circular(17),
+          border:Border.all(color:on?_amber:Colors.white24),
+          boxShadow:[BoxShadow(color:on?const Color(0x33ffb357):Colors.transparent,blurRadius:10)]),
+        child:TweenAnimationBuilder<double>(duration:duration,curve:Curves.easeOutCubic,
+          tween:Tween(end:down?1.0:0.0),builder:(_,v,w)=>Transform(
+            alignment:Alignment.center,transform:Matrix4.identity()..setEntry(3,2,.002)..rotateX(.10-.2*v),
+            child:DecoratedBox(decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),
+              gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[
+                Color.lerp(const Color(0xff514e49),const Color(0xff27241f),v)!,
+                Color.lerp(const Color(0xff282724),const Color(0xff5b4b3b),v)!])),
+              child:Column(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+                AnimatedContainer(duration:duration,width:on?28:12,height:3,decoration:BoxDecoration(
+                  color:on?_amber:Colors.white30,borderRadius:BorderRadius.circular(4),
+                  boxShadow:[BoxShadow(color:on?_amber:Colors.transparent,blurRadius:7)])),
+                Padding(padding:const EdgeInsets.symmetric(horizontal:5),child:Text(label,
+                  style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:Colors.white),
+                  maxLines:1,overflow:TextOverflow.ellipsis)),
+                AnimatedSwitcher(duration:duration,child:Text(on?'Свет включён':'Свет выключен',
+                  key:ValueKey(on),style:TextStyle(fontSize:10,color:on?_amber:Colors.white60))),
+              ])))))));
+  }
 }
 
 class EnergyHeader extends StatelessWidget {
@@ -96,6 +103,20 @@ class BoxTrace extends StatefulWidget {
   State<BoxTrace> createState()=>_BoxTraceState();
 }
 class _BoxTraceState extends State<BoxTrace> {
+  bool full=false;
+  String caption(ElectricalTerminalRecord t){
+    if(t.mark.contains('· T'))return 'Между выключателями';
+    if(t.mark.contains('· L′'))return 'После выключателя';
+    final roles=widget.cables.expand((c)=>c.cores.where((w)=>t.members.any((r)=>r.cableId==c.id&&r.coreId==w.id)))
+      .map((w)=>w.purpose).toSet();
+    return switch(roles.length==1?roles.first:null){
+      ElectricalCorePurpose.phase=>'Фаза',
+      ElectricalCorePurpose.neutral=>'Нейтраль',
+      ElectricalCorePurpose.protectiveEarth=>'Защитный проводник',
+      ElectricalCorePurpose.switchedPhase=>'После выключателя',
+      _=>'Соединение',
+    };
+  }
   String? focus;
   String? cableFocus;
   Color tone(ElectricalCableCore core)=>switch(core.purpose){
@@ -138,6 +159,16 @@ class _BoxTraceState extends State<BoxTrace> {
               label:Text('К${i+1} · ${widget.name(c)}'),visualDensity:VisualDensity.compact,
               onSelected:(on)=>setState((){cableFocus=on?c.id:null;focus=null;}))),
         ])),
+        if(selected==null && chosen==null)
+          TextButton.icon(icon:Icon(full?Icons.view_list_outlined:Icons.account_tree_outlined),
+            onPressed:()=>setState(()=>full=!full),label:Text(full?'Кратко':'Показать все жилы')),
+        if(!full && selected==null && chosen==null)...[
+          for(final (j,t) in terms.indexed) ListTile(
+            key:ValueKey('box-contact-${t.id}'),contentPadding:EdgeInsets.zero,
+            title:Text('${t.mark.isEmpty?"X${j+1}":t.mark} · ${caption(t)}',style:_bold),
+            subtitle:Text([for(final c in cables)if(t.members.any((r)=>r.cableId==c.id))widget.name(c)].join('  ↔  '),style:_small),
+            trailing:const Icon(Icons.chevron_right),onTap:()=>pick(j)),
+        ]else ...[
         const Text('Кабель и жила    →    Клемма',style:_bold),
         if(active>=0 || chosen!=null)
           TextButton(onPressed:()=>setState((){focus=null;cableFocus=null;}),
@@ -171,10 +202,6 @@ class _BoxTraceState extends State<BoxTrace> {
                     style:_bold.copyWith(color:active==j?Colors.black:Colors.white,fontSize:12))))))),
           ])),
         ])),
-        if(active>=0)...[
-          const Divider(),
-          for(final r in rows.where((r)=>r.to==active))
-            Text('К${r.i+1}.${r.core.id}  ${widget.name(cables[r.i])} · ${r.core.mark}',style:_small),
         ],
       ]));
   }

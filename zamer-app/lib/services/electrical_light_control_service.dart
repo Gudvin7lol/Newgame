@@ -59,6 +59,8 @@ class ElectricalLightControlService {
   }
 
   static String? problem(FloorPlan f,ElectricalLightGroup g){
+    if(g.controllers.any((r)=>f.electricalDesignDraft?.masters.containsKey(r.pointId)==true))
+      return 'Сначала отключи режим «Мастер» в карточке выключателя.';
     if(g.id.isEmpty||g.name.trim().isEmpty||g.lightIds.isEmpty)return 'Укажи название и хотя бы один светильник.';
     final refs=g.controllers;
     final kinds=<ElectricalLightControlKind>[];

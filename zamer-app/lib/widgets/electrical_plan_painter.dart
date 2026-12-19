@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../services/electrical_trace.dart';
+import '../models/electrical_network.dart';
 
 import '../models/models.dart';
 import '../services/electrical_plan_dimension.dart';
@@ -42,6 +43,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.darkMode = false,
     this.overlayOnly = false,
     this.showLegacyLines = true,
+    this.signalOnly,
     this.show3dRoutes = false,
     this.showCrossings = false,
     this.circuitFilterId,
@@ -88,6 +90,7 @@ class ElectricalPlanPainter extends CustomPainter {
   final bool overlayOnly;
   /// Legacy drawing is never a proof of physical cable connectivity.
   final bool showLegacyLines;
+  final bool? signalOnly;
   final bool show3dRoutes;
   final bool showCrossings;
   final String? circuitFilterId;
@@ -615,6 +618,7 @@ class ElectricalPlanPainter extends CustomPainter {
   void _drawPhysicalRoutes(Canvas canvas, Size size) {
     final network = floor.electricalNetwork;
     if (network == null) return;
+    final weak=network.circuits.where((c)=>c.kind==ElectricalCircuitKind.lowVoltage).map((c)=>c.id).toSet();
     final routes = {for (final r in network.routes3d) r.id: r};
     final drawn = <String>{};
     const colors = <Color>[
@@ -629,6 +633,8 @@ class ElectricalPlanPainter extends CustomPainter {
       ...network.cables.where((c)=>!picked(c.id)&&litCircuits.contains(c.circuitId)),
       ...network.cables.where((c)=>picked(c.id)),
     ]) {
+      final signal=weak.contains(cable.circuitId);
+      if(signalOnly!=null && signalOnly!=signal)continue;
       if (circuitFilterId != null && cable.circuitId != circuitFilterId) {
         continue;
       }
@@ -652,6 +658,7 @@ class ElectricalPlanPainter extends CustomPainter {
       final hit=litCircuits.contains(cable.circuitId);
       final strong=picked(cable.id) || (focusCableId==null && (hit||litCircuits.isEmpty));
       final color=(picked(cable.id)?const Color(0xffffed97):hit?const Color(0xffffae56):
+        signal?(cable.cableSpec=='RG-6 75 Ом'?const Color(0xffc7a2ff):const Color(0xff39f9dd)):
         colors[hash % colors.length]).withValues(alpha:strong?1:.18);
       final outline = Paint()..color = const Color(0xFF211D1A).withValues(alpha: strong ? .8 : .18)
         ..strokeWidth = 5..strokeCap = StrokeCap.round;

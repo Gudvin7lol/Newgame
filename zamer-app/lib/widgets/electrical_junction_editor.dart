@@ -615,9 +615,7 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Text('Черновая электрическая схема. Подключения создаются '
-                'только вручную, а не по пересечению линий.',
-                style: Theme.of(context).textTheme.bodySmall),
+            if(!widget.diagram) const Text('Черновая схема. Пересечение линий не создаёт соединение.'),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -636,6 +634,8 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
             if(widget.diagram) JunctionDiagram(floor:widget.floor,box:widget.junctionPointId,
               draft:draft,id:id,change:(next)=>setState((){draft=next;error=null;})),
             const SizedBox(height: 22),
+            ExpansionTile(initiallyExpanded:!widget.diagram || terminals.isEmpty,
+              title:const Text('Редактор цепей и кабелей'),tilePadding:EdgeInsets.zero,children:[
             Row(children: [
               Expanded(child: Text('Цепи',
                   style: Theme.of(context).textTheme.titleMedium)),
@@ -707,6 +707,7 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
                       ElectricalJunctionEditService.removeTerminal(draft, t.id)),
                 ),
               ),
+            ]),
             const SizedBox(height: 12),
             Text('Не заменяет проверку монтажной схемы, допустимости '
                 'клемм и электробезопасности.',
