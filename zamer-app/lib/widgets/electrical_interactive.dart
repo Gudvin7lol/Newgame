@@ -124,7 +124,8 @@ class _BoxTraceState extends State<BoxTrace> {
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         const Text('Кабель и жила    →    Клемма',style:_bold),
         const Text('Нажми на жилу или клемму. Цвет обозначает роль в проекте.',style:_small),
-        if(active>=0) TextButton(onPressed:()=>pick(active),child:const Text('Показать все соединения')),
+        SizedBox(height:40,child:active>=0?TextButton(onPressed:()=>pick(active),child:const Text('Показать все соединения')):
+          const Align(alignment:Alignment.centerLeft,child:Text('L′ · к лампе     T · между выключателями',style:_small))),
         const SizedBox(height:6),
         SizedBox(height:height,child:Row(children:[
           Expanded(flex:5,child:Column(children:[

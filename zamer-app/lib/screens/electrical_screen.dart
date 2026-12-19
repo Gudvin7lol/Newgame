@@ -1171,11 +1171,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final point = _near(mm,
         ElectricalSnapService.captureMm(t.scale, capturePx: 20));
     if (point == null) {
-      if (_mode == ElectricalMode.select) setState(() => _selectedId = null);
+      if (_mode == ElectricalMode.select) setState(() { _selectedId=null;_measurePoint=null; });
       return;
     }
     if (_mode == ElectricalMode.select) {
       setState(() {
+        if(_selectedId!=point.id)_measurePoint=null;
         _selectedId = point.id;
         });
       // Embedded CAD uses a persistent one-row inspector. Keep the legacy
@@ -2283,6 +2284,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   _showLights = _showPower = _showJunctions = _showPointLabels = _showLabFurniture = true;
                   _showMountingDimensions = _show3dRoutes = _showLegacyLines =
                       _showCrossings = _highlightNamedGroup = false;
+                  _measurePoint=null;_routeLayers=null;
                   _routeCircuitFilterId = null;
                 }), child: const Text('Сбросить')),
             ]),
@@ -2508,6 +2510,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               style: const TextStyle(fontWeight: FontWeight.w700)),
             Text('Горит $litCount из ${review.lampCount}', style: ZamerTypography.caption),
           ])),
+          if(selected.isNotEmpty && groups.length>selected.length)
+            IconButton(tooltip:'Все клавиши',onPressed:()=>setState((){
+              _previewControllerId=null;_previewLampId=null;
+            }),icon:const Icon(Icons.view_week_outlined)),
           TextButton(key: const ValueKey('light-preview-reset'),
             onPressed: _activeLightGroups.isEmpty ? null : () => setState(() { _activeLightGroups.clear();_rockers.clear(); }),
             child: const Text('Погасить всё')),
@@ -3161,8 +3167,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         alignment: WrapAlignment.end, spacing: 2, runSpacing: 0,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if(widget.labCompactUi && _mode!=ElectricalMode.wire && (widget.floor.electricalRuns.isNotEmpty ||
-            widget.floor.electricalNetwork?.routes3d.isNotEmpty==true)) _routeEye(),
+
           if (widget.labCompactUi) TextButton.icon(key: const ValueKey('electrical-light-groups'),
             icon: const Icon(Icons.lightbulb_outline, size: 19), label: const Text('Свет'),
             onPressed: () => _openLightGroups()),
@@ -5309,6 +5314,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                   ),
                 ),
+              if(widget.labCompactUi && !_labMulti && !_inLightMode && !_inline && _mode!=ElectricalMode.wire &&
+                  (widget.floor.electricalRuns.isNotEmpty || widget.floor.electricalNetwork?.routes3d.isNotEmpty==true))
+                Positioned(right:8,top:8,child:Material(color:const Color(0xed2f2924),shape:const CircleBorder(),child:_routeEye())),
               if (!_labMulti && !_inLightMode && !_inline) Positioned(
                 right: 12,
                 bottom: 12,

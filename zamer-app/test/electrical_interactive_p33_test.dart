@@ -1,3 +1,4 @@
+import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/main_electrical_lab.dart';
@@ -118,7 +119,7 @@ void main(){
     for(final id in data.consumers.keys.toList()){
       final c=data.consumers[id]!;
       data.consumers[id]=ElectricalConsumerDraft.fromJson({
-        ...c.toJson(),'installedWatts':id=='r1'?2600:20,'demandFactor':1,'estimated':false,
+        ...c.toJson(),'installedWatts':id=='r1'?2600:20,'demandFactor':1,'estimated':false,'isWetZone':false,
       });
     }
     f.electricalDesignDraft=data;

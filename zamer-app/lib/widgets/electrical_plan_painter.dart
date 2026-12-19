@@ -9,7 +9,6 @@ import '../services/electrical_room_geometry.dart';
 import 'electrical_icon_assets.dart';
 import '../services/electrical_route_service.dart';
 import '../services/electrical_crossing_service.dart';
-import '../models/electrical_route_3d.dart';
 
 class ElectricalPlanPainter extends CustomPainter {
   ElectricalPlanPainter({
