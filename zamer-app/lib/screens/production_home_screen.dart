@@ -192,14 +192,14 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
           return FadeTransition(opacity:t,child:SlideTransition(position:
             Tween(begin:const Offset(0,.045),end:Offset.zero).animate(t),child:child));
         },
-        pageBuilder: (_,_,_) => RecoveredProjectWorkspaceScreen(
+        pageBuilder: (_,_,_) => Builder(builder: (_) => RecoveredProjectWorkspaceScreen(
           project: project,
           floor: resume?.floor(project.floors) ?? project.floors.first,
           resume: resume,
           onChanged: _save,
           initialMode: mode.clamp(0, 2),
           initialElectricalView: electricalView,
-        ),
+        )),
       ),
     );
     if (mounted) setState(() {});
