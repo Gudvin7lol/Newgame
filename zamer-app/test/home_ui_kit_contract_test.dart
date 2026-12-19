@@ -27,7 +27,8 @@ void main() {
       'ТЕКУЩИЙ ПРОЕКТ',
       'Ход ремонта',
       'Готовность объекта',
-      'Смета и расходы',
+      'Финансы',
+      'Документация',
       'Контроль работ',
       'Новый проект',
       'Сканировать',
@@ -47,6 +48,9 @@ void main() {
       );
     }
 
+    expect('FinanceScreen('.allMatches(source), hasLength(1),
+        reason: 'Home must expose exactly one finance route');
+    expect(source.contains('Смета и расходы'), isFalse);
     expect(source.contains("Text('Помещения',"), isFalse);
     expect(source.contains('HomeRepairSummary.fromProject(project'), isTrue);
     expect(source.contains("ValueKey('home-continue-project')"), isTrue);
