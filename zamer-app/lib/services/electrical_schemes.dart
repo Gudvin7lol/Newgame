@@ -89,18 +89,30 @@ class PanelPlan {
     ];
   }
 
-  FloorPlan update(int i,ElectricalLineManualDraft? value) {
+  FloorPlan update(int i,ElectricalLineManualDraft? value,{bool updateShared=false}) {
     if(jsonEncode(floor.toJson())!=before) throw const FormatException('План изменился. Открой линию заново.');
     final line=lines[i];
     final old=draft.lineOverrides[line.id];
     final copy=ElectricalDesignDraft.fromJson(draft.toJson());
-    if(stale(i)) throw const FormatException('Изменился состав линии. Сначала сбрось старую привязку.');
+    if(stale(i)) {
+      if(value!=null) throw const FormatException('Изменился состав линии. Сначала сбрось старую привязку.');
+      copy.lineOverrides.remove(line.id);
+      return FloorPlan.fromJson(floor.toJson())..electricalDesignDraft=copy;
+    }
     if(value!=null && value.lineId!=line.id) throw const FormatException('Выбрана другая линия.');
     if(value?.protection==ElectricalProtection.groupRcd) {
       final id=value!.rcdId;
       if(id==null || id.trim().isEmpty || id.trim()!=id) throw const FormatException('Нужно обозначение УЗО.');
       for(final j in branches['rcd:$id'] ?? <int>[]) {
         if(j!=i && differential(device(j)!)!=differential(value)) {
+          if(updateShared && shared(i)==id) {
+            final sibling=device(j)!;
+            copy.lineOverrides[sibling.lineId]=ElectricalLineManualDraft.fromJson({
+              ...sibling.toJson(),'rcdType':value.rcdType,
+              'rcdRatedAmps':value.rcdRatedAmps,'rcdLeakageMa':value.rcdLeakageMa,
+            });
+            continue;
+          }
           throw FormatException('У $id уже заданы ${differential(device(j)!)}. Выбери другое УЗО или те же параметры.');
         }
       }

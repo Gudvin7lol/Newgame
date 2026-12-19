@@ -137,6 +137,7 @@ class _DeviceFormState extends State<DeviceForm> {
   late var kind=old?.protection ?? ElectricalProtection.unknown;
   late String? curve=old?.curve, poles=old?.poles, type=old?.rcdType;
   final fields=<String,TextEditingController>{};
+  bool updateShared=false;
   String? error;
   @override
   void initState() {
@@ -172,7 +173,7 @@ class _DeviceFormState extends State<DeviceForm> {
         cableSectionMm2:read('section'),adjustedAmpacityAmps:read('limit'),
         rcdId:shared?fields['group']!.text.trim():null,rcdRatedAmps:shared?read('in'):null,
         rcdLeakageMa:diff?read('ma'):null,rcdType:diff?type:null);
-      Navigator.pop(context,data.update(i,m));
+      Navigator.pop(context,data.update(i,m,updateShared:updateShared));
     } on FormatException catch(e){setState(()=>error=e.message);}
   }
   Widget choices(List<String> labels,String? value,ValueChanged<String?> select)=>
@@ -180,6 +181,13 @@ class _DeviceFormState extends State<DeviceForm> {
       showCheckmark:false,selected:v==value,onSelected:(on)=>setState(()=>select(on?v:null)))]);
   @override
   Widget build(BuildContext context) {
+    if(data.stale(i)) {
+      return SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('У группы ${data.title(i)} изменился состав. Сброс удалит старые ручные настройки линии, включая фазу и закрепление места.'),
+        FilledButton(onPressed:()=>finish(clear:true),child:const Text('Сбросить старые настройки')),
+        if(error!=null) Text(error!),
+      ])));
+    }
     final groups=data.branches.values.where((b)=>data.shared(b.first)!=null);
     return SafeArea(child:SingleChildScrollView(padding:EdgeInsets.fromLTRB(16,0,16,14+MediaQuery.viewInsetsOf(context).bottom),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -214,6 +222,11 @@ class _DeviceFormState extends State<DeviceForm> {
           ],
           const SizedBox(height:10),field('ma','Дифференциальный ток, мА'),
           choices(['AC','A','F','B'],type,(v)=>type=v),
+          if(kind==ElectricalProtection.groupRcd && data.shared(i)!=null &&
+            (data.branches['rcd:${data.shared(i)}']?.length ?? 0)>1)
+            CheckboxListTile(contentPadding:EdgeInsets.zero,value:updateShared,
+              title:Text('Обновить УЗО ${data.shared(i)} для всех его линий',style:_small),
+              onChanged:(v)=>setState(()=>updateShared=v==true)),
         ],
         const Divider(),const Text('Кабель',style:_strong),const SizedBox(height:10),
         Row(children:[Expanded(child:field('section','Сечение, мм²')),const SizedBox(width:10),Expanded(child:field('limit','Доп. ток, А'))]),

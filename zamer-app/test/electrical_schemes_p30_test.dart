@@ -23,6 +23,10 @@ void main(){
     final next=PanelPlan(FloorPlan.fromJson(b.update(1,group(b,1)).toJson()));
     expect(next.branches['rcd:VD1'],[0,1]);
     expect(next.label(0),'C16 А');
+    final changed=PanelPlan(next.update(0,group(next,0,rated:63),updateShared:true));
+    expect(changed.device(1)!.rcdRatedAmps,63);
+    expect(changed.device(1)!.breakerAmps,16);
+    expect(next.device(1)!.rcdRatedAmps,40);
     expect(next.result.issues.any((i)=>i.code=='ERR_CABLE_OVERLOAD'),isTrue);
     expect(next.device(1)!.breakingKa,6);
     expect(PanelPlan(next.update(0,null)).shared(0),isNull);
@@ -90,6 +94,20 @@ void main(){
     expect(d.breakerAmps,10);
     expect(d.protection,ElectricalProtection.rcbo);
     expect(d.rcdLeakageMa,30);
+    expect(t.takeException(),isNull);
+  });
+
+  testWidgets('P30 shared RCD is one tap target above its two lines',(t) async {
+    final a=PanelPlan(electricalLabFixture());
+    final b=PanelPlan(a.update(0,group(a,0)));
+    final f=b.update(1,group(b,1));
+    await start(t,f,() async {});
+    await tap(t,'electrical-view-board');
+    await tap(t,'electrical-board-tab-wiring');
+    expect(find.byKey(const ValueKey('scheme-rcd-VD1')),findsOneWidget);
+    expect(find.text('Групп под УЗО · 2'),findsOneWidget);
+    await tap(t,'scheme-rcd-VD1');
+    expect(find.textContaining('Обновить УЗО'),findsOneWidget);
     expect(t.takeException(),isNull);
   });
 

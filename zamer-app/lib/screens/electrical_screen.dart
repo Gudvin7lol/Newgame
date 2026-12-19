@@ -4433,7 +4433,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ],
         const SizedBox(height: 8),
-        const Text('DIN-места показаны для отходящих групп. Ввод и общие УЗО требуют отдельного резерва. Эскиз требует проверки.',
+        const Text('DIN-места показаны для отходящих групп. Ввод и общие УЗО требуют отдельного резерва. По этому эскизу нельзя собирать щит.',
           textAlign: TextAlign.center, style: ZamerTypography.caption),
       ],
     );
