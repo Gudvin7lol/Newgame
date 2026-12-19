@@ -4,6 +4,7 @@ import 'package:zamer_app/main_electrical_lab.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/electrical_schemes.dart';
 import 'package:zamer_app/widgets/electrical_plan_painter.dart';
+import 'package:zamer_app/services/electrical_light_control_service.dart';
 void main(){
   final plan = find.byWidgetPredicate(
       (w) => w is CustomPaint && w.painter is ElectricalPlanPainter);
@@ -66,6 +67,21 @@ void main(){
     expect(saves,1);
     expect(f.electricalPoints.firstWhere((p)=>p.id=='l1').powerW,120);
     expect(f.electricalDesignDraft!.consumers['l1']!.calculatedWatts,60);
+    expect(t.takeException(),isNull);
+  });
+  testWidgets('P34 glow fades on a separate layer and switching does not persist',(t)async{
+    final f=electricalLabFixture();
+    final ref=ElectricalLightControlService.options(f.electricalPoints.firstWhere((p)=>p.id=='s1')).first.ref;
+    f.lightGroups.add(ElectricalLightGroup(id:'demo',name:'Кухня',pointId:ref.pointId,
+      mechanismId:ref.mechanismId,channel:ref.channel,lightIds:['l1']));
+    await start(t,f,()async{fail('unexpected save');});
+    await tap(t,'electrical-light-preview');
+    expect(by('glow-l1'),findsNothing);
+    await tap(t,'rocker-demo-s1-1');
+    expect(by('glow-l1'),findsOneWidget);
+    expect(by('glow-l2'),findsNothing);
+    await tap(t,'light-preview-key-demo');
+    expect(by('glow-l1'),findsNothing);
     expect(t.takeException(),isNull);
   });
   testWidgets('P34 DIN group opens selected points without changing design',(t)async{

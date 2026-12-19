@@ -32,6 +32,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.lightModePointIds,
     this.busyLightIds = const <String>{},
     this.lightPreview=false,
+    this.separateGlow=false,
     this.previewLightIds=const <String>{},
     this.previewUnlinkedIds = const <String>{},
     this.previewLightLevels=const <String,double>{},
@@ -54,6 +55,7 @@ class ElectricalPlanPainter extends CustomPainter {
     this.reservedRect,
   });
 
+  final bool separateGlow;
   final ElectricalIconAssets? iconAssets;
   final bool showMountingDimensions;
   final Rect? reservedRect;
@@ -225,7 +227,7 @@ class ElectricalPlanPainter extends CustomPainter {
           point.type == ElectricalPointType.wallLight;
       final axis = p(point.xMm, point.yMm);
       final pos = marker(point);
-      if(lightPreview && previewLightIds.contains(point.id)){
+      if(!separateGlow && lightPreview && previewLightIds.contains(point.id)){
         final level=(previewLightLevels[point.id]??1.0).clamp(0.0,1.0).toDouble();
         final radius=(scale*650).clamp(38.0,95.0).toDouble();
         canvas.drawCircle(pos,radius,Paint()..shader=RadialGradient(

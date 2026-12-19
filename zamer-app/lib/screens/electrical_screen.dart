@@ -190,6 +190,22 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   final _rockers=<(String,String,int)>{};
   String? _measurePoint,_measureCable;
   (bool,bool,bool)? _routeLayers;
+  Widget _lampHalo(ElectricalPoint point,_Tx tx,double target){
+    final center=tx.origin+Offset(point.xMm*tx.scale,point.yMm*tx.scale)
+      + ElectricalRoomGeometry.markerOffset(widget.floor,point,tx.scale);
+    final radius=(tx.scale*650).clamp(38.0,95.0).toDouble();
+    return Positioned(key:ValueKey('halo-${point.id}'),left:center.dx-radius,top:center.dy-radius,
+      width:radius*2,height:radius*2,child:IgnorePointer(child:RepaintBoundary(
+        child:TweenAnimationBuilder<double>(
+          duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:190),
+          curve:Curves.easeOutCubic,tween:Tween(begin:0.0,end:target.clamp(0.0,1.0).toDouble()),
+          builder:(_,level,child)=>level<=0?const SizedBox.shrink():DecoratedBox(
+            key:ValueKey('glow-${point.id}'),
+            decoration:BoxDecoration(gradient:RadialGradient(stops:const [0,.45,1],
+              colors:[const Color(0xffffd45a).withValues(alpha:.70*level),
+                const Color(0xffffd45a).withValues(alpha:.33*level),const Color(0x00ffd45a)]))),
+        ))));
+  }
   void _clickKey(ElectricalLightGroup group,ElectricalLightControlRef ref){
     final id=(group.id,ref.pointId,ref.channel);
     if(!_rockers.add(id)) _rockers.remove(id);
@@ -5282,6 +5298,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     },
                   ),
                 ))),
+              if(widget.labCompactUi && !widget.embedded && (_lightPreview || testingDraft))
+                for(final point in planFloor.electricalPoints)
+                  if(ElectricalLightControlService.isLight(point) && _inLightPlan(point))
+                    _lampHalo(point,t,litIds.contains(point.id)?previewLevels[point.id]??1.0:0.0),
               Listener(
                 onPointerDown: _touchDown,
                 onPointerMove: _touchMove,
@@ -5356,6 +5376,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                         previewGroups.where((g) => _activeLightGroups.contains(g.id))
                             .expand((g) => g.controllers).map((r) => r.pointId).toSet(),
                     lightPreview: _lightPreview || testingDraft,
+                    separateGlow:widget.labCompactUi && !widget.embedded,
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,

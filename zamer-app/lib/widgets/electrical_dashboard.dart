@@ -94,7 +94,7 @@ class _DirectoryState extends State<CircuitDirectory>{
     return AnimatedContainer(key:ValueKey('$prefix-card-${line.id}'),duration:_duration,
       margin:const EdgeInsets.only(bottom:9),clipBehavior:Clip.antiAlias,
       decoration:BoxDecoration(
-        color:Color.alphaBlend(accent.withValues(alpha:open?.08:.025),ZamerColors.surface),
+        color:Color.alphaBlend(accent.withValues(alpha:open ? 0.08 : 0.025),ZamerColors.surface),
         borderRadius:BorderRadius.circular(17),
         border:Border.all(color:open?accent.withValues(alpha:.62):Colors.white12)),
       child:Material(type:MaterialType.transparency,child:Column(children:[
@@ -119,7 +119,7 @@ class _DirectoryState extends State<CircuitDirectory>{
             ConstrainedBox(constraints:const BoxConstraints(maxWidth:72),child:Column(
               crossAxisAlignment:CrossAxisAlignment.end,children:[
                 FittedBox(child:Text(t.calculated,style:TextStyle(color:accent,fontWeight:FontWeight.w700))),
-                AnimatedRotation(turns:open?.5:0,duration:_duration,child:const Icon(Icons.expand_more,size:19)),
+                AnimatedRotation(turns:open ? 0.5 : 0.0,duration:_duration,child:const Icon(Icons.expand_more,size:19)),
               ])),
           ]))),
         AnimatedSize(duration:_duration,curve:Curves.easeOutCubic,alignment:Alignment.topCenter,
