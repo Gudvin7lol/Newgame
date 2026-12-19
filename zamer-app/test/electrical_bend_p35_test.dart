@@ -126,6 +126,24 @@ void main(){
     expect(paint(t).selectedPointId,'s1');
     expect(t.takeException(),isNull);
   });
+  testWidgets('P35 touch drag moves the highlighted span rather than the floor',(t)async{
+    final f=wired();
+    await start(t,f,()async{fail('unexpected save');});
+    await tapPoint(t,f,'s1');
+    await press(t,'edit-path');
+    final p=paint(t);
+    final edit=RouteBend(f,target(f).id,'s1');
+    final center=t.getTopLeft(plan)+p.origin+edit.mid(edit.leg)*p.scale;
+    final gesture=await t.startGesture(center);
+    await gesture.moveBy(edit.horizontal?const Offset(0,32):const Offset(32,0));
+    await t.pump();
+    await gesture.moveBy(edit.horizontal?const Offset(0,10):const Offset(10,0));
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(paint(t).origin,p.origin);
+    expect(t.widget<FilledButton>(find.byKey(const ValueKey('bend-save'))).onPressed,isNotNull);
+    expect(t.takeException(),isNull);
+  });
   testWidgets('P35 wiring exposes linked box and DIN position',(t)async{
     final f=wired(),data=PanelPlan(f);
     final i=data.lines.indexWhere((l)=>l.pointIds.contains('l1'));

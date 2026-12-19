@@ -46,7 +46,7 @@ Widget _node({required String code,required String title,required String sub,req
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(code,style:_small.copyWith(color:color,fontWeight:FontWeight.w700,letterSpacing:.45)),
           const SizedBox(height:3),Text(title,style:_strong),
-          Text(sub,style:_small),
+          for(final row in sub.split('\n')) Text(row,style:_small),
           if(warn!=null) Text(warn,style:_small.copyWith(color:_red)),
         ])),
         const Icon(Icons.chevron_right,size:18,color:Colors.white54)
