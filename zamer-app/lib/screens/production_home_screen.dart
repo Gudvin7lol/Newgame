@@ -18,7 +18,7 @@ import '../services/project_store.dart';
 import '../services/report_service.dart';
 import 'recovered_project_workspace_screen.dart';
 import 'works_screen.dart';
-import 'budget_screen.dart';
+import 'finance_screen.dart';
 import 'electrical_screen.dart';
 import 'master_profile_screen.dart';
 import 'projects_screen.dart';
@@ -201,7 +201,13 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
 
   Future<void> _openHomePage(Widget page) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
+      PageRouteBuilder<void>(pageBuilder: (_, _, _) => page,
+        transitionDuration: const Duration(milliseconds: 320),
+        transitionsBuilder: (_, a, _, child) {
+          final t = a.drive(CurveTween(curve: Curves.easeOutCubic));
+          return FadeTransition(opacity:t,child:SlideTransition(position:
+            Tween(begin:const Offset(.09,0),end:Offset.zero).animate(t),child:child));
+        }),
     );
     if (mounted) setState(() {});
   }
@@ -660,7 +666,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                  children: [
+                  children: <Widget>[
                     if (current == null) ...[
                       _Header(onSettings: _settings),
                       const SizedBox(height: 12),
@@ -707,6 +713,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       ]),
                     ],
                     const SizedBox(height: 12),
+                    if (current != null) ...[
+                      _CashmereHomeTile(title: 'Финансы', subtitle: financeCaption(current),
+                        icon: Icons.account_balance_wallet_outlined,
+                        onTap: () => _openHomePage(FinanceScreen(project: current, onChanged: _save))),
+                      const SizedBox(height: 10),
+                    ],
                     _QuickGrid(
                       onNew: () => _createProject(),
                       onScan: _createAndScan,
@@ -721,7 +733,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       _RenovationOverview(
                         project: current,
                         onProgress: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 0)),
-                        onBudget: () => _openHomePage(BudgetScreen(project: current, onChanged: _save)),
+                        onBudget: () => _openHomePage(FinanceScreen(project: current, onChanged: _save)),
                         onQuality: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 2)),
                       ),
                       const SizedBox(height: 8),
@@ -780,7 +792,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                             onMore: () => _projectMenu(project),
                           ),
                         ),
-                  ],
+                  ].asMap().entries.map((item) => _RevealTile(index: item.key, child: item.value)).toList(),
                 ),
               ),
       ),
@@ -889,9 +901,13 @@ class _ActiveProjectCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: Stack(children: [
-        Positioned.fill(child: photo != null
+        Positioned.fill(child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 1.06, end: 1.0), duration: const Duration(milliseconds: 1250),
+          curve: Curves.easeOutCubic,
+          builder: (_, zoom, child) => Transform.scale(scale: zoom, child: child),
+          child: photo != null
           ? Image.file(File(photo), fit: BoxFit.cover, errorBuilder: (_, _, _) => cover())
-          : cover()),
+          : cover())),
         const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             stops: [0, .40, .78, 1],
@@ -1001,9 +1017,9 @@ class _RenovationOverview extends StatelessWidget {
                   style: ZamerTypography.caption),
               ])),
               SizedBox(width: 62, height: 62, child: Stack(alignment: Alignment.center, children: [
-                SizedBox.expand(child: CircularProgressIndicator(value: progress, strokeWidth: 5,
+                SizedBox.expand(child: TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: progress.toDouble()), duration: const Duration(milliseconds: 700), curve: Curves.easeOutCubic, builder: (_, v, _) => CircularProgressIndicator(value: v, strokeWidth: 5,
                   strokeCap: StrokeCap.round, backgroundColor: ZamerColors.outlineLight.withValues(alpha: .35),
-                  color: ZamerColors.accent)),
+                  color: ZamerColors.accent))),
                 Icon(progress >= 1 ? Icons.check_rounded : Icons.construction_outlined, size: 24, color: ZamerColors.accent),
               ])),
             ]),
@@ -1104,17 +1120,26 @@ class _CashmereHomeTile extends StatelessWidget {
   );
 }
 
-class _CashmereCalendar extends StatelessWidget {
+class _CashmereCalendar extends StatefulWidget {
   const _CashmereCalendar({required this.project, required this.onTap});
   final MeasureProject project;
   final VoidCallback onTap;
   @override
+  State<_CashmereCalendar> createState() => _CalendarState();
+}
+class _CalendarState extends State<_CashmereCalendar> {
+  int offset = 1;
+  @override
   Widget build(BuildContext context) {
+    final project = widget.project;
+    final onTap = widget.onTap;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final firstDay = DateTime(today.year, today.month, today.day - 1);
+    final chosen = DateTime(firstDay.year,firstDay.month,firstDay.day+offset);
+    final until = DateTime(chosen.year,chosen.month,chosen.day+1);
     final tasks = project.workBoard.tasks;
-    final upcoming = tasks.where((t) => !t.complete).toList()
+    final upcoming = tasks.where((t) => !t.complete && t.start.isBefore(until) && !t.finish.isBefore(chosen)).toList()
       ..sort((a,b) => a.start.compareTo(b.start));
     return Material(
       color: _surface,
@@ -1126,7 +1151,7 @@ class _CashmereCalendar extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text('Календарь работ', style: ZamerTypography.h4)),
-            Text('${today.day}.${today.month.toString().padLeft(2, '0')}',
+            Text('${chosen.day}.${chosen.month.toString().padLeft(2, '0')}',
               style: ZamerTypography.bodySmall),
             const Icon(Icons.chevron_right_rounded, color: ZamerColors.accent),
           ]),
@@ -1135,12 +1160,12 @@ class _CashmereCalendar extends StatelessWidget {
             for (var i = 0; i < 7; i++)
               Expanded(child: Builder(builder: (_) {
                 final day = DateTime(firstDay.year, firstDay.month, firstDay.day+i);
-                final active = day == today;
+                final active = i == offset;
                 final next = DateTime(day.year, day.month, day.day+1);
                 final hasTask = tasks.any((t) => t.start.isBefore(next) &&
                     !t.finish.isBefore(day));
                 final fg = active ? ZamerColors.accentInk : ZamerColors.textPrimary;
-                return Container(margin: const EdgeInsets.symmetric(horizontal: 2),
+                return InkWell(onTap: () => setState(() => offset=i), child: AnimatedContainer(duration: const Duration(milliseconds: 220), margin: const EdgeInsets.symmetric(horizontal: 2),
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   decoration: BoxDecoration(color: active ? ZamerColors.accent : Colors.transparent,
                     borderRadius: BorderRadius.circular(14)),
@@ -1152,7 +1177,7 @@ class _CashmereCalendar extends StatelessWidget {
                     Container(width: 4, height: 4, decoration: BoxDecoration(
                       color: hasTask ? (active ? fg : ZamerColors.accent) : Colors.transparent,
                       shape: BoxShape.circle)),
-                  ]));
+                  ])));
               })),
           ]),
           const SizedBox(height: 8),
@@ -1452,4 +1477,17 @@ class _PrimaryHomeNav extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RevealTile extends StatelessWidget {
+  const _RevealTile({required this.index, required this.child});
+  final int index;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    duration: const Duration(milliseconds: 640),
+    tween: Tween(begin:0.0,end:1.0),
+    curve: Interval(index.clamp(0,12)*.034,1, curve:Curves.easeOutCubic),
+    builder: (_,v,c)=>Opacity(opacity:v,child:Transform.translate(offset:Offset(0,18*(1-v)),child:c)),
+    child:child);
 }

@@ -5,6 +5,7 @@ import '../models/electrical_route_3d.dart';
 import '../models/models.dart';
 import '../services/electrical_route_service.dart';
 import 'electrical_route_plan_preview.dart';
+import 'electrical_route_zone_editor.dart';
 
 class ElectricalRouteEditResult {
   const ElectricalRouteEditResult(this.path, this.reserveMm);
@@ -19,10 +20,13 @@ class ElectricalRouteEditor extends StatefulWidget {
     required this.floor,
     required this.cable,
     this.initial,
+    this.plane,
   });
   final FloorPlan floor;
   final ElectricalCableRecord cable;
   final ElectricalRoute3d? initial;
+  /// Only supplied for an untouched automatic candidate, never for a saved path.
+  final ({double z, ElectricalInstallationMethod method, bool xFirst})? plane;
 
   @override
   State<ElectricalRouteEditor> createState() => _ElectricalRouteEditorState();
@@ -32,6 +36,10 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
   late ElectricalRoute3d route;
   late final TextEditingController reserve;
   String? error;
+  double? _visualZ;
+  ElectricalInstallationMethod _visualMethod=ElectricalInstallationMethod.aboveCeiling;
+  bool _visualXFirst=true;
+  final _waypoints=<ElectricalRouteVertex>[];
 
   ElectricalPoint get start => widget.floor.electricalPoints
       .firstWhere((p) => p.id == widget.cable.fromPointId);
@@ -50,6 +58,12 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
             methods: [],
           )
         : ElectricalRoute3d.fromJson(widget.initial!.toJson());
+    final plane = widget.plane;
+    if (plane != null && widget.initial != null) {
+      _visualZ = plane.z;
+      _visualMethod = plane.method;
+      _visualXFirst = plane.xFirst;
+    }
     reserve = TextEditingController(
       text: widget.cable.explicitReserveMm?.toString() ?? '',
     );
@@ -180,12 +194,87 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
         route.vertices.last, entry.$1, entry.$2,
       );
       setState(() {
+        _invalidateZoneCheck();
+        _visualZ=null;_waypoints.clear();
         route.vertices.add(next);
         route.methods.add(entry.$3);
         error = null;
       });
     } on FormatException catch (e) {
       setState(() => error = e.message);
+    }
+  }
+
+  Future<void> buildPlane() async {
+    var method=ElectricalInstallationMethod.aboveCeiling;
+    var xFirst=true;
+    var raw='';
+    final choice=await showDialog<(double,ElectricalInstallationMethod,bool)>(
+      context:context,builder:(dialog)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
+        title:const Text('Черновик трассы по слою'),
+        scrollable:true,
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          const Text('Задай высоту горизонтального участка от чистого пола. Маршрут не проверяет препятствия и допустимость монтажа.'),
+          const SizedBox(height:12),
+          DropdownButtonFormField<ElectricalInstallationMethod>(
+            key:const ValueKey('route-plane-method'),initialValue:method,isExpanded:true,
+            items:const [
+              DropdownMenuItem(value:ElectricalInstallationMethod.aboveCeiling,child:Text('Над потолком')),
+              DropdownMenuItem(value:ElectricalInstallationMethod.inFloor,child:Text('В полу')),
+            ],
+            onChanged:(v)=>refresh(()=>method=v??ElectricalInstallationMethod.aboveCeiling)),
+          TextField(key:const ValueKey('route-plane-z'),
+            keyboardType:const TextInputType.numberWithOptions(signed:true,decimal:true),
+            decoration:const InputDecoration(labelText:'Высота слоя Z',suffixText:'мм',helperText:'Введи фактическую проектную отметку'),
+            onChanged:(v)=>refresh(()=>raw=v)),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(xFirst?'Сначала X, затем Y':'Сначала Y, затем X'),
+            value:xFirst,onChanged:(v)=>refresh(()=>xFirst=v)),
+          if(route.methods.isNotEmpty)const Text('Текущая геометрия черновика будет заменена.'),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Отмена')),
+          FilledButton(key:const ValueKey('route-plane-apply'),
+            onPressed:double.tryParse(raw.trim().replaceAll(',','.'))?.isFinite!=true?null:()=>Navigator.pop(dialog,(
+              double.parse(raw.trim().replaceAll(',','.')),method,xFirst)),
+            child:const Text('Построить черновик')),
+        ],
+      )));
+    if(!mounted||choice==null)return;
+    try{
+      final candidate=ElectricalRouteService.planeCandidate(widget.floor,widget.cable,
+        planeZMm:choice.$1,planeMethod:choice.$2,xFirst:choice.$3,routeId:route.id);
+      setState((){route=candidate;error=null;_visualZ=choice.$1;_visualMethod=choice.$2;_visualXFirst=choice.$3;_waypoints.clear();});
+    }on FormatException catch(ex){setState(()=>error=ex.message);}
+  }
+
+  void _updateVisual(List<ElectricalRouteVertex> points,{bool? xFirst}){
+    final z=_visualZ;
+    if(z==null)return;
+    try{
+      final candidate=ElectricalRouteService.planeCandidate(widget.floor,widget.cable,
+        planeZMm:z,planeMethod:_visualMethod,xFirst:xFirst??_visualXFirst,
+        routeId:route.id,waypoints:points);
+      setState((){
+        route=candidate;error=null;_waypoints..clear()..addAll(points);
+        _visualXFirst=xFirst??_visualXFirst;
+      });
+    }on FormatException catch(ex){setState(()=>error=ex.message);}
+  }
+
+  Future<void> _searchZones() async {
+    final z=_visualZ;
+    if(z==null)return;
+    final result=await Navigator.of(context).push<ElectricalRoute3d>(MaterialPageRoute(
+      builder:(_)=>ElectricalRouteZoneEditor(floor:widget.floor,cable:widget.cable,
+        initial:route,z:z,method:_visualMethod)));
+    if(!mounted||result==null)return;
+    setState((){route=result;_visualZ=null;_waypoints.clear();error=null;});
+  }
+
+  void _invalidateZoneCheck(){
+    if(route.note.startsWith('Черновик A*:')){
+      route.note='Геометрия изменена вручную после поиска A*. Обход отмеченных зон больше не проверен.';
+      route.source=ElectricalPathSource.unspecified;
     }
   }
 
@@ -263,8 +352,28 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
             ),
             const SizedBox(height: 16),
             ElectricalRoutePlanPreview(
-              vertices: route.vertices, target: target,
+              vertices: route.vertices, target: target,methods:route.methods,
+              floor:widget.floor,height:_visualZ!=null?285:170,
+              waypoints:List.of(_waypoints),
+              onWaypoint:_visualZ==null?null:(v)=>_updateVisual([..._waypoints,v]),
             ),
+            if(_visualZ!=null)...[
+              const Text('Нажми на план, чтобы добавить промежуточный угол. Шаг 10 мм. Препятствия пока не учитываются.'),
+              OutlinedButton.icon(key:const ValueKey('route-zone-editor'),onPressed:_searchZones,
+                icon:const Icon(Icons.alt_route),label:const Text('Автоматический обход зон')),
+              Wrap(spacing:8,children:[
+                TextButton.icon(key:const ValueKey('route-undo-waypoint'),
+                  onPressed:_waypoints.isEmpty?null:()=>_updateVisual(_waypoints.take(_waypoints.length-1).toList()),
+                  icon:const Icon(Icons.undo),label:const Text('Убрать угол')),
+                TextButton.icon(key:const ValueKey('route-flip-bend'),onPressed:()=>_updateVisual(List.of(_waypoints),xFirst:!_visualXFirst),
+                  icon:const Icon(Icons.swap_horiz),label:const Text('Порядок X/Y')),
+              ]),
+              const Wrap(spacing:12,children:[Text('● Пол',style:TextStyle(color:Color(0xFF59BDD9))),Text('● Потолок',style:TextStyle(color:Color(0xFFF4AE78))),Text('◎ Вертикаль',style:TextStyle(color:Color(0xFFBDA5FF)))]),
+            ],
+            const SizedBox(height:8),
+            OutlinedButton.icon(key:const ValueKey('route-plane-draft'),onPressed:buildPlane,
+              icon:const Icon(Icons.route),label:const Text('Черновик по полу или потолку')),
+            if(route.note.isNotEmpty) Padding(padding:const EdgeInsets.only(top:6),child:Text(route.note,style:Theme.of(context).textTheme.bodySmall)),
             const SizedBox(height: 14),
             Row(children: [
               Expanded(child: Text('Участки',
@@ -286,7 +395,7 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
                 leading: Text((i + 1).toString()),
                 title: Text(fmt(route.vertices[i].distanceTo(
                     route.vertices[i + 1])) + ' мм'),
-                subtitle: Text(methodLabel(route.methods[i])),
+                subtitle: Text(methodLabel(route.methods[i])+' · Z '+fmt(route.vertices[i].zMm)+' → '+fmt(route.vertices[i+1].zMm)+' мм'),
               ),
             if (route.methods.isNotEmpty)
               Align(
@@ -294,6 +403,8 @@ class _ElectricalRouteEditorState extends State<ElectricalRouteEditor> {
                 child: TextButton.icon(
                   key: const ValueKey('route-remove-last'),
                   onPressed: () => setState(() {
+                    _invalidateZoneCheck();
+                    _visualZ=null;_waypoints.clear();
                     route.methods.removeLast();
                     route.vertices.removeLast();
                     error = null;

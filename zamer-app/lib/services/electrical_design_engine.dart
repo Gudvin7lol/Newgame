@@ -44,8 +44,11 @@ class ElectricalDesignResult {
     required this.installedWatts,
     required this.demandWatts,
     required this.imbalancePercent,
+    this.consumers = const {},
   });
 
+  /// Includes derived room IDs for display, never persisted as manual choices.
+  final Map<String, ElectricalConsumerDraft> consumers;
   final List<ElectricalLineProposal> lines;
   final List<ElectricalDesignIssue> issues;
   final Map<ElectricalPhase, double> phaseWatts;
@@ -65,15 +68,16 @@ class ElectricalDesignEngine {
   static ElectricalConsumerDraft _consumer(
       ElectricalPoint point, ElectricalDesignDraft design, String? roomId) {
     final stored = design.consumers[point.id];
-    if (stored != null) return stored;
+    if (stored != null) {
+      if (stored.roomId != null || roomId == null) return stored;
+      return ElectricalConsumerDraft.fromJson({...stored.toJson(), 'roomId': roomId});
+    }
     // Existing P11 projects have no consumer selection; use ONLY actual
     // recorded wattages, never invent 0.3 kW for each empty socket.
     final kind = switch (point.type) {
       ElectricalPointType.ceilingLight ||
       ElectricalPointType.wallLight => ElectricalConsumerKind.lighting,
       ElectricalPointType.socket ||
-      ElectricalPointType.tvSocket ||
-      ElectricalPointType.dataSocket ||
       ElectricalPointType.frame => ElectricalConsumerKind.sockets,
       ElectricalPointType.appliance => ElectricalConsumerKind.unknown,
       _ => ElectricalConsumerKind.unknown,
@@ -102,6 +106,12 @@ class ElectricalDesignEngine {
             'Идентификатор электроточки повторяется.', subjectId: point.id));
         continue;
       }
+      // Passive connectors and control-only frames have no implicit mains load.
+      if (!design.consumers.containsKey(point.id) &&
+          (point.type == ElectricalPointType.tvSocket ||
+           point.type == ElectricalPointType.dataSocket ||
+           (point.type == ElectricalPointType.frame &&
+               !point.modules.contains(ElectricalModuleType.socket220)))) continue;
       final consumer = _consumer(point, design,
           ElectricalRoomGeometry.roomId(floor, point, rooms));
       // Panel, switch, junction and unpowered signal points are not loads.
@@ -141,7 +151,8 @@ class ElectricalDesignEngine {
     final types = <String, ElectricalConsumerKind>{};
     final roomKeys = <String, String>{};
     final counters = <String, int>{};
-    final autoBuckets = <String, List<String>>{};
+    final reservedIds = {for (final c in consumers.values)
+      if (c.lockedLineId != null) c.lockedLineId!};
     final sorted = consumers.values.toList()
       ..sort((a, b) => a.pointId.compareTo(b.pointId));
 
@@ -168,24 +179,27 @@ class ElectricalDesignEngine {
       final family = c.catalogId == 'socket_kitchen'
           ? 'kitchenSockets' : c.kind.name;
       final base = '$family:${c.roomId}';
-      final previousIds = autoBuckets.putIfAbsent(base, () => []);
       final maxPoints = family == 'kitchenSockets' ? 6
           : c.kind == ElectricalConsumerKind.lighting ? 20 : 10;
       final maxWatts = c.kind == ElectricalConsumerKind.lighting
           ? 1800.0 : 3500.0;
       var index = counters[base] ?? 1;
       var id = 'auto:$base:$index';
+      while (reservedIds.contains(id)) {
+        id = 'auto:$base:${++index}';
+      }
+      counters[base] = index;
       final current = assignments[id] ?? const <ElectricalConsumerDraft>[];
       final known = current.fold<double>(0.0,
           (sum, p) => sum + (p.calculatedWatts ?? 0));
       if (current.length >= maxPoints ||
           (c.calculatedWatts != null &&
               current.isNotEmpty && known + c.calculatedWatts! > maxWatts)) {
-        index++;
+        do {
+          id = 'auto:$base:${++index}';
+        } while (reservedIds.contains(id));
         counters[base] = index;
-        id = 'auto:$base:$index';
       }
-      previousIds.add(id);
       append(id, c);
     }
 
@@ -327,7 +341,7 @@ class ElectricalDesignEngine {
           ? socketRoomPhases[line.roomId] ?? const <ElectricalPhase>{}
           : const <ElectricalPhase>{};
       final eligible = phases.where((p) => !avoid.contains(p)).toList();
-      final candidates = eligible.isNotEmpty ? eligible : phases;
+      final candidates = eligible.isNotEmpty ? eligible : phases.toList();
       candidates.sort((a, b) =>
           phaseWatts[a]!.compareTo(phaseWatts[b]!));
       line.phase = candidates.first;
@@ -471,6 +485,7 @@ class ElectricalDesignEngine {
         'Нет проверки способа прокладки, токов КЗ, защитного отключения, '
         'заземления и схем производителя. Монтажный журнал заблокирован.'));
     return ElectricalDesignResult(
+      consumers: Map.unmodifiable(consumers),
       lines: lines,
       issues: issues,
       phaseWatts: phaseWatts,

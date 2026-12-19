@@ -42,6 +42,50 @@ class ElectricalRouteService {
     };
   }
 
+  /// Orthogonal geometric candidate, not an obstacle-aware route.
+  /// Plane Z is explicitly entered relative to finished floor, never guessed.
+  static ElectricalRoute3d planeCandidate(FloorPlan floor,ElectricalCableRecord cable,{
+    required double planeZMm,required ElectricalInstallationMethod planeMethod,
+    required bool xFirst,required String routeId,
+    bool followPoints=false,
+    List<ElectricalRouteVertex> waypoints=const [],
+  }){
+    if(!planeZMm.isFinite||planeZMm.abs()>10000000||
+        ![ElectricalInstallationMethod.inFloor,ElectricalInstallationMethod.aboveCeiling].contains(planeMethod)){
+      throw const FormatException('Укажи допустимую высоту и слой трассы.');
+    }
+    final starts=floor.electricalPoints.where((p)=>p.id==cable.fromPointId).toList();
+    final ends=floor.electricalPoints.where((p)=>p.id==cable.toPointId).toList();
+    if(starts.length!=1||ends.length!=1)throw const FormatException('Не найдены однозначные концы кабеля.');
+    final a=endpoint(starts.single),b=endpoint(ends.single);
+    final vertices=<ElectricalRouteVertex>[a];
+    final methods=<ElectricalInstallationMethod>[];
+    void add(double x,double y,double z,ElectricalInstallationMethod method){
+      final v=ElectricalRouteVertex(xMm:x,yMm:y,zMm:z);
+      if(vertices.last.distanceTo(v)<=.001)return;
+      vertices.add(v);methods.add(method);
+    }
+    // A vertical segment's installation method is not inferred from the XY layer.
+    add(a.xMm,a.yMm,planeZMm,ElectricalInstallationMethod.unspecified);
+    for(final target in [...waypoints,b]){
+      if(!target.finite)throw const FormatException('Недопустимый угол трассы.');
+      final last=vertices.last;
+      if(xFirst){
+        add(target.xMm,last.yMm,planeZMm,planeMethod);
+      }else{
+        add(last.xMm,target.yMm,planeZMm,planeMethod);
+      }
+      add(target.xMm,target.yMm,planeZMm,planeMethod);
+    }
+    add(b.xMm,b.yMm,b.zMm,ElectricalInstallationMethod.unspecified);
+    final route=ElectricalRoute3d(id:routeId,fromPointId:cable.fromPointId,toPointId:cable.toPointId,
+      vertices:vertices,methods:methods,source:ElectricalPathSource.unspecified,
+      followPlaneMm:followPoints && waypoints.isEmpty ? planeZMm : null,followXFirst:xFirst,
+      note:'Геометрический черновик. Препятствия, монтажные зоны и способ вертикальных участков не проверены.');
+    measure(floor,route);
+    return route;
+  }
+
   /// All dimensions are project-world mm, never pixels or a screen scale.
   static ElectricalRouteMeasurement measure(
     FloorPlan floor,
@@ -97,6 +141,35 @@ class ElectricalRouteService {
       reserveMm: reserveMm,
       legLengthsMm: lengths,
     );
+  }
+
+  /// Recalculate once on commit, never on a drag frame. Keep the route id,
+  /// reserve and the original plane. Do not straighten manual or measured runs.
+  static int followMovedPoints(FloorPlan floor) {
+    final network=floor.electricalNetwork;
+    if(network==null) return 0;
+    final points={for(final p in floor.electricalPoints) p.id:p};
+    final paths={for(final r in network.routes3d) r.id:r};
+    final replacements=<ElectricalRoute3d>[];
+    for(final cable in network.cables) {
+      final r=paths[cable.route3dId];
+      if(r==null || r.followPlaneMm==null || r.source!=ElectricalPathSource.unspecified ||
+         r.vertices.length<2 || r.fromPointId!=cable.fromPointId || r.toPointId!=cable.toPointId) continue;
+      final a=points[r.fromPointId], b=points[r.toPointId];
+      if(a==null || b==null || (endpoint(a).distanceTo(r.vertices.first)<=.001 &&
+          endpoint(b).distanceTo(r.vertices.last)<=.001)) continue;
+      if(network.cables.where((c)=>c.route3dId==r.id).length!=1) continue;
+      final z=r.followPlaneMm!;
+      final method=r.methods.where((m)=>m==ElectricalInstallationMethod.aboveCeiling ||
+        m==ElectricalInstallationMethod.inFloor).firstOrNull ??
+        (z>0?ElectricalInstallationMethod.aboveCeiling:ElectricalInstallationMethod.inFloor);
+      replacements.add(planeCandidate(floor,cable,planeZMm:z,planeMethod:method,
+          xFirst:r.followXFirst,routeId:r.id,followPoints:true));
+    }
+    for(final r in replacements) {
+      network.routes3d[network.routes3d.indexOf(paths[r.id]!)]=r;
+    }
+    return replacements.length;
   }
 
   static ElectricalRouteMeasurement measureCable(

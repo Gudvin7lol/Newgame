@@ -80,6 +80,13 @@ print(adb("install", "--no-streaming", "--abi", "x86_64", "apk/app-release.apk",
 adb("logcat", "-c")
 first_home = home()
 if os.environ.get("ZAMER_CHECK_PLAN") == "true":
+    time.sleep(1)
+    tap(first_home, "Финансы")
+    finance = screen("finance", "Структура расходов")
+    tap(finance, "Платежи")
+    screen("payments", "Добавить платёж")
+    adb("shell", "input", "keyevent", "4")
+    first_home = screen("home-after-finance", "Рабочие инструменты")
     tap(first_home, "Замер")
     for _ in range(90):
         logs = (OUT / "stream.log").read_bytes()[-12000:]
@@ -94,7 +101,9 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(plan, "Пол")
     floor = screen("floor", "Подложка", "Плинтус", "Раскладка")
     tap(floor, "Объекты")
-    screen("objects", "Коллизии", "Каталог", "Мебель")
+    objects = screen("objects", "Коллизии", "Каталог", "Мебель")
+    tap(objects, "Электрика")
+    screen("electrical-integrated", "Тест света")
     print("P91 editor projection and shared tabs exercised")
     raise SystemExit(0)
 if PKG.endswith(".cashmere"):

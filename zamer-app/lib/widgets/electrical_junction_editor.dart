@@ -6,6 +6,7 @@ import '../services/electrical_network_service.dart';
 import '../services/electrical_junction_edit_service.dart';
 import '../services/electrical_route_service.dart';
 import 'electrical_route_editor.dart';
+import 'electrical_schemes.dart';
 
 /// A detached, explicit editor. No writes to FloorPlan before "Save".
 class ElectricalJunctionEditor extends StatefulWidget {
@@ -13,10 +14,12 @@ class ElectricalJunctionEditor extends StatefulWidget {
     super.key,
     required this.floor,
     required this.junctionPointId,
+    this.diagram=false,
   });
 
   final FloorPlan floor;
   final String junctionPointId;
+  final bool diagram;
 
   @override
   State<ElectricalJunctionEditor> createState() => _ElectricalJunctionEditorState();
@@ -630,6 +633,8 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
               Text(error!, key: const ValueKey('junction-error'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
+            if(widget.diagram) JunctionDiagram(floor:widget.floor,box:widget.junctionPointId,
+              draft:draft,id:id,change:(next)=>setState((){draft=next;error=null;})),
             const SizedBox(height: 22),
             Row(children: [
               Expanded(child: Text('Цепи',

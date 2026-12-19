@@ -3,68 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/electrical_design_draft.dart';
 import '../models/models.dart';
 
-/// These templates are user-editable planning estimates, never measured
-/// power or a verified breaker-and-cable schedule.
-class ElectricalDevicePreset {
-  const ElectricalDevicePreset(this.id, this.title, this.kind,
-      this.watts, this.factor, {
-    this.dedicated = false,
-    this.wet = false,
-    this.critical = false,
-    this.threePhase = false,
-  });
-  final String id, title;
-  final ElectricalConsumerKind kind;
-  final double watts, factor;
-  final bool dedicated, wet, critical, threePhase;
-}
-
-abstract final class ElectricalDeviceCatalog {
-  static const presets = <ElectricalDevicePreset>[
-    ElectricalDevicePreset('socket_std', 'Розетка бытовая (оценка)',
-        ElectricalConsumerKind.sockets, 300, 1),
-    ElectricalDevicePreset('socket_kitchen', 'Розетка фартука (оценка)',
-        ElectricalConsumerKind.sockets, 1500, .6, wet: true),
-    ElectricalDevicePreset('socket_wet', 'Розетка санузла (оценка)',
-        ElectricalConsumerKind.sockets, 1500, .5, wet: true),
-    ElectricalDevicePreset('light_point', 'Светильник (оценка)',
-        ElectricalConsumerKind.lighting, 50, 1),
-    ElectricalDevicePreset('hob_1p', 'Варочная панель 1Ф (оценка)',
-        ElectricalConsumerKind.dedicated, 7000, .8, dedicated: true),
-    ElectricalDevicePreset('hob_3p', 'Варочная панель 3Ф (оценка)',
-        ElectricalConsumerKind.dedicated, 7000, .8,
-        dedicated: true, threePhase: true),
-    ElectricalDevicePreset('oven', 'Духовой шкаф (оценка)',
-        ElectricalConsumerKind.dedicated, 3500, .8, dedicated: true),
-    ElectricalDevicePreset('dishwasher', 'Посудомойка (оценка)',
-        ElectricalConsumerKind.dedicated, 2000, .8,
-        dedicated: true, wet: true),
-    ElectricalDevicePreset('washer', 'Стиральная машина (оценка)',
-        ElectricalConsumerKind.dedicated, 2200, .8,
-        dedicated: true, wet: true),
-    ElectricalDevicePreset('boiler', 'Бойлер (оценка)',
-        ElectricalConsumerKind.dedicated, 2500, .9,
-        dedicated: true, wet: true),
-    ElectricalDevicePreset('ac_unit', 'Кондиционер (оценка)',
-        ElectricalConsumerKind.dedicated, 1500, .8, dedicated: true),
-    ElectricalDevicePreset('floor_heat', 'Тёплый пол (оценка)',
-        ElectricalConsumerKind.dedicated, 800, .9,
-        dedicated: true, wet: true),
-    ElectricalDevicePreset('fridge', 'Холодильник (оценка)',
-        ElectricalConsumerKind.critical, 300, 1,
-        dedicated: true, critical: true),
-    ElectricalDevicePreset('router_hub', 'Роутер (оценка)',
-        ElectricalConsumerKind.critical, 100, 1,
-        dedicated: true, critical: true),
-  ];
-
-  static ElectricalDevicePreset? find(String? id) {
-    for (final item in presets) {
-      if (item.id == id) return item;
-    }
-    return null;
-  }
-}
+import '../services/electrical_load_presets.dart';
+export '../services/electrical_load_presets.dart';
 
 class ElectricalConsumerDraftEditor extends StatefulWidget {
   const ElectricalConsumerDraftEditor({
@@ -83,12 +23,14 @@ class _ElectricalConsumerDraftEditorState
   late final TextEditingController watts, demand, room, line;
   late ElectricalConsumerKind kind;
   String? presetId, error;
+  bool estimated = false;
   bool dedicated = false, wet = false, critical = false, threePhase = false;
 
   @override
   void initState() {
     super.initState();
     final saved = widget.initial;
+    estimated = saved?.estimated ?? false;
     presetId = ElectricalDeviceCatalog.find(saved?.catalogId)?.id;
     kind = saved?.kind ?? ElectricalConsumerKind.unknown;
     dedicated = saved?.isDedicated ?? false;
@@ -115,6 +57,7 @@ class _ElectricalConsumerDraftEditorState
     final preset = ElectricalDeviceCatalog.find(id);
     if (preset == null) return;
     setState(() {
+      estimated = true;
       presetId = id;
       kind = preset.kind;
       watts.text = preset.watts.toString();
@@ -141,6 +84,7 @@ class _ElectricalConsumerDraftEditorState
         isNonSwitchable: critical,
         threePhase: threePhase,
         lockedLineId: line.text.trim().isEmpty ? null : line.text.trim(),
+        estimated: estimated,
       );
       value.validate();
       if (value.installedWatts == null || value.demandFactor == null ||
@@ -162,18 +106,42 @@ class _ElectricalConsumerDraftEditorState
           padding: EdgeInsets.fromLTRB(16, 8, 16,
               MediaQuery.viewInsetsOf(context).bottom + 20),
           children: [
-            Text('Потребитель и расчётные допущения',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 5),
-            const Text('Справочник предлагает только оценки. '
-                'Перед рабочим проектом сверяй паспорт прибора, '
-                'потребление и коэффициент спроса.'),
+            Row(children:[
+              const CircleAvatar(child:Icon(Icons.bolt_outlined)),
+              const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(widget.point.label.trim().isEmpty?widget.point.type.label:widget.point.label,
+                  maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium),
+                const Text('Нагрузка точки',style:TextStyle(fontSize:12)),
+              ])),
+              IconButton(tooltip:'Закрыть без сохранения',onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),
+            ]),
+            const SizedBox(height:12),
+            AnimatedBuilder(animation:Listenable.merge([watts,demand]),builder:(_,child){
+              final w=double.tryParse(watts.text.replaceAll(',','.'));
+              final k=double.tryParse(demand.text.replaceAll(',','.'));
+              final valid=w!=null && k!=null && w.isFinite && w>=0 && k>=0 && k<=1 && (w*k).isFinite;
+              final text=valid?'${(w*k).toStringAsFixed(1).replaceAll(".",",")} Вт':'—';
+              return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(
+                color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(16)),
+                child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(estimated?'Расчётная мощность · оценка':'Расчётная мощность'),
+                  AnimatedSwitcher(duration:const Duration(milliseconds:170),child:Text(text,key:ValueKey(text),
+                    style:Theme.of(context).textTheme.headlineSmall)),
+                  const Text('Мощность прибора × коэффициент спроса',style:TextStyle(fontSize:12)),
+                ]));
+            }),
+            const SizedBox(height:8),
+            const Text('Значения из справочника оценочные. Введи паспортную мощность для уточнения.',style:TextStyle(fontSize:12)),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               key: const ValueKey('electrical-device-preset'),
               initialValue: presetId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Тип прибора'),
+              decoration:InputDecoration(labelText:'Тип прибора',hintText:switch(kind){
+                ElectricalConsumerKind.lighting=>'Освещение',ElectricalConsumerKind.sockets=>'Розетки',
+                _=>'Выбери тип',
+              }),
               items: [for (final p in ElectricalDeviceCatalog.presets)
                 DropdownMenuItem(value: p.id,
                     child: Text(p.title, overflow: TextOverflow.ellipsis))],
@@ -184,12 +152,13 @@ class _ElectricalConsumerDraftEditorState
               key: const ValueKey('electrical-consumer-room'),
               controller: room,
               decoration: const InputDecoration(
-                  labelText: 'Помещение (ключ/название)'),
+                  labelText: 'Помещение', hintText: 'Автоматически по плану'),
             ),
             const SizedBox(height: 12),
             TextField(
               key: const ValueKey('electrical-consumer-watts'),
               controller: watts,
+              onChanged: (_) => setState(()=>estimated = false),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                   labelText: 'Установленная мощность', suffixText: 'Вт'),
@@ -235,7 +204,7 @@ class _ElectricalConsumerDraftEditorState
             FilledButton(
               key: const ValueKey('electrical-consumer-save'),
               onPressed: save,
-              child: const Text('Сохранить допущения')),
+              child: const Text('Сохранить нагрузку')),
           ],
         ),
       ),

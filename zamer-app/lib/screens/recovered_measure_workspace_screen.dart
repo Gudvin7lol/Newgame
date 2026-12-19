@@ -697,6 +697,7 @@ class _RecoveredMeasureWorkspaceScreenState
         },
       ),
       ElectricalScreen(
+        labCompactUi: true,
         embedded: true,
         floor: widget.floor,
         onChanged: _commitChanged,

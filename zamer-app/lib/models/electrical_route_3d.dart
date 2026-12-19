@@ -48,6 +48,8 @@ class ElectricalRoute3d {
     required List<ElectricalRouteVertex> vertices,
     required List<ElectricalInstallationMethod> methods,
     this.source = ElectricalPathSource.unspecified,
+    this.followPlaneMm,
+    this.followXFirst=true,
     this.note = '',
   }) : vertices = vertices, methods = methods;
 
@@ -58,6 +60,9 @@ class ElectricalRoute3d {
   /// Per leg; length must equal vertices.length - 1.
   final List<ElectricalInstallationMethod> methods;
   ElectricalPathSource source;
+  /// Only generated paths may follow a moved point. Explicit edits clear this.
+  final double? followPlaneMm;
+  final bool followXFirst;
   String note;
 
   Map<String, dynamic> toJson() => {
@@ -67,6 +72,8 @@ class ElectricalRoute3d {
     'vertices': vertices.map((v) => v.toJson()).toList(),
     'methods': methods.map((m) => m.name).toList(),
     'source': source.name,
+    if(followPlaneMm!=null) 'followPlaneMm':followPlaneMm,
+    if(followPlaneMm!=null) 'followXFirst':followXFirst,
     'note': note,
   };
 
@@ -75,6 +82,8 @@ class ElectricalRoute3d {
         id: j['id'] as String,
         fromPointId: j['fromPointId'] as String,
         toPointId: j['toPointId'] as String,
+        followPlaneMm:(j['followPlaneMm'] as num?)?.toDouble(),
+        followXFirst:j['followXFirst'] as bool? ?? true,
         vertices: ((j['vertices'] as List?) ?? const [])
             .map((v) => ElectricalRouteVertex.fromJson(
                 Map<String, dynamic>.from(v as Map)))

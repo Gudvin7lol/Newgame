@@ -1,3 +1,5 @@
+import 'electrical_din_draft.dart';
+
 /// Explicit, provisional electrical engineering assumptions.
 /// These are NOT approved wiring directions, breaker recommendations,
 /// statutory cable ratings or evidence of verified installation conditions.
@@ -81,12 +83,14 @@ class ElectricalConsumerDraft {
     this.isNonSwitchable = false,
     this.threePhase = false,
     this.lockedLineId,
+    this.estimated = false,
   });
   final String pointId;
   final String? catalogId, roomId, lockedLineId;
   final ElectricalConsumerKind kind;
   final double? installedWatts, demandFactor;
   final bool isDedicated, isWetZone, isNonSwitchable, threePhase;
+  final bool estimated;
 
   void validate() {
     if (pointId.isEmpty ||
@@ -110,6 +114,7 @@ class ElectricalConsumerDraft {
     'demandFactor': demandFactor, 'isDedicated': isDedicated,
     'isWetZone': isWetZone, 'isNonSwitchable': isNonSwitchable,
     'threePhase': threePhase, 'lockedLineId': lockedLineId,
+    if (estimated) 'estimated': true,
   };
 
   factory ElectricalConsumerDraft.fromJson(Map<String, dynamic> j) =>
@@ -126,6 +131,7 @@ class ElectricalConsumerDraft {
         isNonSwitchable: j['isNonSwitchable'] == true,
         threePhase: j['threePhase'] == true,
         lockedLineId: j['lockedLineId'] as String?,
+        estimated: j['estimated'] == true,
       );
 }
 
@@ -138,6 +144,7 @@ class ElectricalLineManualDraft {
     this.protection = ElectricalProtection.unknown,
     this.rcdId,
     this.breakerAmps,
+    this.curve, this.rcdType, this.poles, this.breakingKa,
     this.cableSectionMm2,
     this.adjustedAmpacityAmps,
     this.rcdLeakageMa,
@@ -152,6 +159,8 @@ class ElectricalLineManualDraft {
   final ElectricalPhase phase;
   final ElectricalProtection protection;
   final String? rcdId;
+  final String? curve, rcdType, poles;
+  final double? breakingKa;
   final double? breakerAmps, cableSectionMm2, adjustedAmpacityAmps;
   final double? rcdLeakageMa, rcdRatedAmps;
   final int? moduleRow, moduleIndex;
@@ -167,7 +176,7 @@ class ElectricalLineManualDraft {
     };
     if (lineId.isEmpty || !allowed.containsAll(lockedFields) ||
         [breakerAmps, cableSectionMm2, adjustedAmpacityAmps,
-         rcdLeakageMa, rcdRatedAmps].whereType<double>().any(
+         rcdLeakageMa, rcdRatedAmps, breakingKa].whereType<double>().any(
           (v) => !v.isFinite || v <= 0) ||
         (moduleRow != null && moduleRow! < 0) ||
         (moduleIndex != null && moduleIndex! < 0) ||
@@ -181,6 +190,10 @@ class ElectricalLineManualDraft {
   Map<String, dynamic> toJson() => {
     'lineId': lineId, 'phase': phase.name,
     'protection': protection.name, 'rcdId': rcdId,
+    if (curve != null) 'curve': curve,
+    if (rcdType != null) 'rcdType': rcdType,
+    if (poles != null) 'poles': poles,
+    if (breakingKa != null) 'breakingKa': breakingKa,
     'breakerAmps': breakerAmps, 'cableSectionMm2': cableSectionMm2,
     'adjustedAmpacityAmps': adjustedAmpacityAmps,
     'rcdLeakageMa': rcdLeakageMa, 'rcdRatedAmps': rcdRatedAmps,
@@ -197,6 +210,8 @@ class ElectricalLineManualDraft {
         protection: enumOr(ElectricalProtection.values, j['protection'],
             ElectricalProtection.unknown),
         rcdId: j['rcdId'] as String?,
+        curve: j['curve'] as String?, poles: j['poles'] as String?,
+        rcdType: j['rcdType'] as String?, breakingKa: (j['breakingKa'] as num?)?.toDouble(),
         breakerAmps: (j['breakerAmps'] as num?)?.toDouble(),
         cableSectionMm2: (j['cableSectionMm2'] as num?)?.toDouble(),
         adjustedAmpacityAmps:
@@ -218,16 +233,19 @@ class ElectricalDesignDraft {
   ElectricalDesignDraft({
     this.settings = const ElectricalSupplyDraft(),
     Map<String, ElectricalConsumerDraft>? consumers,
+    this.din,
     Map<String, ElectricalLineManualDraft>? lineOverrides,
   }) : consumers = consumers ?? {},
        lineOverrides = lineOverrides ?? {};
 
   ElectricalSupplyDraft settings;
+  ElectricalDinDraft? din;
   final Map<String, ElectricalConsumerDraft> consumers;
   final Map<String, ElectricalLineManualDraft> lineOverrides;
 
   void validate() {
     settings.validate();
+    din?.validate();
     for (final entry in consumers.entries) {
       entry.value.validate();
       if (entry.key != entry.value.pointId) {
@@ -246,11 +264,14 @@ class ElectricalDesignDraft {
     'schemaVersion': 1,
     'settings': settings.toJson(),
     'consumers': consumers.map((k, v) => MapEntry(k, v.toJson())),
+    if (din != null) 'din': din!.toJson(),
     'lineOverrides': lineOverrides.map((k, v) => MapEntry(k, v.toJson())),
   };
 
   factory ElectricalDesignDraft.fromJson(Map<String, dynamic> j) {
     final state = ElectricalDesignDraft(
+      din: j['din'] == null ? null :
+          ElectricalDinDraft.fromJson(Map<String, dynamic>.from(j['din'] as Map)),
       settings: ElectricalSupplyDraft.fromJson(
         Map<String, dynamic>.from((j['settings'] as Map?) ?? const {})),
       consumers: ((j['consumers'] as Map?) ?? const {}).map(

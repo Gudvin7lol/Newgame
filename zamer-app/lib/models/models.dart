@@ -22,9 +22,11 @@ class MeasureProject {
     Map<String, double>? unitPrices,
     Map<String, double>? workRates,
     WorkBoard? workBoard,
+    Map<String, dynamic>? finance,
     List<CostEntry>? costEntries,
     List<MaterialPurchase>? materialPurchases,
-  }) : materialPurchases = materialPurchases ?? [],
+  }) : finance = finance ?? {},
+       materialPurchases = materialPurchases ?? [],
        costEntries = costEntries ?? [],
        workBoard = workBoard ?? WorkBoard(),
        createdAt = createdAt ?? DateTime.now(),
@@ -46,6 +48,7 @@ class MeasureProject {
   final WorkBoard workBoard;
   /// Project-level payment history; persists with the project and backups.
   final List<CostEntry> costEntries;
+  final Map<String, dynamic> finance;
   /// Physical material buying history; not a second monetary ledger.
   final List<MaterialPurchase> materialPurchases;
 
@@ -61,11 +64,13 @@ class MeasureProject {
     'unitPrices': unitPrices,
     'workRates': workRates,
     'workBoard': workBoard.toJson(),
+    if (finance.isNotEmpty) 'finance': finance,
     'costEntries': costEntries.map((entry) => entry.toJson()).toList(),
     'materialPurchases': materialPurchases.map((entry) => entry.toJson()).toList(),
   };
 
   factory MeasureProject.fromJson(Map<String, dynamic> json) => MeasureProject(
+    finance: Map<String,dynamic>.from(json['finance'] as Map? ?? {}),
     id: json['id'] as String,
     name: json['name'] as String? ?? 'Без названия',
     address: json['address'] as String? ?? '',
@@ -143,6 +148,53 @@ class ProjectRevision {
       );
 }
 
+/// Logical lighting intent only. No conductor, circuit or terminal is inferred.
+class ElectricalLightControlRef {
+  const ElectricalLightControlRef(this.pointId,this.mechanismId,this.channel);
+  final String pointId,mechanismId;
+  final int channel;
+  bool same(ElectricalLightControlRef other)=>pointId==other.pointId&&mechanismId==other.mechanismId&&channel==other.channel;
+  Map<String,dynamic> toJson()=>{'pointId':pointId,'mechanismId':mechanismId,'channel':channel};
+  factory ElectricalLightControlRef.fromJson(Map<String,dynamic> json)=>ElectricalLightControlRef(
+    json['pointId'] as String,json['mechanismId'] as String,json['channel'] as int);
+}
+
+/// Additional controllers are explicit, not inferred from names or cables.
+class ElectricalLightGroup {
+  ElectricalLightGroup({required this.id,required this.name,
+    required this.pointId,required this.mechanismId,required this.channel,
+    required Iterable<String> lightIds,Iterable<ElectricalLightControlRef> additionalControllers=const [],this.relayId})
+    :lightIds=List.unmodifiable(lightIds),additionalControllers=List.unmodifiable(additionalControllers);
+  final String id,name,pointId,mechanismId;
+  final int channel;
+  final List<String> lightIds;
+  final List<ElectricalLightControlRef> additionalControllers;
+  /// Logical impulse relay identity; not yet a physical DIN device.
+  final String? relayId;
+  List<ElectricalLightControlRef> get controllers=>[
+    ElectricalLightControlRef(pointId,mechanismId,channel),...additionalControllers];
+  bool usesPoint(String id)=>controllers.any((r)=>r.pointId==id);
+  ElectricalLightGroup withLights(Iterable<String> ids)=>ElectricalLightGroup(
+    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:ids,
+    additionalControllers:additionalControllers,relayId:relayId);
+  ElectricalLightGroup withControllers(Iterable<ElectricalLightControlRef> refs)=>ElectricalLightGroup(
+    id:id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:lightIds,
+    additionalControllers:refs,relayId:relayId);
+  ElectricalLightGroup withRelay(String id,Iterable<ElectricalLightControlRef> refs)=>ElectricalLightGroup(
+    id:this.id,name:name,pointId:pointId,mechanismId:mechanismId,channel:channel,lightIds:lightIds,
+    additionalControllers:refs,relayId:id);
+  Map<String,dynamic> toJson()=>{'id':id,'name':name,'pointId':pointId,
+    'mechanismId':mechanismId,'channel':channel,'lightIds':lightIds.toList(),
+    if(relayId!=null)'relayId':relayId,
+    if(additionalControllers.isNotEmpty)'additionalControllers':additionalControllers.map((r)=>r.toJson()).toList()};
+  factory ElectricalLightGroup.fromJson(Map<String,dynamic> json)=>ElectricalLightGroup(
+    id:json['id'] as String,name:json['name'] as String,
+    pointId:json['pointId'] as String,mechanismId:json['mechanismId'] as String,
+    channel:json['channel'] as int,lightIds:(json['lightIds'] as List).cast<String>(),
+    relayId:json['relayId'] as String?,
+    additionalControllers:((json['additionalControllers'] as List?)??const []).map((r)=>ElectricalLightControlRef.fromJson(Map<String,dynamic>.from(r as Map))));
+}
+
 class FloorPlan {
   FloorPlan({
     required this.id,
@@ -157,6 +209,7 @@ class FloorPlan {
     List<ElectricalRun>? electricalRuns,
     ElectricalNetwork? electricalNetwork,
     ElectricalDesignDraft? electricalDesignDraft,
+    List<ElectricalLightGroup>? lightGroups,
     List<ServiceRun>? serviceRuns,
     List<PlanObject>? planObjects,
     Map<String, DimensionRecord>? dimensionRecords,
@@ -174,6 +227,7 @@ class FloorPlan {
        electricalRuns = electricalRuns ?? [],
        electricalNetwork = electricalNetwork,
        electricalDesignDraft = electricalDesignDraft,
+       lightGroups = List<ElectricalLightGroup>.of(lightGroups ?? []),
        serviceRuns = serviceRuns ?? [],
        planObjects = planObjects ?? [],
        dimensionRecords = dimensionRecords ?? {},
@@ -192,6 +246,7 @@ class FloorPlan {
   ElectricalNetwork? electricalNetwork;
   /// Optional engineering assumptions; legacy projects remain readable.
   ElectricalDesignDraft? electricalDesignDraft;
+  final List<ElectricalLightGroup> lightGroups;
   final List<ServiceRun> serviceRuns;
   final List<PlanObject> planObjects;
   final Map<String, DimensionRecord> dimensionRecords;
@@ -269,6 +324,7 @@ class FloorPlan {
     electricalDesignDraft = other.electricalDesignDraft == null
         ? null
         : ElectricalDesignDraft.fromJson(other.electricalDesignDraft!.toJson());
+    lightGroups..clear()..addAll(other.lightGroups.map((g)=>ElectricalLightGroup.fromJson(g.toJson())));
     serviceRuns
       ..clear()
       ..addAll(other.serviceRuns.map((e) => ServiceRun.fromJson(e.toJson())));
@@ -308,6 +364,7 @@ class FloorPlan {
       'electricalNetwork': electricalNetwork!.toJson(),
     if (electricalDesignDraft != null)
       'electricalDesignDraft': electricalDesignDraft!.toJson(),
+    if(lightGroups.isNotEmpty) 'lightGroups':lightGroups.map((g)=>g.toJson()).toList(),
     'serviceRuns': serviceRuns.map((e) => e.toJson()).toList(),
     'planObjects': planObjects.map((e) => e.toJson()).toList(),
     'dimensionRecords': dimensionRecords.map((k, v) => MapEntry(k, v.toJson())),
@@ -353,6 +410,7 @@ class FloorPlan {
     electricalDesignDraft: json['electricalDesignDraft'] is Map
         ? ElectricalDesignDraft.fromJson(Map<String, dynamic>.from(
             json['electricalDesignDraft'] as Map)) : null,
+    lightGroups: ((json['lightGroups'] as List?) ?? const []).map((g)=>ElectricalLightGroup.fromJson(Map<String,dynamic>.from(g as Map))).toList(),
     serviceRuns: ((json['serviceRuns'] as List?) ?? const [])
         .map((e) => ServiceRun.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),
@@ -1458,6 +1516,24 @@ extension ElectricalPointTypeLabel on ElectricalPointType {
   };
 }
 
+/// Identity is the pair (owning point ID, local mechanism ID).
+/// Records are immutable and contain planning metadata, not wiring.
+class ElectricalMechanismRecord {
+  const ElectricalMechanismRecord({required this.id,required this.module,
+    this.catalogId,this.label='',this.group=''});
+  final String id;
+  final ElectricalModuleType module;
+  final String? catalogId;
+  final String label,group;
+  Map<String,dynamic> toJson()=>{'id':id,'module':module.name,
+    if(catalogId!=null)'catalogId':catalogId,'label':label,'group':group};
+  factory ElectricalMechanismRecord.fromJson(Map<String,dynamic> json)=>
+    ElectricalMechanismRecord(id:json['id'] as String,
+      module:ElectricalModuleType.values.byName(json['module'] as String),
+      catalogId:json['catalogId'] as String?,label:json['label'] as String? ?? '',
+      group:json['group'] as String? ?? '');
+}
+
 class ElectricalPoint {
   ElectricalPoint({
     required this.id,
@@ -1476,7 +1552,11 @@ class ElectricalPoint {
     this.modulePitchMm = 71,
     this.mounting,
     this.datumAssignment,
-  }) : modules = modules ?? [_defaultModuleFor(type)];
+    this.deviceCatalogId,
+    List<ElectricalMechanismRecord>? mechanismRecords,
+    this.mechanismSequence = 0,
+  }) : modules = List<ElectricalModuleType>.of(modules ?? [_defaultModuleFor(type)]),
+       mechanismRecords = List<ElectricalMechanismRecord>.of(mechanismRecords ?? []);
 
   final String id;
   ElectricalPointType type;
@@ -1497,6 +1577,11 @@ class ElectricalPoint {
   ElectricalMounting? mounting;
   /// Optional P10 named dimensional reference. Not a positioning constraint.
   ElectricalDatumAssignment? datumAssignment;
+  /// Optional generic device variant; absence means unspecified, not a default product.
+  String? deviceCatalogId;
+  final List<ElectricalMechanismRecord> mechanismRecords;
+  /// Monotonic within a point; deleted mechanism IDs are never reused.
+  int mechanismSequence;
 
   bool get isWallDevice => <ElectricalPointType>{
     ElectricalPointType.wallLight,
@@ -1534,6 +1619,11 @@ class ElectricalPoint {
     'frameVertical': frameVertical,
     'modulePitchMm': modulePitchMm,
     'mounting': mounting?.toJson(),
+    if (deviceCatalogId != null) 'deviceCatalogId': deviceCatalogId,
+    if (mechanismRecords.isNotEmpty || mechanismSequence != 0) ...{
+      'mechanismRecords': mechanismRecords.map((r)=>r.toJson()).toList(),
+      'mechanismSequence': mechanismSequence,
+    },
     if (datumAssignment != null)
       'datumAssignment': datumAssignment!.toJson(),
   };
@@ -1569,6 +1659,9 @@ class ElectricalPoint {
       modules: modules.isEmpty ? null : modules,
       frameVertical: json['frameVertical'] as bool? ?? false,
       modulePitchMm: (json['modulePitchMm'] as num?)?.toDouble() ?? 71,
+      deviceCatalogId: json['deviceCatalogId'] is String ? json['deviceCatalogId'] as String : null,
+      mechanismRecords: (json['mechanismRecords'] as List?)?.map((e)=>ElectricalMechanismRecord.fromJson(Map<String,dynamic>.from(e as Map))).toList(),
+      mechanismSequence: (json['mechanismSequence'] as num?)?.toInt() ?? 0,
       mounting: json['mounting'] is Map
           ? ElectricalMounting.fromJson(Map<String, dynamic>.from(json['mounting'] as Map))
           : null,

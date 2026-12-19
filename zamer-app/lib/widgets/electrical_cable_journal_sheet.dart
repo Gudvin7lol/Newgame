@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../models/electrical_network.dart';
 import '../services/electrical_cable_journal_service.dart';
 
 class ElectricalCableJournalSheet extends StatefulWidget {
   const ElectricalCableJournalSheet({
     super.key, required this.floor,
-    required this.initialCircuitId, required this.onCircuitChanged,
+    required this.initialCircuitId, required this.onCircuitChanged,this.onEditRoute,
   });
   final FloorPlan floor;
   final String? initialCircuitId;
   final ValueChanged<String?> onCircuitChanged;
+  final Future<void> Function(ElectricalCableRecord)? onEditRoute;
 
   @override
   State<ElectricalCableJournalSheet> createState() =>
@@ -129,6 +131,7 @@ class _ElectricalCableJournalSheetState extends State<ElectricalCableJournalShee
                           ? row.cable.id : row.cable.description),
                       subtitle: Text(
                         row.fromLabel + ' → ' + row.toLabel + '\n' +
+                        (row.cable.cableSpec == null ? '' : '${row.cable.cableSpec} · эскиз\n') +
                         'Жил: ' + row.cable.cores.length.toString() +
                         ' · Геометрия: ' + meters(row.geometricMm) + '\n' +
                         'Запас: ' + (row.reserveMm == null
@@ -137,7 +140,11 @@ class _ElectricalCableJournalSheetState extends State<ElectricalCableJournalShee
                         (row.problem == null ? '' : '\n' + row.problem!),
                       ),
                       isThreeLine: true,
-                      trailing: row.hasRoute
+                      onTap:widget.onEditRoute==null?null:()async{
+                        await widget.onEditRoute!(row.cable);
+                        if(mounted)setState((){});
+                      },
+                      trailing: widget.onEditRoute!=null?const Icon(Icons.edit_road):row.hasRoute
                           ? const Icon(Icons.route)
                           : const Icon(Icons.warning_amber_rounded),
                     ),

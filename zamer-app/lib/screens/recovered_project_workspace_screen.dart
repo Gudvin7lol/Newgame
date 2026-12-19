@@ -14,7 +14,7 @@ import '../services/report_service.dart';
 import '../widgets/recovered_workspace_navigation.dart';
 import '../widgets/workspace_master_header.dart';
 import '../widgets/workspace_mode_context.dart';
-import 'budget_screen.dart';
+import 'finance_screen.dart';
 import 'estimate_screen.dart';
 import 'floor_3d_screen.dart';
 import 'electrical_screen.dart';
@@ -356,7 +356,7 @@ class _RecoveredProjectWorkspaceScreenState
                   ('Закупки', Icons.inventory_2_outlined, ProcurementScreen(
                     project: widget.project, onChanged: _persist,
                   )),
-                  ('Бюджет', Icons.account_balance_wallet_outlined, BudgetScreen(
+                  ('Финансы', Icons.account_balance_wallet_outlined, FinanceScreen(
                     project: widget.project, onChanged: _persist,
                   )),
                 ])
