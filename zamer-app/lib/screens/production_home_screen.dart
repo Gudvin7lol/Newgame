@@ -185,8 +185,14 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     if (!mounted) return;
     await Navigator.push<void>(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => RecoveredProjectWorkspaceScreen(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 320),
+        transitionsBuilder: (_,a,_,child) {
+          final t=a.drive(CurveTween(curve:Curves.easeOutCubic));
+          return FadeTransition(opacity:t,child:SlideTransition(position:
+            Tween(begin:const Offset(0,.045),end:Offset.zero).animate(t),child:child));
+        },
+        pageBuilder: (_,_,_) => RecoveredProjectWorkspaceScreen(
           project: project,
           floor: resume?.floor(project.floors) ?? project.floors.first,
           resume: resume,

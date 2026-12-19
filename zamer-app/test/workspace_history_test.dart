@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/design_system/zamer_master_theme.dart';
 import 'package:zamer_app/models/models.dart';
-import 'package:zamer_app/screens/budget_screen.dart';
+import 'package:zamer_app/screens/finance_screen.dart';
 import 'package:zamer_app/screens/electrical_screen.dart';
 import 'package:zamer_app/screens/estimate_screen.dart';
 import 'package:zamer_app/screens/floor_3d_screen.dart';
@@ -222,7 +222,7 @@ void main() {
       for (final (label, type) in [
         ('Смета', EstimateScreen),
         ('Закупки', ProcurementScreen),
-        ('Бюджет', BudgetScreen),
+        ('Финансы', FinanceScreen),
       ]) {
         await tap(tester, header('Действия проекта'));
         await tap(tester, find.widgetWithText(OutlinedButton, label));
@@ -230,7 +230,7 @@ void main() {
         expect(switch (page) {
           EstimateScreen p => p.project,
           ProcurementScreen p => p.project,
-          BudgetScreen p => p.project,
+          FinanceScreen p => p.project,
           _ => null,
         }, same(project));
         await tester.pageBack();

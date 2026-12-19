@@ -5214,8 +5214,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       for (final p in widget.floor.electricalPoints) if (PlanTools.canPair(widget.floor,p)) p.id,
     };
     return PopScope(
-      canPop: !_inline && (!widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_inLightMode)),
+      canPop: (widget.embedded && !widget.viewportActive) || !_inline && (!widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_inLightMode)),
       onPopInvokedWithResult: (didPop, result) {
+        if (widget.embedded && !widget.viewportActive) return;
         if (!didPop && _inline) { _cancelInline(); return; }
         if(!didPop&&_lightPreview){_closeLightPreview();return;}
         if (!didPop && (_lightDraft != null || _editingLamp != null)) {

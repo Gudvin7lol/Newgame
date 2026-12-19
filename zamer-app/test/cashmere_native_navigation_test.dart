@@ -24,7 +24,10 @@ void main() {
       expect(find.byKey(const ValueKey('electrical-board-workspace')), findsOneWidget);
       expect(find.text('Компоновка'), findsOneWidget);
       expect(find.byKey(const ValueKey('cashmere-board-rack')), findsOneWidget);
-      expect(find.text('DIN не рассчитан'), findsOneWidget);
+      expect(find.byKey(const ValueKey('electrical-din-layout')), findsOneWidget);
+      expect(find.text('Изменить компоновку'), findsOneWidget);
+      expect(find.textContaining('Свободно '), findsWidgets);
+      expect(find.byKey(const ValueKey('panel-catalog')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 }

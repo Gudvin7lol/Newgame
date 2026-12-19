@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/models/models.dart';
-import '../lib/screens/finance_screen.dart';
-import '../lib/services/budget_service.dart';
+import 'package:zamer_app/models/models.dart';
+import 'package:zamer_app/screens/finance_screen.dart';
+import 'package:zamer_app/services/budget_service.dart';
 
 void main() {
   test('scheduled payment survives backup, settles once, and reversal offsets it', (){
