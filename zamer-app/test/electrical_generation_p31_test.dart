@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/main_electrical_lab.dart';
 import 'package:zamer_app/models/models.dart';
-import 'package:zamer_app/models/electrical_network.dart';
 import 'package:zamer_app/models/electrical_route_3d.dart';
 import 'package:zamer_app/services/electrical_generation.dart';
 import 'package:zamer_app/services/electrical_light_control_service.dart';
@@ -24,7 +23,8 @@ void main() {
     final f=electricalLabFixture();
     final before=f.toJson();
     final g=ElectricalGeneration(f);
-    expect(g.branches,isNotEmpty);
+    expect(g.branches,isNotEmpty,reason:g.skipped.join('; '));
+    expect(g.branches.expand((b)=>b.endpoints),containsAll(['r1','r2','r3','r4','r5']));
     expect(g.ready,isFalse);
     expect(()=>g.apply(f),throwsFormatException);
     expect(f.toJson(),before);

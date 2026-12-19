@@ -123,6 +123,7 @@ abstract final class PlanTools {
       final points = floor.electricalPoints.where((p) => rooms[p.id] == face.key).toList();
       if (targets==null && points.any((p) => p.type == ElectricalPointType.junctionBox)) continue;
       final loads = points.where((p) => (targets==null || targets.contains(p.id)) && const {
+        ElectricalPointType.socket, ElectricalPointType.frame,
         ElectricalPointType.wallLight, ElectricalPointType.ceilingLight, ElectricalPointType.switchPoint,
         ElectricalPointType.appliance}.contains(p.type)).toList();
       final poly = face.innerPolygon;

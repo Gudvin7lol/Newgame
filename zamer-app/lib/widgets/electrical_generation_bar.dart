@@ -74,9 +74,9 @@ class _GenerationBarState extends State<GenerationBar> {
           Text('Коробки · ${data.chosen.length}   Кабели · ${data.cableCount}   ${metres(data.length)}',
             style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700)),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-            section(0,'Группы · ${data.branches.length}'),const SizedBox(width:5),
+            section(0,'Группы'),const SizedBox(width:5),
             section(1,'Пропуски · ${data.skipped.length}'),const SizedBox(width:5),
-            FilterChip(key:const ValueKey('generate-lights'),label:const Text('Подобрать выключатели',style:TextStyle(fontSize:12)),
+            FilterChip(key:const ValueKey('generate-lights'),label:const Text('Связи света',style:TextStyle(fontSize:12)),
               selected:data.suggest,onSelected:(v)=>change((){data.suggest=v;data.rebuild();tab=0;})),
           ])),
           if(data.panel==null)Text(data.panels.isEmpty?'Добавь щит на плане.':'Выбери щит на плане.',style:muted)
@@ -84,6 +84,7 @@ class _GenerationBarState extends State<GenerationBar> {
             child:ListView(key:ValueKey('generation-$tab-${current?.number}'),padding:EdgeInsets.zero,children:[
               if(tab==0)...[
                 if(list.isEmpty) const Text('Нет свободных групп. Открой «Пропуски» или проверь нагрузки.',style:muted),
+                if(!data.suggest && current==null) const Text('«Связи света» подберут свободный выключатель в комнате.',style:muted),
                 for(final b in list)branch(b),
               ] else ...[
                 if(data.skipped.isEmpty)const Text('Все группы включены в предложение.',style:muted),
