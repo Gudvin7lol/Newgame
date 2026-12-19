@@ -16,7 +16,56 @@ FloorPlan linked() {
   return f;
 }
 
+class _Labels implements Canvas {
+  final pills=<RRect>[];
+  @override
+  void drawRRect(RRect rect,Paint paint) {
+    if (paint.color==const Color(0xF0222428)) pills.add(rect);
+  }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 void main() {
+  testWidgets('P29 identical light and wall dimension backgrounds',(t) async {
+    final f=electricalLabFixture();
+    final heights=<double>{};
+    for (final id in ['l2','r3','s1']) {
+      final labels=_Labels();
+      final p=ElectricalPlanPainter(floor:f,scale:.07,origin:const Offset(64,100),
+        cornerDimensions:true,faceMarkers:true,selectedPointId:id,detailedMountingDimensions:true,
+        overlayOnly:true,showPointLabels:false);
+      p.paint(labels,const Size(800,800));
+      expect(labels.pills.length,2,reason:id);
+      for (final r in labels.pills) {
+        expect(r.tlRadiusX,5);
+        heights.add(r.height);
+      }
+    }
+    expect(heights.length,1);
+  });
+
+  test('P29 single cable plane and reserve do not leak to other routes',(){
+    final f=electricalLabFixture();
+    final s=PlanCableSession(f);
+    s.select('l1');
+    s.setPlane(false);
+    s.settings(-45,200);
+    expect(s.level,-45);
+    expect(s.cable!.explicitReserveMm,200);
+    s.select('r2');
+    expect(s.top,isTrue);
+    expect(s.cable!.explicitReserveMm,isNull);
+    final j=PlanCableSession(s.preview,journal:true);
+    j.hit('l1',Offset.zero);
+    expect(j.top,isFalse);
+    expect(j.level,-45);
+    j.settings(-60,300);
+    expect(j.level,-60);
+    j.reset();
+    expect(j.level,-45);
+    expect(j.cable!.explicitReserveMm,200);
+  });
   test('P29 convert and revert a connected switch without losing lights',(){
     final f=linked();
     final next=ElectricalPoint.fromJson(point(f,'s1').toJson());

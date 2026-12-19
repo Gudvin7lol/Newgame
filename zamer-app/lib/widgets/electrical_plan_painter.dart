@@ -336,7 +336,7 @@ class ElectricalPlanPainter extends CustomPainter {
           canvas.drawCircle(start,2.4,stroke);
           final value = (Offset(point.xMm,point.yMm)-base).distance.round();
           final mid=(start+pos)/2;
-          _dimensionText(canvas, '$value мм', mid, const Color(0xFFFFE2BC));
+          _dimensionText(canvas, '$value мм', mid);
         }
       }
 
@@ -484,13 +484,15 @@ class ElectricalPlanPainter extends CustomPainter {
     return result;
   }
 
-  void _dimensionText(Canvas canvas, String text, Offset center, Color color) {
+  // Match the ceiling light callout. Hit areas may be larger than the visible pill.
+  void _dimensionText(Canvas canvas, String text, Offset center,
+      [Color color = const Color(0xFFFFD1A0)]) {
     final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(
-      color: color, fontSize: 11, fontWeight: FontWeight.w700,
-      shadows: const [
-        Shadow(color: Color(0xFF241C15), blurRadius: 2),
-        Shadow(color: Color(0xFF241C15), offset: Offset(0, 1), blurRadius: 2),
-      ])), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+      color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+      textDirection: TextDirection.ltr, maxLines: 1)..layout();
+    final rect = Rect.fromCenter(center: center, width: tp.width + 10, height: tp.height + 6);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(5)),
+        Paint()..color = const Color(0xF0222428));
     tp.paint(canvas, center - Offset(tp.width/2,tp.height/2));
     tp.dispose();
   }
@@ -512,7 +514,7 @@ class ElectricalPlanPainter extends CustomPainter {
         }
         for (final label in [(d.distanceRect,d.distanceText),(d.heightRect,d.heightText)]) {
           if (label.$1 == Rect.zero) continue;
-          _dimensionText(canvas, label.$2, label.$1.center, d.valid ? const Color(0xFFFFE2BC) : color);
+          _dimensionText(canvas, label.$2, label.$1.center, d.valid ? const Color(0xFFFFD1A0) : color);
         }
         continue;
       }
