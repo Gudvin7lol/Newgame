@@ -7,6 +7,7 @@ import '../models/electrical_design_draft.dart';
 import '../models/electrical_din_draft.dart';
 import '../services/electrical_auto_groups.dart';
 import '../services/electrical_din_layout.dart';
+import '../services/electrical_panel_catalog.dart';
 
 const _tones = [
   Color(0xFFA8C5C6), Color(0xFFB6BE8A), Color(0xFFE0BE8B),
@@ -16,7 +17,8 @@ Color _tone(int i) => _tones[i % _tones.length];
 
 class ElectricalDinRails extends StatelessWidget {
   const ElectricalDinRails({super.key, required this.layout, required this.open,
-      this.moving, this.place, this.summary = false});
+      this.moving, this.place, this.summary = false, this.openHead});
+  final ValueChanged<int>? openHead;
   final ElectricalDinLayout layout;
   final ValueChanged<int> open;
   final int? moving;
@@ -35,50 +37,59 @@ class ElectricalDinRails extends StatelessWidget {
     final index = layout.slots[row][col] ?? -2;
     final reserved = index == ElectricalDinLayout.reserve;
     final device = index >= 0;
-    if (device && moving == null && layout.places[index]!.slot != col) {
-      return const SizedBox.shrink();
-    }
-    final size = device && moving == null ? layout.width(index) : 1;
-    final canMove = moving != null && !reserved &&
-        (index < 0 || !layout.pinned(index) || index == moving);
-    final label = reserved ? 'Резерв' : device ? 'C${index + 1} · ${layout.title(index)}' : 'Свободно';
-    final tone = device ? _tone(index) : const Color(0xFF62584E);
+    final head = index <= -3 ? layout.heads[-3-index] : null;
+    final occupied = device || head!=null;
+    if (moving==null && ((device && layout.places[index]!.slot!=col) ||
+        (head!=null && layout.headPlaces[-3-index]!.slot!=col))) return const SizedBox.shrink();
+    final size = occupied && moving==null ? head?.width ?? layout.width(index) : 1;
+    final canMove = moving!=null && !reserved && head==null &&
+        (!device || !layout.pinned(index) || index==moving);
+    final label = reserved ? 'Резерв' : device ? 'C${index + 1} · ${layout.title(index)}' : head?.name??'Свободно';
+    final tone = device ? _tone(index) : head==null ? const Color(0xFF62584E) : const Color(0xFFDC9356);
+    final product=occupied ? railProduct(layout,index) : null;
+    final test=head!=null ? head.line!=null : device && layout.device(index)?.protection==ElectricalProtection.rcbo;
+    Widget screw()=>Row(mainAxisAlignment:MainAxisAlignment.spaceAround,children:[
+      for(var i=0;i<size;i++) const DecoratedBox(decoration:BoxDecoration(
+        shape:BoxShape.circle,color:Color(0xFF797875)),child:Icon(Icons.add,size:10,color:Color(0xFFDFDCD5))),
+    ]);
+    Widget printLabel(String text,double height)=>SizedBox(height:height,child:FittedBox(
+      child:Text(text,style:const TextStyle(fontWeight:FontWeight.w800,color:Color(0xFF312920)))));
     return SizedBox(width: pitch * size, child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 1),
       child: Semantics(label: 'Ряд ${row+1}, место ${col+1}. $label',
         child: Material(
-          color: device && moving == null ? const Color(0xFFEEE5D8) :
+          color: occupied && moving == null ? const Color(0xFFEEEAE2) :
               canMove ? const Color(0xFF465747) : const Color(0xFF302C29),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4),
             side: BorderSide(color: canMove ? const Color(0xFFACD7AA) :
-                device ? tone : const Color(0xFF554B42))),
+                occupied ? tone : const Color(0xFF554B42))),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: device && moving == null
                 ? ValueKey(summary ? 'cashmere-board-group-$index' : 'din-device-$index')
                 : ValueKey('din-slot-$row-$col'),
             onTap: moving != null ? (canMove ? () => place!(row,col) : null)
-                : device ? () => open(index) : null,
-            child: device && moving == null ? Column(children: [
-              Container(height: 5, color: tone),
-              const Spacer(),
-              SizedBox(height: 16, child: FittedBox(child: Text('C${index+1}',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
-                    color: Color(0xFF312920))))),
-              const SizedBox(height: 4),
-              Container(height: 14, margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(3),
-                  gradient: const LinearGradient(begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter, colors: [Color(0xFF5E5851), Color(0xFF252321)])),
-                alignment: Alignment.center,
-                child: layout.pinned(index)
-                    ? const Icon(Icons.lock, size: 10, color: Color(0xFFFFCF98))
-                    : Container(height: 2, width: 10, color: const Color(0xFF817A71))),
-              const SizedBox(height: 4),
-              SizedBox(height: 13, child: FittedBox(child: Text(_tag(index),
-                style: const TextStyle(fontSize: 11, color: Color(0xFF493F38))))),
-              const Spacer(),
-            ]) : Center(child: FittedBox(child: Text(reserved ? 'Р' : '${col+1}',
+                : device ? () => open(index) : head!=null && openHead!=null ? ()=>openHead!(head.line??-1) : null,
+            child: occupied && moving == null ? Padding(padding:const EdgeInsets.symmetric(horizontal:2,vertical:4),
+              child:Column(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+                screw(),
+                Container(height:4,color:product?.brand=='Schneider'?const Color(0xff32966e):
+                  product==null?tone:const Color(0xffffb833)),
+                printLabel(product?.brand??(test?'Δ':'—'),11),
+                printLabel(product?.mark??(head==null?_tag(index):'${head.amps?.toInt()??"—"} А'),15),
+                Row(children:[
+                  Expanded(child:Container(height:20,margin:const EdgeInsets.symmetric(horizontal:2),
+                    decoration:BoxDecoration(borderRadius:BorderRadius.circular(3),
+                      gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
+                        colors:[Color(0xff77716b),Color(0xff242223),Color(0xff484542)])),
+                    alignment:Alignment.center,child:device && layout.pinned(index)?
+                      const Icon(Icons.lock,size:11,color:Color(0xffffcf98)):
+                      Container(height:2,width:11,color:Colors.white38))),
+                  if(test && size>1) Container(width:15,height:15,color:const Color(0xffedb547),child:printLabel('T',12)),
+                ]),
+                Container(color:tone,alignment:Alignment.center,child:printLabel(head?.name??'C${index+1}',14)),
+                screw(),
+              ])) : Center(child: FittedBox(child: Text(reserved ? 'Р' : '${col+1}',
               style: TextStyle(fontSize: 12, color: canMove ? Colors.white :
                 reserved ? ZamerColors.accent : const Color(0xFFB2A89D))))),
           ),
@@ -89,7 +100,7 @@ class ElectricalDinRails extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final cols = layout.cabinet.columns;
-    final pitch = math.max(moving == null ? 25.0 : 42.0, box.maxWidth / cols);
+    final pitch = math.max(moving == null ? 36.0 : 42.0, box.maxWidth / cols);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (pitch * cols > box.maxWidth + .01)
         const Text('Прокрути рейку вбок  ↔', style: ZamerTypography.caption),
@@ -98,7 +109,7 @@ class ElectricalDinRails extends StatelessWidget {
           child: Text('Рейка ${r+1}     ·     свободно ${layout.slots[r].where((e) => e == null).length} из $cols',
               style: ZamerTypography.caption)),
         SingleChildScrollView(scrollDirection: Axis.horizontal,
-          child: SizedBox(height: 76, width: pitch * cols + .01,
+          child: SizedBox(height: moving==null?108:76, width: pitch * cols + .01,
             child: Stack(children: [
               Positioned(left: 0, right: 0, top: 21, height: 34, child: DecoratedBox(
                 decoration: BoxDecoration(color: const Color(0xFF746F67),
@@ -314,7 +325,9 @@ class _DinState extends State<ElectricalDinView> {
             if (message != null) Text(message!, style: TextStyle(color: Theme.of(context).colorScheme.error))
             else if (data.issues.isNotEmpty) Text('Проверь размещение · ${data.issues.length}',
                 style: TextStyle(color: Theme.of(context).colorScheme.error))
-            else const Text('Эскиз · по умолчанию 1 модуль на группу. Сверь ширину с моделью. Защита не подбирается.',
+            else if(data.headIssues.isNotEmpty) Text(data.headIssues.first)
+            else if(!data.enoughSpare) Text('Нужен резерв ${data.cabinet.reservePercent}%. Добавь рейку.')
+            else const Text('Эскиз · ширину аппаратов без модели проверь по паспорту.',
               style: ZamerTypography.caption),
             const SizedBox(height: 5),
             if (moving != null)

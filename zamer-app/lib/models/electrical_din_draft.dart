@@ -34,7 +34,14 @@ class DinAllocation {
 
 class ElectricalDinDraft {
   ElectricalDinDraft({this.rows = 0, this.columns = 12, this.reserved = 0,
-    Map<String, DinAllocation>? items}) : items = items ?? {};
+    this.reservePercent = 0, this.inputSku, this.faultKa,
+    Map<String, String>? rcdSkus, Map<String, DinAllocation>? items})
+    : items = items ?? {}, rcdSkus = rcdSkus ?? {};
+
+  int reservePercent;
+  String? inputSku;
+  double? faultKa;
+  final Map<String, String> rcdSkus;
 
   // 0 chooses the number of rails dynamically. Slots and rails are zero based.
   int rows, columns, reserved;
@@ -44,6 +51,8 @@ class ElectricalDinDraft {
 
   void validate() {
     if (rows < 0 || rows > maxRows || !sizes.contains(columns) ||
+        !const [0,10,20,30].contains(reservePercent) ||
+        (faultKa != null && (!faultKa!.isFinite || faultKa! <= 0)) ||
         reserved < 0 || reserved > columns) {
       throw const FormatException('Проверь размеры щита и резерв.');
     }
@@ -54,11 +63,18 @@ class ElectricalDinDraft {
 
   Map<String, dynamic> toJson() => {
     'rows': rows, 'columns': columns, 'reserved': reserved,
+    if (reservePercent != 0) 'reservePercent': reservePercent,
+    if (inputSku != null) 'inputSku': inputSku,
+    if (faultKa != null) 'faultKa': faultKa,
+    if (rcdSkus.isNotEmpty) 'rcdSkus': {...rcdSkus},
     'items': items.map((k, v) => MapEntry(k, v.toJson())),
   };
 
   factory ElectricalDinDraft.fromJson(Map<String, dynamic> j) {
     final value = ElectricalDinDraft(rows: j['rows'] as int, columns: j['columns'] as int,
+      reservePercent: j['reservePercent'] as int? ?? 0,
+      inputSku: j['inputSku'] as String?, faultKa: (j['faultKa'] as num?)?.toDouble(),
+      rcdSkus: Map<String,String>.from(j['rcdSkus'] as Map? ?? {}),
       reserved: j['reserved'] as int, items: (j['items'] as Map).map((id, raw) =>
         MapEntry(id as String, DinAllocation.fromJson(Map<String, dynamic>.from(raw as Map)))));
     value.validate();

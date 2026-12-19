@@ -11,6 +11,8 @@ import '../models/electrical_design_draft.dart';
 import '../services/electrical_design_engine.dart';
 import '../services/electrical_din_layout.dart';
 import '../widgets/electrical_din_view.dart';
+import '../services/electrical_panel_catalog.dart';
+import '../widgets/electrical_panel_view.dart';
 import '../services/electrical_generation.dart';
 import '../services/electrical_route_service.dart';
 import '../widgets/electrical_generation_bar.dart';
@@ -4244,7 +4246,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     );
   }
 
-  Future<void> _editDin() async {
+  Future<void> _editDin({int? catalog, bool rcd=false}) async {
     final floor = widget.floor;
     final ElectricalDinLayout layout;
     try {
@@ -4254,7 +4256,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       return;
     }
     final next = await Navigator.of(context).push<ElectricalDesignDraft>(
-        MaterialPageRoute(builder: (_) => ElectricalDinView(layout: layout)));
+        MaterialPageRoute(builder: (_) => catalog==null ? ElectricalDinView(layout: layout) :
+          PanelCatalogView(layout,initial:catalog,rcd:rcd)));
     if (!mounted || next == null) return;
     if (widget.floor != floor || jsonEncode(floor.toJson()) != layout.before) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -4324,6 +4327,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 FilledButton.icon(key:const ValueKey('open-rating'),
                   onPressed:(){Navigator.pop(sheet);_editDevice(panel,i);},
                   icon:const Icon(Icons.electrical_services),label:const Text('Автомат и УЗО')),
+                TextButton.icon(onPressed:(){Navigator.pop(sheet);_editDin(catalog:i);},
+                  icon:const Icon(Icons.view_list_outlined),label:const Text('Подобрать по каталогу')),
               ],
               if (din != null) ...[
                 Text('${din.width(i)} мод. · ${din.stale(i) ? "Проверь группу" : din.getItem(i)?.model.isNotEmpty == true ? din.getItem(i)!.model : "Модель не задана"}'),
@@ -4360,7 +4365,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         ]),
         const SizedBox(height: 6),
         if (widget.labCompactUi) ...[
-          FilledButton.icon(key: const ValueKey('electrical-din-layout'),
+          FilledButton.icon(key:const ValueKey('panel-catalog'),icon:const Icon(Icons.electrical_services),
+            onPressed:()=>_editDin(catalog:-1),label:const Text('Подбор аппаратов')),
+          OutlinedButton.icon(key: const ValueKey('electrical-din-layout'),
             onPressed: _editDin, icon: const Icon(Icons.view_week_outlined, size: 18),
             label: Text(din == null ? 'Расставить на DIN-рейках' : 'Изменить компоновку')),
           TextButton.icon(key:const ValueKey('panel-protection'),
@@ -4388,7 +4395,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               const Text('Нет групп. Добавь точки и исходные данные.',
                 style: ZamerTypography.bodySmall)
             else if (din != null) ...[
-              ElectricalDinRails(layout: din, open: openGroup, summary: true),
+              ElectricalDinRails(layout: din, open: openGroup, summary: true,
+                openHead:(i)=>_editDin(catalog:i,rcd:i>=0)),
+              if(din.design.settings.inputBreakerAmps==null)
+                const Text('Ввод не задан · выбери аппарат по документам.',style:ZamerTypography.caption),
               if (!din.complete) const Text('Проверь размещение групп в редакторе DIN.'),
               const SizedBox(height: 10),
             ] else
@@ -4482,7 +4492,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ],
         const SizedBox(height: 8),
-        const Text('DIN-места показаны для отходящих групп. Ввод и общие УЗО требуют отдельного резерва. По этому эскизу нельзя собирать щит.',
+        const Text('Эскиз · по нему нельзя собирать щит. Проверь исходные данные, ширину и параметры защиты.',
           textAlign: TextAlign.center, style: ZamerTypography.caption),
       ],
     );
@@ -4494,8 +4504,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final panel=widget.labCompactUi?PanelPlan(widget.floor):null;
     final checks = panel?.result ?? (design == null ? null : ElectricalDesignEngine.calculate(widget.floor, design));
     final names = ElectricalGroupNames(widget.floor);
-    final din = widget.labCompactUi && design?.din != null
-        ? ElectricalDinLayout(widget.floor) : null;
+    final din = widget.labCompactUi ? ElectricalDinLayout(widget.floor) : null;
     return Column(
       children: [
         Padding(
@@ -4566,6 +4575,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 ),
               if (_boardView==ElectricalBoardView.wiring && panel!=null)
                 BoardDiagram(data:panel,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
+              if (_boardView==ElectricalBoardView.wiring && din!=null) PanelLinks(din),
               if (_boardView == ElectricalBoardView.wiring && panel==null) ...[
                 Text('Клеммная ведомость • не сформирована',
                     style: Theme.of(context).textTheme.titleMedium),
@@ -4587,6 +4597,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 Text('Инженерные проверки',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
+                if(din!=null)
+                  for(final note in panelNotes(din)) Card(child:ListTile(
+                    leading:const Icon(Icons.info_outline),title:Text(note),onTap:()=>_editDin(catalog:-1))),
                 if(panel!=null)
                   for(final warning in ElectricalGeneration.stale(widget.floor,panel.result))
                     Card(child:ListTile(leading:const Icon(Icons.warning_amber),title:Text(warning))),

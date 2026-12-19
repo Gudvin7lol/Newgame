@@ -8,6 +8,8 @@ import 'electrical_design_engine.dart';
 
 typedef DinPlace = ({int row, int slot});
 
+typedef DinHead = ({String name, String? sku, int? line, int width, double? amps});
+
 /// All mutations are private to the editor until the screen commits the draft.
 class ElectricalDinLayout {
   ElectricalDinLayout(this.floor)
@@ -33,12 +35,18 @@ class ElectricalDinLayout {
   final inactive = <String>{};
   static const reserve = -1;
 
+  // Head slots are -3, -4 ... (-1 is reserved and -2 is the empty UI marker).
+  final heads = <DinHead>[];
+  final headPlaces = <int,DinPlace>{};
+  final headIssues = <String>[];
+  int get spare => free + cabinet.reserved;
+  bool get enoughSpare => spare * 100 >= capacity * cabinet.reservePercent;
   int get rows => slots.length;
   int get capacity => rows * cabinet.columns;
   int get free => slots.expand((r) => r).where((v) => v == null).length;
   int get used => capacity - free - cabinet.reserved;
   int get missing => result.issues.where((i) => i.code == 'MISSING_CONSUMER_CLASS').length;
-  bool get complete => lines.isNotEmpty && issues.isEmpty &&
+  bool get complete => lines.isNotEmpty && issues.isEmpty && headIssues.isEmpty && enoughSpare &&
       places.length == lines.length && !result.issues.any((i) => i.code == 'ERR_DUPLICATE_POINT');
 
   String title(int i) => names.line(lines[i], result);
@@ -49,13 +57,45 @@ class ElectricalDinLayout {
   };
   DinAllocation? getItem(int i) => cabinet.items[lines[i].id];
   bool stale(int i) => getItem(i)?.matches(lines[i].pointIds) == false;
-  int width(int i) => stale(i) ? 1 : getItem(i)?.width ?? 1;
+  ElectricalLineManualDraft? device(int i) {
+    final m = design.lineOverrides[lines[i].id];
+    final ids = m?.pointIdsSnapshot;
+    return ids == null || (ids.length == lines[i].pointIds.length &&
+        ids.toSet().containsAll(lines[i].pointIds)) ? m : null;
+  }
+
+  int width(int i) {
+    final m = device(i);
+    if (!stale(i) && getItem(i) != null) return getItem(i)!.width;
+    if (lines[i].threePhase) return 4;
+    if (m?.protection == ElectricalProtection.rcbo) return 2;
+    return switch(m?.poles) {'2P'||'1P+N'=>2, '3P'=>3, '4P'||'3P+N'=>4, _=>1};
+  }
+  void _collectHeads() {
+    heads.clear();
+    headPlaces.clear();
+    headIssues.clear();
+    final poles = design.settings.phasesCount == 1 ? 2 : 4;
+    if (design.settings.inputBreakerAmps != null) {
+      heads.add((name:'QF0', sku:cabinet.inputSku, line:null, width:poles,
+          amps:design.settings.inputBreakerAmps));
+    }
+    final seen = <String>{};
+    for (var i=0;i<lines.length;i++) {
+      final m = device(i);
+      if (m == null || m.protection != ElectricalProtection.groupRcd) continue;
+      final id = m.rcdId?.trim();
+      if (id == null || id.isEmpty || !seen.add(id)) continue;
+      heads.add((name:id, sku:cabinet.rcdSkus[id], line:i, width:poles, amps:m.rcdRatedAmps));
+    }
+  }
   bool fixed(int i) => design.lineOverrides[lines[i].id]?.locked('position') == true;
   bool pinned(int i) => fixed(i) || getItem(i)?.pinned == true;
 
   void resize({required int rows, required int columns, required int reserved}) {
-    final next = ElectricalDinDraft(rows: rows, columns: columns,
-        reserved: reserved, items: cabinet.items);
+    final next = ElectricalDinDraft.fromJson({
+      ...cabinet.toJson(),'rows':rows,'columns':columns,'reserved':reserved,
+    });
     next.validate();
     design.din = next;
     pack();
@@ -79,7 +119,7 @@ class ElectricalDinLayout {
       throw const FormatException('Аппарат выходит за край рейки.');
     }
     for (final other in slots[row].getRange(slot, slot + width(i))) {
-      if (other != null && other != i && (other == reserve || pinned(other))) {
+      if (other != null && other != i && (other < 0 || pinned(other))) {
         throw const FormatException('Место уже закреплено или зарезервировано.');
       }
     }
@@ -150,6 +190,20 @@ class ElectricalDinLayout {
       }
     }
 
+    _collectHeads();
+    for (var h=0;h<heads.length;h++) {
+      final size = heads[h].width;
+      for (var r=0;r<limit && !headPlaces.containsKey(h);r++) {
+        for (var c=0;c+size<=cols;c++) {
+          if (slots[r].getRange(c,c+size).any((s)=>s!=null)) continue;
+          slots[r].fillRange(c,c+size,-3-h);
+          headPlaces[h]=(row:r,slot:c);
+          break;
+        }
+      }
+      if (!headPlaces.containsKey(h)) headIssues.add('Нет места для ${heads[h].name} · $size мод.');
+    }
+
     // Larger devices first, preserving the original circuit numbers.
     flexible.sort((a,b) {
       final byWidth = width(b).compareTo(width(a));
@@ -172,6 +226,9 @@ class ElectricalDinLayout {
     if (cabinet.rows == 0) {
       while (slots.length > 1 && slots.last.every((v) => v == null)) {
         slots.removeLast();
+      }
+      while (!enoughSpare && rows < limit) {
+        slots.add(List<int?>.filled(cols,null));
       }
     }
   }
