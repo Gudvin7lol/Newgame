@@ -13,6 +13,8 @@ import 'electrical_plan_tools.dart';
 import 'electrical_room_geometry.dart';
 import 'electrical_route_service.dart';
 import 'geometry_service.dart';
+import 'electrical_panel_catalog.dart';
+import 'electrical_din_layout.dart';
 
 typedef _Pin=({String bus,String mark,ElectricalCorePurpose role});
 
@@ -43,7 +45,7 @@ class GenerationBranch {
 }
 
 class ElectricalGeneration {
-  ElectricalGeneration(FloorPlan live,{this.onlyLine,this.targetBox,String? sourcePanel}):source=jsonEncode(live.toJson()),
+  ElectricalGeneration(FloorPlan live,{this.automatic=false,this.onlyLine,this.targetBox,String? sourcePanel}):source=jsonEncode(live.toJson()),
     base=FloorPlan.fromJson(live.toJson()) {
     if(names.points.length!=base.electricalPoints.length) {
       throw const FormatException('Проверь повторяющиеся точки.');
@@ -53,8 +55,13 @@ class ElectricalGeneration {
       if(!panels.any((p)=>p.id==sourcePanel)) throw const FormatException('Выбери щит.');
       panel=sourcePanel;
     }
+    suggest=automatic;
     rebuild();
   }
+  final bool automatic;
+  List<String> boardReport=const [];
+  bool boardChanged=false;
+  bool get actionable=>chosen.isNotEmpty || boardChanged;
   final String? onlyLine,targetBox;
   static ElectricalNetwork forBox(FloorPlan floor, ElectricalNetwork draft,
       {required String box,required String sourcePanel,required String line}) {
@@ -86,7 +93,7 @@ class ElectricalGeneration {
   GenerationBranch? focus;
   String? error;
   Iterable<GenerationBranch> get chosen=>branches.where((b)=>!excluded.contains(b.number));
-  bool get ready=>chosen.isNotEmpty && error==null && confirmed;
+  bool get ready=>actionable && error==null && confirmed;
   int get cableCount=>chosen.fold(0,(v,b)=>v+b.network.cables.length);
   int get spliceCount=>chosen.fold(0,(v,b)=>v+b.network.terminals.length);
   double get length=>chosen.fold(0.0,(v,b)=>v+b.length);
@@ -136,6 +143,24 @@ class ElectricalGeneration {
     }
     error=ElectricalNetworkService.inspect(preview)
         .where((i)=>i.severity==ElectricalNetworkSeverity.error).firstOrNull?.message;
+    boardChanged=false;
+    boardReport=const [];
+    if(automatic && panel!=null && error==null){
+      try{
+        final layout=ElectricalDinLayout(preview);
+        if(layout.lines.isEmpty)return;
+        final e=PanelEditor(layout);
+        final report=e.fillMissing();
+        if(!layout.complete){
+          boardReport=['Щит сохранён без изменений. Проверь места и резерв.',...layout.headIssues,...layout.issues.values];
+          return;
+        }
+        final next=layout.apply();
+        boardChanged=jsonEncode(next.toJson())!=jsonEncode(preview.electricalDesignDraft?.toJson());
+        if(boardChanged)preview.electricalDesignDraft=next;
+        boardReport=['Щит · ${layout.rows} реек · занято ${layout.used} из ${layout.capacity}',...report];
+      }on FormatException catch(e){boardReport=[e.message];}
+    }
   }
   FloorPlan apply(FloorPlan live) {
     if(source!=jsonEncode(live.toJson()))throw const FormatException('План изменился. Открой предпросмотр заново.');
@@ -238,12 +263,13 @@ class ElectricalGeneration {
         }
         final options=work.electricalPoints.where((p)=>p.type==ElectricalPointType.junctionBox &&
             rooms[p.id]==room && !busy.contains(p.id)).toList();
-        double distance(ElectricalPoint p)=>ids.fold(0.0,(v,id){
+        final ends={...ids,if(automatic)panel!,if(automatic)for(final g in controls)for(final r in g.controllers)r.pointId};
+        double distance(ElectricalPoint p)=>ends.fold(0.0,(v,id){
           final q=names.points[id]!;
           return v+(p.xMm-q.xMm).abs()+(p.yMm-q.yMm).abs();
         });
         options.sort((a,b)=>distance(a).compareTo(distance(b)));
-        final box=targetBox==null ? options.firstOrNull ?? PlanTools.boxes(work,targets:ids).firstOrNull :
+        final box=targetBox==null ? options.firstOrNull ?? PlanTools.boxes(work,targets:ids,optimiseFor:automatic?ends:null).firstOrNull :
           work.electricalPoints.where((p)=>p.type==ElectricalPointType.junctionBox && p.id==targetBox).firstOrNull;
         final create=targetBox==null && options.isEmpty;
         if(box==null)throw const FormatException('нет свободного места для коробки');

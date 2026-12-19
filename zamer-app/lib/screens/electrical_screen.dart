@@ -5,6 +5,9 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import '../widgets/electrical_rack.dart';
+import '../services/electrical_job.dart';
+import '../widgets/electrical_job.dart';
 import '../services/electrical_p36.dart';
 import '../widgets/electrical_p36.dart';
 import '../widgets/electrical_dashboard.dart';
@@ -108,7 +111,37 @@ class ElectricalScreen extends StatefulWidget {
   State<ElectricalScreen> createState() => _ElectricalScreenState();
 }
 
-class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerProviderStateMixin {
+class _ElectricalScreenState extends State<ElectricalScreen> with TickerProviderStateMixin {
+  late final AnimationController _reveal;
+  RackSession? _rack;
+  ElectricalJob? _job;
+  void _animatePlan(){
+    if(MediaQuery.disableAnimationsOf(context)){_reveal.value=1;}else{_reveal.forward(from:0);}
+  }
+  void _openRack(){
+    final s=RackSession(widget.floor);
+    _openInline(()=>_rack=s);
+  }
+  void _openJob(int tab){
+    final job=ElectricalJob(widget.floor)..tab=tab;
+    _openInline(()=>_job=job);
+    _animatePlan();
+  }
+  Future<void> _saveRack()async{
+    try{
+      final layout=_rack!.din;
+      final next=FloorPlan.fromJson(widget.floor.toJson())..electricalDesignDraft=layout.apply();
+      await _commitPlan(next);
+      if(mounted && _rack==null){
+        setState(()=>_workspaceView=ElectricalWorkspaceView.board);
+        widget.onWorkspaceViewChanged?.call(_workspaceView);
+      }
+    }on FormatException catch(e){_notice(e.message);}
+  }
+  Future<void> _saveJob()async{
+    try{await _commitPlan(_job!.apply());}
+    on FormatException catch(e){_notice(e.message);}
+  }
   ElectricalMode _mode = ElectricalMode.add;
   ElectricalWorkspaceView _workspaceView = ElectricalWorkspaceView.pointsRoutes;
   ElectricalBoardView _boardView = ElectricalBoardView.layout;
@@ -195,7 +228,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   bool _signalMode=false;
   bool? _signalOnly;
   SignalPlan? _signal;
-  bool get _inline => _signalMode || _bend!=null || _generation!=null || _routes != null || _pairNext != null || _boxes != null;
+  bool get _inline => _job!=null || _rack!=null || _signalMode || _bend!=null || _generation!=null || _routes != null || _pairNext != null || _boxes != null;
   bool? get _layer=>_signalMode?true:_inline?null:
     _visitedLine!=null && _visitedFrom==ElectricalWorkspaceView.board?false:_signalOnly;
   bool _master(String? id)=>widget.floor.electricalDesignDraft?.masters.containsKey(id)==true;
@@ -254,15 +287,15 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Widget _lampHalo(ElectricalPoint point,_Tx tx,double target){
     final center=tx.origin+Offset(point.xMm*tx.scale,point.yMm*tx.scale)
       + ElectricalRoomGeometry.markerOffset(widget.floor,point,tx.scale);
-    final radius=(tx.scale*650).clamp(38.0,95.0).toDouble();
+    final radius=(tx.scale*800).clamp(44.0,115.0).toDouble();
     return Positioned(key:ValueKey('halo-${point.id}'),left:center.dx-radius,top:center.dy-radius,
       width:radius*2,height:radius*2,child:IgnorePointer(child:RepaintBoundary(
         child:TweenAnimationBuilder<double>(
-          duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:190),
+          duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:330),
           curve:Curves.easeOutCubic,tween:Tween(begin:0.0,end:target.clamp(0.0,1.0).toDouble()),
           builder:(_,level,child)=>level<=0?const SizedBox.shrink():DecoratedBox(
             key:ValueKey('glow-${point.id}'),
-            decoration:BoxDecoration(gradient:RadialGradient(stops:const [0,.45,1],
+            decoration:BoxDecoration(gradient:RadialGradient(radius:.12+.38*level,stops:const [0,.45,1],
               colors:[const Color(0xffffd45a).withValues(alpha:.70*level),
                 const Color(0xffffd45a).withValues(alpha:.33*level),const Color(0x00ffd45a)]))),
         ))));
@@ -302,6 +335,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           _measurePoint=null;
         }else{
           _show3dRoutes=_routeLayers?.$1??true;
+          _animatePlan();
           _showLegacyLines=_routeLayers?.$2??widget.floor.electricalRuns.isNotEmpty;
           _showCrossings=_routeLayers?.$3??false;
           _routeLayers=null;
@@ -464,6 +498,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
+    _reveal=AnimationController(vsync:this,duration:const Duration(milliseconds:510),value:1);
     _labArcScroll = AnimationController.unbounded(vsync: this, value: 0);
     _loadIcons();
     _workspaceView = widget.initialWorkspaceView;
@@ -487,6 +522,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   @override
   void dispose() {
+    _reveal.dispose();
     _labArcScroll.dispose();
     _iconAssets.dispose();
     super.dispose();
@@ -1141,8 +1177,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         return;
       }
       final point = _near(mm, radius);
+      if(_rack!=null)return;
+      if(_job!=null){
+        if(point!=null)setState(()=>_job!.select(point.id));
+        return;
+      }
       try {
         if(_signalMode){
+          _animatePlan();
           final next=SignalPlan(widget.floor,mm.x,mm.y,hub:point);
           setState(()=>_signal=next);
         }else if (_generation != null) {
@@ -2233,6 +2275,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   }
 
   void _finishInline() {
+    _rack=null;_job=null;_reveal.value=1;
     _signalMode=false;
     _signal=null;
     _bend=null;
@@ -2254,10 +2297,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     widget.onWorkspaceViewChanged?.call(_workspaceView);
   }
 
-  void _generate() {
+  void _generate({bool automatic=false}) {
     try {
-      final draft=ElectricalGeneration(widget.floor);
+      final draft=ElectricalGeneration(widget.floor,automatic:automatic);
       _openInline(()=>_generation=draft);
+      _animatePlan();
     } on FormatException catch(e) { _notice(e.message); }
   }
 
@@ -2268,7 +2312,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       final next=draft.apply(widget.floor);
       await _commitPlan(next,showRoutes:true,selected:draft.focus?.box.id);
       if(mounted && _generation==null) {
-        _notice('Добавлено групп · ${draft.chosen.length}. Нажми коробку, чтобы открыть схему.');
+        _notice('Добавлено групп · ${draft.chosen.length}${draft.boardChanged?" · щит обновлён":""}');
       }
     } on FormatException catch(e) { _notice(e.message); }
   }
@@ -4676,6 +4720,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         const SizedBox(height: 6),
         if (widget.labCompactUi) ...[
           if(din!=null) EnergyHeader(din.result,din:din),
+          if(din!=null && din.lines.isNotEmpty)
+            OutlinedButton.icon(key:const ValueKey('test-rack'),onPressed:_openRack,icon:const Icon(Icons.toggle_on_outlined),
+              label:const Text('Тест щита на плане')),
           if(din!=null) AutoPanel(key:ValueKey(din.before),floor:widget.floor,
             save:(next)=>_commitPlan(next)),
           FilledButton.icon(key:const ValueKey('panel-catalog'),icon:const Icon(Icons.electrical_services),
@@ -5282,7 +5329,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         _workspaceView==ElectricalWorkspaceView.pointsRoutes ? PanelPlan(widget.floor).lines : const <ElectricalLineProposal>[];
     final visitIndex=visitLines.indexWhere((l)=>l.id==_visitedLine && l.pointIds.contains(_selectedId));
     final visit=visitIndex<0?null:visitLines[visitIndex];
-    final measured=_bend?.cableId ?? (selected!=null && _measurePoint==selected.id ? trace?.current(_measureCable)?.id : null);
+    final measured=_job?.current?.cable??_bend?.cableId ?? (selected!=null && _measurePoint==selected.id ? trace?.current(_measureCable)?.id : null);
+    final cut=_rack?.cut??const <String>{};
+    final powered=_rack?.live??const <String>{};
     final partners = _pairNext == null ? <String>{} : {
       for (final p in widget.floor.electricalPoints) if (PlanTools.canPair(widget.floor,p)) p.id,
     };
@@ -5305,7 +5354,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           key: ValueKey(_routes != null ? 'auto-route-map' : 'plan-inline'),
           children:[
             BackButton(onPressed:_cancelInline),
-            Expanded(child:Text(_signalMode?'Слаботочка':_bend!=null?'Правка трассы':_generation!=null?'Сформировать электрику':_boxes != null ? 'Коробки на потолке' :
+            Expanded(child:Text(_rack!=null?'Тест щита':_job!=null?'Монтаж и смета':_signalMode?'Слаботочка':_bend!=null?'Правка трассы':_generation!=null?'Сформировать электрику':_boxes != null ? 'Коробки на потолке' :
               _pairNext != null ? 'Второй выключатель' :
               _routes!.saved ? 'Кабели на плане' : 'Автотрассы',
               maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),
@@ -5349,6 +5398,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline)
           _routeControls(),
+        if(widget.labCompactUi && !_inline && !_inLightMode && !_labMulti && _mode==ElectricalMode.select &&
+            _workspaceView==ElectricalWorkspaceView.pointsRoutes && selected==null)
+          SizedBox(height:40,child:Row(children:[
+            for(final item in <(String,String,IconData,VoidCallback)>[
+              ('auto-project','Автопроект',Icons.auto_awesome,()=>_generate(automatic:true)),
+              ('job-install','Монтаж',Icons.construction,()=>_openJob(0)),
+              ('job-estimate','Смета',Icons.receipt_long,()=>_openJob(1)),
+            ])Expanded(child:TextButton(key:ValueKey(item.$1),onPressed:item.$4,child:FittedBox(child:Row(children:[
+              Icon(item.$3,size:16),const SizedBox(width:5),Text(item.$2)])))) ,
+          ])),
         if (widget.labCompactUi && !_inline && !_inLightMode && !_labMulti &&
             _workspaceView == ElectricalWorkspaceView.pointsRoutes && !_addArcOpen &&
             _mode == ElectricalMode.add && _type == ElectricalPointType.junctionBox)
@@ -5415,6 +5474,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     },
                   ),
                 ))),
+              if(_rack!=null)for(final p in planFloor.electricalPoints)
+                if(ElectricalLightControlService.isLight(p))_lampHalo(p,t,powered.contains(p.id)?1:0),
               if(widget.labCompactUi && !widget.embedded && (_lightPreview || testingDraft))
                 for(final point in planFloor.electricalPoints)
                   if(ElectricalLightControlService.isLight(point) && _inLightPlan(point))
@@ -5457,6 +5518,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     overlayOnly: widget.labCompactUi,
                     avoidLabelCollisions: widget.labCompactUi,
                     controllerBadges: {
+                      ...?_job?.boxes,
                       for(final id in widget.floor.electricalDesignDraft?.masters.keys??const <String>[])id:'М',
                       if (_pairNext != null) _pairNext!.id:'1',
                       for (final id in partners) id:'+',
@@ -5466,6 +5528,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     lightRooms: _lightPick == _LightPick.rooms ? _lightRooms : null,
                     batchSelectedIds: testingDraft ? const <String>{} : _editingLamp != null
                         ? {_editingLamp!.id, ...?_lampTarget?.controllers.map((c) => c.pointId)}
+                        : _job?.current!=null?_job!.current!.points
                         : _generation!=null ? _generation!.highlights
                         : _boxes != null ? _boxes!.map((p)=>p.id).toSet()
                         : _lightDraft == null ? visit?.pointIds.toSet()??Set<String>.of(_labSelection)
@@ -5498,7 +5561,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
-                    floor: planFloor, focusCableId: _routes?.cableId,
+                    floor: planFloor, reveal:_reveal, focusCableId:_job?.current?.cable?? _routes?.cableId,
                     signalOnly:_layer,
                     litCircuits:trace?.circuits??const <String>{},
                     measureCableId:measured,
@@ -5506,8 +5569,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     origin: t.origin,
                     selectedPointId: _selectedId,
                     wireStartPointId: _wireStartId,
-                    showLegacyLines: _layer!=true && !_inLightMode && (_showLegacyLines || _mode == ElectricalMode.wire),
-                    show3dRoutes: !_inLightMode && (_signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null),
+                    showLegacyLines: _job==null && _rack==null && _layer!=true && !_inLightMode && (_showLegacyLines || _mode == ElectricalMode.wire),
+                    show3dRoutes: !_inLightMode && (_job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null),
                     showCrossings: _layer==null && !_inLightMode && _showCrossings,
                     circuitFilterId: _generation?.focus?.circuit ?? _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
@@ -5519,7 +5582,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   ),
                   foregroundPainter: widget.embedded
                       ? ElectricalPlanPainter(
-                          floor: planFloor, focusCableId:_routes?.cableId,
+                          floor: planFloor, reveal:_reveal, focusCableId:_job?.current?.cable??_routes?.cableId,
                           signalOnly:_layer,
                           litCircuits:trace?.circuits??const <String>{},
                           measureCableId:measured,
@@ -5529,8 +5592,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                           wireStartPointId: _wireStartId,
                           darkMode: true,
                           overlayOnly: true,
-                          showLegacyLines: _layer!=true && (_showLegacyLines || _mode == ElectricalMode.wire),
-                          show3dRoutes: _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null,
+                          showLegacyLines: _job==null && _rack==null && _layer!=true && (_showLegacyLines || _mode == ElectricalMode.wire),
+                          show3dRoutes: _job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null,
                     showCrossings: _layer==null && _showCrossings,
                           circuitFilterId: _generation?.focus?.circuit ?? _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
@@ -5565,6 +5628,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                   ),
                 ),
+              if(_rack!=null)for(final p in planFloor.electricalPoints)
+                if(cut.contains(p.id)||powered.contains(p.id))
+                  Positioned(key:ValueKey('supply-${p.id}'),
+                    left:t.origin.dx+p.xMm*t.scale+ElectricalRoomGeometry.markerOffset(planFloor,p,t.scale).dx-18,
+                    top:t.origin.dy+p.yMm*t.scale+ElectricalRoomGeometry.markerOffset(planFloor,p,t.scale).dy-18,
+                    child:IgnorePointer(child:AnimatedContainer(duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:225),
+                      width:36,height:36,decoration:BoxDecoration(shape:BoxShape.circle,
+                        color:cut.contains(p.id)?Colors.black54:Colors.transparent,
+                        border:Border.all(width:2.5,color:cut.contains(p.id)?Colors.redAccent:Colors.greenAccent)),
+                      child:cut.contains(p.id)?const Icon(Icons.power_off,size:20,color:Colors.white):null))),
               if(widget.labCompactUi && !_inline && !_inLightMode && !_labMulti && _show3dRoutes && !(_visitedLine!=null && _visitedFrom==ElectricalWorkspaceView.board) &&
                 widget.floor.electricalNetwork?.circuits.any((c)=>c.kind==ElectricalCircuitKind.lowVoltage)==true)
                 Positioned(left:8,top:8,child:Material(color:const Color(0xed2f2924),borderRadius:BorderRadius.circular(20),
@@ -5590,6 +5663,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             },
           ),
         ),
+        if(_rack!=null)RackTray(_rack!,refresh:()=>setState((){}),save:_saveRack),
+        if(_job!=null)JobTray(_job!,refresh:()=>setState((){}),save:_saveJob,elevation:_showWallElevation),
         if(_generation!=null) GenerationBar(data:_generation!,refresh:()=>setState((){}),save:_applyGeneration),
         if(_bend!=null) BendBar(_bend!,change:(fn){if(!_busyPlan)setState(fn);},busy:_busyPlan,
           save:(){

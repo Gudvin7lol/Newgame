@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'electrical_job.dart';
 import 'engineering_service.dart';
 import 'geometry_service.dart';
 import 'material_service.dart';
@@ -42,6 +43,21 @@ class _PurchaseGroup {
 }
 
 class EstimateService {
+  static List<EstimateLine> _electrical(MeasureProject project,bool work,{FloorPlan? onlyFloor}){
+    final result=<EstimateLine>[];
+    for(final floor in onlyFloor==null?project.floors:[onlyFloor]){
+      if(floor.electricalDesignDraft?.includeEstimate!=true)continue;
+      final job=ElectricalJob(floor);
+      for(final entry in job.items.entries.where((e)=>e.value.work==work)){
+        final item=entry.value;
+        final key='electric:${floor.id}:${entry.key}';
+        result.add(EstimateLine(item.name,item.unit,item.qty,
+          (work?project.workRates:project.unitPrices)[key]??job.design.electricalPrices[entry.key]??0,
+          priceKey:key,detail:'Электрика · ${floor.name}'));
+      }
+    }
+    return result;
+  }
   static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor}) {
     final amounts = <String, double>{};
     void add(String name, String unit, double quantity) {
@@ -113,7 +129,7 @@ class EstimateService {
           );
         }
       }
-      add(
+      if(floor.electricalDesignDraft?.includeEstimate!=true)add(
         'Монтаж электроточек',
         'шт.',
         floor.electricalPoints.length.toDouble(),
@@ -131,6 +147,7 @@ class EstimateService {
         project.workRates[entry.key] ?? 0,
       );
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
+    lines.addAll(_electrical(project,true,onlyFloor:onlyFloor));
     return ProjectEstimate(lines);
   }
 
@@ -205,6 +222,7 @@ class EstimateService {
         project.unitPrices[entry.key] ?? 0,
       );
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
+    lines.addAll(_electrical(project,false,onlyFloor:onlyFloor));
     return ProjectEstimate(lines);
   }
 
@@ -261,6 +279,7 @@ class EstimateService {
         derivedPrice: derived,
       ));
     }
+    result.addAll(_electrical(project,false));
     result.sort((a, b) {
       final name = a.name.compareTo(b.name);
       return name != 0 ? name : a.key.compareTo(b.key);

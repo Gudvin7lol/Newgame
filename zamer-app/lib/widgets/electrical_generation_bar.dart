@@ -75,6 +75,7 @@ class _GenerationBarState extends State<GenerationBar> {
             style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700)),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
             section(0,'Группы'),const SizedBox(width:5),
+            if(data.automatic)section(2,'Щит'),
             section(1,'Пропуски · ${data.skipped.length}'),const SizedBox(width:5),
             FilterChip(key:const ValueKey('generate-lights'),label:const Text('Связи света',style:TextStyle(fontSize:12)),
               selected:data.suggest,onSelected:(v)=>change((){data.suggest=v;data.rebuild();tab=0;})),
@@ -86,18 +87,22 @@ class _GenerationBarState extends State<GenerationBar> {
                 if(list.isEmpty) const Text('Нет свободных групп. Открой «Пропуски» или проверь нагрузки.',style:muted),
                 if(!data.suggest && current==null) const Text('«Связи света» подберут свободный выключатель в комнате.',style:muted),
                 for(final b in list)branch(b),
+              ] else if(tab==2)...[
+                for(final message in data.boardReport)Padding(padding:const EdgeInsets.only(bottom:7),child:Text(message,style:muted)),
+                const Text('Выбор групп меняет трассы. Щит рассчитан для всех нагрузок плана.',style:muted),
               ] else ...[
                 if(data.skipped.isEmpty)const Text('Все группы включены в предложение.',style:muted),
                 for(final message in data.skipped)
                   Padding(padding:const EdgeInsets.only(bottom:8),child:Text(message,style:muted)),
               ]
             ])),
+          if(data.boardReport.isNotEmpty)Text(data.boardReport.take(2).join(' · '),style:muted,maxLines:2,overflow:TextOverflow.ellipsis),
           Text(data.error??'Эскиз по потолку, без запаса. Проверь препятствия, жилы и сечения до монтажа.',
             style:muted.copyWith(color:data.error==null?null:const Color(0xFFFF9985))),
           Row(children:[
             Checkbox(key:const ValueKey('generate-confirm'),value:data.confirmed,
-              onChanged:data.chosen.isEmpty || data.error!=null?null:(v)=>change(()=>data.confirmed=v==true)),
-            Expanded(child:InkWell(onTap:data.chosen.isEmpty || data.error!=null?null:
+              onChanged:!data.actionable || data.error!=null?null:(v)=>change(()=>data.confirmed=v==true)),
+            Expanded(child:InkWell(onTap:!data.actionable || data.error!=null?null:
               ()=>change(()=>data.confirmed=!data.confirmed),
               child:Text('Принять схемы\nКлемм · ${data.spliceCount}',style:muted))),
             FilledButton(key:const ValueKey('generate-save'),onPressed:data.ready?widget.save:null,

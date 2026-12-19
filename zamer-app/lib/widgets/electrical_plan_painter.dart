@@ -55,7 +55,9 @@ class ElectricalPlanPainter extends CustomPainter {
     this.iconAssets,
     this.showMountingDimensions = false,
     this.reservedRect,
-  });
+    this.reveal,
+  }):super(repaint:reveal);
+  final Animation<double>? reveal;
 
   final bool separateGlow;
   final ElectricalIconAssets? iconAssets;
@@ -328,11 +330,13 @@ class ElectricalPlanPainter extends CustomPainter {
           '–' => const Color(0xFFBCB9B8),
           _ => const Color(0xFFFFD49E),
         };
-        canvas.drawCircle(at, 10, Paint()..color = const Color(0xFF2C2520));
-        canvas.drawCircle(at, 9, Paint()..color = color);
         final label = TextPainter(text: TextSpan(text: checked ? '✓' : code,
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
               color: Color(0xFF211A19))), textDirection: TextDirection.ltr)..layout();
+        final width=math.max(18.0,label.width+7);
+        final rect=RRect.fromRectAndRadius(Rect.fromCenter(center:at,width:width,height:18),const Radius.circular(9));
+        canvas.drawRRect(rect.inflate(1),Paint()..color=const Color(0xFF2C2520));
+        canvas.drawRRect(rect,Paint()..color=color);
         label.paint(canvas, at - Offset(label.width / 2, label.height / 2));
         label.dispose();
       }
@@ -669,10 +673,13 @@ class ElectricalPlanPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       final dot = Paint()..color = color;
       final points = route.vertices;
+      final progress=reveal?.value??1.0;
       for (var index = 1; index < points.length; index++) {
         final a = points[index - 1], b = points[index];
         final pa = p(a.xMm, a.yMm);
-        final pb = p(b.xMm, b.yMm);
+        final part=(progress*(points.length-1)-(index-1)).clamp(0.0,1.0).toDouble();
+        if(part<=0)break;
+        final pb=Offset.lerp(pa,p(b.xMm,b.yMm),part)!;
         if ((pa - pb).distance <= .01) {
           // Concentric circle: strictly vertical cable leg in XY projection.
           canvas.drawCircle(pb, 6, stroke);

@@ -232,18 +232,26 @@ class ElectricalLineManualDraft {
 class ElectricalDesignDraft {
   ElectricalDesignDraft({
     this.settings = const ElectricalSupplyDraft(),
+    Map<String,double>? electricalPrices,Set<String>? installed,this.reservePercent=10,this.includeEstimate=false,
     Map<String,List<String>>? masters,
     Map<String, ElectricalConsumerDraft>? consumers,
     this.din,
     Map<String, ElectricalLineManualDraft>? lineOverrides,
+       electricalPrices=electricalPrices??{},installed=installed??{},
   }) : masters=masters??{}, consumers = consumers ?? {},
        lineOverrides = lineOverrides ?? {};
+  final Map<String,double> electricalPrices;
+  final Set<String> installed;
+  double reservePercent;
+  bool includeEstimate;
 
   ElectricalSupplyDraft settings;
   ElectricalDinDraft? din;
   final Map<String,List<String>> masters;
   final Map<String, ElectricalConsumerDraft> consumers;
   final Map<String, ElectricalLineManualDraft> lineOverrides;
+    if(!reservePercent.isFinite||reservePercent<0||reservePercent>100||
+        electricalPrices.values.any((v)=>!v.isFinite||v<0))throw const FormatException('Проверь цены и запас.');
 
   void validate() {
     settings.validate();
@@ -265,6 +273,10 @@ class ElectricalDesignDraft {
   Map<String, dynamic> toJson() => {
     'schemaVersion': 1,
     'settings': settings.toJson(),
+    if(includeEstimate)'includeEstimate':true,
+    if(reservePercent!=10)'reservePercent':reservePercent,
+    if(electricalPrices.isNotEmpty)'electricalPrices':electricalPrices,
+    if(installed.isNotEmpty)'installed':installed.toList(),
     if(masters.isNotEmpty)'masters':masters,
     'consumers': consumers.map((k, v) => MapEntry(k, v.toJson())),
     if (din != null) 'din': din!.toJson(),
@@ -273,6 +285,10 @@ class ElectricalDesignDraft {
 
   factory ElectricalDesignDraft.fromJson(Map<String, dynamic> j) {
     final state = ElectricalDesignDraft(
+      includeEstimate:j['includeEstimate']==true,
+      reservePercent:(j['reservePercent'] as num?)?.toDouble()??10,
+      installed:((j['installed'] as List?)??const []).whereType<String>().toSet(),
+      electricalPrices:((j['electricalPrices'] as Map?)??const {}).map((k,v)=>MapEntry(k.toString(),(v as num).toDouble())),
       masters:((j['masters'] as Map?)??const {}).map((k,v)=>MapEntry(k.toString(),List<String>.from(v as List))),
       din: j['din'] == null ? null :
           ElectricalDinDraft.fromJson(Map<String, dynamic>.from(j['din'] as Map)),

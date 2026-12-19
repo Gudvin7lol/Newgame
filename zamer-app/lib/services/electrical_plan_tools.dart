@@ -115,7 +115,7 @@ abstract final class PlanTools {
 
   /// One editable ceiling candidate per resolved room with electrical points.
   /// Avoid occupied symbols and avoid guessing a room in open geometry.
-  static List<ElectricalPoint> boxes(FloorPlan floor,{Set<String>? targets}) {
+  static List<ElectricalPoint> boxes(FloorPlan floor,{Set<String>? targets, Set<String>? optimiseFor}) {
     final faces = GeometryService.roomFaces(floor);
     final taken = {for (final p in floor.electricalPoints) p.id};
     final result = <ElectricalPoint>[];
@@ -134,6 +134,7 @@ abstract final class PlanTools {
       final x0 = xs.reduce(math.min), y0 = ys.reduce(math.min);
       final w = xs.reduce(math.max)-x0, h = ys.reduce(math.max)-y0;
       final target = loads.fold<Offset>(Offset.zero,(v,p) => v + Offset(p.xMm,p.yMm)) / loads.length.toDouble();
+      final ends=floor.electricalPoints.where((p)=>optimiseFor?.contains(p.id)==true).toList();
       var score = double.infinity;
       Offset? best;
       for (var ix=1; ix<16; ix++) {
@@ -151,7 +152,9 @@ abstract final class PlanTools {
             gap=math.min(gap,(d-v*t).distance);
           }
           if (gap < math.min(300.0, math.min(w,h)*.18)) continue;
-          final value=(target-pos).distance - gap*.15;
+          // Every ceiling leg is orthogonal. Vertical lengths do not vary with XY.
+          final value=ends.isEmpty?(target-pos).distance - gap*.15:
+            ends.fold<double>(0,(sum,p)=>sum+(p.xMm-pos.dx).abs()+(p.yMm-pos.dy).abs());
           if (value<score) { score=value; best=pos; }
         }
       }
