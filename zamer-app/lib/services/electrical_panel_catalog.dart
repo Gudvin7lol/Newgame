@@ -71,7 +71,7 @@ PanelProduct? railProduct(ElectricalDinLayout d,int index) {
   for(var i=0;i<d.lines.length;i++){
     final m=d.device(i);
     if(m?.protection==ElectricalProtection.groupRcd && m?.rcdId?.trim()==h.name &&
-       (!agrees(p,m)||d.lines[i].threePhase)) return null;
+       (!agrees(p,m)||d.lines[i].threePhase)) { return null; }
   }
   return p;
 }
@@ -92,6 +92,7 @@ List<String> panelNotes(ElectricalDinLayout d) {
     final sku=h!=null?h.sku:d.getItem(i)?.model;
     if(productOf(sku)!=null && p==null) notes.add('$id · $sku не совпадает с параметрами или шириной.');
     final ka=p?.ka??(i>=0?d.device(i)?.breakingKa:null);
+    if(i>=0 && input!=null && (d.device(i)?.breakerAmps??0)>input) notes.add('$id · номинал выше ввода.');
     if(ka!=null && fault!=null && ka<fault) notes.add('$id · отключающая способность ниже тока КЗ.');
     if(h?.line!=null && input!=null && (h!.amps??0)<input) notes.add('$id · проверь защиту УЗО от перегрузки.');
   }
@@ -141,8 +142,10 @@ class PanelEditor {
   String? block(int i,PanelProduct p,{bool strict=false}) {
     if(!single || (i>=0 && plan.lines[i].threePhase)) return 'Каталог только для 1 фазы';
     final input=plan.supply.inputBreakerAmps;
-    if(p.role==PanelRole.input && input!=null && p.amps!=input) return 'На вводе задано ${rating(input," А")}';
+    if(p.role==PanelRole.input && (strict || d.floor.electricalDesignDraft?.settings.inputBreakerAmps!=null) &&
+        input!=null && p.amps!=input) return 'На вводе задано ${rating(input," А")}';
     if(p.ka!=null && cab.faultKa!=null && p.ka!<cab.faultKa!) return 'Недостаточно кА';
+    if(strict && (plan.supply.phaseVoltageV<220 || plan.supply.phaseVoltageV>240)) return 'Проверь напряжение сети';
     if(strict && input==null) return 'Укажи номинал ввода по документам';
     if(strict && cab.faultKa==null) return 'Укажи максимальный ток КЗ';
     if(p.role==PanelRole.input) return i<0?null:'Выбери ввод';
@@ -154,7 +157,11 @@ class PanelEditor {
       if(input!=null && p.amps<input) return 'Ниже номинала ввода';
       return null;
     }
-    if(strict && (ib==null || estimated(i))) return 'Уточни нагрузку';
+    if(strict && plan.result.issues.any((issue)=>issue.subjectId==plan.lines[i].id &&
+       const {'ERR_MIXED_LINE','ERR_DEDICATED_MERGED','ERR_LINE_LOAD_EXCEEDED'}.contains(issue.code))) {
+      return 'Сначала проверь состав группы';
+    }
+    if(strict && (ib==null || ib<=0 || estimated(i))) return 'Уточни нагрузку';
     if(strict && iz==null) return 'Укажи допустимый ток кабеля';
     if(ib!=null && !estimated(i) && ib>p.amps) return 'Ниже тока нагрузки';
     if(iz!=null && p.amps>iz) return 'Выше допустимого тока кабеля';

@@ -40,7 +40,7 @@ class ElectricalDinRails extends StatelessWidget {
     final head = index <= -3 ? layout.heads[-3-index] : null;
     final occupied = device || head!=null;
     if (moving==null && ((device && layout.places[index]!.slot!=col) ||
-        (head!=null && layout.headPlaces[-3-index]!.slot!=col))) return const SizedBox.shrink();
+        (head!=null && layout.headPlaces[-3-index]!.slot!=col))) { return const SizedBox.shrink(); }
     final size = occupied && moving==null ? head?.width ?? layout.width(index) : 1;
     final canMove = moving!=null && !reserved && head==null &&
         (!device || !layout.pinned(index) || index==moving);
@@ -246,7 +246,7 @@ class _DinState extends State<ElectricalDinView> {
         data.reset(i);
         return;
       }
-      final previous = old?.pinned == true ? (row: old!.row!, slot: old!.slot!) : null;
+      final previous = old?.pinned == true ? (row: old!.row!, slot: old.slot!) : null;
       data.change(i, width: width, model: model,
         pin: action == 'pin' ? position : action == 'unpin' ? null : previous);
       if (action == 'move') moving = i;

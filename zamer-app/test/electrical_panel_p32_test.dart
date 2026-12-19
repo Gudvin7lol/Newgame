@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/main_electrical_lab.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/electrical_schemes.dart';
+import 'package:zamer_app/models/electrical_design_draft.dart';
 import 'package:zamer_app/services/electrical_auto_groups.dart';
 import 'package:zamer_app/services/electrical_din_layout.dart';
 import 'package:zamer_app/services/electrical_panel_catalog.dart';
@@ -45,7 +46,8 @@ void main(){
     expect(after.cabinet.rcdSkus,isEmpty);
     expect(after.device(0)!.rcdId,isNull);
     expect(PanelPlan(f).shared(0),'VD1');
-    f.name='Changed';
+    expect(after.apply().din!.rcdSkus,isEmpty);
+    after.floor.name='Changed';
     expect(after.apply,throwsFormatException);
   });
 
@@ -67,6 +69,27 @@ void main(){
     expect(e.block(i,productOf('UI-DV21-2-025-030')!),isNotNull);
     expect(()=>e.choose(i,productOf('UI-VA20-1-016-C')!),throwsFormatException);
     expect(e.plan.result.approvedForInstallation,isFalse);
+  });
+
+  test('P32 documented load bounds the shortlist from below, cable and kA from above',(){
+    final f=electricalLabFixture();
+    final data=(ElectricalAutoGroups(f)..setEstimates(true)).design;
+    for(final id in data.consumers.keys.toList()){
+      final c=data.consumers[id]!;
+      data.consumers[id]=ElectricalConsumerDraft.fromJson({
+        ...c.toJson(),'installedWatts':id=='r1'?2600:20,'demandFactor':1,'estimated':false,
+      });
+    }
+    f.electricalDesignDraft=data;
+    final e=PanelEditor(ElectricalDinLayout(f));
+    e.choose(-1,input);
+    final i=e.plan.lines.indexWhere((l)=>l.pointIds.contains('r1'));
+    e.setData(i,iz:18,fault:5);
+    expect(e.candidates(i,PanelRole.breaker,null),[breaker]);
+    expect(e.candidates(i,PanelRole.rcbo,null),[diff]);
+    e.setData(i,iz:12,fault:5);
+    expect(e.candidates(i,PanelRole.breaker,null),isEmpty);
+    expect(e.candidates(i,PanelRole.rcbo,null),isEmpty);
   });
 
   test('P32 fixed cabinet preserves reserved percentage or reports a deficit',(){

@@ -15,6 +15,10 @@ class PanelLinks extends StatelessWidget {
     final nets=<String,List<String>>{};
     final parts=<String,int>{};
     final spans=<String>[];
+    final knownRcds={
+      for(final k in d.headPlaces.keys)
+        if(railProduct(d,-3-k)?.role==PanelRole.rcd) d.heads[k].name,
+    };
     var jumpers=0;
     for(var r=0;r<d.rows;r++){
       final row=d.slots[r];
@@ -41,8 +45,7 @@ class PanelLinks extends StatelessWidget {
             final name=individual?'Дифавтомат C${i+1}':shared==null?'Уточнить N':'N · $shared';
             nets.putIfAbsent(name,()=>[]).add('C${i+1}');
             if(p?.role==PanelRole.breaker && shared!=null && shared.isNotEmpty &&
-                d.phase(i)=='L1' && d.heads.indexWhere((h)=>h.line!=null && h.name==shared &&
-                d.headPlaces.containsKey(d.heads.indexOf(h)))>=0) {
+                d.phase(i)=='L1' && knownRcds.contains(shared)) {
               key='$shared|${p!.series}|${p.brand}';
             } else if(p!=null) {
               jumpers++;
@@ -138,7 +141,7 @@ class _CatalogState extends State<PanelCatalogView>{
       i=line;
       role=i<0?PanelRole.input:rcd?PanelRole.rcd:
         editor.plan.device(i)?.protection==ElectricalProtection.rcbo?PanelRole.rcbo:PanelRole.breaker;
-    })) scroll.jumpTo(0);
+    })) { scroll.jumpTo(0); }
   }
 
   @override
@@ -151,6 +154,8 @@ class _CatalogState extends State<PanelCatalogView>{
     final options=panelCatalog.where((p)=>p.role==role && (brand==null||p.brand==brand)).toList();
     final matches=editor.candidates(i,role,brand);
     final recommended=matches.firstOrNull;
+    final pending=i>=0 && role!=PanelRole.rcd &&
+      (plan.amps(i)==null || plan.amps(i)!<=0 || editor.estimated(i) || plan.device(i)?.adjustedAmpacityAmps==null);
     final missing=options.isEmpty?'У этой марки нет моделей в этом разделе':
       editor.block(i,options.last,strict:true)??'Проверь данные линии';
     final notes=panelNotes(d);
@@ -190,13 +195,14 @@ class _CatalogState extends State<PanelCatalogView>{
             ],
             Row(children:[
               Expanded(child:number('Макс. КЗ, кА',fault)),
-              if(i>=0)...[const SizedBox(width:8),Expanded(child:number('Доп. ток Iz, А',iz))],
+              if(i>=0)...[const SizedBox(width:8),Expanded(child:number('Ток кабеля Iz, А',iz))],
               IconButton(tooltip:'Пересчитать',icon:const Icon(Icons.refresh),onPressed:()=>update((){})),
             ]),
             const Text('Iz — допустимый ток кабеля с поправками. КЗ — на щите. После ввода нажми ↻.',style:ZamerTypography.caption),
             Wrap(spacing:6,children:[for(final name in [null,'IEK','Schneider'])
               ChoiceChip(label:Text(name??'Все'),selected:brand==name,showCheckmark:false,
                 onSelected:(_)=>update(()=>brand=name))]),
+            if(pending) const Text('Для подбора нужны подтверждённая нагрузка и ток Iz.',style:ZamerTypography.caption),
             Text(recommended==null?'Подбор · $missing':role==PanelRole.input?
               'Совпадение по вводу и кА':'Первый вариант по фильтру · ${recommended.sku}',
               style:const TextStyle(color:ZamerColors.accent,fontWeight:FontWeight.w600)),
@@ -238,7 +244,7 @@ class _CatalogState extends State<PanelCatalogView>{
         Padding(padding:const EdgeInsets.fromLTRB(12,6,12,8),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             if(message!=null) Text(message!,maxLines:2,overflow:TextOverflow.ellipsis),
-            Text('Занято ${d.used}/${d.capacity} · запас ${d.spare} мод. · ${d.rows} реек',style:ZamerTypography.caption),
+            Text('Занято ${d.used}/${d.capacity} · запас ${d.spare} мод. · реек ${d.rows}',style:ZamerTypography.caption),
             FilledButton(key:const ValueKey('panel-save'),onPressed:d.complete?(){
               ElectricalDesignDraft? result;
               if(update(()=>result=d.apply())) Navigator.pop(context,result);
