@@ -113,7 +113,7 @@ abstract final class PlanTools {
 
   /// One editable ceiling candidate per resolved room with electrical points.
   /// Avoid occupied symbols and avoid guessing a room in open geometry.
-  static List<ElectricalPoint> boxes(FloorPlan floor) {
+  static List<ElectricalPoint> boxes(FloorPlan floor,{Set<String>? targets}) {
     final faces = GeometryService.roomFaces(floor);
     final taken = {for (final p in floor.electricalPoints) p.id};
     final result = <ElectricalPoint>[];
@@ -121,8 +121,8 @@ abstract final class PlanTools {
         p.id: ElectricalRoomGeometry.roomFor(floor,p,faces)?.key};
     for (final (index,face) in faces.indexed) {
       final points = floor.electricalPoints.where((p) => rooms[p.id] == face.key).toList();
-      if (points.any((p) => p.type == ElectricalPointType.junctionBox)) continue;
-      final loads = points.where((p) => const {ElectricalPointType.socket, ElectricalPointType.frame,
+      if (targets==null && points.any((p) => p.type == ElectricalPointType.junctionBox)) continue;
+      final loads = points.where((p) => (targets==null || targets.contains(p.id)) && const {
         ElectricalPointType.wallLight, ElectricalPointType.ceilingLight, ElectricalPointType.switchPoint,
         ElectricalPointType.appliance}.contains(p.type)).toList();
       final poly = face.innerPolygon;
@@ -154,7 +154,9 @@ abstract final class PlanTools {
       }
       if (best == null) continue;
       var n=index+1;
-      while (!taken.add('junction-ceiling-$n')) { n++; }
+      while(taken.contains('junction-ceiling-$n') ||
+          [...floor.electricalPoints,...result].any((p)=>p.label=='РК-$n')) { n++; }
+      taken.add('junction-ceiling-$n');
       result.add(ElectricalPoint(id:'junction-ceiling-$n', type:ElectricalPointType.junctionBox,
         xMm:best.dx,yMm:best.dy,heightMm:floor.defaultHeightMm, deviceCatalogId:'box.ceiling',
         label:'РК-$n',circuit:'',modules:[ElectricalModuleType.blank]));

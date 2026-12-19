@@ -31,12 +31,14 @@ class ElectricalCircuitRecord {
     this.kind = ElectricalCircuitKind.unknown,
     this.sourcePanelPointId,
     this.legacyGroupName,
+    this.generatedLineId, this.generatedSnapshot,
   });
 
   final String id;
   String name;
   ElectricalCircuitKind kind;
   String? sourcePanelPointId;
+  final String? generatedLineId, generatedSnapshot;
   /// A label copied by a human as a hint; never proof of a connection.
   String? legacyGroupName;
 
@@ -45,6 +47,8 @@ class ElectricalCircuitRecord {
     'name': name,
     'kind': kind.name,
     'sourcePanelPointId': sourcePanelPointId,
+    if(generatedLineId!=null) 'generatedLineId':generatedLineId,
+    if(generatedSnapshot!=null) 'generatedSnapshot':generatedSnapshot,
     'legacyGroupName': legacyGroupName,
   };
 
@@ -55,6 +59,8 @@ class ElectricalCircuitRecord {
         kind: _enumValue(ElectricalCircuitKind.values, json['kind'],
             ElectricalCircuitKind.unknown),
         sourcePanelPointId: json['sourcePanelPointId'] as String?,
+        generatedLineId:json['generatedLineId'] as String?,
+        generatedSnapshot:json['generatedSnapshot'] as String?,
         legacyGroupName: json['legacyGroupName'] as String?,
       );
 }

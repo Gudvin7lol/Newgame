@@ -164,7 +164,7 @@ class JunctionBranch {
       final routeId='path-$key';
       if(draft.routes3d.any((r)=>r.id==routeId)) throw const FormatException('Повтор трассы.');
       final route=ElectricalRouteService.planeCandidate(floor,cable,planeZMm:floor.defaultHeightMm,
-        planeMethod:ElectricalInstallationMethod.aboveCeiling,xFirst:true,routeId:routeId);
+        planeMethod:ElectricalInstallationMethod.aboveCeiling,xFirst:true,routeId:routeId,followPoints:true);
       ElectricalRouteService.upsertForCable(floor,draft,key,route);
     }
     ElectricalJunctionEditService.validateForSave(floor,box,draft);

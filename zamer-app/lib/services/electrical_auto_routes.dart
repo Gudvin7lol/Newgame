@@ -162,7 +162,7 @@ class ElectricalAutoRoutes {
           description: 'Черновик от щита · ${names.point(id)}');
         final pathId = unique(usedPaths, 'route-$cableId');
         final path = manual?.$1 ?? ElectricalRouteService.planeCandidate(floor, cable,
-            planeZMm: z, planeMethod: method, xFirst: xFirst, routeId: pathId);
+            planeZMm: z, planeMethod: method, xFirst: xFirst, routeId: pathId, followPoints:true);
         if (path.id != pathId) throw const FormatException('Изменился идентификатор трассы.');
         final measurement = ElectricalRouteService.measure(floor, path,
             reserveMm: cable.explicitReserveMm);

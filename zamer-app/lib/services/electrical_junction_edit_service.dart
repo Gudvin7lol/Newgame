@@ -103,6 +103,9 @@ class ElectricalJunctionEditService {
     if (core == null) {
       throw const FormatException('Жила больше не существует.');
     }
+    if(core.purpose!=purpose && draft.circuits.any((c)=>c.id==cable!.circuitId && c.generatedSnapshot!=null)) {
+      core.mark='';
+    }
     core.purpose = purpose;
   }
 

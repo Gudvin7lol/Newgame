@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/electrical_generation.dart';
 import '../models/models.dart';
 import '../models/electrical_design_draft.dart';
 import '../models/electrical_network.dart';
@@ -83,6 +84,8 @@ class BoardDiagram extends StatelessWidget {
       Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
       const Text('Нажми ввод или линию, чтобы задать параметры по маркировке. Эскиз без монтажных клемм.',style:_small),
+      for(final v in ElectricalGeneration.stale(data.floor,data.result))
+        Text(v,style:_small.copyWith(color:_red)),
       const SizedBox(height:12),
       _node(code:'QF0   ·   ВВОД',title:'Вводной автомат · ${rating(s.inputBreakerAmps," А")}',
         sub:'${s.phasesCount}Ф   ·   ${rating(s.phasesCount==1?s.phaseVoltageV:s.lineVoltageV," В")}   ·   ${electricalWatts(data.result.demandWatts)}',
@@ -335,10 +338,12 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
     final local=cables;
     final indexed={for(final (i,c) in local.indexed)c.id:'K${i+1}'};
     final named={for(final c in local) for(final core in c.cores)
-      '${c.id}/${core.id}':'${indexed[c.id]}.${core.id}   ${_role(core.purpose)}   ·   ${label(other(c))}'};
+      '${c.id}/${core.id}':'${indexed[c.id]}.${core.id}   ${core.mark.isEmpty?_role(core.purpose):core.mark}   ·   ${label(other(c))}'};
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:14),
       Text('Схема · ${label(box)}',style:Theme.of(context).textTheme.titleMedium),
+      for(final warning in ElectricalGeneration.stale(widget.floor,plan.result,
+          filter:local.map((c)=>c.circuitId).toSet())) Text(warning,style:_small.copyWith(color:_red)),
       if(local.isEmpty) const Text('Добавь группу щита или создай цепь и кабели ниже.',style:_small),
       create(),
       for(final t in terminals)
