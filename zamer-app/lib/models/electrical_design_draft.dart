@@ -175,8 +175,8 @@ class ElectricalLineManualDraft {
       'phase', 'protection', 'rcd', 'breaker', 'cable', 'position',
     };
     if (lineId.isEmpty || !allowed.containsAll(lockedFields) ||
+        [breakerAmps, cableSectionMm2, adjustedAmpacityAmps,
          rcdLeakageMa, rcdRatedAmps, breakingKa].whereType<double>().any(
-         rcdLeakageMa, rcdRatedAmps].whereType<double>().any(
           (v) => !v.isFinite || v <= 0) ||
         (moduleRow != null && moduleRow! < 0) ||
         (moduleIndex != null && moduleIndex! < 0) ||
