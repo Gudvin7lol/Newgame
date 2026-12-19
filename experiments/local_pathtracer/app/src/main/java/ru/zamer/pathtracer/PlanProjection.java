@@ -20,7 +20,9 @@ public final class PlanProjection {
     }
     private static int shader(AssetManager assets,int type,String file)throws Exception{
         int id=glCreateShader(type);
-        glShaderSource(id,new String(read(assets,file),"UTF-8"));
+        String source=new String(read(assets,file),"UTF-8");
+        if(type==GL_FRAGMENT_SHADER)source=source.replace("#version 300 es","#version 300 es\n#define PLAN_EDITOR 1");
+        glShaderSource(id,source);
         glCompileShader(id);
         int[] ok=new int[1];
         glGetShaderiv(id,GL_COMPILE_STATUS,ok,0);
@@ -33,9 +35,17 @@ public final class PlanProjection {
     private static void check(boolean ok,String step)throws IOException{
         if(!ok)throw new IOException("Plan projection: "+step);
     }
+    private static void copy(ByteBuffer pixels,byte[] rgba,int offset,int w,int h)throws IOException{
+        pixels.clear();
+        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+        check(glGetError()==GL_NO_ERROR,"draw");
+        pixels.rewind();
+        for(int y=0;y<h;y++)pixels.get(rgba,offset+(h-y-1)*w*4,w*4);
+    }
     public static byte[] render(AssetManager assets,String packet,int w,int h)throws Exception{
         check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
-        ProjectSceneAdapter scene=new ProjectSceneAdapter(new JSONObject(packet),assets);
+        JSONObject root=new JSONObject(packet);
+        ProjectSceneAdapter scene=new ProjectSceneAdapter(root,assets);
         check(scene.topPlan!=null,"camera");
         EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         check(d!=EGL_NO_DISPLAY&&eglInitialize(d,new int[2],0,new int[2],0),"display");
@@ -102,12 +112,35 @@ public final class PlanProjection {
             glClearColor(0,0,0,0);
             glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
             android.util.Log.i("ZamerPlan","P91 drawing");
-            ProjectSceneAdapter.draw(body);
-            ByteBuffer pixels=ByteBuffer.allocateDirect(w*h*4);
-            glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
-            check(glGetError()==GL_NO_ERROR,"draw");
-            byte[] rgba=new byte[w*h*4];
-            for(int y=0;y<h;y++)pixels.get(rgba,(h-y-1)*w*4,w*4);
+            // The first layer never contains a movable item. The second is
+            // an atlas of isolated P91 renders, in scene object order.
+            int[] starts=scene.objectStarts;
+            int n=starts.length-1,grid=(int)Math.ceil(Math.sqrt(n));
+            int bytes=w*h*4;
+            byte[] rgba=new byte[bytes*(n==0?1:2)];
+            ByteBuffer pixels=ByteBuffer.allocateDirect(bytes);
+            ProjectSceneAdapter.drawRange(body,0,starts[0]);
+            ProjectSceneAdapter.drawRange(body,starts[n],scene.bodyCount-starts[n]);
+            copy(pixels,rgba,0,w,h);
+            if(n>0){
+                int tw=w/grid,th=h/grid;
+                check(tw>=4&&th>=4,"object atlas");
+                glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+                glUniform1f(glGetUniformLocation(p,"aspect"),1f);
+                org.json.JSONArray bounds=root.getJSONArray("bounds"),objects=root.getJSONArray("objects");
+                double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5;
+                double oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
+                for(int i=0;i<n;i++){
+                    JSONObject o=objects.getJSONObject(i);
+                    org.json.JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
+                    float half=(float)(Math.hypot(s.getDouble(0),s.getDouble(2))*.00055+.02);
+                    glViewport((i%grid)*tw,h-(i/grid+1)*th,tw,th);
+                    glUniform3f(glGetUniformLocation(p,"cameraEye"),(float)((c.getDouble(0)-ox)*.001),scene.height+5,(float)((c.getDouble(1)-oz)*.001));
+                    glUniform1f(glGetUniformLocation(p,"projectOrthoHalf"),half);
+                    ProjectSceneAdapter.drawRange(body,starts[i],starts[i+1]-starts[i]);
+                }
+                copy(pixels,rgba,bytes,w,h);
+            }
             for(int i=3;i<rgba.length;i+=4)if(rgba[i]!=0)return rgba;
             throw new IOException("Empty plan");
         }finally{

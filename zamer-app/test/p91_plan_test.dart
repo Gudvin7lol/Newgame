@@ -23,6 +23,23 @@ void main() {
     }
   });
 
+  test('P91 object tiles are isolated and follow the current pose', () {
+    final floor = DemoProjectFactory.create().floors.single;
+    final scene = ZamerSceneGeometry.fromFloor(floor);
+    final frame = P91PlanFrame(scene.bounds, scene.objects);
+    expect(scene.objects, isNotEmpty);
+    expect(frame.totalHeight, lessThanOrEqualTo(4096));
+    for (var i = 0; i < frame.objects.length; i++) {
+      final rect = frame.tile(i);
+      expect(rect.top, greaterThanOrEqualTo(frame.height));
+      expect(rect.bottom, lessThanOrEqualTo(frame.totalHeight));
+      expect(rect.right, lessThanOrEqualTo(frame.width));
+      for (var j = 0; j < i; j++) {
+        expect(frame.tile(j).overlaps(rect), isFalse);
+      }
+    }
+  });
+
   test('P91 uses exactly the 3D payload except for the top camera', () {
     final floor = DemoProjectFactory.create().floors.single;
     final scene = ZamerSceneGeometry.fromFloor(floor);

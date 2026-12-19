@@ -207,7 +207,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   bool _busy = false;
 
   void _updatePlan() {
-    final key = ZamerSceneFingerprint.of(widget.floor);
+    final key = ZamerSceneFingerprint.planGeometry(widget.floor);
     if (_requested == key) return;
     _requested = key;
     _failed = false;
@@ -222,7 +222,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     _busy = true;
     try {
       final geometry = ZamerSceneGeometry.fromFloor(widget.floor);
-      final frame = P91PlanFrame(geometry.bounds);
+      final frame = P91PlanFrame(geometry.bounds, geometry.objects);
       final image = await frame.render(frame.packet(geometry));
       if (!mounted || key != _requested) {
         image.dispose();
@@ -246,9 +246,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   }
 
   Widget _buildPlan() {
-    final usable = !widget.deferPlanUpdates && !_failed && _image != null &&
-        _renderedFingerprint == _requested;
-    if (!usable && !_failed && _image == null && !widget.deferPlanUpdates) {
+    // Keep the last complete projection under the interactive guides while
+    // a finish or geometry change is pending. Objects use current transforms.
+    final usable = !_failed && _image != null;
+    if (!usable && !_failed) {
       return const PlanSceneLoading();
     }
     if (_reportedProjectionReady != usable) {
@@ -262,8 +263,12 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     return Stack(fit: StackFit.expand, children: [
       if (usable) IgnorePointer(child: CustomPaint(
           key: const ValueKey('p91-plan-frame'),
-          painter: P91PlanPainter(_frame!, _image!, widget.topPlanViewport!))),
+          painter: P91PlanPainter(_frame!, _image!, widget.topPlanViewport!, widget.floor))),
       if (widget.planForeground != null) widget.planForeground!(usable),
+      if (usable && _renderedFingerprint != _requested)
+        const Positioned(top: 0, left: 0, right: 0, child: IgnorePointer(
+          child: LinearProgressIndicator(minHeight: 2))),
+
     ]);
   }
 

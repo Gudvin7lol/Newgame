@@ -604,10 +604,10 @@ jobs:
           emulator -list-avds | tee android-proof/avds.log
           grep -Fxq p182 android-proof/avds.log
           emulator -accel-check
-          emulator -avd p182 -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          emulator -avd p182 -accel on -gpu swiftshader -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
           cleanup() {
-            adb -s emulator-5554 logcat -d -s flutter AndroidRuntime ZamerPlan EGL_emulation >android-proof/runtime.log 2>&1 || true
+            timeout 15 adb -s emulator-5554 logcat -d -s flutter AndroidRuntime ZamerPlan EGL_emulation >android-proof/runtime.log 2>&1 || true
             grep ZamerPlan android-proof/runtime.log || true
             kill "$pid" || true
           }
@@ -621,6 +621,7 @@ jobs:
           test "$boot" = 1
           export ZAMER_TEST_PACKAGE="${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
           export ZAMER_CHECK_PLAN="${{ github.ref == 'refs/heads/codex/zamer-orthographic-plan' }}"
+          adb -s emulator-5554 logcat -s ZamerPlan flutter AndroidRuntime >android-proof/stream.log 2>&1 &
           python3 -u zamer-app/tool/android_field_smoke.py
       - name: Keep Android evidence
         if: always()

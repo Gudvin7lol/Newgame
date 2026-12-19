@@ -11,6 +11,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     // CPU vertex storage is needed only during initial GPU upload and BVH packing.
     FloatBuffer body,roof;
     final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
+    final int[] objectStarts;
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ,radius,height,planWidth,planDepth;
@@ -29,6 +30,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
+        objectStarts=scene.objectStarts;
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();

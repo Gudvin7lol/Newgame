@@ -173,7 +173,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool get _liveProjection => widget.livePlan ?? _localLivePlan;
   bool get _draggingScene {
     if (_dragWallId != null || _layoutDragDirty) return true;
-    if (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') && _dragObjectDirty) return true;
     final id = _dragObjectId;
     if (id == null) return false;
     return !floor.planObjects.any((o) =>
@@ -3564,7 +3563,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             origin: _origin,
                             selectedWallId: _selectedWallId,
                             showGrid: _grid,
-                            projectionOverlay: live && _projectionReady == true && !_draggingScene,
+                            projectionOverlay: live && _projectionReady == true &&
+                                (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') || !_draggingScene),
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{

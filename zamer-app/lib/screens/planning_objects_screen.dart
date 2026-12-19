@@ -1620,8 +1620,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                           topPlanViewport: camera, topPlanHeightPx: size.height,
                           planBackdrop: true,
                           deferPlanUpdates: dragging != null &&
-                              (!ZamerSceneFingerprint.movable(dragging) ||
-                               (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') && _gestureDirty)),
+                              !ZamerSceneFingerprint.movable(dragging),
                           planForeground: drawPlan,
                         )
                       : drawPlan(false),

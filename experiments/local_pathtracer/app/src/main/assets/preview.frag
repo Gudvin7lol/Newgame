@@ -907,6 +907,13 @@ void main(){
             }
         }
         vec3 v=projectElevationView==1?vec3(elevationBounds.z,0,elevationBounds.w):projectTopView==1?vec3(0,1,0):normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
+#ifdef PLAN_EDITOR
+        // Only the presentation lighting below is needed by the fixed camera.
+        float ao=1.;
+        vec2 br=envBRDF(rough,max(dot(n,v),.001));
+        vec3 spec=clamp(mix(vec3(.04),a,metal)*br.x+br.y,0.,1.)*.22;
+        vec3 lit=vec3(0.);
+#else
         vec3 face=cross(dx,dy);
         vec3 planeNormal=dot(face,face)>1e-14?normalize(face):geom;
         if(dot(planeNormal,geom)<0.)planeNormal=-planeNormal;
@@ -960,6 +967,7 @@ void main(){
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
         }
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
+#endif
         // Presentation lighting is exclusive to the cutaway plan; the interior
         // walk and photo retain measured daylight and the actual materials.
         if(projectPlanView==1){
@@ -973,6 +981,7 @@ void main(){
         color=linearHDR==1?vec4(lit,1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
         return;
     }
+#ifndef PLAN_EDITOR
     // The catalog GLBs contain positions but no authored vertex normals.
     // Trimesh's generated smooth normals round off the sides of hard boxes.
     // Preserve legacy previews; P9 uses the actual triangle plane for this catalog.
@@ -1394,4 +1403,5 @@ void main(){
         lit+=a*grazing*.065*ambientOcclusion;
     }
     color=linearHDR==1?vec4(clamp(lit,vec3(0),vec3(1000)),1.):vec4(pow(filmic(lit),vec3(1./2.2)),1.);
+#endif
 }

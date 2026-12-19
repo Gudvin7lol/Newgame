@@ -270,6 +270,7 @@ final class ProjectPreviewMesh {
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
         final int floorEnd,wallEnd;
+        int[] objectStarts;
         final ProjectTextureBank textures;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures,int floorEnd,int wallEnd){
             this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;this.floorEnd=floorEnd;this.wallEnd=wallEnd;
@@ -311,7 +312,9 @@ final class ProjectPreviewMesh {
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
+        int[] objectStarts=new int[objects.length()+1];
         for(int i=0;i<objects.length();i++){
+            objectStarts[i]=body.count();
             JSONObject o=objects.getJSONObject(i);JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
             float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),w=m(s.getDouble(0)),d=m(s.getDouble(2)),angle=(float)o.getDouble("angleRad");
@@ -334,6 +337,7 @@ final class ProjectPreviewMesh {
             }
             if(!imported)body.box(x,z,bottom,w,h,d,angle,rgb(0xffa58d76));
         }
+        objectStarts[objects.length()]=body.count();
         // Electrical points not already represented by catalog fixtures.
         JSONArray electrical=root.optJSONArray("electrical");
         if(electrical!=null)for(int i=0;i<electrical.length()&&body.count()+36<=MAX;i++){
@@ -371,6 +375,8 @@ final class ProjectPreviewMesh {
             }
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
-        return new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
+        Scene result=new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
+        result.objectStarts=objectStarts;
+        return result;
     }
 }

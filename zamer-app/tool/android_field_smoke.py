@@ -73,8 +73,8 @@ def home():
 
 
 adb("shell", "input", "keyevent", "82")
-adb("shell", "wm", "size", "1080x2340")
-adb("shell", "wm", "density", "440")
+adb("shell", "wm", "size", "720x1560" if os.environ.get("ZAMER_CHECK_PLAN") == "true" else "1080x2340")
+adb("shell", "wm", "density", "300" if os.environ.get("ZAMER_CHECK_PLAN") == "true" else "440")
 print(adb("install", "--no-streaming", "--abi", "x86_64", "apk/app-release.apk",
           timeout=170).decode())
 adb("logcat", "-c")
@@ -82,7 +82,7 @@ first_home = home()
 if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(first_home, "Замер")
     for _ in range(90):
-        logs = adb("logcat", "-d", "-s", "ZamerPlan")
+        logs = (OUT / "stream.log").read_bytes()[-12000:]
         if b"P91 frame" in logs or b"P91 unavailable" in logs:
             break
         time.sleep(1)
