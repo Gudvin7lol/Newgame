@@ -2287,8 +2287,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
     _inlineBefore = null;
   }
 
-  void _cancelInline() {
+  Future<void> _cancelInline() async {
     if (_busyPlan) return;
+    if(_job?.dirty==true||_rack?.changed==true){
+      final discard=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Отменить изменения?'),
+        content:const Text('Есть несохранённые изменения.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Остаться')),
+          TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Выйти без сохранения'))]));
+      if(!mounted||discard!=true)return;
+    }
     setState(() {
       _workspaceView = _inlineBack ?? ElectricalWorkspaceView.pointsRoutes;
       _selectedId = _bend?.pointId??_pairNext?.id;
@@ -5664,7 +5672,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
           ),
         ),
         if(_rack!=null)RackTray(_rack!,refresh:()=>setState((){}),save:_saveRack),
-        if(_job!=null)JobTray(_job!,refresh:()=>setState((){}),save:_saveJob,elevation:_showWallElevation),
+        if(_job!=null)JobTray(_job!,refresh:()=>setState((){}),save:_saveJob,elevation:()async{
+          if(_job!.dirty){await _saveJob();if(!mounted||_job!=null)return;}
+          else{await _cancelInline();if(!mounted||_job!=null)return;}
+          await _showWallElevation();
+        }),
         if(_generation!=null) GenerationBar(data:_generation!,refresh:()=>setState((){}),save:_applyGeneration),
         if(_bend!=null) BendBar(_bend!,change:(fn){if(!_busyPlan)setState(fn);},busy:_busyPlan,
           save:(){

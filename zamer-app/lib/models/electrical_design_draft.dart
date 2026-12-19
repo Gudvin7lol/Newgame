@@ -250,10 +250,10 @@ class ElectricalDesignDraft {
   final Map<String,List<String>> masters;
   final Map<String, ElectricalConsumerDraft> consumers;
   final Map<String, ElectricalLineManualDraft> lineOverrides;
-    if(!reservePercent.isFinite||reservePercent<0||reservePercent>100||
-        electricalPrices.values.any((v)=>!v.isFinite||v<0))throw const FormatException('Проверь цены и запас.');
 
   void validate() {
+    if(!reservePercent.isFinite||reservePercent<0||reservePercent>100||
+        electricalPrices.values.any((v)=>!v.isFinite||v<0))throw const FormatException('Проверь цены и запас.');
     settings.validate();
     din?.validate();
     for (final entry in consumers.entries) {

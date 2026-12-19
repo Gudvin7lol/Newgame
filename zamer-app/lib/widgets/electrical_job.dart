@@ -54,7 +54,7 @@ class _JobTrayState extends State<JobTray>{
             Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(key:ValueKey('job-tab-$i'),showCheckmark:false,
               label:Text(t),selected:i==tab,onSelected:(_){job.tab=i;widget.refresh();})),
         ])),
-        SizedBox(height:(MediaQuery.sizeOf(context).height*(tab==0?.22:.32)).clamp(110,320).toDouble(),
+        SizedBox(height:(MediaQuery.sizeOf(context).height*(tab==0 ? 0.22 : 0.32)).clamp(110,320).toDouble(),
           child:SoftEntry(key:ValueKey(tab==0?'step-${job.at}':'tab-$tab'),child:ListView(
             padding:EdgeInsets.zero,children:[
               if(tab==0)...[
@@ -69,7 +69,7 @@ class _JobTrayState extends State<JobTray>{
                   Text(s.body,style:small),
                   if(!s.valid)const Text('Сверь схему и геометрию перед отметкой.',style:TextStyle(color:Colors.orangeAccent)),
                 ],
-                TextButton.icon(onPressed:widget.elevation,icon:const Icon(Icons.architecture),label:const Text('Развёртки стен')),
+                TextButton.icon(onPressed:widget.elevation,icon:const Icon(Icons.architecture),label:Text(job.dirty?'Сохранить и открыть развёртки':'Развёртки стен')),
                 const Text('Нажми точку на плане для выбора связанного шага. Сверяй с рабочим проектом.',style:small),
               ]else if(tab==1)...[
                 Text('Материалы ${job.sum(false).toStringAsFixed(2)} ₽   ·   Работы ${job.sum(true).toStringAsFixed(2)} ₽'),

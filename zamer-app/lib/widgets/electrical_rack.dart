@@ -74,10 +74,17 @@ class RackTray extends StatelessWidget{
                   child:Text(on?'I':'O',style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.bold)))))),
             SizedBox(height:18,child:FittedBox(child:Text(model,style:const TextStyle(fontWeight:FontWeight.w700,color:Colors.black87)))),
           ]))));
-      if(i<0||d.fixed(i))return body;
+      final animated=TweenAnimationBuilder<double>(
+        duration:motion==Duration.zero?Duration.zero:const Duration(milliseconds:560),
+        tween:Tween(begin:0,end:1),builder:(_,v,w){
+          final start=((i+3)%10)*.042;
+          final phase=Curves.easeOutCubic.transform(((v-start)/(1-start)).clamp(0.0,1.0).toDouble());
+          return Opacity(opacity:phase,child:Transform.translate(offset:Offset(0,-18*(1-phase)),child:w));
+        },child:body);
+      if(i<0||d.fixed(i))return animated;
       return LongPressDraggable<int>(data:i,feedback:Material(color:gold,borderRadius:BorderRadius.circular(8),
         child:Padding(padding:const EdgeInsets.all(14),child:Text(label,style:const TextStyle(color:Colors.black)))),
-        childWhenDragging:Opacity(opacity:.25,child:body),child:body);
+        childWhenDragging:Opacity(opacity:.25,child:body),child:animated);
     }
     Widget row(int r)=>SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(
       width:d.cabinet.columns*unit,height:110,child:Stack(children:[
