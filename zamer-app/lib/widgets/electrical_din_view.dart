@@ -23,6 +23,14 @@ class ElectricalDinRails extends StatelessWidget {
   final void Function(int, int)? place;
   final bool summary;
 
+  String _tag(int index) {
+    final line=layout.lines[index], item=layout.design.lineOverrides[line.id];
+    final ids=item?.pointIdsSnapshot;
+    if(ids!=null && (ids.length!=line.pointIds.length || !ids.toSet().containsAll(line.pointIds))) return '?';
+    if(item?.breakerAmps==null) return layout.phase(index);
+    return '${item!.curve ?? ""}${item.breakerAmps!.toString().replaceFirst(RegExp(r"\.0$"),"")} А';
+  }
+
   Widget slot(int row, int col, double pitch) {
     final index = layout.slots[row][col] ?? -2;
     final reserved = index == ElectricalDinLayout.reserve;
@@ -67,7 +75,7 @@ class ElectricalDinRails extends StatelessWidget {
                     ? const Icon(Icons.lock, size: 10, color: Color(0xFFFFCF98))
                     : Container(height: 2, width: 10, color: const Color(0xFF817A71))),
               const SizedBox(height: 4),
-              SizedBox(height: 13, child: FittedBox(child: Text(layout.phase(index),
+              SizedBox(height: 13, child: FittedBox(child: Text(_tag(index),
                 style: const TextStyle(fontSize: 11, color: Color(0xFF493F38))))),
               const Spacer(),
             ]) : Center(child: FittedBox(child: Text(reserved ? 'Р' : '${col+1}',

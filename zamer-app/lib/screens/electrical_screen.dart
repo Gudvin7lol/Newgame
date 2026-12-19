@@ -11,6 +11,8 @@ import '../models/electrical_design_draft.dart';
 import '../services/electrical_design_engine.dart';
 import '../services/electrical_din_layout.dart';
 import '../widgets/electrical_din_view.dart';
+import '../services/electrical_schemes.dart';
+import '../widgets/electrical_schemes.dart';
 import '../services/electrical_auto_groups.dart';
 import '../widgets/electrical_auto_groups_view.dart';
 import '../widgets/electrical_consumer_draft_editor.dart';
@@ -1209,9 +1211,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   try {
                     double? optional(TextEditingController c) =>
                         c.text.trim().isEmpty ? null :
-                        double.tryParse(c.text.replaceAll(',', '.'));
+                        double.tryParse(c.text.replaceAll(',', '.')) ?? double.nan;
                     final value = ElectricalSupplyDraft(
                       phasesCount: phases,
+                      phaseVoltageV:initial.phaseVoltageV, lineVoltageV:initial.lineVoltageV,
+                      phaseImbalanceGoalPercent:initial.phaseImbalanceGoalPercent,
                       inputBreakerAmps: optional(rated),
                       approvedInputPowerKw: optional(allowed),
                       powerFactor:
@@ -1232,13 +1236,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         ),
       );
       if (next == null || !mounted) return;
-      _pushUndo();
-      final draft = widget.floor.electricalDesignDraft ??
-          ElectricalDesignDraft();
-      draft.settings = next;
-      widget.floor.electricalDesignDraft = draft;
-      await widget.onChanged();
-      if (mounted) setState(() {});
+      final copy=FloorPlan.fromJson(widget.floor.toJson());
+      (copy.electricalDesignDraft ??= ElectricalDesignDraft()).settings=next;
+      await _commitPlan(copy,selected:_selectedId);
     } finally {
       rated.dispose();
       allowed.dispose();
@@ -1250,6 +1250,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final draft = widget.floor.electricalDesignDraft;
     if (draft == null) return;
     final current = draft.lineOverrides[line.id];
+    final snapshot=current?.pointIdsSnapshot;
+    if(snapshot!=null && (snapshot.length!=line.pointIds.length || !snapshot.toSet().containsAll(line.pointIds))) {
+      _notice('Состав группы изменился. Сначала проверь назначение линии.');
+      return;
+    }
     final choice = await showModalBottomSheet<ElectricalPhase>(
       context: context,
       showDragHandle: true,
@@ -1282,6 +1287,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final next = ElectricalLineManualDraft(
       lineId: line.id,
       phase: choice,
+      curve:current?.curve, poles:current?.poles, breakingKa:current?.breakingKa, rcdType:current?.rcdType,
       protection: current?.protection ?? ElectricalProtection.unknown,
       rcdId: current?.rcdId,
       breakerAmps: current?.breakerAmps,
@@ -1722,48 +1728,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       await _editConsumerDraftDirect(p);
       return;
     } else if (action == 'junction') {
-      final before = jsonEncode(widget.floor.toJson());
-      final updated = await Navigator.of(context).push<ElectricalNetwork>(
-        MaterialPageRoute(
-          builder: (_) => ElectricalJunctionEditor(
-            floor: widget.floor, junctionPointId: p.id,
-          ),
-        ),
-      );
-      if (!mounted || updated == null) return;
-      if (jsonEncode(widget.floor.toJson()) != before) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Проект изменился. Откройте редактор коробки заново.'),
-        ));
-        return;
-      }
-      try {
-        ElectricalJunctionEditService.validateForSave(
-          widget.floor, p.id, updated,
-        );
-      } on FormatException catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
-        return;
-      }
-      final serialized = jsonEncode(updated.toJson());
-      if (widget.floor.electricalNetwork != null &&
-          serialized == jsonEncode(widget.floor.electricalNetwork!.toJson())) {
-        return;
-      }
-      _pushUndo();
-      widget.floor.electricalNetwork =
-          ElectricalJunctionEditService.copy(updated);
-      await widget.onChanged();
-      if (!mounted) return;
-      setState(() => _selectedId = p.id);
-      if (widget.labCompactUi) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('Соединения сохранены как черновая схема'),
-        action: SnackBarAction(label: 'Отменить',
-          textColor: const Color(0xFFF1AF91), onPressed: _undoAction),
-      ));
+      await _openJunction(p);
       return;
     } else if (action == 'delete') {
       await _deleteSelectedPoint(p);
@@ -2036,7 +2001,42 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     _openInline(() => _boxes=boxes);
   }
 
-  Future<void> _commitPlan(FloorPlan next, {String? selected}) async {
+  Future<void> _openJunction(ElectricalPoint p) async {
+    final before = jsonEncode(widget.floor.toJson());
+    final updated = await Navigator.of(context).push<ElectricalNetwork>(
+        MaterialPageRoute(builder: (_) => ElectricalJunctionEditor(
+          floor: widget.floor, junctionPointId: p.id, diagram: widget.labCompactUi)));
+    if (!mounted || updated == null) return;
+    if (before != jsonEncode(widget.floor.toJson())) {
+      _notice('План изменился. Открой коробку заново.');
+      return;
+    }
+    try {
+      ElectricalJunctionEditService.validateForSave(widget.floor,p.id,updated);
+      final next=FloorPlan.fromJson(widget.floor.toJson())..electricalNetwork=updated;
+      await _commitPlan(next,selected:p.id,showRoutes:updated.routes3d.isNotEmpty);
+      if (mounted && !widget.labCompactUi && jsonEncode(widget.floor.toJson())!=before) {
+        _notice('Соединения сохранены как черновая схема');
+      }
+    } on FormatException catch (e) {
+      if(mounted) _notice(e.message);
+    }
+  }
+
+  Future<void> _editDevice(PanelPlan panel,int i) async {
+    final next=await showModalBottomSheet<FloorPlan>(
+      context:context,useSafeArea:true,showDragHandle:true,isScrollControlled:true,
+      builder:(_)=>DeviceForm(data:panel,index:i));
+    if(!mounted || next==null) return;
+    if(panel.before!=jsonEncode(widget.floor.toJson())) {
+      _notice('План изменился. Открой линию заново.');
+      return;
+    }
+    await _commitPlan(next);
+  }
+
+  Future<void> _commitPlan(FloorPlan next, {String? selected,bool showRoutes=false}) async {
+
     if (_busyPlan) return;
     final floor = widget.floor;
     final before = jsonEncode(floor.toJson());
@@ -2066,7 +2066,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         if (_undo.length > 50) _undo.removeAt(0);
         _redo.clear();
       }
-      if (_routes != null) {
+      if (_routes != null || showRoutes) {
         _show3dRoutes = true;
         _routeCircuitFilterId = null;
       }
@@ -4244,6 +4244,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     required List<({String title, String power, String detail,
       String phase, VoidCallback? edit})> groups,
     ElectricalDinLayout? din,
+    PanelPlan? panel,
     required VoidCallback openLoads,
   }) {
     const accents = <Color>[
@@ -4260,7 +4261,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         useSafeArea: true,
         builder: (sheet) => SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             child: Column(mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -4269,10 +4270,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               Text(group.power, style: ZamerTypography.h2),
               Text(group.detail, style: ZamerTypography.bodySmall),
               const SizedBox(height: 8),
-              if (din == null)
-                const Text('Тип защиты, номинал и DIN-ширина не определены.',
-                  style: ZamerTypography.caption)
-              else ...[
+              if (panel != null) ...[
+                Text('Защита · ${panel.label(i)}',style:ZamerTypography.body),
+                FilledButton.icon(key:const ValueKey('open-rating'),
+                  onPressed:(){Navigator.pop(sheet);_editDevice(panel,i);},
+                  icon:const Icon(Icons.electrical_services),label:const Text('Автомат и УЗО')),
+              ],
+              if (din != null) ...[
                 Text('${din.width(i)} мод. · ${din.stale(i) ? "Проверь группу" : din.getItem(i)?.model.isNotEmpty == true ? din.getItem(i)!.model : "Модель не задана"}'),
                 const Text('Номинал и защита требуют проверки.', style: ZamerTypography.caption),
               ],
@@ -4310,6 +4314,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           FilledButton.icon(key: const ValueKey('electrical-din-layout'),
             onPressed: _editDin, icon: const Icon(Icons.view_week_outlined, size: 18),
             label: Text(din == null ? 'Расставить на DIN-рейках' : 'Изменить компоновку')),
+          TextButton.icon(key:const ValueKey('panel-protection'),
+            onPressed:()=>setState(()=>_boardView=ElectricalBoardView.wiring),
+            icon:const Icon(Icons.account_tree_outlined),label:const Text('Схема и номиналы')),
           const SizedBox(height: 8),
         ],
         Container(
@@ -4373,9 +4380,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                                         style: const TextStyle(fontWeight: FontWeight.w800,
                                           fontSize: 13, color: ZamerColors.accentInk)),
                                       const SizedBox(height: 3),
-                                      Text(groups[start + col].phase,
+                                      FittedBox(child:Text(panel?.device(start+col)?.breakerAmps!=null
+                                        ? panel!.label(start+col) : groups[start+col].phase,
                                         style: const TextStyle(fontSize: 10,
-                                          color: Color(0xFF665A4F))),
+                                          color: Color(0xFF665A4F)))),
                                       const Spacer(),
                                       Container(height: 5, color: tone(start + col)),
                                     ]),
@@ -4412,7 +4420,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             ),
             title: Text(group.title, maxLines: 2, overflow: TextOverflow.ellipsis,
               style: ZamerTypography.body),
-            subtitle: Text(group.detail, maxLines: 2,
+            subtitle: Text(panel==null ? group.detail :
+              '${panel.label(i)} · ${panel.shared(i) ?? (panel.device(i)?.protection==ElectricalProtection.rcbo?"Дифавтомат":"Автомат")}\n${group.detail}',maxLines: 3,
               overflow: TextOverflow.ellipsis, style: ZamerTypography.caption),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(width: 65, child: Text(group.power, textAlign: TextAlign.end,
@@ -4424,8 +4433,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ],
         const SizedBox(height: 8),
-        const Text('Эскиз компоновки · Защита и оборудование не выбраны. '
-          'По этому эскизу нельзя собирать щит.',
+        const Text('DIN-места показаны для отходящих групп. Ввод и общие УЗО требуют отдельного резерва. Эскиз требует проверки.',
           textAlign: TextAlign.center, style: ZamerTypography.caption),
       ],
     );
@@ -4434,8 +4442,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   Widget _boardWorkspace() {
     final draft = ElectricalBoardDraftService.create(widget.floor);
     final design = widget.floor.electricalDesignDraft;
-    final checks = design == null
-        ? null : ElectricalDesignEngine.calculate(widget.floor, design);
+    final panel=widget.labCompactUi?PanelPlan(widget.floor):null;
+    final checks = panel?.result ?? (design == null ? null : ElectricalDesignEngine.calculate(widget.floor, design));
     final names = ElectricalGroupNames(widget.floor);
     final din = widget.labCompactUi && design?.din != null
         ? ElectricalDinLayout(widget.floor) : null;
@@ -4482,7 +4490,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             children: [
               if (_boardView == ElectricalBoardView.layout)
                 _cashmereBoardLayout(
-                  din: din,
+                  din:din,panel:panel,
                   groups: checks != null
                     ? [
                         for (final line in checks.lines)
@@ -4492,7 +4500,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                            detail: '${line.pointIds.length} точек · ${line.phase.name.toUpperCase()}'
                              '${line.pointIds.any((id) => checks.consumers[id]?.estimated == true) ? " · Оценка" : ""}',
                            phase: line.phase.name.toUpperCase(),
-                           edit: () => _selectManualPhase(line)),
+                            edit: design==null ? null : () => _selectManualPhase(line)),
                       ]
                     : [
                         for (final circuit in draft.circuits)
@@ -4507,7 +4515,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     widget.onWorkspaceViewChanged?.call(ElectricalWorkspaceView.loads);
                   },
                 ),
-              if (_boardView == ElectricalBoardView.wiring) ...[
+              if (_boardView==ElectricalBoardView.wiring && panel!=null)
+                BoardDiagram(data:panel,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
+              if (_boardView == ElectricalBoardView.wiring && panel==null) ...[
                 Text('Клеммная ведомость • не сформирована',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 10),
@@ -4528,6 +4538,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 Text('Инженерные проверки',
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
+                if(panel!=null)
+                  for(final (i,_) in panel.lines.indexed)
+                    if(panel.problems(i).isNotEmpty) Card(child:ListTile(
+                      title:Text('C${i+1} · ${panel.title(i)}'),
+                      subtitle:Text(panel.problems(i).join('\n')),
+                      onTap:()=>_editDevice(panel,i),trailing:const Icon(Icons.tune))),
                 if (din != null)
                   for (final entry in din.issues.entries)
                     Card(child: ListTile(leading: const Icon(Icons.view_week_outlined),
@@ -4569,7 +4585,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 label: const Text('Кабельный журнал'),
               ),
               const SizedBox(height: 10),
-              Text(draft.protectionStatus,
+              Text(panel==null?draft.protectionStatus:'Эскиз. Номиналы вводятся вручную. Модель, согласование защит и условия монтажа требуют проверки.',
                   style: TextStyle(
                       color: Theme.of(context).colorScheme.error)),
             ],
@@ -4778,6 +4794,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             icon: const Icon(Icons.more_horiz),
           ),
           ]),
+          if (point.type==ElectricalPointType.junctionBox)
+            SizedBox(width:double.infinity,child:FilledButton.icon(
+              key:const ValueKey('box-diagram'),onPressed:()=>_openJunction(point),
+              icon:const Icon(Icons.account_tree_outlined),label:const Text('Схема соединений'))),
           if (lamp) Row(children: [
             Expanded(child: FilledButton.icon(
               key: const ValueKey('lamp-select-switch'),

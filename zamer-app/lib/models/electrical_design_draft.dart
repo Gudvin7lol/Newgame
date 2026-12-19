@@ -144,6 +144,7 @@ class ElectricalLineManualDraft {
     this.protection = ElectricalProtection.unknown,
     this.rcdId,
     this.breakerAmps,
+    this.curve, this.rcdType, this.poles, this.breakingKa,
     this.cableSectionMm2,
     this.adjustedAmpacityAmps,
     this.rcdLeakageMa,
@@ -158,6 +159,8 @@ class ElectricalLineManualDraft {
   final ElectricalPhase phase;
   final ElectricalProtection protection;
   final String? rcdId;
+  final String? curve, rcdType, poles;
+  final double? breakingKa;
   final double? breakerAmps, cableSectionMm2, adjustedAmpacityAmps;
   final double? rcdLeakageMa, rcdRatedAmps;
   final int? moduleRow, moduleIndex;
@@ -172,7 +175,7 @@ class ElectricalLineManualDraft {
       'phase', 'protection', 'rcd', 'breaker', 'cable', 'position',
     };
     if (lineId.isEmpty || !allowed.containsAll(lockedFields) ||
-        [breakerAmps, cableSectionMm2, adjustedAmpacityAmps,
+         rcdLeakageMa, rcdRatedAmps, breakingKa].whereType<double>().any(
          rcdLeakageMa, rcdRatedAmps].whereType<double>().any(
           (v) => !v.isFinite || v <= 0) ||
         (moduleRow != null && moduleRow! < 0) ||
@@ -187,6 +190,10 @@ class ElectricalLineManualDraft {
   Map<String, dynamic> toJson() => {
     'lineId': lineId, 'phase': phase.name,
     'protection': protection.name, 'rcdId': rcdId,
+    if (curve != null) 'curve': curve,
+    if (rcdType != null) 'rcdType': rcdType,
+    if (poles != null) 'poles': poles,
+    if (breakingKa != null) 'breakingKa': breakingKa,
     'breakerAmps': breakerAmps, 'cableSectionMm2': cableSectionMm2,
     'adjustedAmpacityAmps': adjustedAmpacityAmps,
     'rcdLeakageMa': rcdLeakageMa, 'rcdRatedAmps': rcdRatedAmps,
@@ -203,6 +210,8 @@ class ElectricalLineManualDraft {
         protection: enumOr(ElectricalProtection.values, j['protection'],
             ElectricalProtection.unknown),
         rcdId: j['rcdId'] as String?,
+        curve: j['curve'] as String?, poles: j['poles'] as String?,
+        rcdType: j['rcdType'] as String?, breakingKa: (j['breakingKa'] as num?)?.toDouble(),
         breakerAmps: (j['breakerAmps'] as num?)?.toDouble(),
         cableSectionMm2: (j['cableSectionMm2'] as num?)?.toDouble(),
         adjustedAmpacityAmps:
