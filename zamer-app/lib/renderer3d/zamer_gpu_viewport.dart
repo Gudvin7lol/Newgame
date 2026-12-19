@@ -15,6 +15,7 @@ import '../services/object_catalog.dart';
 import '../services/runtime_material_pack_v4.dart';
 import '../widgets/floor_3d_painter.dart';
 import 'camera_clip_policy.dart';
+import 'p91_plan.dart';
 import 'orthographic_plan_camera.dart';
 import 'ceiling_visibility_policy.dart';
 import 'floor_grout_geometry.dart';
@@ -196,6 +197,76 @@ class PlanSceneLoading extends StatelessWidget {
 
 class ZamerGpuViewportState extends State<ZamerGpuViewport>
     with WidgetsBindingObserver {
+  bool get _nativePlan => const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') &&
+      widget.planBackdrop && widget.topPlanViewport != null;
+  P91PlanFrame? _frame;
+  ui.Image? _image;
+  Timer? _redraw;
+  int? _requested;
+  bool _failed = false;
+  bool _busy = false;
+
+  void _updatePlan() {
+    final key = ZamerSceneFingerprint.of(widget.floor);
+    if (_requested == key) return;
+    _requested = key;
+    _failed = false;
+    _redraw?.cancel();
+    if (key == _renderedFingerprint || _busy) return;
+    _redraw = Timer(const Duration(milliseconds: 85), _renderPlan);
+  }
+
+  Future<void> _renderPlan() async {
+    if (!mounted || _busy) return;
+    final key = _requested;
+    _busy = true;
+    try {
+      final geometry = ZamerSceneGeometry.fromFloor(widget.floor);
+      final frame = P91PlanFrame(geometry.bounds);
+      final image = await frame.render(frame.packet(geometry));
+      if (!mounted || key != _requested) {
+        image.dispose();
+        return;
+      }
+      setState(() {
+        _image?.dispose();
+        _image = image;
+        _frame = frame;
+        _renderedFingerprint = key;
+      });
+    } catch (error) {
+      debugPrint('P91 plan unavailable: $error');
+      if (mounted && _requested == key) setState(() => _failed = true);
+    } finally {
+      _busy = false;
+      if (mounted && key != _requested && _requested != _renderedFingerprint) {
+        _redraw = Timer(const Duration(milliseconds: 85), _renderPlan);
+      }
+    }
+  }
+
+  Widget _buildPlan() {
+    final usable = !widget.deferPlanUpdates && !_failed && _image != null &&
+        _renderedFingerprint == _requested;
+    if (!usable && !_failed && _image == null && !widget.deferPlanUpdates) {
+      return const PlanSceneLoading();
+    }
+    if (_reportedProjectionReady != usable) {
+      _reportedProjectionReady = usable;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _reportedProjectionReady == usable) {
+          widget.onProjectionReady?.call(usable);
+        }
+      });
+    }
+    return Stack(fit: StackFit.expand, children: [
+      if (usable) IgnorePointer(child: CustomPaint(
+          key: const ValueKey('p91-plan-frame'),
+          painter: P91PlanPainter(_frame!, _image!, widget.topPlanViewport!))),
+      if (widget.planForeground != null) widget.planForeground!(usable),
+    ]);
+  }
+
   Scene? _scene;
   final Map<String, Node> _modelTemplates = <String, Node>{};
   final List<_WallVisual> _wallVisuals = <_WallVisual>[];
@@ -224,6 +295,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void initState() {
     super.initState();
+    if (_nativePlan) {
+      _updatePlan();
+      return;
+    }
     // In this Flutter SDK, shader filters and Flutter GPU both require
     // Impeller. Starting flutter_scene on a different backend launches
     // multiple failing async resource loads before the first can be caught.
@@ -272,6 +347,10 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void didUpdateWidget(covariant ZamerGpuViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_nativePlan) {
+      if (!widget.deferPlanUpdates) _updatePlan();
+      return;
+    }
     if (!ui.ImageFilter.isShaderFilterSupported) return;
     if (widget.planBackdrop && widget.deferPlanUpdates) return;
     final fingerprint = _floorFingerprint();
@@ -2778,6 +2857,8 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   void dispose() {
+    _redraw?.cancel();
+    _image?.dispose();
     _firstFrameTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _retryTimer?.cancel();
@@ -2794,6 +2875,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   Widget build(BuildContext context) {
+    if (_nativePlan) return _buildPlan();
     final usable = _ready && _loadError == null && _scene != null &&
         (!widget.planBackdrop || (!widget.deferPlanUpdates &&
             _renderedFingerprint == _lastFloorFingerprint));

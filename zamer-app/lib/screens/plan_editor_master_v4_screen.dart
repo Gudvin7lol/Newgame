@@ -173,6 +173,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool get _liveProjection => widget.livePlan ?? _localLivePlan;
   bool get _draggingScene {
     if (_dragWallId != null || _layoutDragDirty) return true;
+    if (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') && _dragObjectDirty) return true;
     final id = _dragObjectId;
     if (id == null) return false;
     return !floor.planObjects.any((o) =>
@@ -185,6 +186,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
         PlanDisplayLayer.floorFinishes, PlanDisplayLayer.furniture,
         PlanDisplayLayer.sanitary].every(_visibleCategories.contains);
 
+  bool _cleanPlan = false;
   bool? _projectionReady;
   bool _openingNativePlan = false;
 
@@ -3566,11 +3568,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{
-                              ..._visibleCategories,
+                              for (final layer in _visibleCategories)
+                                if (!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) layer,
                               if (widget.planTool == MeasurePlanTool.dimensions)
                                 PlanDisplayLayer.dimensions,
                             },
-                            collisionKinds: _collisionKinds,
+                            collisionKinds: live && _cleanPlan ? const <PlanCollisionKind>{} : _collisionKinds,
                             showOpeningDimensions:
                                 widget.planTool == MeasurePlanTool.openings,
                           ),
@@ -3831,6 +3834,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                         active: _liveProjection,
                         onPressed: _toggleProjection,
                       ),
+                      if (live)
+                        ZMeasureCanvasAction(
+                          key: const ValueKey('plan-clean-view'),
+                          compact: true, subtleActive: true,
+                          icon: _cleanPlan ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          tooltip: _cleanPlan ? 'Вернуть подписи и коллизии' : 'Скрыть подписи и коллизии',
+                          active: _cleanPlan,
+                          onPressed: () => setState(() => _cleanPlan = !_cleanPlan),
+                        ),
                       if (NativeProjectScreen.enabled && floor.walls.isNotEmpty)
                         ZMeasureCanvasAction(
                           key: const ValueKey('native-orthographic-plan-preview'),

@@ -1,0 +1,108 @@
+package ru.zamer.pathtracer;
+
+import android.content.res.AssetManager;
+import android.opengl.*;
+import static android.opengl.EGL14.*;
+import static android.opengl.GLES30.*;
+import java.io.*;
+import java.nio.*;
+import org.json.JSONObject;
+
+/** Shares the 3D project's mesh, board coordinates, scan and presentation
+ * lighting. Called only on a serial worker, never on Flutter's GL thread. */
+public final class PlanProjection {
+    private static byte[] read(AssetManager assets,String name)throws IOException{
+        try(InputStream in=assets.open(name); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[16384];
+            for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
+            return out.toByteArray();
+        }
+    }
+    private static int shader(AssetManager assets,int type,String file)throws Exception{
+        int id=glCreateShader(type);
+        glShaderSource(id,new String(read(assets,file),"UTF-8"));
+        glCompileShader(id);
+        int[] ok=new int[1];
+        glGetShaderiv(id,GL_COMPILE_STATUS,ok,0);
+        if(ok[0]==0)throw new IOException(glGetShaderInfoLog(id));
+        return id;
+    }
+    private static void set(int p,String key,int value){
+        glUniform1i(glGetUniformLocation(p,key),value);
+    }
+    private static void check(boolean ok,String step)throws IOException{
+        if(!ok)throw new IOException("Plan projection: "+step);
+    }
+    public static byte[] render(AssetManager assets,String packet,int w,int h)throws Exception{
+        check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
+        ProjectSceneAdapter scene=new ProjectSceneAdapter(new JSONObject(packet),assets);
+        check(scene.topPlan!=null,"camera");
+        EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        check(d!=EGL_NO_DISPLAY&&eglInitialize(d,new int[2],0,new int[2],0),"display");
+        EGLContext ctx=EGL_NO_CONTEXT;
+        EGLSurface surface=EGL_NO_SURFACE;
+        try{
+            EGLConfig[] config=new EGLConfig[1];
+            int[] count=new int[1];
+            int[] attrs={EGL_RENDERABLE_TYPE,0x40,EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,
+                EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,
+                EGL_DEPTH_SIZE,24,EGL_NONE};
+            check(eglChooseConfig(d,attrs,0,config,0,1,count,0)&&count[0]>0,"config");
+            ctx=eglCreateContext(d,config[0],EGL_NO_CONTEXT,new int[]{EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE},0);
+            check(ctx!=EGL_NO_CONTEXT,"context");
+            surface=eglCreatePbufferSurface(d,config[0],new int[]{EGL_WIDTH,w,EGL_HEIGHT,h,EGL_NONE},0);
+            check(surface!=EGL_NO_SURFACE&&eglMakeCurrent(d,surface,surface,ctx),"surface");
+            int p=glCreateProgram();
+            glAttachShader(p,shader(assets,GL_VERTEX_SHADER,"preview.vert"));
+            glAttachShader(p,shader(assets,GL_FRAGMENT_SHADER,"preview.frag"));
+            glLinkProgram(p);
+            glGetProgramiv(p,GL_LINK_STATUS,count,0);
+            check(count[0]!=0,glGetProgramInfoLog(p));
+            int[] body=scene.upload(scene.body,scene.bodyCount);
+            int maps=scene.textures.upload();
+            glUseProgram(p);
+            set(p,"projectMode",1);set(p,"projectPlanView",1);set(p,"projectTopView",1);
+            set(p,"gameMaterials",18);set(p,"aoMode",2);
+            float[] camera=scene.topPlan;
+            glUniform3f(glGetUniformLocation(p,"cameraEye"),camera[0],scene.height+5,camera[1]);
+            glUniform1f(glGetUniformLocation(p,"aspect"),camera[2]/camera[3]);
+            glUniform1f(glGetUniformLocation(p,"projectOrthoHalf"),camera[3]*.5f);
+            // Keep each sampler type on a distinct unit even for inactive lighting paths.
+            set(p,"giVolume",1);
+            for(String key:new String[]{"referenceBase","referenceNormal","referenceOrm","reflectionMap"})set(p,key,2);
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D_ARRAY,maps);
+            set(p,"projectTexturesReady",maps==0?0:1);
+            byte[] scan=read(assets,"room_scan.rgba");
+            check(scan.length==512*512*4*3,"room scan");
+            ByteBuffer data=ByteBuffer.allocateDirect(scan.length);
+            data.put(scan).rewind();
+            glActiveTexture(GL_TEXTURE3);
+            glGenTextures(1,count,0);
+            glBindTexture(GL_TEXTURE_2D_ARRAY,count[0]);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,512,512,3,0,GL_RGBA,GL_UNSIGNED_BYTE,data);
+            glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+            set(p,"roomMap",3);set(p,"roomMapsReady",1);set(p,"roomScanReady",1);
+            glViewport(0,0,w,h);
+            glEnable(GL_DEPTH_TEST);
+            glClearColor(0,0,0,0);
+            glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            ProjectSceneAdapter.draw(body);
+            ByteBuffer pixels=ByteBuffer.allocateDirect(w*h*4);
+            glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+            check(glGetError()==GL_NO_ERROR,"draw");
+            byte[] rgba=new byte[w*h*4];
+            for(int y=0;y<h;y++)pixels.get(rgba,(h-y-1)*w*4,w*4);
+            for(int i=3;i<rgba.length;i+=4)if(rgba[i]!=0)return rgba;
+            throw new IOException("Empty plan");
+        }finally{
+            eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+            if(surface!=EGL_NO_SURFACE)eglDestroySurface(d,surface);
+            if(ctx!=EGL_NO_CONTEXT)eglDestroyContext(d,ctx);
+            eglReleaseThread();
+            // The default EGL display is shared with the host. Do not terminate it.
+        }
+    }
+}

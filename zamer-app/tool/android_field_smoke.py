@@ -78,6 +78,24 @@ print(adb("install", "--no-streaming", "--abi", "x86_64", "apk/app-release.apk",
           timeout=170).decode())
 adb("logcat", "-c")
 first_home = home()
+if os.environ.get("ZAMER_CHECK_PLAN") == "true":
+    tap(first_home, "Продолжить")
+    plan = screen("plan", "Стены", "Проёмы", "Перегородки")
+    for _ in range(16):
+        logs = adb("logcat", "-d", "-s", "ZamerPlan")
+        if b"P91 frame" in logs or b"P91 unavailable" in logs:
+            break
+        time.sleep(1)
+    print(logs.decode(errors="replace"))
+    time.sleep(1)
+    capture("plan-rendered")
+    assert b"P91 frame" in logs, "No native P91 frame in the plan editor"
+    tap(plan, "Пол")
+    floor = screen("floor", "Подложка", "Плинтус", "Раскладка")
+    tap(floor, "Объекты")
+    screen("objects", "Коллизии", "Каталог", "Мебель")
+    print("P91 editor projection and shared tabs exercised")
+    raise SystemExit(0)
 if PKG.endswith(".cashmere"):
     tap(first_home, "Щит")
     board = screen("cashmere-board-direct", "предварительная компоновка", "нельзя собирать щит")

@@ -569,7 +569,7 @@ jobs:
 
   android-field:
     needs: validate
-    if: (github.ref == 'refs/heads/codex/zamer-p18-2-159' || github.ref == 'refs/heads/codex/zamer-cashmere-p20-render') && github.event_name == 'push'
+    if: (github.ref == 'refs/heads/codex/zamer-p18-2-159' || (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan')) && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -580,7 +580,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-P20-P91-x64-test' || 'Zamer-P18.2-159' }}
+          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'Zamer-Cashmere-P20-P91-x64-test' || 'Zamer-P18.2-159' }}
           path: apk
       - name: Boot Android 34 and test the same APK
         shell: bash
@@ -618,12 +618,13 @@ jobs:
             sleep 3
           done
           test "$boot" = 1
-          export ZAMER_TEST_PACKAGE="${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
+          export ZAMER_TEST_PACKAGE="${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
+          export ZAMER_CHECK_PLAN="${{ github.ref == 'refs/heads/codex/zamer-orthographic-plan' }}"
           python3 -u zamer-app/tool/android_field_smoke.py
       - name: Keep Android evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' && 'Zamer-Cashmere-Android-Proof' || 'Zamer-Android-159' }}
+          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'Zamer-Cashmere-Android-Proof' || 'Zamer-Android-159' }}
           path: android-proof/
           retention-days: 7
