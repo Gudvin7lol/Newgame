@@ -5,6 +5,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import '../widgets/electrical_dashboard.dart';
 import '../widgets/electrical_interactive.dart';
 import '../services/electrical_trace.dart';
 
@@ -107,6 +108,63 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   ElectricalMode _mode = ElectricalMode.add;
   ElectricalWorkspaceView _workspaceView = ElectricalWorkspaceView.pointsRoutes;
   ElectricalBoardView _boardView = ElectricalBoardView.layout;
+  String? _visitedLine;
+  ElectricalWorkspaceView? _visitedFrom;
+
+  void _locateLine(PanelPlan panel,int i,String id){
+    if(panel.before!=jsonEncode(widget.floor.toJson())) {
+      _notice('План изменился. Выбери группу заново.');
+      return;
+    }
+    final line=panel.lines[i];
+    if(!line.pointIds.contains(id)) return;
+    setState((){
+      _visitedFrom=_workspaceView;
+      _visitedLine=line.id;
+      _selectedId=id;
+      _measurePoint=_measureCable=_wireStartId=_routeCircuitFilterId=null;
+      _labMulti=_addArcOpen=false;
+      _labSelection.clear();
+      _camera=null;
+      _mode=ElectricalMode.select;
+      _workspaceView=ElectricalWorkspaceView.pointsRoutes;
+      for(final point in widget.floor.electricalPoints){
+        if(line.pointIds.contains(point.id)) _revealLabType(point.type);
+      }
+      if(CableTrace(widget.floor,id).cables.isNotEmpty) _show3dRoutes=true;
+    });
+    widget.onWorkspaceViewChanged?.call(_workspaceView);
+  }
+
+  Widget _directory(PanelPlan panel,{ElectricalDinLayout? din})=>CircuitDirectory(
+    data:panel,din:din,locate:(i,id)=>_locateLine(panel,i,id),
+    load:_editConsumerDraftDirect,device:(i)=>_editDevice(panel,i),
+    phase:(i)=>_selectManualPhase(panel.lines[i]));
+
+  Widget _lineStepper(ElectricalLineProposal line,int index,ElectricalPoint point){
+    final ids=line.pointIds;
+    final n=ids.indexOf(point.id);
+    void step(int by)=>setState((){
+      _selectedId=ids[(n+by)%ids.length];
+      _measurePoint=_measureCable=null;
+    });
+    return Row(children:[
+      Expanded(child:Align(alignment:Alignment.centerLeft,child:TextButton.icon(
+        key:const ValueKey('line-return'),icon:const Icon(Icons.arrow_back,size:16),
+        label:Text(_visitedFrom==ElectricalWorkspaceView.board?'К щиту':'К нагрузкам'),
+        onPressed:(){
+          setState((){
+            _workspaceView=_visitedFrom??ElectricalWorkspaceView.loads;
+            _visitedLine=null;
+            _selectedId=null;
+          });
+          widget.onWorkspaceViewChanged?.call(_workspaceView);
+        }))),
+      if(ids.length>1)IconButton(icon:const Icon(Icons.chevron_left),onPressed:()=>step(-1)),
+      Text('C${index+1} · ${n+1}/${ids.length}',style:ZamerTypography.caption),
+      if(ids.length>1) IconButton(key:const ValueKey('line-next'),icon:const Icon(Icons.chevron_right),onPressed:()=>step(1)),
+    ]);
+  }
   bool _addArcOpen = false;
   int _fanOuterIndex = 0;
   double _fanScrollAccumulation = 0;
@@ -1171,12 +1229,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final point = _near(mm,
         ElectricalSnapService.captureMm(t.scale, capturePx: 20));
     if (point == null) {
-      if (_mode == ElectricalMode.select) setState(() { _selectedId=null;_measurePoint=null; });
+      if (_mode == ElectricalMode.select) setState(() { _selectedId=null;_measurePoint=null;_visitedLine=null; });
       return;
     }
     if (_mode == ElectricalMode.select) {
       setState(() {
-        if(_selectedId!=point.id)_measurePoint=null;
+        if(_selectedId!=point.id){_measurePoint=null;_visitedLine=null;}
         _selectedId = point.id;
         });
       // Embedded CAD uses a persistent one-row inspector. Keep the legacy
@@ -1222,7 +1280,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       : value.toString();
 
   Future<void> _editConsumerDraftDirect(ElectricalPoint point) async {
-    final previous = widget.floor.electricalDesignDraft?.consumers[point.id];
+    final before=jsonEncode(widget.floor.toJson());
+    var previous=widget.floor.electricalDesignDraft?.consumers[point.id];
+    if(previous==null && widget.labCompactUi){
+      final derived=PanelPlan(widget.floor).result.consumers[point.id];
+      if(derived!=null) previous=ElectricalConsumerDraft.fromJson({...derived.toJson(),'roomId':null});
+    }
     final next = await showModalBottomSheet<ElectricalConsumerDraft>(
       context: context,
       isScrollControlled: true,
@@ -1231,12 +1294,17 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         point: point, initial: previous),
     );
     if (!mounted || next == null) return;
-    _pushUndo();
-    final draft = widget.floor.electricalDesignDraft ?? ElectricalDesignDraft();
-    draft.consumers[point.id] = next;
-    widget.floor.electricalDesignDraft = draft;
-    await widget.onChanged();
-    if (mounted) setState(() => _selectedId = point.id);
+    if(before!=jsonEncode(widget.floor.toJson())){
+      _notice('План изменился. Открой нагрузку заново.');
+      return;
+    }
+    final copy=FloorPlan.fromJson(widget.floor.toJson());
+    final design=copy.electricalDesignDraft??=ElectricalDesignDraft();
+    design.consumers[point.id]=next;
+    if(!next.estimated && next.installedWatts!=null){
+      copy.electricalPoints.firstWhere((p)=>p.id==point.id).powerW=next.installedWatts!;
+    }
+    await _commitPlan(copy,selected:point.id);
   }
 
   Future<void> _editSupplySettings() async {
@@ -4117,6 +4185,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   onPressed: _inLightMode ? null : () {
                     setState(() {
                       _workspaceView = value;
+                      _visitedLine=null;
                       _addArcOpen = false;
                     });
                     widget.onWorkspaceViewChanged?.call(value);
@@ -4187,7 +4256,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           child:TextButton.icon(key:const ValueKey('electrical-lab-back-plan'),
             onPressed:_backToLabPlan,icon:const Icon(Icons.arrow_back),
             label:const Text('На план')))),
-      Expanded(child:SoftEntry(key:ValueKey((_workspaceView,_boardView)),child:content)),
+      Expanded(child:SoftEntry(key:ValueKey(_workspaceView),child:content)),
     ]);
   }
 
@@ -4231,11 +4300,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
 
   Widget _loadWorkspace() {
     final draft = widget.floor.electricalDesignDraft;
-    final result = draft == null
-        ? null : ElectricalDesignEngine.calculate(widget.floor, draft);
-    final preview = draft == null ? ElectricalDesignEngine.calculate(widget.floor, ElectricalDesignDraft()) : null;
+    final lab=widget.labCompactUi?PanelPlan(widget.floor):null;
+    final result=draft==null?null:lab?.result??ElectricalDesignEngine.calculate(widget.floor,draft);
+    final preview = draft == null ? lab?.result??ElectricalDesignEngine.calculate(widget.floor, ElectricalDesignDraft()) : null;
     final inventory = result ?? preview!;
-    final names = ElectricalGroupNames(widget.floor);
+    final names = lab?.names??ElectricalGroupNames(widget.floor);
     return ListView(
       key: const ValueKey('electrical-loads-workspace'),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
@@ -4251,10 +4320,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ]),
         if(widget.labCompactUi) EnergyHeader(inventory),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+        Card(child: Padding(padding: const EdgeInsets.symmetric(horizontal:10,vertical:6), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if(!widget.labCompactUi) ElectricalPowerSummary(totals: ElectricalGroupTotals(inventory), lines: inventory.lines.length),
-          const SizedBox(height: 10),
+          if(!widget.labCompactUi) const SizedBox(height:10),
           FilledButton.icon(key: const ValueKey('electrical-auto-groups'),
             onPressed: _autoGroupLoads, icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             label: const Text('Автогруппировка')),
@@ -4266,7 +4335,22 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             FilledButton.icon(key:const ValueKey('electrical-generate'),onPressed:_generate,
               icon:const Icon(Icons.hub_outlined,size:18),label:const Text('Сформировать электрику')),
         ]))),
-        if (draft == null) ...[
+        if(lab!=null)...[
+          if(draft==null) const Padding(padding:EdgeInsets.symmetric(vertical:8),
+            child:Text('Предварительные группы. Раскрой линию и нажми на прибор, чтобы указать нагрузку.',style:ZamerTypography.caption)),
+          if(lab.supply.phasesCount==3) PhaseBalance(lab),
+          _directory(lab),
+          for(final issue in inventory.issues.where((e)=>e.code=='MISSING_CONSUMER_CLASS'))
+            if(names.points[issue.subjectId]!=null)
+              ListTile(leading:const Icon(Icons.help_outline),title:Text(names.point(issue.subjectId!)),
+                subtitle:const Text('Выбрать тип потребителя'),onTap:()=>_editConsumerDraftDirect(names.points[issue.subjectId]!)),
+          if(inventory.issues.any((e)=>e.code!='MISSING_CONSUMER_CLASS'&&e.code!='MISSING_LOAD_ASSUMPTIONS'))
+            ExpansionTile(title:const Text('Проверки нагрузок'),children:[
+              for(final issue in inventory.issues.where((e)=>e.code!='MISSING_CONSUMER_CLASS'&&e.code!='MISSING_LOAD_ASSUMPTIONS'))
+                ListTile(dense:true,leading:Icon(issue.severity==ElectricalIssueSeverity.error?Icons.error_outline:Icons.info_outline),
+                  title:Text(issue.message)),
+            ]),
+        ] else if (draft == null) ...[ 
           const Card(child: ListTile(
             title: Text('Инженерный расчёт не настроен'),
             subtitle: Text('Проверь группы перед применением. Параметры сети можно задать в разделе «Ввод».'),
@@ -4289,7 +4373,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   '${line.installedWatts == null ? "мощность не задана полностью" : "${line.installedWatts!.round()} Вт"}'))),
           ],
         ],
-        if (result != null) ...[
+        if (lab==null && result != null) ...[
           Card(child: ListTile(
             title: Text('Установленная: ${result.installedWatts == null ? 'неполная' :
                 '${(result.installedWatts! / 1000).toStringAsFixed(2)} кВт'}'),
@@ -4424,6 +4508,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               Text(group.detail, style: ZamerTypography.bodySmall),
               const SizedBox(height: 8),
               if (panel != null) ...[
+                OutlinedButton.icon(key:const ValueKey('din-locate'),icon:const Icon(Icons.map_outlined,size:18),
+                  onPressed:(){Navigator.pop(sheet);_locateLine(panel,i,panel.lines[i].pointIds.first);},
+                  label:const Text('Показать группу на плане')),
                 Text('Защита · ${panel.label(i)}',style:ZamerTypography.body),
                 FilledButton.icon(key:const ValueKey('open-rating'),
                   onPressed:(){Navigator.pop(sheet);_editDevice(panel,i);},
@@ -4563,6 +4650,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ]),
         ),
         const SizedBox(height: 18),
+        if(panel!=null && din!=null) _directory(panel,din:din) else ...[
         Text('Группы · ${groups.length}', style: ZamerTypography.h3),
         const SizedBox(height: 6),
         for (final (i, group) in groups.indexed) ...[
@@ -4592,6 +4680,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             ]),
             onTap: () => openGroup(i),
           ),
+        ],
         ],
         const SizedBox(height: 8),
         const Text('Эскиз · по нему нельзя собирать щит. Проверь исходные данные, ширину и параметры защиты.',
@@ -4644,7 +4733,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ),
         ),
         Expanded(
-          child: ListView(
+          child: SoftEntry(key:ValueKey(_boardView),child:ListView(
             key: const ValueKey('electrical-board-workspace'),
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
             children: [
@@ -4752,11 +4841,11 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 label: const Text('Кабельный журнал'),
               ),
               const SizedBox(height: 10),
-              Text(panel==null?draft.protectionStatus:'Эскиз. Номиналы вводятся вручную. Модель, согласование защит и условия монтажа требуют проверки.',
+              Text(panel==null?draft.protectionStatus:'Эскиз. Проверь выбранные аппараты, согласование защит и условия монтажа.',
                   style: TextStyle(
                       color: Theme.of(context).colorScheme.error)),
             ],
-          ),
+          )),
         ),
       ],
     );
@@ -4906,7 +4995,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         IconButton(tooltip:'Завершить выбор',onPressed:_toggleLabMulti,icon:const Icon(Icons.close)),
       ])));
 
-  Widget _labSelectedSummary(ElectricalPoint point,CableTrace? trace) {
+  Widget _labSelectedSummary(ElectricalPoint point,CableTrace? trace,ElectricalLineProposal? visit,int visitIndex) {
     final group = point.circuit.trim();
     final name = point.label.trim();
     final keys = ElectricalLightControlService.options(point);
@@ -4923,6 +5012,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     };
     final lamp = ElectricalLightControlService.isLight(point);
     final owner = lamp ? _ownerOf(point.id) : null;
+    final load=widget.floor.electricalDesignDraft?.consumers[point.id];
+    final watt=load?.installedWatts??(point.powerW>0?point.powerW:null);
+    final hasLoad=lamp || point.type==ElectricalPointType.appliance || point.type==ElectricalPointType.socket ||
+      point.modules.contains(ElectricalModuleType.socket220);
     return Padding(
       key: const ValueKey('electrical-lab-selection-summary'),
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
@@ -4930,6 +5023,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         radius: 21,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if(visit!=null) _lineStepper(visit,visitIndex,point),
           Row(children: [
           ZamerElectricIcon(kind: electricIconKind(point.type),
               state: ZamerElectricIconState.fan, size: 34),
@@ -4961,6 +5055,18 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             icon: const Icon(Icons.more_horiz),
           ),
           ]),
+          if(_measurePoint!=point.id && (hasLoad || point.isWallDevice || point.type==ElectricalPointType.junctionBox))
+            SizedBox(height:39,child:ListView(scrollDirection:Axis.horizontal,children:[
+              if(point.isWallDevice || point.type==ElectricalPointType.junctionBox)
+                TextButton.icon(key:const ValueKey('point-height-quick'),icon:const Icon(Icons.height,size:16),
+                  onPressed:()=>_quickPointHeight(point),label:Text('${_mm(point.heightMm)} мм')),
+              if(hasLoad) TextButton.icon(key:const ValueKey('point-load-quick'),
+                icon:const Icon(Icons.bolt_outlined,size:16),
+                onPressed:()=>_editConsumerDraftDirect(point),
+                label:Text(watt==null?'Мощность':'${load?.estimated==true?"≈ ":""}${electricalWatts(watt)}')),
+              if(point.wallId!=null) TextButton.icon(key:const ValueKey('point-offset-quick'),
+                icon:const Icon(Icons.straighten,size:16),onPressed:()=>_editMountingDirect(point),label:const Text('Привязка')),
+            ])),
           if(trace!=null && trace.cables.isNotEmpty) _cableBar(trace,point),
           if (point.type==ElectricalPointType.junctionBox)
             SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -5042,6 +5148,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final trace=widget.labCompactUi && selected!=null && _show3dRoutes && !_inline && !_inLightMode &&
         !_labMulti && _workspaceView==ElectricalWorkspaceView.pointsRoutes ?
         CableTrace(planFloor,selected.id,filter:_routeCircuitFilterId):null;
+    final visitLines=_visitedLine!=null && selected!=null && !_inline && !_labMulti && !_inLightMode &&
+        _workspaceView==ElectricalWorkspaceView.pointsRoutes ? PanelPlan(widget.floor).lines : const <ElectricalLineProposal>[];
+    final visitIndex=visitLines.indexWhere((l)=>l.id==_visitedLine && l.pointIds.contains(_selectedId));
+    final visit=visitIndex<0?null:visitLines[visitIndex];
     final measured=selected!=null && _measurePoint==selected.id ? trace?.current(_measureCable)?.id : null;
     final partners = _pairNext == null ? <String>{} : {
       for (final p in widget.floor.electricalPoints) if (PlanTools.canPair(widget.floor,p)) p.id,
@@ -5220,7 +5330,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                         ? {_editingLamp!.id, ...?_lampTarget?.controllers.map((c) => c.pointId)}
                         : _generation!=null ? _generation!.highlights
                         : _boxes != null ? _boxes!.map((p)=>p.id).toSet()
-                        : _lightDraft == null ? Set<String>.of(_labSelection)
+                        : _lightDraft == null ? visit?.pointIds.toSet()??Set<String>.of(_labSelection)
                         : {..._lightTargets, ..._lightDraft!.controllers.map((r) => r.pointId)},
                     draftChannels: _keys?.channels ?? const <String, int>{},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
@@ -5352,7 +5462,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline &&
             selected != null)
           if (widget.labCompactUi)
-             SoftEntry(key:ValueKey('point-entry-${selected.id}'),child:_labSelectedSummary(selected,trace))
+             AnimatedSize(duration:const Duration(milliseconds:190),curve:Curves.easeOutCubic,
+               alignment:Alignment.bottomCenter,child:SoftEntry(key:ValueKey('point-entry-${selected.id}'),
+                 child:_labSelectedSummary(selected,trace,visit,visitIndex)))
            else
            ElectricalCompactInspector(
              floor: widget.floor,

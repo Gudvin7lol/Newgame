@@ -106,18 +106,42 @@ class _ElectricalConsumerDraftEditorState
           padding: EdgeInsets.fromLTRB(16, 8, 16,
               MediaQuery.viewInsetsOf(context).bottom + 20),
           children: [
-            Text('Потребитель и расчётные допущения',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 5),
-            const Text('Справочник предлагает только оценки. '
-                'Перед рабочим проектом сверяй паспорт прибора, '
-                'потребление и коэффициент спроса.'),
+            Row(children:[
+              const CircleAvatar(child:Icon(Icons.bolt_outlined)),
+              const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(widget.point.label.trim().isEmpty?widget.point.type.label:widget.point.label,
+                  maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium),
+                const Text('Нагрузка точки',style:TextStyle(fontSize:12)),
+              ])),
+              IconButton(tooltip:'Закрыть без сохранения',onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),
+            ]),
+            const SizedBox(height:12),
+            AnimatedBuilder(animation:Listenable.merge([watts,demand]),builder:(_,child){
+              final w=double.tryParse(watts.text.replaceAll(',','.'));
+              final k=double.tryParse(demand.text.replaceAll(',','.'));
+              final valid=w!=null && k!=null && w.isFinite && w>=0 && k>=0 && k<=1 && (w*k).isFinite;
+              final text=valid?'${(w*k).toStringAsFixed(1).replaceAll(".",",")} Вт':'—';
+              return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(
+                color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(16)),
+                child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(estimated?'Расчётная мощность · оценка':'Расчётная мощность'),
+                  AnimatedSwitcher(duration:const Duration(milliseconds:170),child:Text(text,key:ValueKey(text),
+                    style:Theme.of(context).textTheme.headlineSmall)),
+                  const Text('Мощность прибора × коэффициент спроса',style:TextStyle(fontSize:12)),
+                ]));
+            }),
+            const SizedBox(height:8),
+            const Text('Значения из справочника оценочные. Введи паспортную мощность для уточнения.',style:TextStyle(fontSize:12)),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               key: const ValueKey('electrical-device-preset'),
               initialValue: presetId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Тип прибора'),
+              decoration:InputDecoration(labelText:'Тип прибора',hintText:switch(kind){
+                ElectricalConsumerKind.lighting=>'Освещение',ElectricalConsumerKind.sockets=>'Розетки',
+                _=>'Выбери тип',
+              }),
               items: [for (final p in ElectricalDeviceCatalog.presets)
                 DropdownMenuItem(value: p.id,
                     child: Text(p.title, overflow: TextOverflow.ellipsis))],
@@ -134,7 +158,7 @@ class _ElectricalConsumerDraftEditorState
             TextField(
               key: const ValueKey('electrical-consumer-watts'),
               controller: watts,
-              onChanged: (_) => estimated = false,
+              onChanged: (_) => setState(()=>estimated = false),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                   labelText: 'Установленная мощность', suffixText: 'Вт'),
@@ -180,7 +204,7 @@ class _ElectricalConsumerDraftEditorState
             FilledButton(
               key: const ValueKey('electrical-consumer-save'),
               onPressed: save,
-              child: const Text('Сохранить допущения')),
+              child: const Text('Сохранить нагрузку')),
           ],
         ),
       ),
