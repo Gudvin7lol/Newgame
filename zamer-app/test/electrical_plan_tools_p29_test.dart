@@ -20,7 +20,7 @@ class _Labels implements Canvas {
   final pills=<RRect>[];
   @override
   void drawRRect(RRect rect,Paint paint) {
-    if (paint.color==const Color(0xF0222428)) pills.add(rect);
+    if (paint.color.toARGB32()==0xF0222428) pills.add(rect);
   }
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -39,7 +39,7 @@ void main() {
       expect(labels.pills.length,2,reason:id);
       for (final r in labels.pills) {
         expect(r.tlRadiusX,5);
-        heights.add(r.height);
+        heights.add(r.height.roundToDouble());
       }
     }
     expect(heights.length,1);
