@@ -7,6 +7,9 @@ import '../models/electrical_network.dart';
 import '../services/electrical_auto_groups.dart';
 import '../services/electrical_schemes.dart';
 import '../services/electrical_junction_edit_service.dart';
+import '../services/electrical_din_layout.dart';
+import '../services/electrical_panel_catalog.dart';
+import '../services/electrical_route_service.dart';
 
 const _gold=Color(0xFFFFCF9C), _teal=Color(0xFF92D6C6), _red=Color(0xFFFF9985);
 const _small=TextStyle(fontSize:12,color:Color(0xFFCDC6BB),height:1.35);
@@ -50,7 +53,23 @@ Widget _node({required String code,required String title,required String sub,req
       ]))));
 
 class BoardDiagram extends StatelessWidget {
-  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply});
+  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox});
+  final ElectricalDinLayout? din;
+  final ValueChanged<ElectricalPoint>? openBox;
+  String? placement(int i){
+    final layout=din;
+    if(layout==null)return null;
+    final place=i<0?layout.headPlaces[-3-i]:layout.places[i];
+    if(place==null)return 'Нет места на рейке';
+    final width=i<0?layout.heads[-3-i].width:layout.width(i);
+    final product=railProduct(layout,i);
+    return ['Рейка ${place.row+1} · ${place.slot+1}${width==1?"":"–${place.slot+width}"}',
+      if(product!=null)'${product.brand} ${product.sku}'].join(' · ');
+  }
+  String head(String? group){
+    final idx=din?.heads.indexWhere((h)=>group==null?h.line==null:h.line!=null && h.name==group)??-1;
+    return idx<0?'':'\n${placement(-3-idx)}';
+  }
   final PanelPlan data;
   final ValueChanged<int> edit;
   final VoidCallback supply;
@@ -58,21 +77,47 @@ class BoardDiagram extends StatelessWidget {
     final d=data.device(i), l=data.lines[i];
     final rcbo=d?.protection==ElectricalProtection.rcbo;
     final warnings=data.problems(i);
-    final location=data.draft.din?.items[l.id];
+    final net=data.floor.electricalNetwork;
+    final circuits=net?.circuits.where((c)=>c.generatedLineId==l.id).toList()??<ElectricalCircuitRecord>[];
+    final ids=circuits.map((c)=>c.id).toSet();
+    final stale=circuits.any((c)=>c.generatedSnapshot==null ||
+      c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,l.pointIds));
+    final cables=net?.cables.where((c)=>ids.contains(c.circuitId)).toList()??<ElectricalCableRecord>[];
+    final boxes=<String>{for(final c in cables)...[c.fromPointId,c.toPointId]}
+      .map((id)=>data.names.points[id]).whereType<ElectricalPoint>()
+      .where((p)=>p.type==ElectricalPointType.junctionBox).toList();
+    var mm=0.0,missing=0;
+    for(final cable in cables){
+      try{mm+=ElectricalRouteService.measureCable(data.floor,cable).geometricMm;}
+      on FormatException{missing++;}
+    }
+    final model=data.draft.din?.items[l.id];
+    final position=placement(i);
     final text=[
+      if(position!=null)position,
+      if(model!=null && model.matches(l.pointIds) && model.model.isNotEmpty && productOf(model.model)==null) model.model,
       if(rcbo) PanelPlan.differential(d!),
       if(d?.poles!=null) d!.poles!,
       if(d?.breakingKa!=null) rating(d!.breakingKa,' кА'),
       if(d?.cableSectionMm2!=null) rating(d!.cableSectionMm2,' мм²'),
-      if(location!=null && location.matches(l.pointIds) && location.model.isNotEmpty) location.model,
     ];
-    return _node(code:'${rcbo?"АВДТ":"QF"}${i+1}   ${data.label(i)}   ·   ${l.phase==ElectricalPhase.threePhase?"3Ф":l.phase==ElectricalPhase.unassigned?"Фаза ?":l.phase.name.toUpperCase()}',
+    final node=_node(code:'${rcbo?"АВДТ":"QF"}${i+1}   ${data.label(i)}   ·   ${l.phase==ElectricalPhase.threePhase?"3Ф":l.phase==ElectricalPhase.unassigned?"Фаза ?":l.phase.name.toUpperCase()}',
       title:'C${i+1} · ${data.title(i)}',
       sub:[if(text.isNotEmpty) text.join(' · '),
         '${electricalWatts(l.demandWatts)}   /   ${data.amps(i)?.toStringAsFixed(2) ?? "—"} А   /   ${l.pointIds.length} точ.',
+        if(cables.isNotEmpty && !stale) 'Кабелей · ${cables.length}   /   ${missing>0?"без геометрии · $missing":"${(mm/1000).toStringAsFixed(2)} м без запаса"}',
+        if(stale)'Связь изменилась · проверь коробку',
         if(l.pointIds.any((id)=>data.result.consumers[id]?.estimated==true)) 'Нагрузка оценочная',
       ].join('\n'),color:rcbo?_teal:_gold,
       warn:warnings.isEmpty?null:warnings.first,tag:'scheme-line-$i',tap:()=>edit(i));
+    if(boxes.isEmpty || openBox==null || stale)return node;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      node,
+      for(final box in boxes) Align(alignment:Alignment.centerLeft,child:TextButton.icon(
+        key:ValueKey('scheme-box-$i-${box.id}'),icon:const Icon(Icons.hub_outlined,size:16),
+        onPressed:()=>openBox!(box),label:Text('Схема · ${data.names.point(box.id)}',
+          overflow:TextOverflow.ellipsis,maxLines:1))),
+    ]);
   }
   @override
   Widget build(BuildContext context) {
@@ -89,7 +134,7 @@ class BoardDiagram extends StatelessWidget {
         Text(v,style:_small.copyWith(color:_red)),
       const SizedBox(height:12),
       _node(code:'QF0   ·   ВВОД',title:'Вводной автомат · ${rating(s.inputBreakerAmps," А")}',
-        sub:'${s.phasesCount}Ф   ·   ${rating(s.phasesCount==1?s.phaseVoltageV:s.lineVoltageV," В")}   ·   ${electricalWatts(data.result.demandWatts)}',
+        sub:'${s.phasesCount}Ф   ·   ${rating(s.phasesCount==1?s.phaseVoltageV:s.lineVoltageV," В")}   ·   ${electricalWatts(data.result.demandWatts)}${head(null)}',
         tag:'scheme-supply',color:_gold,tap:supply),
       if(branches.isEmpty) const Padding(padding:EdgeInsets.all(14),child:Text('На плане нет групп нагрузки.')),
       for(final (n,ids) in branches.indexed)
@@ -101,7 +146,7 @@ class BoardDiagram extends StatelessWidget {
             Padding(padding:const EdgeInsets.only(left:26),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               _node(code:'УЗО   ·   ${data.shared(ids.first)}',
                 title:PanelPlan.differential(data.device(ids.first)!),
-                sub:'Групп под УЗО · ${ids.length}',color:_teal,
+                sub:'Групп под УЗО · ${ids.length}${head(data.shared(ids.first))}',color:_teal,
                 tag:'scheme-rcd-${data.shared(ids.first)}',tap:()=>edit(ids.first)),
               for(final i in ids) _branch(line(i),last:i==ids.last,color:_teal),
             ])),

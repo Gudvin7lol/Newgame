@@ -97,6 +97,7 @@ class BoxTrace extends StatefulWidget {
 }
 class _BoxTraceState extends State<BoxTrace> {
   String? focus;
+  String? cableFocus;
   Color tone(ElectricalCableCore core)=>switch(core.purpose){
     ElectricalCorePurpose.phase=>const Color(0xfff19872),
     ElectricalCorePurpose.neutral=>_blue,
@@ -106,35 +107,57 @@ class _BoxTraceState extends State<BoxTrace> {
   };
   @override
   Widget build(BuildContext context){
-    final cables=widget.cables,terms=widget.terminals;
+    final cables=widget.cables;
+    final chosen=cables.where((c)=>c.id==cableFocus).firstOrNull;
+    final all=widget.terminals;
+    final relevant=chosen==null?all:all.where((t)=>t.members.any((r)=>r.cableId==chosen.id)).toList();
+    final selected=relevant.where((t)=>t.id==focus).firstOrNull;
+    final terms=selected==null?relevant:[selected];
     final ends={for(final (j,t) in terms.indexed)for(final r in t.members)r.key:j};
     final rows=[for(final (i,c) in cables.indexed)for(final core in c.cores)
-      (i:i,core:core,to:ends['${c.id}/${core.id}'])];
+      if((selected==null && (chosen==null || chosen.id==c.id))||ends.containsKey('${c.id}/${core.id}'))
+        (i:i,core:core,to:ends['${c.id}/${core.id}'])];
     final active=terms.indexWhere((t)=>t.id==focus);
-    final height=rows.length*41.0;
-    final step=height/terms.length;
+    final height=rows.length*46.0;
+    final step=terms.isEmpty?0.0:height/terms.length;
+    final used=all.expand((t)=>t.members.map((r)=>r.key)).toSet();
+    final free=cables.expand((c)=>c.cores.where((w)=>!used.contains('${c.id}/${w.id}'))).length;
     final paths=<({double y,double end,Color color,int id})>[
       for(final (n,r) in rows.indexed)if(r.to!=null)
-        (y:41*(n+.5),end:step*(r.to!+.5),color:tone(r.core),id:r.to!),
+        (y:46*(n+.5),end:step*(r.to!+.5),color:tone(r.core),id:r.to!),
     ];
     void pick(int id)=>setState(()=>focus=active==id?null:terms[id].id);
     return Container(key:const ValueKey('box-trace'),margin:const EdgeInsets.symmetric(vertical:10),
       padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff1e1c1b),
         borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white12)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('Кабелей · ${cables.length}    Клемм · ${all.length}    Свободных жил · $free',style:_small),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final (i,c) in cables.indexed) Padding(padding:const EdgeInsets.only(right:5),
+            child:ChoiceChip(key:ValueKey('box-cable-${c.id}'),showCheckmark:false,selected:chosen==c,
+              label:Text('К${i+1} · ${widget.name(c)}'),visualDensity:VisualDensity.compact,
+              onSelected:(on)=>setState((){cableFocus=on?c.id:null;focus=null;}))),
+        ])),
         const Text('Кабель и жила    →    Клемма',style:_bold),
-        const Text('Нажми на жилу или клемму. Цвет обозначает роль в проекте.',style:_small),
-        SizedBox(height:40,child:active>=0?TextButton(onPressed:()=>pick(active),child:const Text('Показать все соединения')):
-          const Align(alignment:Alignment.centerLeft,child:Text('L′ · к лампе     T · между выключателями',style:_small))),
+        if(active>=0 || chosen!=null)
+          TextButton(onPressed:()=>setState((){focus=null;cableFocus=null;}),
+            child:const Text('Показать все соединения'))
+        else const Text('Нажми на кабель, жилу или клемму. Цвет показывает роль жилы в проекте.',style:_small),
+        if(selected!=null) ...[
+          Text('${selected.mark} · ${selected.members.length} жил',style:_bold),
+          if(selected.mark.contains('· T')) const Text('Связь между выключателями',style:_small),
+          if(selected.mark.contains('· L′')) const Text('Линия после выключателя',style:_small),
+        ],
+        if(terms.isEmpty) const Text('У этого кабеля нет соединений в коробке.',style:_small),
         const SizedBox(height:6),
         SizedBox(height:height,child:Row(children:[
           Expanded(flex:5,child:Column(children:[
-            for(final r in rows) SizedBox(height:41,child:InkWell(onTap:r.to==null?null:()=>pick(r.to!),
+            for(final r in rows) SizedBox(height:46,child:InkWell(onTap:r.to==null?null:()=>pick(r.to!),
               child:AnimatedOpacity(duration:_time,opacity:active<0||active==r.to?1:.32,
                 child:Row(children:[Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
                   crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text('К${r.i+1}.${r.core.id} · ${r.core.mark.isEmpty?"?":r.core.mark}',style:_small.copyWith(color:tone(r.core)),overflow:TextOverflow.ellipsis),
-                    Text(widget.name(cables[r.i]),style:_small,overflow:TextOverflow.ellipsis),
+                    Text('К${r.i+1}.${r.core.id} · ${r.core.mark.isEmpty?"?":r.core.mark}',style:_small.copyWith(color:tone(r.core)),maxLines:1,overflow:TextOverflow.ellipsis),
+                    Text(widget.name(cables[r.i]),style:_small,maxLines:1,overflow:TextOverflow.ellipsis),
                   ])),Icon(r.to==null?Icons.radio_button_unchecked:Icons.circle,size:8,color:tone(r.core))])))),
           ])),
           Expanded(flex:3,child:CustomPaint(size:Size(double.infinity,height),painter:_Wires(paths,active))),
@@ -144,12 +167,12 @@ class _BoxTraceState extends State<BoxTrace> {
                 child:AnimatedContainer(duration:_time,height:38,alignment:Alignment.center,
                   decoration:BoxDecoration(color:active==j?_amber:const Color(0xff3e3a34),
                     borderRadius:BorderRadius.circular(7),border:Border.all(color:Colors.white24)),
-                  child:FittedBox(fit:BoxFit.scaleDown,child:Text(t.mark.isEmpty?'X${j+1}':t.mark,
+                  child:FittedBox(fit:BoxFit.scaleDown,child:Text(t.mark.isEmpty?'X${all.indexOf(t)+1}':t.mark,
                     style:_bold.copyWith(color:active==j?Colors.black:Colors.white,fontSize:12))))))),
           ])),
         ])),
         if(active>=0)...[
-          Text('${terms[active].mark} · ${terms[active].members.length} жил',style:_bold),
+          const Divider(),
           for(final r in rows.where((r)=>r.to==active))
             Text('К${r.i+1}.${r.core.id}  ${widget.name(cables[r.i])} · ${r.core.mark}',style:_small),
         ],
