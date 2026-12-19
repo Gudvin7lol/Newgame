@@ -36,11 +36,21 @@ public final class PlanProjection {
         if(!ok)throw new IOException("Plan projection: "+step);
     }
     private static void copy(ByteBuffer pixels,byte[] rgba,int offset,int w,int h)throws IOException{
-        pixels.clear();
-        glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
-        check(glGetError()==GL_NO_ERROR,"draw");
-        pixels.rewind();
-        for(int y=0;y<h;y++)pixels.get(rgba,offset+(h-y-1)*w*4,w*4);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glFinish();
+        // Keep transfers below the emulator transport's shared buffer size.
+        for(int start=0;start<h;start+=32){
+            int rows=Math.min(32,h-start);
+            pixels.clear();
+            glReadPixels(0,start,w,rows,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+            check(glGetError()==GL_NO_ERROR,"draw");
+            pixels.rewind();
+            for(int y=0;y<rows;y++)pixels.get(rgba,offset+(h-start-y-1)*w*4,w*4);
+        }
+        int covered=0;
+        for(int i=offset+3;i<offset+w*h*4;i+=4)if(rgba[i]!=0)covered++;
+        android.util.Log.i("ZamerPlan","Layer "+offset+" covered pixels: "+covered);
+        check(covered>0,"empty layer "+offset);
     }
     public static byte[] render(AssetManager assets,String packet,int w,int h)throws Exception{
         check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
@@ -60,18 +70,22 @@ public final class PlanProjection {
             check(eglChooseConfig(d,attrs,0,config,0,1,count,0)&&count[0]>0,"config");
             ctx=eglCreateContext(d,config[0],EGL_NO_CONTEXT,new int[]{EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE},0);
             check(ctx!=EGL_NO_CONTEXT,"context");
-            surface=eglCreatePbufferSurface(d,config[0],new int[]{EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE},0);
+            surface=eglCreatePbufferSurface(d,config[0],new int[]{EGL_WIDTH,w,EGL_HEIGHT,h,EGL_NONE},0);
             check(surface!=EGL_NO_SURFACE&&eglMakeCurrent(d,surface,surface,ctx),"surface");
-            // Use an explicit framebuffer: emulator window buffers may not
-            // support large pbuffers, and their alpha format is not guaranteed.
+            // The pbuffer and target have matching extents for Android emulation.
+            // Keep the output in a texture with a guaranteed alpha channel.
             glGenFramebuffers(1,count,0);
             glBindFramebuffer(GL_FRAMEBUFFER,count[0]);
-            for(int format:new int[]{GL_RGBA8,GL_DEPTH_COMPONENT24}){
-                glGenRenderbuffers(1,count,0);
-                glBindRenderbuffer(GL_RENDERBUFFER,count[0]);
-                glRenderbufferStorage(GL_RENDERBUFFER,format,w,h);
-                glFramebufferRenderbuffer(GL_FRAMEBUFFER,format==GL_RGBA8?GL_COLOR_ATTACHMENT0:GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,count[0]);
-            }
+            glGenTextures(1,count,0);
+            glBindTexture(GL_TEXTURE_2D,count[0]);
+            glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,w,h);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,count[0],0);
+            glBindTexture(GL_TEXTURE_2D,0);
+            glGenRenderbuffers(1,count,0);
+            glBindRenderbuffer(GL_RENDERBUFFER,count[0]);
+            glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,w,h);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,count[0]);
+            glDrawBuffers(1,new int[]{GL_COLOR_ATTACHMENT0},0);
             check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE,"framebuffer");
             android.util.Log.i("ZamerPlan","P91 compiling");
             int p=glCreateProgram();
@@ -108,7 +122,11 @@ public final class PlanProjection {
             glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
             set(p,"roomMap",3);set(p,"roomMapsReady",1);set(p,"roomScanReady",1);
             glViewport(0,0,w,h);
+            glDisable(GL_SCISSOR_TEST);
             glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LEQUAL);
+            glClearDepthf(1f);
+            android.util.Log.i("ZamerPlan","GPU "+glGetString(GL_RENDERER)+" "+w+"x"+h+" vertices "+scene.bodyCount+" camera "+java.util.Arrays.toString(camera));
             glClearColor(0,0,0,0);
             glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
             android.util.Log.i("ZamerPlan","P91 drawing");
@@ -118,7 +136,7 @@ public final class PlanProjection {
             int n=starts.length-1,grid=(int)Math.ceil(Math.sqrt(n));
             int bytes=w*h*4;
             byte[] rgba=new byte[bytes*(n==0?1:2)];
-            ByteBuffer pixels=ByteBuffer.allocateDirect(bytes);
+            ByteBuffer pixels=ByteBuffer.allocateDirect(32*w*4).order(ByteOrder.nativeOrder());
             ProjectSceneAdapter.drawRange(body,0,starts[0]);
             ProjectSceneAdapter.drawRange(body,starts[n],scene.bodyCount-starts[n]);
             copy(pixels,rgba,0,w,h);
@@ -141,8 +159,7 @@ public final class PlanProjection {
                 }
                 copy(pixels,rgba,bytes,w,h);
             }
-            for(int i=3;i<rgba.length;i+=4)if(rgba[i]!=0)return rgba;
-            throw new IOException("Empty plan");
+            return rgba;
         }finally{
             eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
             if(surface!=EGL_NO_SURFACE)eglDestroySurface(d,surface);

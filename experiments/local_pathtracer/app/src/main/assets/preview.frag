@@ -42,9 +42,11 @@ uniform float yaw,pitch,aspect;
 uniform int shadowEnabled;
 uniform highp sampler2D shadowMap;
 layout(location=0) out vec4 color;
+#ifndef PLAN_EDITOR
 layout(location=1) out vec4 ssrNormal;
 layout(location=2) out vec4 ssrResponse;
 layout(location=3) out vec4 giGuide;
+#endif
 uniform int ssrOutput,giOutput;
 const float PI=3.14159265;
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 a,float rough,float metal){
@@ -817,7 +819,9 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
     return lit;
 }
 void main(){
+#ifndef PLAN_EDITOR
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
+#endif
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
     if(projectElevationView==1){
         float u=dot(p.xz-elevationFrame.xy,elevationFrame.zw);
@@ -825,7 +829,11 @@ void main(){
     }
     if(!gl_FrontFacing)n=-n;
     if(dot(n,cameraEye-p)<0.)n=-n;
+#ifdef PLAN_EDITOR
+    {
+#else
     if(projectMode==1){
+#endif
         if(projectTexturesReady==1&&projectFinish.x< -1.5)a*=texture(referenceBase,vec3(refUV,projectFinish.w)).rgb;
         float rough,relief; vec3 original=clamp(a,0.,1.); a=projectFinishColor(original,rough,relief);
         float metal=projectFinish.x<-.5?clamp(projectFinish.z,0.,1.):0.;
