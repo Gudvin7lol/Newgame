@@ -129,6 +129,7 @@ class _CatalogState extends State<PanelCatalogView>{
       try{
         if(read(fault)!=d.cabinet.faultKa || (i>=0 && read(iz)!=editor.plan.device(i)?.adjustedAmpacityAmps)){
           editor.setData(i,iz:read(iz),fault:read(fault));
+          report=[];
         }
         fn();
         fields();
@@ -203,15 +204,15 @@ class _CatalogState extends State<PanelCatalogView>{
             const Text('Iz — допустимый ток кабеля с поправками. КЗ — на щите. После ввода нажми ↻.',style:ZamerTypography.caption),
             Wrap(spacing:6,children:[for(final name in [null,'IEK','Schneider'])
               ChoiceChip(label:Text(name??'Все'),selected:brand==name,showCheckmark:false,
-                onSelected:(_)=>update(()=>brand=name))]),
+                onSelected:(_)=>update((){brand=name;report=[];}))]),
             Container(decoration:BoxDecoration(
               color:ZamerColors.surfaceLow,borderRadius:BorderRadius.circular(16)),
               padding:const EdgeInsets.all(10),margin:const EdgeInsets.symmetric(vertical:8),
-              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              child:Material(type:MaterialType.transparency,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 const Text('Весь щит',style:ZamerTypography.h3),
                 SwitchListTile.adaptive(contentPadding:EdgeInsets.zero,dense:true,
                   title:const Text('Дифавтоматы для свободных линий'),value:preferDiff,
-                  onChanged:(v)=>setState(()=>preferDiff=v)),
+                  onChanged:(v)=>setState((){preferDiff=v;report=[];})),
                 const Text('По подтверждённым нагрузкам, вводу, КЗ и Iz. Во влажных зонах без общего УЗО ищем дифавтомат. Ручные номиналы сохранятся.',style:ZamerTypography.caption),
                 FilledButton.tonalIcon(key:const ValueKey('panel-auto-fill'),icon:const Icon(Icons.auto_awesome,size:17),
                   onPressed:()=>update((){
@@ -224,7 +225,7 @@ class _CatalogState extends State<PanelCatalogView>{
                       ListTile(contentPadding:EdgeInsets.zero,dense:true,title:Text(row),
                         trailing:const Icon(Icons.chevron_right),onTap:()=>select(index)),
                   ]),
-              ])),
+              ]))),
             if(pending) const Text('Для подбора нужны подтверждённая нагрузка и ток Iz.',style:ZamerTypography.caption),
             Text(recommended==null?'Подбор · $missing':role==PanelRole.input?
               'Совпадение по вводу и кА':'Первый вариант по фильтру · ${recommended.sku}',
@@ -245,6 +246,7 @@ class _CatalogState extends State<PanelCatalogView>{
                 subtitle:Text(reason??'${p.sku} · ${p.width} мод.'),
                 onTap:reason==null?()=>update((){
                   editor.choose(i,p,group:target);
+                  report=[];
                   message='Выбран ${p.sku}';
                 }):null,
               ));

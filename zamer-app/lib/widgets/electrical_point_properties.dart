@@ -293,7 +293,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                 decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),
                   gradient:LinearGradient(colors:[Theme.of(context).colorScheme.primary.withValues(alpha:.16),
                     Theme.of(context).colorScheme.surfaceContainerHigh])),
-                child:ListTile(
+                child:Material(type:MaterialType.transparency,child:ListTile(
                   leading:CircleAvatar(child:Icon(switch(draft.type){
                     ElectricalPointType.ceilingLight||ElectricalPointType.wallLight=>Icons.lightbulb_outline,
                     ElectricalPointType.switchPoint=>Icons.toggle_on_outlined,
@@ -308,7 +308,7 @@ class _ElectricalPointPropertiesState extends State<ElectricalPointProperties> {
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(context),
                 ),
-              ))),
+              )))),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 18),

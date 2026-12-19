@@ -112,6 +112,18 @@ void main(){
     expect(find.text('Показать все соединения'),findsOneWidget);
     expect(t.takeException(),isNull);
   });
+  testWidgets('P33 missing input report leaves board untouched',(t)async{
+    final f=electricalLabFixture();
+    await start(t,f,()async{fail('unexpected save');});
+    for(final id in ['electrical-view-board','panel-catalog','panel-auto-fill']){
+      await t.ensureVisible(find.byKey(ValueKey(id)));
+      await t.pumpAndSettle();
+      await press(t,id);
+    }
+    expect(find.textContaining('Подобрано 0 из'),findsWidgets);
+    expect(f.electricalDesignDraft,isNull);
+    expect(t.takeException(),isNull);
+  });
   test('P33 batch selection only fills supported gaps and preserves manual ratings',(){
     final input=productOf('A9F74232')!, breaker=productOf('A9F74116')!;
     final f=electricalLabFixture();
