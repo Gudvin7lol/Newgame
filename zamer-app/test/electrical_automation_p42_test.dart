@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/main_electrical_lab.dart';
 import 'package:zamer_app/models/models.dart';
+import 'package:zamer_app/models/electrical_design_draft.dart';
+import 'package:zamer_app/services/electrical_schemes.dart';
 import 'package:zamer_app/services/electrical_job.dart';
 import 'package:zamer_app/services/electrical_report.dart';
 import 'package:zamer_app/services/electrical_generation.dart';
@@ -38,6 +40,23 @@ void main(){
     s.move(0,0,-1);
     expect(s.issue,isNotNull);
     expect(jsonEncode(f.toJson()),before);
+  });
+  test('P39 tapping a load selects its branch without cutting it; shared RCD isolates both',(){
+    final f=electricalLabFixture();
+    ElectricalLineManualDraft group(PanelPlan p,int i)=>ElectricalLineManualDraft(
+      lineId:p.lines[i].id,protection:ElectricalProtection.groupRcd,rcdId:'VD1',
+      rcdRatedAmps:40,rcdLeakageMa:30,rcdType:'A',curve:'C',breakerAmps:16,
+      adjustedAmpacityAmps:18,cableSectionMm2:2.5,poles:'1P',breakingKa:6);
+    final a=PanelPlan(f);
+    final b=PanelPlan(a.update(0,group(a,0)));
+    final s=RackSession(b.update(1,group(b,1)));
+    s.locate(s.din.lines[1].pointIds.first);
+    expect(s.selected,1);
+    expect(s.cut,isEmpty);
+    s.toggle(-3-s.din.heads.indexWhere((h)=>h.name=='VD1'));
+    expect(s.affected,{0,1});
+    expect(s.active(0),isFalse);
+    expect(s.active(1),isFalse);
   });
   test('P40 completed cable expires after endpoint or cable changes',(){
     final f=example();
@@ -92,6 +111,7 @@ void main(){
     await tap('test-rack');
     await tap('lever-0');
     expect(find.byIcon(Icons.power_off),findsWidgets);
+    expect(find.byKey(const ValueKey('supply-path-0')),findsOneWidget);
     expect(saves,2);
     expect(t.takeException(),isNull);
   });

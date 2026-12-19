@@ -58,7 +58,7 @@ Future<Uint8List> electricalReport(ElectricalJob job) async{
     canvas.translate(50,y);
     ElectricalPlanPainter(floor:floor,scale:k,origin:Offset(480-(x+w/2)*k,400-(top+h/2)*k),
       showLegacyLines:false,show3dRoutes:true,showPointLabels:false,faceMarkers:true,
-      controllerBadges:job.boxes).paint(canvas,const Size(960,800));
+      cableTags:true,controllerBadges:job.boxes).paint(canvas,const Size(960,800));
     canvas.restore();
     y+=835;
   }
@@ -67,7 +67,9 @@ Future<Uint8List> electricalReport(ElectricalJob job) async{
   for(final (i,l) in board.lines.indexed){
     final d=board.device(i);
     await line('C${i+1}  ${board.title(i)}  /  ${board.label(i)}  ${board.shared(i)??""}  ${d==null?"":PanelPlan.differential(d)}');
-    await line(l.pointIds.map(job.name).join('  ·  '));
+    for(var k=0;k<l.pointIds.length;k+=4){
+      await line(l.pointIds.skip(k).take(4).map(job.name).join('  ·  '));
+    }
   }
   await line('Кабели и соединения · ${job.completed} / ${job.steps.length}',title:true);
   for(final step in job.steps){

@@ -229,7 +229,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
   bool? _signalOnly;
   SignalPlan? _signal;
   bool get _inline => _job!=null || _rack!=null || _signalMode || _bend!=null || _generation!=null || _routes != null || _pairNext != null || _boxes != null;
-  bool? get _layer=>_signalMode?true:_inline?null:
+  bool? get _layer=>_rack!=null?false:_signalMode?true:_inline?null:
     _visitedLine!=null && _visitedFrom==ElectricalWorkspaceView.board?false:_signalOnly;
   bool _master(String? id)=>widget.floor.electricalDesignDraft?.masters.containsKey(id)==true;
 
@@ -1177,7 +1177,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
         return;
       }
       final point = _near(mm, radius);
-      if(_rack!=null)return;
+      if(_rack!=null){
+        if(point!=null)setState(()=>_rack!.locate(point.id));
+        return;
+      }
       if(_job!=null){
         if(point!=null)setState(()=>_job!.select(point.id));
         return;
@@ -5569,16 +5572,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                     faceMarkers: widget.labCompactUi,
                     cornerDimensions: widget.labCompactUi,
                     detailedMountingDimensions: widget.labCompactUi,
-                    floor: planFloor, reveal:_reveal, focusCableId:_job?.current?.cable?? _routes?.cableId,
+                    floor: planFloor, reveal:_reveal, cableTags:_job!=null, focusCableId:_job?.current?.cable?? _routes?.cableId,
                     signalOnly:_layer,
-                    litCircuits:trace?.circuits??const <String>{},
+                    litCircuits:_rack?.circuits??trace?.circuits??const <String>{},
                     measureCableId:measured,
                     scale: t.scale,
                     origin: t.origin,
                     selectedPointId: _selectedId,
                     wireStartPointId: _wireStartId,
                     showLegacyLines: _job==null && _rack==null && _layer!=true && !_inLightMode && (_showLegacyLines || _mode == ElectricalMode.wire),
-                    show3dRoutes: !_inLightMode && (_job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null),
+                    show3dRoutes: !_inLightMode && (_rack!=null || _job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null),
                     showCrossings: _layer==null && !_inLightMode && _showCrossings,
                     circuitFilterId: _generation?.focus?.circuit ?? _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,
@@ -5590,9 +5593,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                   ),
                   foregroundPainter: widget.embedded
                       ? ElectricalPlanPainter(
-                          floor: planFloor, reveal:_reveal, focusCableId:_job?.current?.cable??_routes?.cableId,
+                          floor: planFloor, reveal:_reveal, cableTags:_job!=null, focusCableId:_job?.current?.cable??_routes?.cableId,
                           signalOnly:_layer,
-                          litCircuits:trace?.circuits??const <String>{},
+                          litCircuits:_rack?.circuits??trace?.circuits??const <String>{},
                           measureCableId:measured,
                           scale: t.scale,
                           origin: t.origin,
@@ -5601,7 +5604,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                           darkMode: true,
                           overlayOnly: true,
                           showLegacyLines: _job==null && _rack==null && _layer!=true && (_showLegacyLines || _mode == ElectricalMode.wire),
-                          show3dRoutes: _job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null,
+                          show3dRoutes: _rack!=null || _job!=null || _signalMode || _show3dRoutes || _routes!=null || _generation!=null || _bend!=null,
                     showCrossings: _layer==null && _showCrossings,
                           circuitFilterId: _generation?.focus?.circuit ?? _routeCircuitFilterId,
                     visiblePointTypes: _visiblePointTypes,

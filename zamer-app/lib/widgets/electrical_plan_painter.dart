@@ -56,8 +56,10 @@ class ElectricalPlanPainter extends CustomPainter {
     this.showMountingDimensions = false,
     this.reservedRect,
     this.reveal,
+    this.cableTags=false,
   }):super(repaint:reveal);
   final Animation<double>? reveal;
+  final bool cableTags;
 
   final bool separateGlow;
   final ElectricalIconAssets? iconAssets;
@@ -625,6 +627,8 @@ class ElectricalPlanPainter extends CustomPainter {
     final weak=network.circuits.where((c)=>c.kind==ElectricalCircuitKind.lowVoltage).map((c)=>c.id).toSet();
     final routes = {for (final r in network.routes3d) r.id: r};
     final drawn = <String>{};
+    final tags=<Rect>[if(cableTags)for(final p in floor.electricalPoints)
+      Rect.fromCenter(center:marker(p),width:42,height:42)];
     const colors = <Color>[
       Color(0xFFF2AA88), Color(0xFF75BCEF), Color(0xFF9CD5C7),
       Color(0xFFC7A8EA), Color(0xFFE4C77A), Color(0xFFABCC87),
@@ -674,6 +678,26 @@ class ElectricalPlanPainter extends CustomPainter {
       final dot = Paint()..color = color;
       final points = route.vertices;
       final progress=reveal?.value??1.0;
+      if(cableTags && progress>=1 && (measureCableId==null||cable.id==measureCableId)){
+        final legs=<Offset>[];
+        for(var j=1;j<points.length;j++){
+          final a=p(points[j-1].xMm,points[j-1].yMm),b=p(points[j].xMm,points[j].yMm);
+          if((a-b).distance>8)legs.add((a+b)/2);
+        }
+        final label='К${network.cables.indexOf(cable)+1}';
+        for(final mid in legs){
+          final pos=[for(final shift in const [Offset(0,-14),Offset(0,14),Offset(26,0),Offset(-26,0)])mid+shift]
+            .where((m){
+              final rect=Rect.fromCenter(center:m,width:48,height:24);
+              return rect.left>0&&rect.top>0&&rect.right<size.width&&rect.bottom<size.height&&!tags.any(rect.overlaps);
+            }).firstOrNull;
+          if(pos==null)continue;
+          tags.add(Rect.fromCenter(center:pos,width:48,height:24));
+          canvas.drawLine(mid,pos,Paint()..color=color);
+          _dimensionText(canvas,label,pos,color);
+          break;
+        }
+      }
       for (var index = 1; index < points.length; index++) {
         final a = points[index - 1], b = points[index];
         final pa = p(a.xMm, a.yMm);

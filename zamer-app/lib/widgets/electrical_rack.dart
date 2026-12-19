@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/electrical_din_layout.dart';
 import '../services/electrical_schemes.dart';
 import '../models/models.dart';
+import '../models/electrical_network.dart';
 import 'electrical_interactive.dart';
 
 class RackSession {
@@ -24,6 +25,27 @@ class RackSession {
   }
   Set<String> get cut=>{for(final (i,l) in din.lines.indexed)if(!active(i))...l.pointIds};
   Set<String> get live=>{for(final (i,l) in din.lines.indexed)if(active(i))...l.pointIds};
+  int? get focusLine{
+    final i=selected;
+    if(i==null)return null;
+    return i>=0?i:din.heads[-3-i].line;
+  }
+  Set<int> get affected{
+    final i=selected;
+    if(i==null)return {};
+    if(i>=0)return {i};
+    final head=din.heads[-3-i];
+    return {for(var k=0;k<din.lines.length;k++)if(head.line==null||plan.shared(k)==head.name)k};
+  }
+  Set<String> get circuits{
+    final lines={for(final i in affected)din.lines[i].id};
+    return {for(final c in din.floor.electricalNetwork?.circuits??const <ElectricalCircuitRecord>[])
+      if(lines.contains(c.generatedLineId))c.id};
+  }
+  void locate(String id){
+    final i=din.lines.indexWhere((l)=>l.pointIds.contains(id));
+    if(i>=0)selected=i;
+  }
   void toggle(int i){
     selected=i;
     if(!off.add(i))off.remove(i);
@@ -99,10 +121,33 @@ class RackTray extends StatelessWidget{
                   child:i==null||i==-1?Center(child:Text(i==null?'${c+1}':'Рез.',style:const TextStyle(fontSize:11))):device(i)))),
       ])));
     final selected=s.selected;
+    final target=s.focusLine;
+    final shared=target==null?null:s.plan.shared(target);
+    final input=d.heads.indexWhere((h)=>h.line==null);
+    final rcd=d.heads.indexWhere((h)=>h.line!=null && h.name==shared);
+    Widget link(String text,bool live){
+      final color=live?const Color(0xff9ee4c5):const Color(0xffff9986);
+      return AnimatedContainer(duration:motion,padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),color:color.withValues(alpha:.12),
+          border:Border.all(color:color.withValues(alpha:.5))),
+        child:Text(text,style:TextStyle(color:color,fontWeight:FontWeight.w600,fontSize:12)));
+    }
+    const arrow=Icon(Icons.arrow_forward_rounded,color:Colors.white54,size:17);
     return Material(color:const Color(0xff24211f),child:Padding(padding:const EdgeInsets.all(10),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text(selected==null?'Нажми рычаг. Удерживай для переноса.':
+        Text(selected==null?'Нажми точку или рычаг. Удерживай для переноса.':
           '${s.title(selected)} · ${s.active(selected)?"вкл.":"откл."}',maxLines:1,overflow:TextOverflow.ellipsis),
+        if(selected!=null)SoftEntry(key:ValueKey('supply-path-$selected'),child:Padding(
+          padding:const EdgeInsets.only(top:6),child:FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,
+            child:Row(children:[
+              link(input<0?'Ввод · ?':'Ввод',input<0||s.active(-3-input)),
+              if(rcd>=0)...[arrow,link('УЗО $shared',s.active(-3-rcd))],
+              arrow,
+              if(selected>=0)link('C${selected+1} · ${s.plan.label(selected)}',s.active(selected))
+              else link('Групп · ${s.affected.length}',s.active(selected)),
+              arrow,
+              link('Точек · ${s.affected.fold<int>(0,(n,i)=>n+d.lines[i].pointIds.length)}',s.affected.any(s.active)),
+            ])))),
         SizedBox(height:d.rows==1?110:156,child:ListView(children:[for(var r=0;r<d.rows;r++)
           SoftEntry(key:ValueKey('rail-$r'),child:row(r))])),
         Text(s.issue??'Модель групп · отключено точек ${s.cut.length}. Положения рычагов не сохраняются.',
