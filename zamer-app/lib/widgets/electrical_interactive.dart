@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_path.dart';
 import '../models/electrical_network.dart';
 import '../services/electrical_auto_groups.dart';
 import '../services/electrical_design_engine.dart';
@@ -126,6 +127,37 @@ class _BoxTraceState extends State<BoxTrace> {
     ElectricalCorePurpose.switchedPhase=>core.mark.contains('· T')?const Color(0xffc7a6ff):_amber,
     _=>Colors.white54,
   };
+  Widget terminal(ElectricalTerminalRecord t,List<ElectricalTerminalRecord> list){
+    final cables=widget.cables;
+    final n=list.indexOf(t);
+    final tag=t.mark.isEmpty?'X${widget.terminals.indexOf(t)+1}':t.mark;
+    Widget member(ElectricalCoreReference r){
+      final i=cables.indexWhere((c)=>c.id==r.cableId);
+      final core=i<0?null:cables[i].cores.where((w)=>w.id==r.coreId).firstOrNull;
+      return BranchRow(key:ValueKey('member-${r.key}'),leaf:true,last:r==t.members.last,
+        title:i<0?'Кабель удалён':widget.name(cables[i]),
+        detail:core==null?'Не найдена жила · ${r.key}':
+          ['К${i+1} · жила ${core.id}',if(core.mark.isNotEmpty)core.mark,
+           if(cables[i].cableSpec!=null)cables[i].cableSpec!].join(' · '),
+        color:core==null?Colors.redAccent:tone(core),icon:Icons.cable);
+    }
+    return SoftEntry(key:ValueKey('terminal-${t.id}'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        IconButton(key:const ValueKey('terminal-prev'),tooltip:'Предыдущее соединение',
+          onPressed:n<=0?null:()=>setState(()=>focus=list[n-1].id),icon:const Icon(Icons.chevron_left)),
+        Expanded(child:Text('Соединение ${n+1} из ${list.length}',style:_small,textAlign:TextAlign.center)),
+        IconButton(key:const ValueKey('terminal-next'),tooltip:'Следующее соединение',
+          onPressed:n==list.length-1?null:()=>setState(()=>focus=list[n+1].id),icon:const Icon(Icons.chevron_right)),
+      ]),
+      BranchRow(first:true,last:t.members.isEmpty,title:caption(t),detail:'$tag · жил ${t.members.length}',
+        icon:Icons.hub_outlined,color:_amber),
+      for(final r in t.members)member(r),
+      if(cableFocus!=null)TextButton(onPressed:()=>setState(()=>focus=null),child:const Text('К выбранному кабелю')),
+      TextButton(key:const ValueKey('terminal-reset'),onPressed:()=>setState((){
+        focus=null;cableFocus=null;full=false;
+      }),child:const Text('Показать все соединения')),
+    ]));
+  }
   @override
   Widget build(BuildContext context){
     final cables=widget.cables;
@@ -162,11 +194,13 @@ class _BoxTraceState extends State<BoxTrace> {
         if(selected==null && chosen==null)
           TextButton.icon(icon:Icon(full?Icons.view_list_outlined:Icons.account_tree_outlined),
             onPressed:()=>setState(()=>full=!full),label:Text(full?'Кратко':'Показать все жилы')),
-        if(!full && selected==null && chosen==null)...[
+        if(selected!=null)terminal(selected,relevant)
+        else if(!full && chosen==null)...[
           for(final (j,t) in terms.indexed) Material(color:Colors.transparent,child:ListTile(
             key:ValueKey('box-contact-${t.id}'),contentPadding:EdgeInsets.zero,
-            title:Text('${t.mark.isEmpty?"X${j+1}":t.mark} · ${t.members.length} жил · ${caption(t)}',style:_bold),
-            subtitle:Text([for(final c in cables)if(t.members.any((r)=>r.cableId==c.id))widget.name(c)].join('  ↔  '),style:_small),
+            title:Text(caption(t),style:_bold),
+            subtitle:Text(['${t.mark.isEmpty?"X${j+1}":t.mark} · жил ${t.members.length}',
+              [for(final (i,c) in cables.indexed)if(t.members.any((r)=>r.cableId==c.id))'К${i+1} · ${widget.name(c)}'].join('   /   ')].join('\n'),style:_small),
             trailing:const Icon(Icons.chevron_right),onTap:()=>pick(j))),
         ]else ...[
         const Text('Кабель и жила    →    Клемма',style:_bold),
@@ -174,11 +208,6 @@ class _BoxTraceState extends State<BoxTrace> {
           TextButton(onPressed:()=>setState((){focus=null;cableFocus=null;}),
             child:const Text('Показать все соединения'))
         else const Text('Нажми на кабель, жилу или клемму. Цвет показывает роль жилы в проекте.',style:_small),
-        if(selected!=null) ...[
-          Text('${selected.mark} · ${selected.members.length} жил',style:_bold),
-          if(selected.mark.contains('· T')) const Text('Связь между выключателями',style:_small),
-          if(selected.mark.contains('· L′')) const Text('Линия после выключателя',style:_small),
-        ],
         if(terms.isEmpty) const Text('У этого кабеля нет соединений в коробке.',style:_small),
         const SizedBox(height:6),
         SizedBox(height:height,child:Row(children:[

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_path.dart';
 import 'electrical_interactive.dart';
 import '../services/electrical_generation.dart';
 import '../models/models.dart';
@@ -53,7 +54,8 @@ Widget _node({required String code,required String title,required String sub,req
       ]))));
 
 class BoardDiagram extends StatefulWidget {
-  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox});
+  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox,this.locate});
+  final void Function(int,String)? locate;
   final ElectricalDinLayout? din;
   final ValueChanged<ElectricalPoint>? openBox;
   final PanelPlan data;
@@ -64,6 +66,44 @@ class BoardDiagram extends StatefulWidget {
 }
 class _BoardDiagramState extends State<BoardDiagram>{
   bool details=false;
+  String? focus;
+  Widget path(int i){
+    final l=data.lines[i], d=data.device(i), rcd=data.shared(i);
+    final problems=data.problems(i);
+    final points=l.pointIds;
+    final rcbo=d?.protection==ElectricalProtection.rcbo;
+    final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??[];
+    final stale=circuits.any((c)=>c.generatedSnapshot==null ||
+      c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,points));
+    final boxes=<String>{
+      if(!stale)for(final c in data.floor.electricalNetwork?.cables??const <ElectricalCableRecord>[])
+        if(circuits.any((a)=>a.id==c.circuitId))
+          for(final id in [c.fromPointId,c.toPointId])
+            if(data.names.points[id]?.type==ElectricalPointType.junctionBox)id,
+    };
+    return SoftEntry(key:ValueKey('path-$i'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      BranchRow(first:true,title:'Ввод',detail:rating(data.supply.inputBreakerAmps,' А'),
+        icon:Icons.power_outlined,color:_gold,tap:supply),
+      if(rcd!=null)BranchRow(title:'Общее УЗО · $rcd',detail:PanelPlan.differential(d!),
+        icon:Icons.shield_outlined,color:_teal,tap:()=>edit(i)),
+      BranchRow(title:rcbo?'Дифавтомат':'Автомат группы',detail:[data.label(i),
+        if(rcbo)PanelPlan.differential(d!),if(placement(i)!=null)placement(i)!].join(' · '),
+        icon:Icons.electric_bolt_outlined,color:rcbo?_teal:_gold,tap:()=>edit(i)),
+      BranchRow(title:'C${i+1} · ${data.title(i)}',detail:'${electricalWatts(l.demandWatts)} · точек ${points.length}',
+        icon:Icons.account_tree_outlined,color:_gold,last:points.isEmpty),
+      for(final (n,id) in points.indexed)
+        BranchRow(key:ValueKey('path-point-$id'),leaf:true,last:n==points.length-1,
+          title:data.names.point(id),detail:widget.locate==null?'':'На плане',
+          icon:Icons.place_outlined,color:_teal,tap:widget.locate==null?null:()=>widget.locate!(i,id)),
+      if(stale)const Text('Состав группы изменился. Проверь связи коробки.',style:TextStyle(color:_red)),
+      if(boxes.isNotEmpty && widget.openBox!=null)for(final id in boxes)
+        OutlinedButton.icon(key:ValueKey('path-box-$id'),icon:const Icon(Icons.hub_outlined),
+          onPressed:()=>widget.openBox!(data.names.points[id]!),label:Text('Соединения · ${data.names.point(id)}')),
+      if(circuits.isEmpty)const Text('Показан состав группы. Автоматическая трасса не привязана.',style:_small),
+      if(points.any((id)=>data.result.consumers[id]?.estimated==true))const Text('Мощность оценочная',style:_small),
+      for(final p in problems)Text(p,style:_small.copyWith(color:_red)),
+    ]));
+  }
   ElectricalDinLayout? get din=>widget.din;
   ValueChanged<ElectricalPoint>? get openBox=>widget.openBox;
   PanelPlan get data=>widget.data;
@@ -138,12 +178,27 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final s=data.supply;
     final branches=data.branches.values.toList();
     final count=data.lines.indexed.where((e)=>data.device(e.$1)?.breakerAmps!=null).length;
+    final index=data.lines.indexWhere((l)=>l.id==focus);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const Text('Однолинейная схема',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
       const SizedBox(height:4),
       Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
-      const Text('От ввода вниз к группам. Бирюзовый — УЗО или дифавтомат. Нажми на строку для настройки.',style:_small),
+      if(data.lines.isNotEmpty)...[
+        Row(children:[
+          Expanded(child:Text(index<0?'Выбери группу, чтобы увидеть её путь':'Путь группы · C${index+1}',style:_small)),
+          if(index>=0)TextButton(key:const ValueKey('path-all'),onPressed:()=>setState(()=>focus=null),
+            child:const Text('Все группы')),
+        ]),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final (i,l) in data.lines.indexed)Padding(padding:const EdgeInsets.only(right:6),
+            child:ChoiceChip(key:ValueKey('path-select-$i'),selected:index==i,showCheckmark:false,
+              label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:175),
+                child:Text('C${i+1} · ${data.title(i)}',maxLines:1,overflow:TextOverflow.ellipsis)),
+              onSelected:(on)=>setState(()=>focus=on?l.id:null))),
+        ])),
+      ],
+      if(index>=0)path(index) else ...[
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(key:const ValueKey('board-details'),
         onPressed:()=>setState(()=>details=!details),icon:Icon(details?Icons.unfold_less:Icons.unfold_more),
         label:Text(details?'Кратко':'Токи, кабели и модели'))),
@@ -169,7 +224,9 @@ class _BoardDiagramState extends State<BoardDiagram>{
             ])),
           ]),
       const SizedBox(height:12),
-      const Text('QF — автомат. АВДТ — дифавтомат. «—» означает, что данных нет. Проверь аппараты и шины до монтажа.',style:_small),
+      const Text('Нажми аппарат для настройки. Прочерк — нет данных.',style:_small),
+      ],
+      const Text('Логическая схема для проверки, без монтажных клемм.',style:_small),
     ]);
   }
 }

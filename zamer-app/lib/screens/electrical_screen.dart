@@ -196,7 +196,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
   bool? _signalOnly;
   SignalPlan? _signal;
   bool get _inline => _signalMode || _bend!=null || _generation!=null || _routes != null || _pairNext != null || _boxes != null;
-  bool? get _layer=>_signalMode?true:_inline?null:_signalOnly;
+  bool? get _layer=>_signalMode?true:_inline?null:
+    _visitedLine!=null && _visitedFrom==ElectricalWorkspaceView.board?false:_signalOnly;
   bool _master(String? id)=>widget.floor.electricalDesignDraft?.masters.containsKey(id)==true;
 
   Future<void> _masterSetup(ElectricalPoint point)async{
@@ -4888,7 +4889,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   },
                 ),
               if (_boardView==ElectricalBoardView.wiring && panel!=null)
-                BoardDiagram(data:panel,din:din,openBox:_openJunction,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
+                BoardDiagram(data:panel,din:din,locate:(i,id)=>_locateLine(panel,i,id),openBox:_openJunction,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
               if (_boardView==ElectricalBoardView.wiring && din!=null)
                 ExpansionTile(title:const Text('Соединения и шины'),children:[PanelLinks(din)]),
               if (_boardView == ElectricalBoardView.wiring && panel==null) ...[
@@ -5564,7 +5565,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                   ),
                 ),
-              if(widget.labCompactUi && !_inline && !_inLightMode && !_labMulti && _show3dRoutes &&
+              if(widget.labCompactUi && !_inline && !_inLightMode && !_labMulti && _show3dRoutes && !(_visitedLine!=null && _visitedFrom==ElectricalWorkspaceView.board) &&
                 widget.floor.electricalNetwork?.circuits.any((c)=>c.kind==ElectricalCircuitKind.lowVoltage)==true)
                 Positioned(left:8,top:8,child:Material(color:const Color(0xed2f2924),borderRadius:BorderRadius.circular(20),
                   child:TextButton.icon(key:const ValueKey('signal-layer'),icon:const Icon(Icons.layers_outlined,size:16),
