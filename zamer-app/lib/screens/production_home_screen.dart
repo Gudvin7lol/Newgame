@@ -739,12 +739,9 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       _RenovationOverview(
                         project: current,
                         onProgress: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 0)),
-                        onBudget: () => _openHomePage(FinanceScreen(project: current, onChanged: _save)),
+                        onDocuments: () => _sharePdf(current),
                         onQuality: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 2)),
                       ),
-                      const SizedBox(height: 8),
-                      _CashmereHomeTile(title: 'Документация', subtitle: 'Экспорт рабочего чертежа',
-                        icon: Icons.description_outlined, onTap: () => _sharePdf(current)),
                     ],
                     const SizedBox(height: 24),
                     Row(
@@ -991,9 +988,9 @@ class _HeroAction extends StatelessWidget {
 
 class _RenovationOverview extends StatelessWidget {
   const _RenovationOverview({required this.project, required this.onProgress,
-    required this.onBudget, required this.onQuality});
+    required this.onDocuments, required this.onQuality});
   final MeasureProject project;
-  final VoidCallback onProgress, onBudget, onQuality;
+  final VoidCallback onProgress, onDocuments, onQuality;
 
   @override
   Widget build(BuildContext context) {
@@ -1045,9 +1042,9 @@ class _RenovationOverview extends StatelessWidget {
         ))),
       const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: _RepairMetric(title: 'Смета и расходы',
-          value: HomeRepairSummary.rubles(summary.spent), detail: project.costEntries.isEmpty ? 'Расходов пока нет' : 'Фактические расходы',
-          icon: Icons.account_balance_wallet_outlined, onTap: onBudget)),
+        Expanded(child: _RepairMetric(title: 'Документация',
+          value: 'Экспорт PDF', detail: 'Рабочий чертёж',
+          icon: Icons.description_outlined, onTap: onDocuments)),
         const SizedBox(width: 8),
         Expanded(child: _RepairMetric(title: 'Контроль работ',
           value: '${summary.awaitingAcceptance} на приёмке', detail: 'Открытые замечания: ${summary.openIssues}',
