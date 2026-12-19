@@ -1,3 +1,4 @@
+import '../models/models.dart';
 import 'package:flutter/material.dart';
 import '../services/electrical_route_bend.dart';
 import '../design_system/zamer_tokens.dart';
@@ -70,7 +71,7 @@ class BendBar extends StatelessWidget{
         ]),
         Row(children:[
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('${e.total.round()} мм   ${delta>0?"+":""}$delta',style:ZamerTypography.bodySmall),
+            Text('${e.total.round()} мм   (Δ ${delta>0?"+":""}$delta)',style:ZamerTypography.bodySmall),
             Text('Без запаса · Z ${e.route.vertices[e.leg].zMm.round()} мм',style:ZamerTypography.caption),
           ])),
           FilledButton(key:const ValueKey('bend-save'),onPressed:disabled||!e.changed?null:save,
