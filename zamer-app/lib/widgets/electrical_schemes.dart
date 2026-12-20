@@ -195,6 +195,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
                   borderRadius:BorderRadius.circular(11)),child:Text(isRack?'Компоновка':'Схема',
                     style:_strong.copyWith(color:isRack==cabinet?Colors.black:Colors.white70))))),
           ])),
+      if(!cabinet&&din!=null)const Padding(padding:EdgeInsets.only(top:10),child:Text('Однолинейная схема',style:_strong)),
       if(!cabinet)Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
       if(cabinet&&din!=null)SoftEntry(child:CabinetView(data,din!,supply:supply,

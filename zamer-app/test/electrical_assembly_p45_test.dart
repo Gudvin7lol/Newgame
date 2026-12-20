@@ -191,7 +191,8 @@ void main(){
     expect(find.text('У кровати'),findsOneWidget);
     expect(find.text('У входа'),findsOneWidget);
     expect(find.text('У окна'),findsOneWidget);
-    await tap(t,'traveller-view');
+    await t.tap(find.text('Проходные выключатели'));
+    await t.pumpAndSettle();
     await tap(t,'connector-${net.terminals[1].id}');
     await save('Box');
   });
