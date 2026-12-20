@@ -106,6 +106,10 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     electrical = screen("electrical-integrated", "Тест света")
     tap(electrical, "Развёртки")
     elevation = screen("elevation-a", "Проекция стены A готова")
+    tap(elevation, "Чертёж")
+    drawing = screen("elevation-window-cad", "На стене A")
+    tap(drawing, "Отделка")
+    elevation = screen("elevation-window-restored", "Проекция стены A готова")
     tap(elevation, "Выбрать стену B")
     wall = screen("elevation-b", "Проекция стены B готова")
     assert (OUT / "stream.log").read_bytes().count(b"P91 elevation ") >= 2

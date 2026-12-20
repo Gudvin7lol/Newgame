@@ -7,6 +7,7 @@ import '../widgets/elevation_scale.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
+import '../services/equipment_placement_service.dart';
 import '../services/material_catalog.dart';
 import '../services/object_catalog.dart';
 
@@ -408,17 +409,12 @@ class ElevationPainter extends CustomPainter {
       }
       final item = ObjectCatalog.byId(object.catalogId);
       if (item.mount != CatalogMount.wall) continue;
-      final hit = GeometryService.nearestWallProjection(
-        floor,
-        math.Point(object.xMm, object.yMm),
-        thresholdMm: 500,
+      final mount = EquipmentPlacementService.wallMountForObject(
+        floor: floor, object: object,
       );
-      if (hit == null || hit.wall.id != wall.id) continue;
-      final t =
-          ((hit.point.x - a.xMm) * dx + (hit.point.y - a.yMm) * dy) /
-          (wallLength * wallLength);
-      var offset = t.clamp(0.0, 1.0).toDouble() * wallLength;
-      if (edge.fromNodeId != wall.startNodeId) offset = wallLength - offset;
+      final inside = edge.fromNodeId == wall.startNodeId ? 1 : -1;
+      if (mount == null || mount.wallId != wall.id || mount.wallSide != inside) continue;
+      var offset = inside == 1 ? mount.wallOffsetMm : wallLength - mount.wallOffsetMm;
       offset -= GeometryService.wallFaceStartShiftMm(floor, face, edge);
       final x = rect.left + (accumulated + offset) * scale;
       final w = math.max(8.0, object.widthMm * scale);
