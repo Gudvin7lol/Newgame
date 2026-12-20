@@ -1,0 +1,20 @@
+name: Engineering Lab P10
+on:
+  push:
+    branches: [feat/engineering-lab]
+    paths: ['engineering/**', '.github/workflows/engineering-lab.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: engineering
+          persist-credentials: false
+      - run: cd engineering && bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Engineering-P10
+          path: engineering/Zamer-Engineering-Lab-P10.apk*
