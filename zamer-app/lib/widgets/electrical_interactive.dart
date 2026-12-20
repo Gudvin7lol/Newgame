@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'electrical_path.dart';
+import 'electrical_pictorial.dart';
 import '../models/electrical_network.dart';
 import '../services/electrical_auto_groups.dart';
 import '../services/electrical_design_engine.dart';
@@ -151,15 +151,13 @@ class _BoxTraceState extends State<BoxTrace> {
     final cables=widget.cables;
     final n=list.indexOf(t);
     final tag=t.mark.isEmpty?'X${widget.terminals.indexOf(t)+1}':t.mark;
-    Widget member(ElectricalCoreReference r){
+    ContactView member(ElectricalCoreReference r){
       final i=cables.indexWhere((c)=>c.id==r.cableId);
       final core=i<0?null:cables[i].cores.where((w)=>w.id==r.coreId).firstOrNull;
-      return BranchRow(key:ValueKey('member-${r.key}'),leaf:true,last:r==t.members.last,
-        title:i<0?'Кабель удалён':endpoint(cables[i]),
-        detail:core==null?'Не найдена жила · ${r.key}':
-          ['${number(cables[i])} · жила ${core.id}',wire(core),
-           if(cables[i].cableSpec!=null)cables[i].cableSpec!].join(' · '),
-        color:core==null?Colors.redAccent:tone(core),icon:Icons.cable);
+      return (id:r.key,title:i<0?'Кабель удалён':endpoint(cables[i]),
+        core:core==null?'Не найдена жила · ${r.key}':'${number(cables[i])} · жила ${core.id}',
+        note:core==null?'Проверь схему':[wire(core),if(cables[i].cableSpec!=null)cables[i].cableSpec!].join(' · '),
+        color:core==null?Colors.redAccent:tone(core),found:core!=null);
     }
     return SoftEntry(key:ValueKey('terminal-${t.id}'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
@@ -169,9 +167,7 @@ class _BoxTraceState extends State<BoxTrace> {
         IconButton(key:const ValueKey('terminal-next'),tooltip:'Следующее соединение',
           onPressed:n==list.length-1?null:()=>setState(()=>focus=list[n+1].id),icon:const Icon(Icons.chevron_right)),
       ]),
-      BranchRow(first:true,last:t.members.isEmpty,title:caption(t),detail:'$tag · жил ${t.members.length}',
-        icon:Icons.hub_outlined,color:_amber),
-      for(final r in t.members)member(r),
+      ContactBlock(key:ValueKey(t.id),tag:tag,name:caption(t),rows:t.members.map(member).toList()),
       if(cableFocus!=null)TextButton(onPressed:()=>setState(()=>focus=null),child:const Text('К выбранному кабелю')),
       TextButton(key:const ValueKey('terminal-reset'),onPressed:()=>setState((){
         focus=null;cableFocus=null;full=false;

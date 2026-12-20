@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_pictorial.dart';
 import 'electrical_path.dart';
 import 'electrical_interactive.dart';
 import '../services/electrical_generation.dart';
@@ -44,6 +45,9 @@ Widget _node({required String code,required String title,required String sub,req
   Material(color:Colors.transparent,child:InkWell(key:tag==null?null:ValueKey(tag),
     onTap:tap,borderRadius:BorderRadius.circular(13),child:Ink(decoration:_panel(color),
       padding:const EdgeInsets.fromLTRB(10,10,6,10),child:Row(children:[
+        SizedBox(height:52,child:ModuleFace(differential:color==_teal,
+          missing:code.contains('Не задан')||title.endsWith('· —'))),
+        const SizedBox(width:8),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(code,style:_small.copyWith(color:color,fontWeight:FontWeight.w700,letterSpacing:.45)),
           const SizedBox(height:3),Text(title,style:_strong),
@@ -69,10 +73,9 @@ class _BoardDiagramState extends State<BoardDiagram>{
   bool details=false;
   late String? focus=widget.startLine;
   Widget path(int i){
-    final l=data.lines[i], d=data.device(i), rcd=data.shared(i);
+    final l=data.lines[i];
     final problems=data.problems(i);
     final points=l.pointIds;
-    final rcbo=d?.protection==ElectricalProtection.rcbo;
     final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??<ElectricalCircuitRecord>[];
     final stale=circuits.any((c)=>c.generatedSnapshot==null ||
       c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,points));
@@ -83,14 +86,10 @@ class _BoardDiagramState extends State<BoardDiagram>{
             if(data.names.points[id]?.type==ElectricalPointType.junctionBox)id,
     };
     return SoftEntry(key:ValueKey('path-$i'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      BranchRow(first:true,title:'Ввод',detail:rating(data.supply.inputBreakerAmps,' А'),
-        icon:Icons.power_outlined,color:_gold,tap:supply),
-      if(rcd!=null)BranchRow(title:'Общее УЗО · $rcd',detail:PanelPlan.differential(d!),
-        icon:Icons.shield_outlined,color:_teal,tap:()=>edit(i)),
-      BranchRow(title:rcbo?'Дифавтомат':'Автомат группы',detail:[data.label(i),
-        if(rcbo)PanelPlan.differential(d!),if(placement(i)!=null)placement(i)!].join(' · '),
-        icon:Icons.electric_bolt_outlined,color:rcbo?_teal:_gold,tap:()=>edit(i)),
-      BranchRow(title:'C${i+1} · ${data.title(i)}',detail:'${electricalWatts(l.demandWatts)} · точек ${points.length}',
+      SupplyStrip(key:ValueKey('supply-strip-${l.id}'),plan:data,index:i,slot:placement(i),
+        supply:supply,edit:()=>edit(i)),
+      const SizedBox(height:6),
+      BranchRow(first:true,title:'C${i+1} · ${data.title(i)}',detail:'${electricalWatts(l.demandWatts)} · точек ${points.length}',
         icon:Icons.account_tree_outlined,color:_gold,last:points.isEmpty),
       for(final (n,id) in points.indexed)
         BranchRow(key:ValueKey('path-point-$id'),leaf:true,last:n==points.length-1,
