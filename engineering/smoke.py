@@ -36,6 +36,7 @@ with sync_playwright() as pw:
  p.locator('#systems button').nth(1).tap()
  E('jump(1,1)')
  p.get_by_text('Профиль',exact=True).tap()
+ p.wait_for_timeout(400)
  p.screenshot(path='profile.png')
  E("closeSheet();selectSystem(3);floorForm()")
  p.get_by_text('Разложить',exact=True).tap()

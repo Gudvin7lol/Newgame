@@ -18,7 +18,7 @@ function cabinetDefault(){return {width:700,height:900,depth:270,n:4,z:300,parts
 function initialise(){
  db.cabs??=[cabinetDefault(),{...cabinetDefault(),parts:[0,1],n:3,z:450}]
  db.stack??={x:170,y:380,z:50,depth:150}
- db.floor??={on:false,step:150,gap:130,limit:60,axis:0,areas:[]}
+ db.floor??={on:false,step:150,gap:130,limit:60,axis:2,areas:[]}
  db.duct??={x:200,y:150,z:2450}
  db.condensate??={x:170,y:380,z:120}
  db.ac??={x:120,y:600,z:2100}
@@ -52,8 +52,19 @@ function sewer(o){
 }
 // Each strip is split at obstructions. Join only clear, adjacent ends.
 function coils(){
- let f=db.floor;if(!f.on)return []
- let {step,gap,axis}=f,U=axis?db.H:db.W,V=axis?db.W:db.H
+ if(!db.floor.on)return []
+ if(db.floor.axis!==2)return strips(db.floor.axis)
+ let a=strips(0),b=strips(1)
+ if(!a.length)return b
+ if(!b.length)return a
+ let length=r=>r.reduce((s,q)=>s+len3(q),0)
+ let x=length(a),y=length(b)
+ if(Math.min(x,y)<.85*Math.max(x,y))return x>=y?a:b
+ return a.length===b.length?(x>=y?a:b):a.length<b.length?a:b
+}
+function strips(axis){
+ let f=db.floor
+ let {step,gap}=f,U=axis?db.H:db.W,V=axis?db.W:db.H
  let blocks=[[0,0,430,330],...db.items.filter(o=>o.t<10).map(box),...f.areas].map(([a,b,c,d])=>axis?[b,a,d,c]:[a,b,c,d])
  let runs=[],last=null,total=0
  const pt=(x,y)=>axis?[y,x,-45]:[x,y,-45]
@@ -66,9 +77,22 @@ function coils(){
  if(b-a<step)continue
  if(row%2)[a,b]=[b,a]
  let p=pt(a,y),q=pt(b,y),len=Math.abs(a-b)
- let join=last&&dist(last,p)===step&&last[axis]===p[axis]&&!blocks.some(([x,t,z,u])=>a>=x-gap&&a<=z+gap&&y>=t-gap&&y-step<=u+gap)
- if(join&&total+len+step<=f.limit*1000){runs.at(-1).push(p,q);total+=step+len}
- else {runs.push([p,q]);total=len}
+ // Trim the longer row at a step in the boundary, routing the return
+ // through the shared free interval. Never bridge a blocked strip.
+ let join=false
+ if(last&&last[1-axis]===y-step){
+ let prev=runs.at(-1),start=prev.at(-2)[axis],end=last[axis]
+ let turn=row%2?Math.min(end,a):Math.max(end,a)
+ let delta=Math.abs(turn-end)+Math.abs(turn-a)
+ let clear=!blocks.some(([x,t,z,u])=>turn>x-gap&&turn<z+gap&&y>t-gap&&y-step<u+gap)
+ join=clear&&(row%2?turn>=Math.max(start,b)+step:turn<=Math.min(start,b)-step)&&total+len+step-delta<=f.limit*1000
+ if(join){
+ prev[prev.length-1]=pt(turn,y-step)
+ prev.push(pt(turn,y),q)
+ total+=step+len-delta
+ }
+ }
+ if(!join){runs.push([p,q]);total=len}
  last=q
  }
  }
@@ -194,7 +218,7 @@ function profile(o){
 }
 function floorForm(){
  let f=db.floor
- modal('Тёплый пол','<form onsubmit="saveFloor();return false"><div class="grid">'+field('step','Шаг, мм',f.step,75,600)+field('gap','Отступ, мм',f.gap,50,1000)+field('lim','Предел контура, м',f.limit,12,250)+'<label>Змейка<select id="axis"><option value="0">Поперёк</option><option value="1" '+(f.axis?'selected':'')+'>Вдоль</option></select></label></div>'+row('<button class="gold fill">Разложить</button>','<button type="button" onclick="apply(()=>db.floor.on=false)">Отключить</button>')+'</form><p>Сантехника и шкаф исключаются автоматически. Длина контура без подводов.</p>'+btn('＋ Исключить прямоугольник','areaForm()')+f.areas.map(([x,y,u,v],i)=>btn((u-x)+' × '+(v-y)+' мм　·　Убрать','apply(()=>db.floor.areas.splice('+i+',1));floorForm()','item')).join('')+coils().map((r,i)=>'<div class="item">Контур '+(i+1)+'　'+m(len3(r))+'</div>').join(''))
+ modal('Тёплый пол','<form onsubmit="saveFloor();return false"><div class="grid">'+field('step','Шаг, мм',f.step,75,600)+field('gap','Отступ, мм',f.gap,50,1000)+field('lim','Предел контура, м',f.limit,12,250)+'<label>Змейка<select id="axis"><option value="2" '+(f.axis===2?'selected':'')+'>Авто</option><option value="0" '+(f.axis===0?'selected':'')+'>Поперёк</option><option value="1" '+(f.axis===1?'selected':'')+'>Вдоль</option></select></label></div>'+row('<button class="gold fill">Разложить</button>','<button type="button" onclick="apply(()=>db.floor.on=false)">Отключить</button>')+'</form><p>Сантехника и шкаф исключаются автоматически. Длина контура без подводов.</p>'+btn('＋ Исключить прямоугольник','areaForm()')+f.areas.map(([x,y,u,v],i)=>btn((u-x)+' × '+(v-y)+' мм　·　Убрать','apply(()=>db.floor.areas.splice('+i+',1));floorForm()','item')).join('')+coils().map((r,i)=>'<div class="item">Контур '+(i+1)+'　'+m(len3(r))+'</div>').join(''))
 }
 function saveFloor(){apply(()=>{system=3;mode=0;sel=null;filter=-1;Object.assign(db.floor,{on:true,step:val('step'),gap:val('gap'),limit:val('lim'),axis:val('axis')})});if(!coils().length)msg('Для заданного шага нет места')}
 function areaForm(){modal('Зона без труб','<form onsubmit="saveArea();return false"><div class="grid">'+field('ax','Слева, мм',500,0,db.W)+field('ay','Сверху, мм',700,0,db.H)+field('aw','Ширина, мм',400,1,db.W)+field('ah','Глубина, мм',400,1,db.H)+'</div><button class="gold">Исключить</button></form>')}

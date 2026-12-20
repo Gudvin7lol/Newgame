@@ -38,6 +38,7 @@ assert(issues().some(a=>a[0].includes('уклон')))
 assert.equal(proximity([0,5,0],[10,5,0],[5,0,0],[5,10,0])[0],0)
 assert.equal(proximity([0,5,0],[10,5,0],[5,0,100],[5,10,100])[0],100)
 db.floor.on=true
+console.log("Demo circuits:",coils().length);assert(coils().length<=5)
 db.floor.areas.push([900,900,1200,1600])
 for(let axis of [0,1]){
  db.floor.axis=axis
