@@ -2,7 +2,7 @@ set -eu
 B=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1 | xargs dirname)
 A=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
 mkdir -p out
-javac -source 8 -target 8 -bootclasspath "$A" -d out Main.java
+javac --release 8 -classpath "$A" -d out Main.java
 "$B/d8" --min-api 26 --lib "$A" --output . out/ru/zamer/engineering/lab/*.class
 "$B/aapt2" link -I "$A" --manifest AndroidManifest.xml -A assets -o tmp.apk
 zip -q tmp.apk classes.dex

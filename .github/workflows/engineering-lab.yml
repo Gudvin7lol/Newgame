@@ -19,7 +19,8 @@ jobs:
         with:
           name: Engineering-P10
           path: engineering/Zamer-Engineering-Lab-P10.apk*
-      - run: pip install playwright && cd engineering && python smoke.py
+      - if: always()
+        run: pip install playwright && cd engineering && python smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
