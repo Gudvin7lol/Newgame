@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'services/electrical_photos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -131,6 +132,7 @@ Future<void> main() async {
     catch (_) { /* Invalid lab state falls back to the fixture. */ }
   }
   enrichElectricalLabFixture(floor);
+  try{await SiteArchive.recover(floor.id);}catch(_){debugPrint('Photo recovery unavailable');}
   runApp(ElectricalLabApp(floor: floor, onChanged: () async {
     await prefs.setString(labStorageKey, jsonEncode(floor.toJson()));
   }));

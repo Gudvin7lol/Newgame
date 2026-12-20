@@ -96,7 +96,9 @@ class EnergyHeader extends StatelessWidget {
 }
 
 class BoxTrace extends StatefulWidget {
-  const BoxTrace({super.key,required this.cables,required this.terminals,required this.name});
+  const BoxTrace({super.key,required this.cables,required this.terminals,required this.name,this.numbers=const {},this.role});
+  final Map<String,String> numbers;
+  final String Function(ElectricalCableRecord)? role;
   final List<ElectricalCableRecord> cables;
   final List<ElectricalTerminalRecord> terminals;
   final String Function(ElectricalCableRecord) name;
@@ -105,9 +107,27 @@ class BoxTrace extends StatefulWidget {
 }
 class _BoxTraceState extends State<BoxTrace> {
   bool full=false;
+  String number(ElectricalCableRecord c)=>widget.numbers[c.id]??'К${widget.cables.indexOf(c)+1}';
+  String endpoint(ElectricalCableRecord c){
+    final role=widget.role?.call(c);
+    final name=widget.name(c);
+    return role==null||role==name?name:'$role · $name';
+  }
+  String wire(ElectricalCableCore core){
+    final key=core.mark.replaceFirst('Кл. ','Клавиша ');
+    return switch(core.purpose){
+      ElectricalCorePurpose.phase=>key.contains('Клавиша')?'$key · питание':'Питание L',
+      ElectricalCorePurpose.neutral=>'Нейтраль N',
+      ElectricalCorePurpose.protectiveEarth=>'Защитный PE',
+      ElectricalCorePurpose.switchedPhase=>key.contains('· T')?'$key · между выключателями':'$key · к свету',
+      ElectricalCorePurpose.signal=>'Сигнал',
+      ElectricalCorePurpose.shield=>'Экран',
+      _=>key.isEmpty?'Назначение не задано':key,
+    };
+  }
   String caption(ElectricalTerminalRecord t){
-    if(t.mark.contains('· T'))return 'Между выключателями';
-    if(t.mark.contains('· L′'))return 'После выключателя';
+    if(RegExp(r'· T\d+\.\d+[AB]$').hasMatch(t.mark))return 'Между выключателями · ${t.mark.endsWith("A")?"A":"B"}';
+    if(t.mark.contains('· L′'))return 'От выключателя к свету';
     final roles=widget.cables.expand((c)=>c.cores.where((w)=>t.members.any((r)=>r.cableId==c.id&&r.coreId==w.id)))
       .map((w)=>w.purpose).toSet();
     return switch(roles.length==1?roles.first:null){
@@ -135,9 +155,9 @@ class _BoxTraceState extends State<BoxTrace> {
       final i=cables.indexWhere((c)=>c.id==r.cableId);
       final core=i<0?null:cables[i].cores.where((w)=>w.id==r.coreId).firstOrNull;
       return BranchRow(key:ValueKey('member-${r.key}'),leaf:true,last:r==t.members.last,
-        title:i<0?'Кабель удалён':widget.name(cables[i]),
+        title:i<0?'Кабель удалён':endpoint(cables[i]),
         detail:core==null?'Не найдена жила · ${r.key}':
-          ['К${i+1} · жила ${core.id}',if(core.mark.isNotEmpty)core.mark,
+          ['${number(cables[i])} · жила ${core.id}',wire(core),
            if(cables[i].cableSpec!=null)cables[i].cableSpec!].join(' · '),
         color:core==null?Colors.redAccent:tone(core),icon:Icons.cable);
     }
@@ -191,23 +211,36 @@ class _BoxTraceState extends State<BoxTrace> {
       padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:const Color(0xff1e1c1b),
         borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white12)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('Кабелей · ${cables.length}    Клемм · ${all.length}    Свободных жил · $free',style:_small),
+        Text('Клемм · ${all.length}    Свободных жил · $free',style:_small),
+        if(selected==null)const Text('Выбери кабель или нажми соединение',style:_small),
         SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           for(final (i,c) in cables.indexed) Padding(padding:const EdgeInsets.only(right:5),
             child:ChoiceChip(key:ValueKey('box-cable-${c.id}'),showCheckmark:false,selected:chosen==c,
-              label:Text('К${i+1} · ${widget.name(c)}'),visualDensity:VisualDensity.compact,
+              label:Text('${number(c)} · ${endpoint(c)}'),visualDensity:VisualDensity.compact,
               onSelected:(on)=>setState((){cableFocus=on?c.id:null;focus=null;}))),
         ])),
         if(selected==null && chosen==null)
           TextButton.icon(icon:Icon(full?Icons.view_list_outlined:Icons.account_tree_outlined),
             onPressed:()=>setState(()=>full=!full),label:Text(full?'Кратко':'Показать все жилы')),
         if(selected!=null)terminal(selected,relevant)
-        else if(!full && chosen==null)...[
+        else if(!full)...[
+          if(chosen!=null)...[
+            TextButton(onPressed:()=>setState(()=>cableFocus=null),child:const Text('Показать все соединения')),
+            for(final w in chosen.cores.where((w)=>!used.contains('${chosen.id}/${w.id}')))
+              Text('Жила ${w.id} · ${wire(w)} · свободна',style:_small),
+          ],
           for(final (j,t) in terms.indexed) Material(color:Colors.transparent,child:ListTile(
             key:ValueKey('box-contact-${t.id}'),contentPadding:EdgeInsets.zero,
             title:Text(caption(t),style:_bold),
-            subtitle:Text(['${t.mark.isEmpty?"X${j+1}":t.mark} · жил ${t.members.length}',
-              [for(final (i,c) in cables.indexed)if(t.members.any((r)=>r.cableId==c.id))'К${i+1} · ${widget.name(c)}'].join('   /   ')].join('\n'),style:_small),
+            subtitle:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text('${t.mark.isEmpty?"X${j+1}":t.mark} · жил ${t.members.length}',style:_small),
+              for(final c in cables.where((c)=>t.members.any((r)=>r.cableId==c.id)))
+                Row(children:[
+                  Container(width:3,height:18,color:tone(c.cores.where((w)=>t.members.any((r)=>r.cableId==c.id&&r.coreId==w.id)).firstOrNull??ElectricalCableCore(id:'?'))),
+                  const SizedBox(width:7),
+                  Expanded(child:Text('${number(c)} · ${endpoint(c)}',style:_small)),
+                ]),
+            ]),
             trailing:const Icon(Icons.chevron_right),onTap:()=>pick(j))),
         ]else ...[
         const Text('Кабель и жила    →    Клемма',style:_bold),
@@ -223,7 +256,7 @@ class _BoxTraceState extends State<BoxTrace> {
               child:AnimatedOpacity(duration:_time,opacity:active<0||active==r.to?1:.32,
                 child:Row(children:[Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
                   crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text('К${r.i+1}.${r.core.id} · ${r.core.mark.isEmpty?"?":r.core.mark}',style:_small.copyWith(color:tone(r.core)),maxLines:1,overflow:TextOverflow.ellipsis),
+                    Text('${number(cables[r.i])}.${r.core.id} · ${r.core.mark.isEmpty?"?":r.core.mark}',style:_small.copyWith(color:tone(r.core)),maxLines:1,overflow:TextOverflow.ellipsis),
                     Text(widget.name(cables[r.i]),style:_small,maxLines:1,overflow:TextOverflow.ellipsis),
                   ])),Icon(r.to==null?Icons.radio_button_unchecked:Icons.circle,size:8,color:tone(r.core))])))),
           ])),

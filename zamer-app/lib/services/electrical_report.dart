@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../widgets/electrical_plan_painter.dart';
 import '../models/electrical_route_3d.dart';
 import 'electrical_job.dart';
+import 'electrical_p36.dart';
 import 'electrical_schemes.dart';
 
 /// Offline raster pages use the same device fonts and plan symbols as the editor.
@@ -69,6 +70,13 @@ Future<Uint8List> electricalReport(ElectricalJob job) async{
     await line('C${i+1}  ${board.title(i)}  /  ${board.label(i)}  ${board.shared(i)??""}  ${d==null?"":PanelPlan.differential(d)}');
     for(var k=0;k<l.pointIds.length;k+=4){
       await line(l.pointIds.skip(k).take(4).map(job.name).join('  ·  '));
+    }
+  }
+  for(final id in job.design.masters.keys){
+    final targets=MasterLight.targets(floor,id);
+    await line('Мастер · ${job.name(id)} · управление светом',title:true);
+    for(final g in floor.lightGroups.where((g)=>targets.contains(g.id))){
+      await line('${g.name} · светильников ${g.lightIds.length}');
     }
   }
   await line('Кабели и соединения · ${job.completed} / ${job.steps.length}',title:true);

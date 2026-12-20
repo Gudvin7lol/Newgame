@@ -54,7 +54,8 @@ Widget _node({required String code,required String title,required String sub,req
       ]))));
 
 class BoardDiagram extends StatefulWidget {
-  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox,this.locate});
+  const BoardDiagram({super.key,required this.data,required this.edit,required this.supply,this.din,this.openBox,this.locate,this.startLine});
+  final String? startLine;
   final void Function(int,String)? locate;
   final ElectricalDinLayout? din;
   final ValueChanged<ElectricalPoint>? openBox;
@@ -66,7 +67,7 @@ class BoardDiagram extends StatefulWidget {
 }
 class _BoardDiagramState extends State<BoardDiagram>{
   bool details=false;
-  String? focus;
+  late String? focus=widget.startLine;
   Widget path(int i){
     final l=data.lines[i], d=data.device(i), rcd=data.shared(i);
     final problems=data.problems(i);
@@ -469,17 +470,32 @@ class _JunctionDiagramState extends State<JunctionDiagram> {
   Widget build(BuildContext context) {
     final used=terminals.expand((t)=>t.members.map((r)=>r.key)).toSet();
     final local=cables;
-    final indexed={for(final (i,c) in local.indexed)c.id:'K${i+1}'};
+    final indexed={for(final (i,c) in net.cables.indexed)c.id:'К${i+1}'};
+    final number=widget.floor.electricalPoints.where((p)=>p.type==ElectricalPointType.junctionBox).toList().indexWhere((p)=>p.id==box)+1;
+    final circuits=net.circuits.where((g)=>local.any((c)=>c.circuitId==g.id));
+    String role(ElectricalCableRecord c)=>switch(plan.names.points[other(c)]?.type){
+      ElectricalPointType.panel=>'Питание от щита',
+      ElectricalPointType.ceilingLight||ElectricalPointType.wallLight=>'Светильник',
+      ElectricalPointType.switchPoint=>'Выключатель',
+      ElectricalPointType.socket=>'Розетка',
+      ElectricalPointType.junctionBox=>'Коробка',
+      _=>'Точка',
+    };
     final named={for(final c in local) for(final core in c.cores)
       '${c.id}/${core.id}':'${indexed[c.id]}.${core.id}   ${core.mark.isEmpty?_role(core.purpose):core.mark}   ·   ${label(other(c))}'};
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const SizedBox(height:14),
-      Text('Схема · ${label(box)}',style:Theme.of(context).textTheme.titleMedium),
+      Text('РК-$number · ${label(box)}',style:Theme.of(context).textTheme.titleMedium),
+      for(final g in circuits)Builder(builder:(_){
+        final i=plan.lines.indexWhere((l)=>l.id==g.generatedLineId);
+        return Text(i<0?g.name:'C${i+1} · ${plan.title(i)} · ${plan.label(i)}',style:_small);
+      }),
+      if(local.isNotEmpty)const Text('К — кабель на плане. X — клемма в этой коробке.',style:_small),
       for(final warning in ElectricalGeneration.stale(widget.floor,plan.result,
           filter:local.map((c)=>c.circuitId).toSet())) Text(warning,style:_small.copyWith(color:_red)),
       if(local.isEmpty) const Text('Добавь группу щита или создай цепь и кабели ниже.',style:_small),
       if(!manual && local.any((c)=>c.cores.isNotEmpty) && terminals.isNotEmpty)
-        BoxTrace(cables:local,terminals:terminals,name:(c)=>label(other(c))),
+        BoxTrace(cables:local,terminals:terminals,numbers:indexed,role:role,name:(c)=>label(other(c))),
       if(terminals.isNotEmpty)TextButton.icon(icon:const Icon(Icons.tune),onPressed:()=>setState(()=>manual=!manual),
         label:Text(manual?'Показать схему':'Изменить соединения')),
       if(manual||terminals.isEmpty)...[

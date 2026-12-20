@@ -5,6 +5,8 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
+import '../widgets/electrical_p43.dart';
+import '../widgets/electrical_photos.dart';
 import '../widgets/electrical_rack.dart';
 import '../services/electrical_job.dart';
 import '../widgets/electrical_job.dart';
@@ -112,6 +114,8 @@ class ElectricalScreen extends StatefulWidget {
 }
 
 class _ElectricalScreenState extends State<ElectricalScreen> with TickerProviderStateMixin {
+  String? _startLine;
+  void _photos([String? target])=>showSitePhotos(context,ElectricalJob(widget.floor),target:target);
   late final AnimationController _reveal;
   RackSession? _rack;
   ElectricalJob? _job;
@@ -244,6 +248,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
         padding:const EdgeInsets.fromLTRB(18,0,18,14),children:[
           Text('Мастер-выключатель',style:Theme.of(ctx).textTheme.titleLarge),
           const Text('В тесте одно нажатие гасит выбранный свет. Если всё погашено, включает его. Розетки не затрагиваются.'),
+          const Text('В щите появится управление светом. Подбор контактора или реле и защиты требует проверки.',style:TextStyle(fontSize:12)),
           SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Все группы, включая новые'),value:all,
             onChanged:(v)=>refresh((){all=v;if(!v && picked.isEmpty)picked.addAll(groups.map((g)=>g.id));})),
           if(!all)for(final g in groups)CheckboxListTile(contentPadding:EdgeInsets.zero,title:Text(g.name),
@@ -355,6 +360,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
         Row(children:[
           Expanded(child:Text(measuring?'${name(c.fromPointId)} → ${name(c.toPointId)}':
             'Трассы группы · ${trace.cables.length}',style:ZamerTypography.caption,maxLines:1,overflow:TextOverflow.ellipsis)),
+          IconButton(key:const ValueKey('route-photo'),tooltip:'Фото кабеля',
+            onPressed:()=>_photos('c:${c.id}'),icon:const Icon(Icons.add_a_photo_outlined,size:19)),
           IconButton(key:const ValueKey('edit-path'),tooltip:'Изменить трассу на плане',
             onPressed:()=>_editPath(c.id,point.id),icon:const Icon(Icons.edit_road_outlined,size:20)),
           TextButton.icon(key:const ValueKey('route-measure'),icon:Icon(measuring?Icons.close:Icons.straighten,size:17),
@@ -367,7 +374,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
           SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,children:[
             for(final (n,cable) in trace.cables.indexed)
               Padding(padding:const EdgeInsets.only(right:5),child:ChoiceChip(showCheckmark:false,
-                visualDensity:VisualDensity.compact,label:Text('К${n+1} · ${PlanCables.signal.contains(cable.cableSpec)?cable.cableSpec:name(cable.toPointId)}'),
+                visualDensity:VisualDensity.compact,label:Text('К${widget.floor.electricalNetwork!.cables.indexOf(cable)+1} · ${PlanCables.signal.contains(cable.cableSpec)?cable.cableSpec:name(cable.toPointId)}'),
                 selected:cable.id==c.id,onSelected:(_)=>setState(()=>_measureCable=cable.id))),
           ])),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Text([
@@ -4351,7 +4358,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: ZamerGlassSurface(
+                child: MotionPress(child:ZamerGlassSurface(
                   selected: _workspaceView == value,
                   primary: _workspaceView == value,
                   padding: EdgeInsets.zero, radius: 13,
@@ -4381,7 +4388,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                         fontFamily: 'Roboto', fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
                 ),
-                ),
+                )),
               ),
             ),
         ],
@@ -4730,20 +4737,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
         ]),
         const SizedBox(height: 6),
         if (widget.labCompactUi) ...[
-          if(din!=null) EnergyHeader(din.result,din:din),
+          if(panel!=null)BoardGuide(panel,supply:_editSupplySettings,loads:openLoads,
+            checks:()=>setState(()=>_boardView=ElectricalBoardView.checks),
+            path:(i)=>setState((){_startLine=panel.lines[i].id;_boardView=ElectricalBoardView.wiring;})),
+          if(panel!=null)MasterGuide(panel,edit:_masterSetup),
           if(din!=null && din.lines.isNotEmpty)
             OutlinedButton.icon(key:const ValueKey('test-rack'),onPressed:_openRack,icon:const Icon(Icons.toggle_on_outlined),
               label:const Text('Тест щита на плане')),
           if(din!=null) AutoPanel(key:ValueKey(din.before),floor:widget.floor,
             save:(next)=>_commitPlan(next)),
-          FilledButton.icon(key:const ValueKey('panel-catalog'),icon:const Icon(Icons.electrical_services),
-            onPressed:()=>_editDin(catalog:-1),label:const Text('Подбор аппаратов')),
-          OutlinedButton.icon(key: const ValueKey('electrical-din-layout'),
-            onPressed: _editDin, icon: const Icon(Icons.view_week_outlined, size: 18),
-            label: Text(din == null ? 'Расставить на DIN-рейках' : 'Изменить компоновку')),
-          TextButton.icon(key:const ValueKey('panel-protection'),
-            onPressed:()=>setState(()=>_boardView=ElectricalBoardView.wiring),
-            icon:const Icon(Icons.account_tree_outlined),label:const Text('Схема и номиналы')),
+          Row(children:[
+            Expanded(child:TextButton.icon(key:const ValueKey('panel-catalog'),icon:const Icon(Icons.electrical_services,size:17),
+              onPressed:()=>_editDin(catalog:-1),label:const FittedBox(child:Text('Каталог')))),
+            Expanded(child:TextButton.icon(key:const ValueKey('electrical-din-layout'),onPressed:_editDin,
+              icon:const Icon(Icons.view_week_outlined,size:17),label:const FittedBox(child:Text('Рейки')))),
+            Expanded(child:TextButton.icon(key:const ValueKey('panel-protection'),
+              onPressed:()=>setState((){_startLine=null;_boardView=ElectricalBoardView.wiring;}),
+              icon:const Icon(Icons.account_tree_outlined,size:17),label:const FittedBox(child:Text('Схема')))),
+          ]),
+          if(din!=null)EnergyHeader(din.result,din:din),
           const SizedBox(height: 8),
         ],
         Container(
@@ -4893,9 +4905,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: TextButton(
+                    child: MotionPress(child:TextButton(
                       key: ValueKey('electrical-board-tab-${view.name}'),
-                      onPressed: () => setState(() => _boardView = view),
+                      onPressed: () => setState((){_boardView=view;_startLine=null;}),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 4, vertical: 8),
@@ -4908,14 +4920,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                         fit: BoxFit.scaleDown,
                         child: Text(label,
                             style: const TextStyle(fontSize: 12))),
-                    ),
+                    )),
                   ),
                 ),
             ],
           ),
         ),
         Expanded(
-          child: SoftEntry(key:ValueKey(_boardView),child:ListView(
+          child: PageArrival(key:ValueKey(_boardView),reverse:_boardView==ElectricalBoardView.layout,child:ListView(
             key: const ValueKey('electrical-board-workspace'),
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
             children: [
@@ -4947,7 +4959,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
                   },
                 ),
               if (_boardView==ElectricalBoardView.wiring && panel!=null)
-                BoardDiagram(data:panel,din:din,locate:(i,id)=>_locateLine(panel,i,id),openBox:_openJunction,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
+                BoardDiagram(data:panel,din:din,startLine:_startLine,locate:(i,id)=>_locateLine(panel,i,id),openBox:_openJunction,edit:(i)=>_editDevice(panel,i),supply:_editSupplySettings),
+              if(_boardView==ElectricalBoardView.wiring && panel!=null)MasterGuide(panel,edit:_masterSetup),
               if (_boardView==ElectricalBoardView.wiring && din!=null)
                 ExpansionTile(title:const Text('Соединения и шины'),children:[PanelLinks(din)]),
               if (_boardView == ElectricalBoardView.wiring && panel==null) ...[
@@ -5255,9 +5268,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
             ])),
           if(trace!=null && trace.cables.isNotEmpty) _cableBar(trace,point),
           if (point.type==ElectricalPointType.junctionBox)
-            SizedBox(width:double.infinity,child:FilledButton.icon(
+            Row(children:[Expanded(child:FilledButton.icon(
               key:const ValueKey('box-diagram'),onPressed:()=>_openJunction(point),
-              icon:const Icon(Icons.account_tree_outlined),label:const Text('Схема соединений'))),
+              icon:const Icon(Icons.account_tree_outlined),label:const FittedBox(child:Text('Схема соединений')))),
+              IconButton(tooltip:'Фото коробки',onPressed:()=>_photos('b:${point.id}'),icon:const Icon(Icons.photo_camera_outlined))]),
           if (lamp) Row(children: [
             Expanded(child: FilledButton.icon(
               key: const ValueKey('lamp-select-switch'),
@@ -5372,6 +5386,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
             IconButton(tooltip:'Вписать план',onPressed:()=>setState(()=>_camera=null),
               icon:const Icon(Icons.fit_screen_outlined)),
           ]),
+        Expanded(child:PageArrival(key:ValueKey((_workspaceView,_inline)),reverse:_workspaceView==ElectricalWorkspaceView.pointsRoutes,
+          child:Column(children:[
         if (_workspaceView != ElectricalWorkspaceView.pointsRoutes)
           Expanded(child: widget.labCompactUi ? _labAuxWorkspace() :
               _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace()),
@@ -5416,8 +5432,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
               ('auto-project','Автопроект',Icons.auto_awesome,()=>_generate(automatic:true)),
               ('job-install','Монтаж',Icons.construction,()=>_openJob(0)),
               ('job-estimate','Смета',Icons.receipt_long,()=>_openJob(1)),
-            ])Expanded(child:TextButton(key:ValueKey(item.$1),onPressed:item.$4,child:FittedBox(child:Row(children:[
-              Icon(item.$3,size:16),const SizedBox(width:5),Text(item.$2)])))) ,
+            ])Expanded(child:MotionPress(child:TextButton(key:ValueKey(item.$1),onPressed:item.$4,child:FittedBox(child:Row(children:[
+              Icon(item.$3,size:16),const SizedBox(width:5),Text(item.$2)]))))),
+            MotionPress(child:IconButton(key:const ValueKey('site-album'),tooltip:'Фото прокладки',onPressed:()=>_photos(),icon:const Icon(Icons.photo_camera_outlined,size:19))),
           ])),
         if (widget.labCompactUi && !_inline && !_inLightMode && !_labMulti &&
             _workspaceView == ElectricalWorkspaceView.pointsRoutes && !_addArcOpen &&
@@ -5763,6 +5780,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
               ),
             ),
           ),
+          ]))),
       ],
       ),
     ));

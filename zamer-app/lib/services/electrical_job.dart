@@ -55,6 +55,9 @@ class ElectricalJob {
     notes.addAll(ElectricalGeneration.stale(floor,panel.result));
     final stale={for(final c in net.circuits)if(c.generatedSnapshot!=null &&
         ElectricalGeneration.stale(floor,panel.result,filter:{c.id}).isNotEmpty)c.id};
+    for(final id in design.masters.keys){
+      notes.add('Мастер · ${name(id)}. Нужна проверка управления светом. Контактор или реле и защита управления в смету автоматически не включены.');
+    }
     if(floor.electricalRuns.isNotEmpty)notes.add('Черновые линии не входят в метраж. Учтены только физические трассы.');
     for(final p in floor.electricalPoints){
       if(p.type==ElectricalPointType.junctionBox){

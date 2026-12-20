@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/electrical_p36.dart';
 import 'package:flutter/services.dart';
 import '../services/electrical_din_layout.dart';
 import '../services/electrical_schemes.dart';
@@ -23,8 +24,13 @@ class RackSession {
     }
     return true;
   }
-  Set<String> get cut=>{for(final (i,l) in din.lines.indexed)if(!active(i))...l.pointIds};
-  Set<String> get live=>{for(final (i,l) in din.lines.indexed)if(active(i))...l.pointIds};
+  final disabledMasters=<String>{};
+  late final masterLamps={for(final p in din.floor.electricalPoints)
+    if(din.floor.electricalDesignDraft?.masters.containsKey(p.id)==true)
+      p.id:din.floor.lightGroups.where((g)=>MasterLight.targets(din.floor,p.id).contains(g.id)).expand((g)=>g.lightIds).toSet()};
+  Set<String> get blocked=>{for(final id in disabledMasters)...?masterLamps[id]};
+  Set<String> get cut=>{for(final (i,l) in din.lines.indexed)if(!active(i))...l.pointIds,...blocked};
+  Set<String> get live=><String>{for(final (i,l) in din.lines.indexed)if(active(i))...l.pointIds}..removeAll(blocked);
   int? get focusLine{
     final i=selected;
     if(i==null)return null;
@@ -148,12 +154,18 @@ class RackTray extends StatelessWidget{
               arrow,
               link('Точек · ${s.affected.fold<int>(0,(n,i)=>n+d.lines[i].pointIds.length)}',s.affected.any(s.active)),
             ])))),
+        if(s.masterLamps.isNotEmpty)SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final e in s.masterLamps.entries)FilterChip(key:ValueKey('rack-master-${e.key}'),
+            avatar:const Icon(Icons.power_settings_new,size:16),selected:!s.disabledMasters.contains(e.key),
+            label:Text('Мастер · ${s.plan.names.point(e.key)} · ${s.disabledMasters.contains(e.key)?"выкл.":"вкл."}'),
+            onSelected:e.value.isEmpty?null:(v){if(v){s.disabledMasters.remove(e.key);}else{s.disabledMasters.add(e.key);}refresh();}),
+        ])),
         SizedBox(height:d.rows==1?110:156,child:ListView(children:[for(var r=0;r<d.rows;r++)
           SoftEntry(key:ValueKey('rail-$r'),child:row(r))])),
         Text(s.issue??'Модель групп · отключено точек ${s.cut.length}. Положения рычагов не сохраняются.',
           style:TextStyle(fontSize:12,color:s.issue==null?Colors.white70:Colors.orangeAccent)),
         Row(children:[
-          TextButton(onPressed:(){s.off.clear();refresh();},child:const Text('Включить всё')),
+          TextButton(onPressed:(){s.off.clear();s.disabledMasters.clear();refresh();},child:const Text('Включить всё')),
           const Spacer(),
           if(s.changed)FilledButton(onPressed:d.complete?save:null,child:const Text('Сохранить места')),
         ]),

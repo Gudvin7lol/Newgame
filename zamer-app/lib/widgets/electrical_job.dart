@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'electrical_photos.dart';
 import 'package:printing/printing.dart';
 import '../services/electrical_job.dart';
 import '../services/electrical_report.dart';
@@ -63,6 +64,9 @@ class _JobTrayState extends State<JobTray>{
                   Row(children:[
                     IconButton(key:const ValueKey('job-prev'),onPressed:job.at==0?null:(){job.at--;widget.refresh();},icon:const Icon(Icons.chevron_left)),
                     Expanded(child:Text('${job.at+1} / ${job.steps.length}    Готово · ${job.completed}',textAlign:TextAlign.center,style:small)),
+                    IconButton(key:const ValueKey('step-photo'),tooltip:'Фото прокладки',
+                      onPressed:()=>showSitePhotos(context,job,target:s.cable==null?'b:${s.box}':'c:${s.cable}'),
+                      icon:const Icon(Icons.add_a_photo_outlined)),
                     IconButton(key:const ValueKey('job-next'),onPressed:job.at+1==job.steps.length?null:(){job.at++;widget.refresh();},icon:const Icon(Icons.chevron_right)),
                   ]),
                   Text(s.title,style:const TextStyle(color:accent,fontWeight:FontWeight.bold)),

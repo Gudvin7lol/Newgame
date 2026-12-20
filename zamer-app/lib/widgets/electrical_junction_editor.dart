@@ -617,7 +617,7 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children: [
             if(!widget.diagram) const Text('Черновая схема. Пересечение линий не создаёт соединение.'),
             const SizedBox(height: 12),
-            Row(
+            if(!widget.diagram)Row(
               children: [
                 Expanded(child: _Count(label: 'Вход', count: incoming.length)),
                 const SizedBox(width: 8),
