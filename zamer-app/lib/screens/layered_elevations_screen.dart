@@ -36,9 +36,10 @@ class LayeredElevationsScreen extends StatefulWidget {
     required this.project,
     required this.floor,
     required this.onChanged,
-    this.onUndo, this.onRedo, this.onCheck, this.onMore,
+    this.onUndo, this.onRedo, this.onCheck, this.onMore, this.onFocusChanged,
   });
 
+  final ValueChanged<bool>? onFocusChanged;
   final VoidCallback? onUndo, onRedo, onCheck, onMore;
   final MeasureProject project;
   final FloorPlan floor;
@@ -60,6 +61,11 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _visualFinish = NativeProjectScreen.enabled;
   bool _openingProjection = false;
   bool _expanded = false;
+  void _focus(bool value) {
+    _fit();
+    setState(()=>_expanded=value);
+    widget.onFocusChanged?.call(value);
+  }
   double _step = 92;
   double _direction = 1;
   double _drag = 0;
@@ -74,6 +80,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
   @override
   void dispose() {
+    _previews.dispose();
     _shift.dispose();
     _camera.dispose();
     _strip.dispose();
@@ -382,26 +389,28 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         );
     }
     Widget action(String name, IconData icon, VoidCallback? tap, {bool active=false}) =>
-        IconButton(tooltip:name, onPressed:tap, icon:Icon(icon,size:20),
+        _Press(IconButton(tooltip:name, onPressed:tap, icon:AnimatedSwitcher(duration:duration,child:Icon(icon,key:ValueKey(icon),size:20)),
           style: IconButton.styleFrom(
             foregroundColor:active ? ZamerColors.accentInk : ZamerColors.accent,
             backgroundColor:active ? ZamerColors.accent : ZamerColors.surface,
             side:BorderSide(color:active ? ZamerColors.accent : ZamerColors.outline),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))));
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13)))));
+    final sheetMotion = duration == Duration.zero ? AnimationStyle.noAnimation :
+        const AnimationStyle(duration:Duration(milliseconds:390),reverseDuration:Duration(milliseconds:245));
     void tools() {
       showModalBottomSheet<void>(context:context,showDragHandle:true,useSafeArea:true,
-        isScrollControlled:true,backgroundColor:ZamerColors.surface,
+        isScrollControlled:true,sheetAnimationStyle:sheetMotion,backgroundColor:ZamerColors.surface,
         builder:(sheet)=>SafeArea(top:false,child:StatefulBuilder(builder:(ctx,refresh){
           void change(VoidCallback apply) {
             if(mounted) setState(apply);
             if(ctx.mounted) refresh((){});
           }
-          return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:<Widget>[
             Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
               Expanded(child:Text('Слои и правка · $letter',style:ZamerTypography.h3)),
               IconButton(onPressed:()=>Navigator.pop(sheet),icon:const Icon(Icons.close))
             ])),
-            Padding(padding:const EdgeInsets.symmetric(horizontal:12), child:Wrap(spacing:6, children:[
+            Padding(padding:const EdgeInsets.symmetric(horizontal:12), child:Wrap(spacing:6, children:<Widget>[
                   _layerChip(label: 'Привязки', icon: Icons.straighten_rounded, value: _dimensions,
                     onChanged: (v) => change(() => _dimensions = v)),
                   _layerChip(
@@ -435,7 +444,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                     value: _showMaterials,
                     onChanged: (v) => change(() => _showMaterials = v),
                   ),
-            ])),
+            ].asMap().entries.map((item)=>_StepIn(item.key,_Press(item.value))).toList())),
             const Divider(),
             if (_showElectrical)
               ElevationElectricalEditor(
@@ -470,14 +479,23 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               if(widget.onMore!=null) action('Действия проекта',Icons.more_horiz,(){Navigator.pop(sheet);widget.onMore!();}),
             ]),
             const SizedBox(height:14),
-          ]));
+          ].asMap().entries.map((item)=>item.key<3?item.value:_StepIn(item.key+2,item.value)).toList()));
         })));
     }
     void materialDetails() {
       showModalBottomSheet<void>(context:context,showDragHandle:true,
+        sheetAnimationStyle:sheetMotion,isScrollControlled:true,useSafeArea:true,
+        backgroundColor:ZamerColors.surface,
         builder:(sheet)=>SafeArea(top:false,child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(18,0,18,16),
-          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-            Text('Стена $letter · ${finish.name}',style:ZamerTypography.h3),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:<Widget>[
+            Row(children:[
+              Container(width:40,height:40,decoration:BoxDecoration(
+                color:finish.color,borderRadius:BorderRadius.circular(12),
+                image:finish.textureAsset==null?null:DecorationImage(image:AssetImage(finish.textureAsset!),
+                  fit:BoxFit.cover,onError:(_,_){}))),
+              const SizedBox(width:12),
+              Expanded(child:Text('Стена $letter · ${finish.name}',style:ZamerTypography.h3))
+            ]),
             const SizedBox(height:10),
             for(final item in [
               ('Габариты','${sourceRun.lengthMm.round()} × ${sourceHeight.round()} мм'),
@@ -487,8 +505,8 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               Expanded(child:Text(item.$1)),Text(item.$2,style:ZamerTypography.h4)
             ])),
             const SizedBox(height:12),
-            FilledButton(onPressed:(){Navigator.pop(sheet);tools();},child:const Text('Слои и правка')),
-          ]))));
+            _Press(FilledButton(onPressed:(){Navigator.pop(sheet);tools();},child:const Text('Слои и правка'))),
+          ].asMap().entries.map((item)=>_StepIn(item.key,item.value)).toList()))));
     }
 
 
@@ -497,7 +515,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
       tween:Tween(begin:0.0,end:1.0),curve:Interval(delay,1,curve:Curves.easeOutCubic),
       builder:(_,v,c)=>Opacity(opacity:v,child:Transform.translate(offset:Offset(0,12*(1-v)),child:c)),child:child);
     Widget toolbar() => enter(Padding(padding:EdgeInsets.fromLTRB(13,small?4:10,13,9),child:Column(mainAxisSize:MainAxisSize.min,children:[
-      if(!_expanded) ...[
+      ...[
         Row(children:[
           action('Назад', Icons.arrow_back_ios_new_rounded,()=>Navigator.maybePop(context)),
           const SizedBox(width:10),
@@ -527,14 +545,14 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 gradient:const LinearGradient(colors:[Color(0xfff4d8b7),Color(0xffe0b68f)]))))),
           Row(children:[for(final (visual,label,icon) in const [
             (true,'Отделка',Icons.grid_view_rounded),(false,'Чертёж',Icons.architecture_rounded)
-          ]) Expanded(child:InkWell(key:ValueKey('cashmere-elevation-view-$visual'),
+          ]) Expanded(child:_Press(InkWell(key:ValueKey('cashmere-elevation-view-$visual'),
               onTap:()=>setState(()=>_visualFinish=visual),
               child:Center(child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[
                 Icon(icon,size:17,color:_visualFinish==visual?ZamerColors.accentInk:ZamerColors.textSecondary),
                 const SizedBox(width:4),
                 Text(label,style:TextStyle(fontSize:13,fontWeight:FontWeight.w700,
                   color:_visualFinish==visual?ZamerColors.accentInk:ZamerColors.textSecondary))
-              ])))))]),
+              ]))))))]),
         ]))),
         const SizedBox(width:6),
         action('Размеры',Icons.straighten_rounded,()=>setState(()=>_dimensions=!_dimensions),active:_dimensions),
@@ -558,7 +576,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               final selected=index==_wallIndex;
               final label=String.fromCharCode(65+index);
               return enter(Semantics(label:'Выбрать стену $label',selected:selected,button:true,
-                child:GestureDetector(onTap:()=>_selectWall(index),
+                child:_Press(GestureDetector(onTap:()=>_selectWall(index),
                 child:AnimatedContainer(key:ValueKey('wall-tab-$index'),duration:duration,curve:Curves.easeOutCubic,
                   padding:const EdgeInsets.all(4),margin:const EdgeInsets.symmetric(horizontal:3),
                   decoration:BoxDecoration(
@@ -567,8 +585,10 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                   child:Column(children:[
                     Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(9),child:Stack(fit:StackFit.expand,children:[
                       AnimatedOpacity(duration:duration,opacity:selected?1:.72,
-                        child:_WallFrame(packet:packetFor(wall),queue:_previews,builder:(image,loading){
-                          return AnimatedSwitcher(duration:duration,child:image==null?
+                        child:_WallFrame(packet:packetFor(wall),queue:_previews,builder:(image,loading,_){
+                          return AnimatedSwitcher(duration:duration,child:loading?
+                            const SizedBox.expand(child:ColoredBox(color:Color(0xff3c332c),child:Center(
+                              child:Icon(Icons.panorama_horizontal_outlined,color:ZamerColors.textMuted,size:18)))):image==null?
                             SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
                               child:SizedBox(width:wall.lengthMm*.12+98,height:sourceHeight*.12+116,
                                 child:CustomPaint(painter:ElevationPainter(floor:displayFloor,face:face,
@@ -585,7 +605,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                     const SizedBox(height:3),
                     FittedBox(child:Text('${wall.lengthMm.round()} мм',style:TextStyle(fontWeight:FontWeight.w700,
                       fontSize:11,color:selected?ZamerColors.accent:ZamerColors.textSecondary))),
-                  ])))),.15+.09*(index%4));
+                  ]))))),.15+.09*(index%4));
             });
           if (sourceRuns.length>4) return strip;
           return Stack(fit:StackFit.expand,children:[
@@ -601,7 +621,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           ]);
         })),
         const SizedBox(height:9),
-        InkWell(onTap:materialDetails,child:Container(padding:EdgeInsets.all(small?7:10),decoration:_surfaceBox(),
+        _Press(InkWell(onTap:materialDetails,child:Container(padding:EdgeInsets.all(small?7:10),decoration:_surfaceBox(),
           child:Row(children:[
             AnimatedContainer(duration:duration,width:36,height:36,decoration:BoxDecoration(
               color:_showMaterials?finish.color:ZamerColors.surfaceHigh,borderRadius:BorderRadius.circular(10),
@@ -616,19 +636,29 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                   overflow:TextOverflow.ellipsis,maxLines:1,style:ZamerTypography.caption)
               ]))),
             const Icon(Icons.chevron_right_rounded,color:ZamerColors.accent)
-          ]))),
+          ])))),
       ])),.12);
 
 
-    Widget wallView(ui.Image? frame, bool loading) {
+    Widget wallView(ui.Image? frame, bool loading, ui.Image? preview) {
       Widget layer(bool visual) => Stack(fit:StackFit.expand,children:[
-        if(visual && frame!=null)
+        if(visual && (frame!=null || loading))
           LayoutBuilder(builder:(_,bounds){
             final scale=elevationScale(bounds.biggest,run.lengthMm,height);
             return Center(child:SizedBox(width:run.lengthMm*scale,height:height*scale,
-              child:TweenAnimationBuilder<double>(key:ValueKey(frame),duration:duration,
-                tween:Tween(begin:.45,end:1.0),builder:(_,opacity,child)=>Opacity(opacity:opacity,child:child),
-                child:RawImage(image:frame,fit:BoxFit.fill,filterQuality:FilterQuality.medium))));
+              child:Stack(fit:StackFit.expand,children:[
+                if(preview!=null)
+                  RawImage(image:preview,fit:BoxFit.fill,filterQuality:FilterQuality.medium)
+                else
+                  const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+                    colors:[Color(0xff39312b),Color(0xff241f1b)],
+                    begin:Alignment.topLeft,end:Alignment.bottomRight))),
+                if(frame!=null)
+                  TweenAnimationBuilder<double>(key:ValueKey(frame),duration:duration,
+                    tween:Tween(begin:0.0,end:1.0),curve:Curves.easeOutCubic,
+                    builder:(_,opacity,child)=>Opacity(opacity:opacity,child:child),
+                    child:RawImage(image:frame,fit:BoxFit.fill,filterQuality:FilterQuality.medium)),
+              ])));
           })
         else if(visual && _showMaterials)
           _ElevationMaterialSurface(runLengthMm:run.lengthMm,heightMm:height,material:finish),
@@ -637,9 +667,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           tween:Tween(begin:0.0,end:_dimensions?1.0:0.0),curve:Curves.easeOutCubic,
           builder:(_,v,_)=>CustomPaint(painter:ElevationPainter(
             floor:displayFloor,face:face,run:run,heightMm:height,settings:settings,
-            drawMaterialFill: false, projection: visual && frame != null, badge: false,
+            drawMaterialFill: false, projection: visual && (frame != null || loading), badge: false,
             dimensionProgress:v,drawBackground:false))),
-        if (_showObjects && (!visual || frame==null))
+        if (_showObjects && (!visual || (frame==null && !loading)))
                       IgnorePointer(
                         child: CustomPaint(
                           painter: ElevationRadiatorOverlayPainter(
@@ -696,10 +726,11 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
         ]));
     }
     return PopScope(canPop:!_expanded,onPopInvokedWithResult:(popped,_){
-      if(!popped && _expanded)setState(()=>_expanded=false);
+      if(!popped && _expanded)_focus(false);
     }, child:ColoredBox(color:ZamerColors.background,child:DrawingWorkspace(
-      controls:toolbar(),
-      details:_expanded?const SizedBox.shrink():gallery(),
+      focused:_expanded,
+      controls:_Fold(_expanded,toolbar(),fromTop:true),
+      details:_Fold(_expanded,gallery()),
       drawing:DecoratedBox(decoration:const BoxDecoration(color:Color(0xff171411),
         border:Border.symmetric(horizontal:BorderSide(color:Color(0xff3d342d)))),
         child:ClipRect(child:Stack(fit:StackFit.expand,children:[
@@ -743,13 +774,13 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 key:const ValueKey('elevation-canvas'),tween:Tween(begin:0.0,end:1.0),
                 duration:duration,curve:Curves.easeOutCubic,
                 builder:(_,v,child)=>Opacity(opacity:v,child:child),
-                child:_WallFrame(packet:packet,builder:(frame,loading)=>TweenAnimationBuilder<double>(
+                child:_WallFrame(packet:packet,previewSource:_previews,builder:(frame,loading,preview)=>TweenAnimationBuilder<double>(
                   key:ValueKey(wallKey),tween:Tween(begin:0.0,end:1.0),duration:duration,curve:Curves.easeOutCubic,
                   builder:(_,v,c)=>Opacity(opacity:v,child:FractionalTranslation(translation:Offset(_direction*.26*(1-v),0),child:c)),
-                  child:wallView(frame,loading))))))),
+                  child:wallView(frame,loading,preview))))))),
           Positioned(bottom:3,right:4,child:action(_expanded?'Свернуть':'Во весь экран',
             _expanded?Icons.fullscreen_exit_rounded:Icons.fullscreen_rounded,(){
-              _fit();setState(()=>_expanded=!_expanded);
+              _focus(!_expanded);
             })),
           Positioned(top:3,right:4,child:ValueListenableBuilder<Matrix4>(valueListenable:_camera,
             builder:(_,m,_)=>m.getMaxScaleOnAxis()>1.001?
@@ -929,6 +960,18 @@ class _ElevationMaterialSurface extends StatelessWidget {
 }
 
 class _PreviewQueue {
+  // Keep the low resolution projection for the identical camera and scene only.
+  final _images=<String,ui.Image>{};
+  ui.Image? lookup(String packet)=>_images[packet]?.clone();
+  void remember(String packet,ui.Image image){
+    _images.remove(packet)?.dispose();
+    _images[packet]=image.clone();
+    if(_images.length>6) _images.remove(_images.keys.first)?.dispose();
+  }
+  void dispose(){
+    for(final image in _images.values){image.dispose();}
+    _images.clear();
+  }
   Future<void> last = Future<void>.value();
   void add(Future<void> Function() task){
     last=last.then((_)=>task());
@@ -937,16 +980,18 @@ class _PreviewQueue {
 /// Keep only the last three wall images in the active elevation workspace.
 /// The full scene packet identifies both the camera and every visible layer.
 class _WallFrame extends StatefulWidget {
-  const _WallFrame({required this.packet, required this.builder, this.queue});
+  const _WallFrame({required this.packet, required this.builder, this.queue, this.previewSource});
+  final _PreviewQueue? previewSource;
   final _PreviewQueue? queue;
   final String? packet;
-  final Widget Function(ui.Image?, bool) builder;
+  final Widget Function(ui.Image?, bool, ui.Image?) builder;
   @override
   State<_WallFrame> createState() => _WallFrameState();
 }
 
 class _WallFrameState extends State<_WallFrame> {
   final _frames = <String, ui.Image>{};
+  ui.Image? _low;
   Timer? _timer;
   bool _loading = false;
   int _revision = 0;
@@ -968,6 +1013,8 @@ class _WallFrameState extends State<_WallFrame> {
     final revision = ++_revision;
     final packet = widget.packet;
     _loading = packet != null && !_frames.containsKey(packet);
+    _low?.dispose();
+    _low = packet == null ? null : widget.previewSource?.lookup(packet);
     if (!_loading || packet == null) return;
     final queue=widget.queue;
     _timer = Timer(Duration(milliseconds: queue==null?90:410), () {
@@ -1002,6 +1049,7 @@ class _WallFrameState extends State<_WallFrame> {
         frame.dispose();
         return;
       }
+      widget.queue?.remember(packet,frame);
       _frames[packet] = frame;
       if (_frames.length > 3) _frames.remove(_frames.keys.first)?.dispose();
     } catch (error) {
@@ -1012,12 +1060,86 @@ class _WallFrameState extends State<_WallFrame> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(_frames[widget.packet], _loading);
+  Widget build(BuildContext context) => widget.builder(_frames[widget.packet], _loading, _low);
 
   @override
   void dispose() {
     _timer?.cancel();
+    _low?.dispose();
     for (final image in _frames.values) { image.dispose(); }
     super.dispose();
+  }
+}
+
+class _Fold extends StatelessWidget {
+  const _Fold(this.hidden, this.child, {this.fromTop = false});
+  final bool hidden, fromTop;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340),
+    curve: Curves.easeInOutCubic,
+    tween: Tween(end: hidden ? 0.0 : 1.0),
+    builder: (_,v,c) => ClipRect(child: Align(
+      alignment: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+      heightFactor:v, child:IgnorePointer(ignoring:hidden,
+        child: ExcludeSemantics(excluding:hidden,child:Opacity(opacity:v,child:c))))),
+    child:child,
+  );
+}
+
+// Observe press and release without competing with sheet and gallery scrolling.
+class _Press extends StatefulWidget {
+  const _Press(this.child);
+  final Widget child;
+  @override
+  State<_Press> createState() => _PressState();
+}
+class _PressState extends State<_Press> {
+  int? pointer;
+  Offset origin=Offset.zero;
+  void release(PointerEvent e) {
+    if(pointer==e.pointer) setState(()=>pointer=null);
+  }
+  @override
+  Widget build(BuildContext context) {
+    if(MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final down=pointer!=null;
+    return Listener(
+      onPointerDown:(e){
+        origin=e.position;
+        setState(()=>pointer=e.pointer);
+      },
+      onPointerMove:(e){if((e.position-origin).distance>12)release(e);},
+      onPointerCancel:release, onPointerUp:release,
+      child:TweenAnimationBuilder<double>(
+        tween:Tween(end:down?1.0:0.0),
+        duration:Duration(milliseconds:down?85:245),
+        curve:down?Curves.easeOutCubic:Curves.easeOutBack,
+        builder:(_,v,c)=>Transform.translate(offset:Offset(0,1.8*v),
+          child:Transform.scale(scale:1-.055*v,
+            child:DecoratedBox(decoration:BoxDecoration(
+              borderRadius:BorderRadius.circular(14),
+              boxShadow:[BoxShadow(color:ZamerColors.accent.withValues(alpha:(.2*v).clamp(0.0,1.0).toDouble()),
+                blurRadius:9,spreadRadius:1)]),child:c))),
+        child:widget.child));
+  }
+}
+
+class _StepIn extends StatelessWidget {
+  const _StepIn(this.order,this.child);
+  final int order;
+  final Widget child;
+  @override
+  Widget build(BuildContext context){
+    if(MediaQuery.disableAnimationsOf(context))return child;
+    final start=.06+order.clamp(0,10)*.048;
+    return TweenAnimationBuilder<double>(
+      duration:const Duration(milliseconds:590),
+      curve:Interval(start,start+.43,curve:Curves.easeOutCubic),
+      tween:Tween(begin:0.0,end:1.0),
+      builder:(_,v,c)=>Opacity(opacity:v,child:Transform.translate(
+        offset:Offset(0,(1-v)*14),child:Transform.scale(scale:.96+.04*v,child:c))),
+      child:child);
   }
 }

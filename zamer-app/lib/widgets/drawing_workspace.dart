@@ -9,12 +9,13 @@ class DrawingWorkspace extends StatelessWidget {
     required this.drawing,
     required this.details,
     this.scrollDetails = false,
+    this.focused = false,
   });
 
   final Widget controls;
   final Widget drawing;
   final Widget details;
-  final bool scrollDetails;
+  final bool scrollDetails, focused;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -22,13 +23,19 @@ class DrawingWorkspace extends StatelessWidget {
       if (box.maxWidth >= 540 && box.maxWidth > box.maxHeight * 1.25) {
         return Row(
           children: [
-            SizedBox(
+            TweenAnimationBuilder<double>(
+              duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340),
+              curve: Curves.easeInOutCubic,
+              tween: Tween(end: focused ? 0.0 : 1.0),
+              builder: (_,v,child) => ClipRect(child:Align(widthFactor:v,
+                alignment:Alignment.centerRight,child:child)),
+              child: SizedBox(
               width: (box.maxWidth * .42).clamp(288.0, 360.0).toDouble(),
               child: SingleChildScrollView(
                 key: const ValueKey('drawing-side-controls'),
                 child: Column(children: [controls, details]),
               ),
-            ),
+            )),
             Expanded(child: drawing),
           ],
         );

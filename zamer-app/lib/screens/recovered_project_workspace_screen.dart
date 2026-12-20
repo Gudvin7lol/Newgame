@@ -62,6 +62,7 @@ class _RecoveredProjectWorkspaceScreenState
   int _revision = 0;
   bool _saveFailed = false;
   int _mode = 0;
+  bool _wallFocus = false;
   final _history = <String>[];
   int _historyIndex = 0;
 
@@ -136,7 +137,7 @@ class _RecoveredProjectWorkspaceScreenState
   void _selectPrimaryMode(int mode) {
     final next = mode.clamp(0, 2).toInt();
     if (next == _mode) return;
-    setState(() => _mode = next);
+    setState(() { _wallFocus = false; _mode = next; });
   }
 
   Future<void> _goHome() async {
@@ -477,7 +478,7 @@ class _RecoveredProjectWorkspaceScreenState
         children: [
           // On phones the header already names the active view. Reserve the
           // extra metrics row for a display wide enough to show it in full.
-          if (MediaQuery.sizeOf(context).shortestSide >= 600)
+          if (MediaQuery.sizeOf(context).shortestSide >= 600 && _mode != 2)
             ZWorkspaceContextStrip(
             icon: icon,
             title: title,
@@ -501,12 +502,18 @@ class _RecoveredProjectWorkspaceScreenState
             ],
           ),
           Expanded(child: _mode == 2 ? SafeArea(bottom: false, child: child) : child),
-          ZRecoveredWorkspacePrimaryNav(
+          TweenAnimationBuilder<double>(
+            duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340),
+            curve: Curves.easeInOutCubic,
+            tween: Tween(end: _mode == 2 && _wallFocus ? 0.0 : 1.0),
+            builder: (_,v,child) => ClipRect(child: Align(alignment: Alignment.topCenter,
+              heightFactor: v, child: IgnorePointer(ignoring: v < 1, child: Opacity(opacity: v,child:child)))),
+            child: ZRecoveredWorkspacePrimaryNav(
             selectedIndex: _mode,
             onSelected: _selectPrimaryMode,
             onHome: _goHome,
             onProfile: _openProfile,
-          ),
+          )),
         ],
       ),
     );
@@ -583,6 +590,7 @@ class _RecoveredProjectWorkspaceScreenState
       subtitle: 'Стены, проёмы, электрика, инженерия, объекты и отделка',
       icon: Icons.view_carousel_outlined,
       child: LayeredElevationsScreen(
+        onFocusChanged: (value) => setState(() => _wallFocus = value),
         onMore: _showProjectActions, onCheck: _openMeasurementReview,
         onUndo: _historyIndex > 0 ? () => _travel(-1) : null,
         onRedo: _historyIndex < _history.length - 1 ? () => _travel(1) : null,
