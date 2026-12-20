@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,7 +55,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _showEngineering = true;
   bool _showObjects = true;
   bool _showMaterials = true;
-  bool _visualFinish = false;
+  bool _visualFinish = NativeProjectScreen.enabled;
   bool _openingProjection = false;
   bool _tools = false;
   bool _dimensions = true;
@@ -301,6 +304,17 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           : settings.wallMaterialId,
     );
 
+    String? packet;
+    final requestFrame = _visualFinish && NativeProjectScreen.enabled &&
+        !sourceRun.isCurved && sourceRun.edges.length == 1;
+    if (requestFrame) {
+      try {
+        packet = NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(displayFloor),
+          elevation: NativeElevationView.fromWall(widget.floor, sourceFace, sourceRun, sourceHeight));
+      } catch (error) {
+        debugPrint('Elevation packet: $error');
+      }
+    }
     return ColoredBox(
       color: ZamerColors.background,
       child: DrawingWorkspace(
@@ -569,10 +583,19 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               maxScale: 5,
               boundaryMargin: const EdgeInsets.all(180),
               child: SizedBox.expand(
-                child: Stack(
+                child: _WallFrame(packet: packet, builder: (frame, loading) => Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (_visualFinish && _showMaterials)
+                    if (frame != null)
+                      Semantics(label: 'Проекция стены ${String.fromCharCode(65+_wallIndex)} готова',
+                        child: LayoutBuilder(builder: (_, bounds) {
+                          final scale = elevationScale(bounds.biggest, run.lengthMm, height);
+                          return Center(child: SizedBox(width: run.lengthMm * scale,
+                            height: height * scale, child: RawImage(image: frame,
+                              fit: BoxFit.fill, filterQuality: FilterQuality.medium)));
+                        }))
+                    else if (!loading && _visualFinish && _showMaterials)
+                    _ElevationMaterialSurface(
                     _ElevationMaterialSurface(
                       runLengthMm: run.lengthMm,
                       heightMm: height,
@@ -586,10 +609,11 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         heightMm: height,
                         settings: settings,
                         drawMaterialFill: false,
-                        drawBackground: !(_visualFinish && _showMaterials),
+                        projection: frame != null || loading,
+                        drawBackground: frame == null && !(_visualFinish && _showMaterials),
                       ),
                     ),
-                    if (_showObjects)
+                    if (_showObjects && frame == null && !loading)
                       IgnorePointer(
                         child: CustomPaint(
                           painter: ElevationRadiatorOverlayPainter(
@@ -622,8 +646,15 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         ),
                       ),
                     ),
+                    if (loading)
+                      const Center(child: SizedBox.square(dimension: 26,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: ZamerColors.accent))),
+                    if (!loading && frame == null && requestFrame)
+                      Positioned(bottom: 3, left: 0, right: 0, child: Text(
+                        '3D недоступно · показана схема', textAlign: TextAlign.center,
+                        style: ZamerTypography.caption)),
                   ],
-                ),
+                )),
               ),
             ),
               Positioned(top: 5, right: 6, child: IconButton.filledTonal(
@@ -850,4 +881,83 @@ class _InfoCard extends StatelessWidget {
       ],
     ),
   );
+}
+
+
+/// Keep only the last three wall images in the active elevation workspace.
+/// The full scene packet identifies both the camera and every visible layer.
+class _WallFrame extends StatefulWidget {
+  const _WallFrame({required this.packet, required this.builder});
+  final String? packet;
+  final Widget Function(ui.Image?, bool) builder;
+  @override
+  State<_WallFrame> createState() => _WallFrameState();
+}
+
+class _WallFrameState extends State<_WallFrame> {
+  final _frames = <String, ui.Image>{};
+  Timer? _timer;
+  bool _loading = false;
+  int _revision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(_WallFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.packet != widget.packet) _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    final revision = ++_revision;
+    final packet = widget.packet;
+    _loading = packet != null && !_frames.containsKey(packet);
+    if (!_loading || packet == null) return;
+    _timer = Timer(const Duration(milliseconds: 110), () => _render(packet, revision));
+  }
+
+  Future<void> _render(String packet, int revision) async {
+    try {
+      final view = jsonDecode(packet)['elevationView'];
+      final width = (view['width'] as num).toDouble();
+      final height = (view['height'] as num).toDouble();
+      final density = 1200 / math.max(width, height);
+      final w = math.max(1, (width * density).round());
+      final h = math.max(1, (height * density).round());
+      final bytes = await const MethodChannel('ru.zamer/render_lab')
+          .invokeMethod<Uint8List>('renderPlanProjection', {
+            'scene': packet, 'width': w, 'height': h,
+          });
+      if (!mounted || revision != _revision) return;
+      if (bytes == null || bytes.length != w*h*4) throw StateError('Invalid elevation frame');
+      final ready = Completer<ui.Image>();
+      ui.decodeImageFromPixels(bytes, w, h, ui.PixelFormat.rgba8888, ready.complete);
+      final frame = await ready.future;
+      if (!mounted || revision != _revision) {
+        frame.dispose();
+        return;
+      }
+      _frames[packet] = frame;
+      if (_frames.length > 3) _frames.remove(_frames.keys.first)?.dispose();
+    } catch (error) {
+      debugPrint('Elevation frame: $error');
+    } finally {
+      if (mounted && revision == _revision) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_frames[widget.packet], _loading);
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    for (final image in _frames.values) { image.dispose(); }
+    super.dispose();
+  }
 }

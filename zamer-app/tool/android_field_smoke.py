@@ -38,7 +38,7 @@ def dump():
 
 def screen(name, *markers):
     time.sleep(2)
-    for _ in range(6):
+    for _ in range(35 if name.startswith("elevation-") else 6):
         try:
             nodes, xml = dump()
         except (ET.ParseError, subprocess.SubprocessError) as err:
@@ -105,9 +105,14 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(objects, "Электрика")
     electrical = screen("electrical-integrated", "Тест света")
     tap(electrical, "Развёртки")
-    elevation = screen("elevation-a", "Вписать стену")
+    elevation = screen("elevation-a", "Проекция стены A готова")
     tap(elevation, "Выбрать стену B")
-    wall = screen("elevation-b", "На стене B")
+    wall = screen("elevation-b", "Проекция стены B готова")
+    assert (OUT / "stream.log").read_bytes().count(b"P91 elevation ") >= 2
+    tap(wall, "Чертёж")
+    cad = screen("elevation-cad", "На стене B")
+    tap(cad, "Отделка")
+    wall = screen("elevation-restored", "Проекция стены B готова")
     tap(wall, "Слои и правка")
     screen("elevation-tools", "Привязки")
     print("P91 editor projection and shared tabs exercised")

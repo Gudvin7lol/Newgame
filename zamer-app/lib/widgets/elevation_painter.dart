@@ -19,6 +19,7 @@ class ElevationPainter extends CustomPainter {
     required this.settings,
     this.drawMaterialFill = true,
     this.drawBackground = true,
+    this.projection = false,
   });
 
   final FloorPlan floor;
@@ -28,6 +29,7 @@ class ElevationPainter extends CustomPainter {
   final RoomMaterialSettings settings;
   final bool drawMaterialFill;
   final bool drawBackground;
+  final bool projection;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -54,7 +56,7 @@ class ElevationPainter extends CustomPainter {
     if (drawMaterialFill) {
       _drawWallFinish(canvas, rect, scale, wallFinish);
     }
-    if (settings.wallTileEnabledFor(run.id)) {
+    if (!projection && settings.wallTileEnabledFor(run.id)) {
       _drawWallTiles(canvas, rect, scale, fillSurface: drawMaterialFill);
     }
     canvas.drawRect(
@@ -86,6 +88,7 @@ class ElevationPainter extends CustomPainter {
             type: opening.type,
           ),
         );
+        if (projection) continue;
         final x = left + totalOffset * scale;
         final w = opening.widthMm * scale;
         final yBottom = rect.bottom - opening.sillHeightMm * scale;
@@ -125,11 +128,11 @@ class ElevationPainter extends CustomPainter {
         wall,
         segmentLen,
       );
-      _drawMountedObjectsForEdge(canvas, rect, scale, accumulated, edge, wall);
+      if (!projection) _drawMountedObjectsForEdge(canvas, rect, scale, accumulated, edge, wall);
       accumulated += segmentLen;
     }
 
-    _materialBadge(
+    if (!projection) _materialBadge(
       canvas,
       rect.topLeft + const Offset(8, 8),
       wallFinish.name,

@@ -56,7 +56,8 @@ public final class PlanProjection {
         check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
         JSONObject root=new JSONObject(packet);
         ProjectSceneAdapter scene=new ProjectSceneAdapter(root,assets);
-        check(scene.topPlan!=null,"camera");
+        boolean wall=scene.elevation!=null;
+        check(wall||scene.topPlan!=null,"camera");
         EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);
         check(d!=EGL_NO_DISPLAY&&eglInitialize(d,new int[2],0,new int[2],0),"display");
         EGLContext ctx=EGL_NO_CONTEXT;
@@ -97,12 +98,23 @@ public final class PlanProjection {
             int[] body=scene.upload(scene.body,scene.bodyCount);
             int maps=scene.textures.upload();
             glUseProgram(p);
-            set(p,"projectMode",1);set(p,"projectPlanView",1);set(p,"projectTopView",1);
+            set(p,"projectMode",1);set(p,"projectPlanView",1);set(p,"projectTopView",wall?0:1);
+            set(p,"projectElevationView",wall?1:0);
             set(p,"gameMaterials",18);set(p,"aoMode",2);
-            float[] camera=scene.topPlan;
-            glUniform3f(glGetUniformLocation(p,"cameraEye"),camera[0],scene.height+5,camera[1]);
-            glUniform1f(glGetUniformLocation(p,"aspect"),camera[2]/camera[3]);
-            glUniform1f(glGetUniformLocation(p,"projectOrthoHalf"),camera[3]*.5f);
+            float[] camera=wall?scene.elevation:scene.topPlan;
+            if(wall){
+                float[] e=camera;
+                glUniform4f(glGetUniformLocation(p,"elevationFrame"),e[0],e[1],e[2],e[3]);
+                glUniform4f(glGetUniformLocation(p,"elevationBounds"),e[4],e[5],e[6],e[7]);
+                glUniform1f(glGetUniformLocation(p,"elevationDepth"),e[8]+e[9]);
+                glUniform3f(glGetUniformLocation(p,"cameraEye"),e[0]+e[6]*e[8],e[5]*.5f,e[1]+e[7]*e[8]);
+                glUniform1f(glGetUniformLocation(p,"aspect"),e[4]/e[5]);
+                glUniform1f(glGetUniformLocation(p,"projectOrthoHalf"),e[5]*.5f);
+            }else{
+                glUniform3f(glGetUniformLocation(p,"cameraEye"),camera[0],scene.height+5,camera[1]);
+                glUniform1f(glGetUniformLocation(p,"aspect"),camera[2]/camera[3]);
+                glUniform1f(glGetUniformLocation(p,"projectOrthoHalf"),camera[3]*.5f);
+            }
             // Keep each sampler type on a distinct unit even for inactive lighting paths.
             set(p,"giVolume",1);
             for(String key:new String[]{"referenceBase","referenceNormal","referenceOrm","reflectionMap"})set(p,key,2);
@@ -130,6 +142,14 @@ public final class PlanProjection {
             glClearColor(0,0,0,0);
             glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
             android.util.Log.i("ZamerPlan","P91 drawing");
+            if(wall){
+                // Wall, openings and furniture share the same depth buffer.
+                ProjectSceneAdapter.drawRange(body,0,scene.bodyCount);
+                byte[] frame=new byte[w*h*4];
+                copy(ByteBuffer.allocateDirect(32*w*4).order(ByteOrder.nativeOrder()),frame,0,w,h);
+                android.util.Log.i("ZamerPlan","P91 elevation "+w+"x"+h);
+                return frame;
+            }
             // The first layer never contains a movable item. The second is
             // an atlas of isolated P91 renders, in scene object order.
             int[] starts=scene.objectStarts;
