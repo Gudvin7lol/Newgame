@@ -12,7 +12,6 @@ import '../design_system/zamer_components.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
-import '../services/electrical_cable_journal_service.dart';
 import '../services/material_catalog.dart';
 import '../widgets/drawing_workspace.dart';
 import '../widgets/elevation_dimension_overlay.dart';
@@ -55,6 +54,31 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _showMaterials = true;
   bool _visualFinish = false;
   bool _openingProjection = false;
+  bool _tools = false;
+  bool _dimensions = true;
+  final _camera = TransformationController();
+  final _strip = ScrollController();
+
+  @override
+  void dispose() {
+    _camera.dispose();
+    _strip.dispose();
+    super.dispose();
+  }
+
+  void _fit() => _camera.value = Matrix4.identity();
+
+  void _selectWall(int index) {
+    _fit();
+    setState(() => _wallIndex = index);
+    if (_strip.hasClients) {
+      final p = _strip.position;
+      final target = (index * 114.0 + 69 - p.viewportDimension / 2)
+          .clamp(0.0, p.maxScrollExtent).toDouble();
+      _strip.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+    }
+  }
+
 
   Future<void> _openProjection(RoomFace face, ElevationRun run, double height) async {
     if (_openingProjection) return;
@@ -128,10 +152,8 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               title: Text(meta?.name ?? 'Помещение ${index + 1}'),
               subtitle: Text('${faces[index].areaM2.toStringAsFixed(2)} м²'),
               onTap: () {
-                setState(() {
-                  _roomIndex = index;
-                  _wallIndex = 0;
-                });
+                _roomIndex = index;
+                _selectWall(0);
                 Navigator.pop(sheetContext);
               },
             );
@@ -234,9 +256,6 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
     if (_roomIndex >= sourceFaces.length) _roomIndex = 0;
     final sourceFace = sourceFaces[_roomIndex];
-    final paths = ElectricalCableJournalService.create(
-      widget.floor,
-    ).routedPathIds;
     final sourceMeta = widget.floor.roomMetaByKey(sourceFace.key);
     final sourceRuns = GeometryService.elevationRuns(widget.floor, sourceFace);
     if (sourceMeta == null || sourceRuns.isEmpty) {
@@ -248,12 +267,21 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
     }
     if (_wallIndex >= sourceRuns.length) _wallIndex = 0;
     final sourceRun = sourceRuns[_wallIndex];
+    final wallIds = sourceRun.edges.map((e) => e.wallId).toSet();
+    final openings = widget.floor.walls.where((w) => wallIds.contains(w.id))
+        .fold<int>(0, (n,w) => n + w.openings.length);
+    final points = widget.floor.electricalPoints.where((p) => p.isWallDevice &&
+        sourceRun.edges.any((edge) {
+          if (edge.wallId != p.wallId) return false;
+          final wall = widget.floor.wallById(edge.wallId);
+          return wall != null && p.wallSide == (edge.fromNodeId == wall.startNodeId ? 1 : -1);
+        })).length;
     final sourceHeight = GeometryService.roomHeightMm(widget.floor, sourceFace);
 
     final displayFloor = _displayFloor();
     final displayFaces = GeometryService.roomFaces(displayFloor);
-    if (_roomIndex >= displayFaces.length) _roomIndex = 0;
-    final face = displayFaces[_roomIndex];
+    final face = displayFaces.where((f) => f.key == sourceFace.key).firstOrNull;
+    if (face == null) return const Center(child: Text('Проверьте контур комнаты'));
     final meta = displayFloor.roomMetaByKey(face.key);
     final runs = GeometryService.elevationRuns(displayFloor, face);
     if (meta == null || runs.isEmpty) {
@@ -303,17 +331,36 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                           useSafeArea: true,
                           builder: (sheet) => SafeArea(top: false, child: Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
                               Text('${sourceMeta.name} · стена ${String.fromCharCode(65 + _wallIndex)}',
                                 style: ZamerTypography.h3),
                               const SizedBox(height: 8),
-                              const Text('Выбранная стена выделена золотым. Стрелка показывает направление взгляда.',
+                              const Text('Нажмите на стену или её букву. Стрелка показывает направление взгляда.',
                                 style: ZamerTypography.caption, textAlign: TextAlign.center),
                               const SizedBox(height: 12),
-                              SizedBox(height: 260, width: double.infinity, child: CustomPaint(
-                                painter: _WallLocatorPainter(widget.floor, sourceFace, sourceRuns, _wallIndex,
-                                  large: true))),
-                            ]),
+                              SizedBox(height: 300, width: double.infinity, child: Builder(builder: (_) {
+                                final locator = _WallLocatorPainter(widget.floor, sourceFace, sourceRuns, _wallIndex, large: true);
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTapUp: (tap) {
+                                    final index = locator.pick(tap.localPosition);
+                                    if (index == null) return;
+                                    Navigator.pop(sheet);
+                                    _selectWall(index);
+                                  },
+                                  child: CustomPaint(painter: locator),
+                                );
+                              })),
+                              Wrap(spacing: 6, children: [
+                                for (var i=0; i<sourceRuns.length; i++)
+                                  ChoiceChip(selected: i==_wallIndex, showCheckmark: false,
+                                    label: Text('Стена ${String.fromCharCode(65+i)}'),
+                                    onSelected: (_) {
+                                      Navigator.pop(sheet);
+                                      _selectWall(i);
+                                    }),
+                              ]),
+                            ])),
                           )),
                         ),
                         child: SizedBox(width: 62, height: 48, child: CustomPaint(
@@ -363,32 +410,31 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
             ),
             SizedBox(
               height: 46,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
+              child: ListView.builder(
+                controller: _strip,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                 scrollDirection: Axis.horizontal,
+                itemExtent: 114,
                 itemCount: sourceRuns.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 6),
                 itemBuilder: (_, index) {
                   final selected = index == _wallIndex;
-                  return ChoiceChip(
-                    selected: selected,
-                    onSelected: (_) => setState(() => _wallIndex = index),
-                    showCheckmark: false,
-                    label: Text(
-                      '${String.fromCharCode(65 + index)}  ${sourceRuns[index].lengthMm.round()} мм',
+                  return Semantics(selected: selected, button: true, label: 'Выбрать стену ${String.fromCharCode(65+index)}', child: GestureDetector(
+                    onTap: () => _selectWall(index),
+                    child: AnimatedContainer(
+                      key: ValueKey('wall-tab-$index'),
+                      duration: const Duration(milliseconds: 210),
+                      margin: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: selected ? ZamerColors.accent : ZamerColors.surface,
+                        border: Border.all(color: selected ? ZamerColors.accent : ZamerColors.outline),
+                        borderRadius: BorderRadius.circular(14)),
+                      child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
+                        '${String.fromCharCode(65 + index)}  ${sourceRuns[index].lengthMm.round()} мм',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13,
+                          color: selected ? ZamerColors.accentInk : ZamerColors.textSecondary)))),
                     ),
-                    selectedColor: ZamerColors.accent,
-                    backgroundColor: ZamerColors.surface,
-                    labelStyle: TextStyle(
-                      color: selected
-                          ? ZamerColors.accentInk
-                          : ZamerColors.textSecondary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  );
+                  ));
                 },
               ),
             ),
@@ -412,8 +458,8 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                           Icon(icon, size: 15, color: _visualFinish == visual
                               ? ZamerColors.accentInk : ZamerColors.textSecondary),
                           const SizedBox(width: 6),
-                          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                            color: _visualFinish == visual ? ZamerColors.accentInk : ZamerColors.textSecondary)),
+                          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                            color: _visualFinish == visual ? ZamerColors.accentInk : ZamerColors.textSecondary)))),
                         ])),
                     ),
                   )),
@@ -427,14 +473,24 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                     style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                   )),
                 ],
+                IconButton(tooltip: 'Слои и правка', key: const ValueKey('elevation-tools'),
+                  onPressed: () => setState(() => _tools = !_tools),
+                  color: _tools ? ZamerColors.accent : ZamerColors.textPrimary,
+                  icon: Icon(_tools ? Icons.close_rounded : Icons.tune_rounded)),
               ]),
             ),
+            AnimatedSize(duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: !_tools ? const SizedBox(width: double.infinity) : Column(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(
               height: 44,
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 scrollDirection: Axis.horizontal,
                 children: [
+                  _layerChip(label: 'Привязки', icon: Icons.straighten_rounded, value: _dimensions,
+                    onChanged: (v) => setState(() => _dimensions = v)),
+                  const SizedBox(width: 6),
                   _layerChip(
                     label: 'Проёмы',
                     icon: Icons.door_front_door_outlined,
@@ -474,6 +530,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
             ),
             if (_showElectrical)
               ElevationElectricalEditor(
+                face: sourceFace,
                 floor: widget.floor,
                 run: sourceRun,
                 onChanged: _changed,
@@ -491,6 +548,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 heightMm: sourceHeight,
                 onChanged: _changed,
               ),
+              ])),
             const Divider(height: 1, color: ZamerColors.outlineSoft),
           ],
         ),
@@ -503,7 +561,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               border: Border.all(color: ZamerColors.outline),
             ),
             clipBehavior: Clip.antiAlias,
-            child: InteractiveViewer(
+            child: Stack(fit: StackFit.expand, children: [
+              InteractiveViewer(
+              transformationController: _camera,
               minScale: .8,
               maxScale: 5,
               boundaryMargin: const EdgeInsets.all(180),
@@ -550,6 +610,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                           ),
                         ),
                       ),
+                    if (_dimensions)
                     IgnorePointer(
                       child: CustomPaint(
                         painter: ElevationDimensionOverlayPainter(
@@ -564,6 +625,14 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 ),
               ),
             ),
+              Positioned(top: 5, right: 6, child: IconButton.filledTonal(
+                tooltip: 'Вписать стену', onPressed: _fit,
+                icon: const Icon(Icons.fit_screen_rounded, size: 19))),
+              Positioned(top: 10, left: 12, child: IgnorePointer(child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Text('Стена ${String.fromCharCode(65 + _wallIndex)}',
+                  key: ValueKey(sourceRun.id), style: ZamerTypography.h4.copyWith(color: ZamerColors.accent))))),
+            ]),
           ),
         ),
         details: Padding(
@@ -580,11 +649,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _InfoCard(
-                  icon: Icons.layers_outlined,
-                  title:
-                      'Точек ${widget.floor.electricalPoints.length} • 3D-трасс ${paths.length}',
-                  subtitle:
-                      'Труб ${widget.floor.serviceRuns.length} • объектов ${widget.floor.planObjects.length}',
+                  icon: Icons.architecture_rounded,
+                  title: 'На стене ${String.fromCharCode(65+_wallIndex)}',
+                  subtitle: 'Точек $points · проёмов $openings',
                 ),
               ),
             ],
@@ -596,7 +663,20 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 }
 
 class _WallLocatorPainter extends CustomPainter {
-  const _WallLocatorPainter(this.floor, this.face, this.runs, this.selected, {this.large = false});
+  _WallLocatorPainter(this.floor, this.face, this.runs, this.selected, {this.large = false});
+  final _segments = <(Offset,Offset,int)>[];
+  int? pick(Offset p) {
+    var best = 24.0;
+    int? result;
+    for (final (a,b,i) in _segments) {
+      final v = b-a;
+      final t = v.distanceSquared == 0 ? 0.0 :
+          (((p-a).dx*v.dx+(p-a).dy*v.dy)/v.distanceSquared).clamp(0.0,1.0).toDouble();
+      final distance = (p-(a+v*t)).distance;
+      if (distance < best) { best = distance; result = i; }
+    }
+    return result;
+  }
   final FloorPlan floor;
   final RoomFace face;
   final List<ElevationRun> runs;
@@ -605,6 +685,7 @@ class _WallLocatorPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    _segments.clear();
     if (floor.nodes.isEmpty || size.isEmpty || runs.isEmpty) return;
     final minX = floor.nodes.map((n) => n.xMm).reduce(math.min);
     final maxX = floor.nodes.map((n) => n.xMm).reduce(math.max);
@@ -636,6 +717,7 @@ class _WallLocatorPainter extends CustomPainter {
         final a = floor.nodeById(wall.startNodeId), b = floor.nodeById(wall.endNodeId);
         if (a == null || b == null) continue;
         final x = p(a.xMm,a.yMm), y = p(b.xMm,b.yMm);
+        if (large) _segments.add((x,y,i));
         target ??= (x+y)/2;
         if (active) canvas.drawLine(x,y,Paint()..color=ZamerColors.accent..strokeWidth=large?5:3..strokeCap=StrokeCap.round);
       }
@@ -657,6 +739,7 @@ class _WallLocatorPainter extends CustomPainter {
           style: TextStyle(color: active ? ZamerColors.accent : ZamerColors.textPrimary,
             fontWeight: FontWeight.w800,fontSize: 13)),textDirection: TextDirection.ltr)..layout();
         final pos = delta.distance > 0 ? target + delta/delta.distance*12 : target;
+        _segments.add((pos,pos,i));
         label.paint(canvas,pos-Offset(label.width/2,label.height/2));
       }
     }

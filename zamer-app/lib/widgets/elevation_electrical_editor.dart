@@ -10,11 +10,39 @@ class ElevationElectricalEditor extends StatelessWidget {
     super.key,
     required this.floor,
     required this.run,
+    this.face,
     required this.onChanged,
   });
 
   final FloorPlan floor;
   final ElevationRun run;
+  final RoomFace? face;
+
+  // Same direction and inner corner as the dimension overlay.
+  ({double zero, double sign, double min, double max}) _axis(ElectricalPoint point) {
+    final wall = floor.wallById(point.wallId!);
+    final length = wall == null ? 0.0 : floor.wallLengthMm(wall);
+    final room = face;
+    if (room != null && wall != null) {
+      var start = 0.0;
+      for (final edge in run.edges) {
+        final end = start + GeometryService.wallFaceLengthMm(room, edge);
+        if (edge.wallId == point.wallId) {
+          final shift = GeometryService.wallFaceStartShiftMm(floor, room, edge);
+          final forward = edge.fromNodeId == wall.startNodeId;
+          return (zero: start - shift + (forward ? 0.0 : length),
+            sign: forward ? 1.0 : -1.0, min: start, max: end);
+        }
+        start = end;
+      }
+    }
+    return (zero: 0.0, sign: 1.0, min: 0.0, max: length);
+  }
+
+  double _left(ElectricalPoint point) {
+    final axis = _axis(point);
+    return axis.zero + axis.sign * (point.wallOffsetMm ?? 0);
+  }
   final Future<void> Function() onChanged;
 
   List<ElectricalPoint> _points() {
@@ -31,7 +59,7 @@ class ElevationElectricalEditor extends StatelessWidget {
       }
     }
     result.sort(
-      (a, b) => (a.wallOffsetMm ?? 0).compareTo(b.wallOffsetMm ?? 0),
+      (a, b) => _left(a).compareTo(_left(b)),
     );
     return result;
   }
@@ -42,8 +70,9 @@ class ElevationElectricalEditor extends StatelessWidget {
     final wall = floor.wallById(wallId);
     if (wall == null) return;
     final wallLength = floor.wallLengthMm(wall);
+    final axis = _axis(point);
     final offsetController = TextEditingController(
-      text: (point.wallOffsetMm ?? 0).round().toString(),
+      text: _left(point).round().toString(),
     );
     final heightController = TextEditingController(
       text: point.heightMm.round().toString(),
@@ -55,6 +84,7 @@ class ElevationElectricalEditor extends StatelessWidget {
         title: Text(
           point.label.isEmpty ? 'Электроточка' : point.label,
         ),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -63,9 +93,9 @@ class ElevationElectricalEditor extends StatelessWidget {
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
-                labelText: 'От угла стены',
+                labelText: 'От левого края развёртки',
                 suffixText: 'мм',
-                helperText: '0…${wallLength.round()} мм',
+                helperText: '${axis.min.ceil()}…${axis.max.floor()} мм',
               ),
             ),
             const SizedBox(height: 12),
@@ -98,18 +128,19 @@ class ElevationElectricalEditor extends StatelessWidget {
       return;
     }
 
-    final offset = double.tryParse(offsetController.text.replaceAll(',', '.'));
+    final left = double.tryParse(offsetController.text.replaceAll(',', '.'));
     final height = double.tryParse(heightController.text.replaceAll(',', '.'));
     offsetController.dispose();
     heightController.dispose();
-    if (offset == null ||
+    final offset = left == null ? null : (left - axis.zero) * axis.sign;
+    if (left == null || left < axis.min || left > axis.max || offset == null ||
         height == null ||
         !offset.isFinite ||
         !height.isFinite ||
         offset < 0 ||
         offset > wallLength ||
         height < 0 ||
-        height > 6000) {
+        height > (face == null ? 6000 : GeometryService.roomHeightMm(floor, face!))) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Проверь смещение и высоту точки.')),
@@ -149,7 +180,7 @@ class ElevationElectricalEditor extends StatelessWidget {
             ),
             label: Text(
               '${point.label.isEmpty ? 'Точка' : point.label}  '
-              '${(point.wallOffsetMm ?? 0).round()} / ${point.heightMm.round()} мм',
+              '${_left(point).round()} / ${point.heightMm.round()} мм',
             ),
             side: const BorderSide(color: ZamerColors.outline),
             backgroundColor: ZamerColors.surface,
