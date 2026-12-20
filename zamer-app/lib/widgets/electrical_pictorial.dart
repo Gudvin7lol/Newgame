@@ -81,7 +81,7 @@ class _SupplyStripState extends State<SupplyStrip>{
         detail:'${PanelPlan.differential(m!)} · группы ${p.branches["rcd:$shared"]?.map((j)=>"C${j+1}").join(", ")??"—"}',test:true),
       (title:diff?'Дифавтомат':'Автомат',mark:p.label(i),missing:m?.breakerAmps==null,
         detail:[if(diff)PanelPlan.differential(m!),if(widget.slot!=null)widget.slot!,
-          if(m?.breakerAmps==null)'Номинал не задан' else 'Линия C${i+1} · ${p.label(i)}'].join(' · '),test:diff),
+          if(p.stale(i))'Группа изменилась. Проверь параметры.' else if(m?.breakerAmps==null)'Задать номинал' else 'Изменить параметры C${i+1}'].join(' · '),test:diff),
     ];
     final active=selected<0||selected>=stages.length?stages.length-1:selected;
     final device=stages[active];
@@ -103,7 +103,7 @@ class _SupplyStripState extends State<SupplyStrip>{
                 const SizedBox(height:6),
                 FittedBox(fit:BoxFit.scaleDown,child:Text(stage.title,style:TextStyle(fontWeight:FontWeight.bold,fontSize:13,
                   color:active==j?_gold:_soft))),
-                FittedBox(fit:BoxFit.scaleDown,child:Text(stage.missing?'Не задан':stage.mark,style:_small)),
+                FittedBox(fit:BoxFit.scaleDown,child:Text(stage.missing?(j==stages.length-1?stage.mark:'Не задан'):stage.mark,style:_small)),
               ]))))]),
         ]),
         const SizedBox(height:10),
@@ -113,7 +113,7 @@ class _SupplyStripState extends State<SupplyStrip>{
               Expanded(child:Text(device.detail,style:_small)),
               const SizedBox(width:8),const Icon(Icons.tune_rounded,color:_gold,size:20),
             ]))))),
-        const Padding(padding:EdgeInsets.only(top:6),child:Text('Связи группы · без монтажных выводов',style:_small)),
+        const Padding(padding:EdgeInsets.only(top:6),child:Text('Показаны связи устройств без номеров клемм',style:_small)),
       ]));
   }
 }
@@ -130,8 +130,8 @@ class _SupplyRail extends CustomPainter{
     }
     for(var i=1;i<count;i++){
       final x=span*(i-.5),y=x+span;
-      c.drawPath(Path()..moveTo(x,23)..lineTo(x,12)..quadraticBezierTo(x,6,x+6,6)
-        ..lineTo(y-6,6)..quadraticBezierTo(y,6,y,12)..lineTo(y,23),p..color=i<=active?_gold:_teal);
+      c.drawPath(Path()..moveTo(x,31)..lineTo(x,12)..quadraticBezierTo(x,6,x+6,6)
+        ..lineTo(y-6,6)..quadraticBezierTo(y,6,y,12)..lineTo(y,31),p..color=i<=active?_gold:_teal);
       c.drawPath(Path()..moveTo(x+span/2-3,2)..lineTo(x+span/2+2,6)..lineTo(x+span/2-3,10),p);
     }
   }
@@ -174,7 +174,7 @@ class _ContactBlockState extends State<ContactBlock>{
           ])))),
       const SizedBox(height:8),
       AnimatedSize(duration:_time(context),alignment:Alignment.topLeft,child:Text(
-        pick==null?'Нажми жилу для маркировки. Цвет обозначает роль в проекте.':
+        pick==null?'Нажми на жилу, чтобы увидеть маркировку. Цвет обозначает роль в проекте.':
           '${pick.core}   /   ${pick.note}',style:_small.copyWith(color:pick==null?_soft:_gold))),
       if(list.any((r)=>!r.found))const Text('Отсутствует жила. Проверь состав соединения.',style:TextStyle(color:Colors.orangeAccent)),
     ]);

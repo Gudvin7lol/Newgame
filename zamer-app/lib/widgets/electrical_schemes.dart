@@ -89,7 +89,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
       SupplyStrip(key:ValueKey('supply-strip-${l.id}'),plan:data,index:i,slot:placement(i),
         supply:supply,edit:()=>edit(i)),
       const SizedBox(height:6),
-      BranchRow(first:true,title:'C${i+1} · ${data.title(i)}',detail:'${electricalWatts(l.demandWatts)} · точек ${points.length}',
+      BranchRow(first:true,title:'C${i+1} · ${data.title(i)}',detail:[if(electricalWatts(l.demandWatts)!='—')electricalWatts(l.demandWatts),'Точки · ${points.length}'].join('   /   '),
         icon:Icons.account_tree_outlined,color:_gold,last:points.isEmpty),
       for(final (n,id) in points.indexed)
         BranchRow(key:ValueKey('path-point-$id'),leaf:true,last:n==points.length-1,
@@ -99,7 +99,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
       if(boxes.isNotEmpty && widget.openBox!=null)for(final id in boxes)
         OutlinedButton.icon(key:ValueKey('path-box-$id'),icon:const Icon(Icons.hub_outlined),
           onPressed:()=>widget.openBox!(data.names.points[id]!),label:Text('Соединения · ${data.names.point(id)}')),
-      if(circuits.isEmpty)const Text('Показан состав группы. Автоматическая трасса не привязана.',style:_small),
+      if(circuits.isEmpty)const Text('У группы пока нет автотрассы.',style:_small),
       if(points.any((id)=>data.result.consumers[id]?.estimated==true))const Text('Мощность оценочная',style:_small),
       for(final p in problems)Text(p,style:_small.copyWith(color:_red)),
     ]));

@@ -88,6 +88,12 @@ void main(){
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     await t.runAsync(()async{
+      final root=Platform.environment['FLUTTER_ROOT'];
+      final icons=File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+      if(await icons.exists()){
+        final loader=FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(await icons.readAsBytes())));
+        await loader.load();
+      }
       final file=File('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
       if(await file.exists()){
         final loader=FontLoader('DejaVu')..addFont(Future.value(ByteData.sublistView(await file.readAsBytes())));
@@ -97,7 +103,7 @@ void main(){
     final k=GlobalKey();
     Future<void> show(String title,Widget child)async{
       await t.pumpWidget(RepaintBoundary(key:k,child:MaterialApp(
-        theme:ThemeData(brightness:Brightness.dark,fontFamily:'DejaVu',colorSchemeSeed:const Color(0xffffcc96)),
+        debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,fontFamily:'DejaVu',colorSchemeSeed:const Color(0xffffcc96)),
         home:Scaffold(backgroundColor:const Color(0xff191715),appBar:AppBar(title:Text(title)),
         body:SingleChildScrollView(padding:const EdgeInsets.all(14),child:child)))));
       await t.pumpAndSettle();
@@ -115,6 +121,7 @@ void main(){
     }
     final p=board();
     await show('Щит  /  Схема',BoardDiagram(data:p,startLine:p.lines.first.id,supply:(){},edit:(_){}));
+    await tap(t,'supply-stage-1');
     await save('Board');
     final n=wired().electricalNetwork!;
     await show('Коробка  /  Освещение',BoxTrace(cables:n.cables,terminals:n.terminals,
