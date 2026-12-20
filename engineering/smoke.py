@@ -28,3 +28,21 @@ with sync_playwright() as pw:
  assert E('obj().a')==1200
  assert not errors,errors
  print('Browser checks passed')
+ for i in [3,1,2,0]:
+  p.locator('#views button').nth(i).tap()
+  p.wait_for_timeout(300)
+  p.screenshot(path=f'view{i}.png')
+  assert not E("v.innerHTML.includes('NaN')")
+ p.locator('#systems button').nth(1).tap()
+ E('jump(1,1)')
+ p.get_by_text('Профиль',exact=True).tap()
+ p.screenshot(path='profile.png')
+ E("closeSheet();selectSystem(3);floorForm()")
+ p.get_by_text('Разложить',exact=True).tap()
+ assert E('coils().length>0')
+ p.screenshot(path='floor.png')
+ for g in [2,4,5]:
+  E(f'selectSystem({g});reset(false);selectSystem({g});add()')
+  p.locator('#sheet .item').first.tap()
+  assert E('networks().length>0')
+ assert not errors,errors

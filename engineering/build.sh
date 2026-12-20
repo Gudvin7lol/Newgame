@@ -8,8 +8,8 @@ javac --release 8 -classpath "$A" -d out Main.java
 zip -q tmp.apk classes.dex
 "$B/zipalign" -f 4 tmp.apk aligned.apk
 keytool -genkeypair -keystore lab.jks -alias lab -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname CN=ZamerLab
-F=Zamer-Engineering-Lab-P10.apk
+F=Zamer-Engineering-Lab-P27.apk
 "$B/apksigner" sign --ks lab.jks --ks-pass pass:android --out "$F" aligned.apk
 "$B/apksigner" verify --verbose "$F"
-unzip -t "$F" assets/index.html
+unzip -t "$F" assets/index.html assets/lab.js
 sha256sum "$F" > "$F.sha256"

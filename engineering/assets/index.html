@@ -1,11 +1,12 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Замер · Инженерия P10</title>
+<title>Замер · Инженерия P27</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:#100e0d;color:#f6eee5;font:14px Arial;user-select:none}main{max-width:560px;height:100vh;height:100dvh;margin:auto;background:radial-gradient(ellipse at top,#352822,#171411 55%);display:flex;flex-direction:column;padding:8px 10px 0;overflow:hidden}header,section,nav,.row{display:flex;align-items:center;gap:7px}b{font-size:15px}strong{font: bold 22px Georgia}small{color:#c1ae9d;display:block;font-size:12px;margin-top:3px}button{color:inherit;background:#322a25;border:1px solid #493c32;border-radius:12px;font:600 13px Arial;padding:11px;cursor:pointer;transition:.18s}button:active{transform:scale(.92)}button:disabled{opacity:.35}header button{background:none;border:none;padding:9px;font-size:20px}.fill{flex:1}.gold,.active{background:linear-gradient(120deg,#ffdab2,#eca86f);color:#322115;border-color:#ffc692}section{margin:6px 0}section button{padding:9px 5px;flex:1}.panel{background:linear-gradient(130deg,#342a24,#221c18);border:1px solid #58473a;border-radius:18px;padding:12px;animation:show .22s}#card{min-height:100px}#card .row+.row{margin-top:9px}#area{flex:1;min-height:0;position:relative}#view{width:100%;height:100%;touch-action:none;overflow:hidden}#plus,#fit{position:absolute;bottom:10px;width:46px;height:46px;border-radius:50%;font-size:24px;padding:0;box-shadow:0 4px 16px #0006}#plus{right:4px}#fit{left:4px;font-size:20px}#fan button{position:absolute;right:4px;bottom:10px;border-radius:24px;background:#423429;box-shadow:0 5px 14px #0009;border-color:#876849;animation:show .2s}nav{padding:6px 0}nav button{flex:1;background:none;border:none;color:#bda994;font-size:11px;padding:5px 0}nav svg{display:block;margin:0 auto 5px}nav button:first-child{color:#ffcca0}#shade{position:fixed;inset:0;background:#0009;display:flex;justify-content:center;align-items:end;z-index:5}#sheet{width:min(560px,100%);max-height:88dvh;overflow:auto;padding:17px 16px 25px;border-radius:22px 22px 0 0;background:#29221e}#shade[hidden],[hidden]{display:none!important}.item{display:flex;align-items:center;text-align:left;width:100%;gap:10px;margin-top:8px;padding:13px}.item small{font-weight:400}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}input,select{width:100%;background:#191511;color:#fff0df;border:1px solid #655243;font-size:16px;border-radius:10px;padding:11px;margin-top:5px}label{color:#d5c4b4;font-size:12px}#msg{position:fixed;z-index:9;left:50%;transform:translateX(-50%);top:12%;background:#ffe0bc;color:#3a261c;border-radius:14px;padding:13px;width:max-content;max-width:85%}.cold{color:#6ebdff}.hot{color:#ff8c77}p{line-height:1.55;color:#decfc1}@keyframes show{from{opacity:0;translate:0 12px}}@media(max-height:700px){button{padding:8px}#card{padding:8px;min-height:0}section{margin:2px 0}nav svg{height:17px}strong{font-size:18px}}
+#systems{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:none;padding:7px 0 2px}#systems button{white-space:nowrap;flex:none;font-size:12px;padding:9px 12px;border-radius:20px}#views{display:flex;background:#28211d;border-radius:12px;padding:3px;margin:6px 0 0}#views button{flex:1;padding:8px 1px;border:none;background:none;color:#d0bbab;font-size:12px}#views .on{background:#eebd92;color:#251a10}#filter{margin:2px 0}#filter button{font-size:11px;padding:6px 4px;background:none;border:none;color:#b5a699}#filter .active{color:#ffd4aa;text-decoration:underline;text-underline-offset:4px}#area{border-radius:16px;background:radial-gradient(#312921,#161310);margin-bottom:5px}#view{animation:show .22s}#card{min-height:0}#card small{line-height:1.35}nav button{font-size:10px}#card .row{flex-wrap:wrap}.item{line-height:1.4}.item small{line-height:1.45}#sheet{overscroll-behavior:contain}.warn{color:#ffac82}.tag{padding:5px 8px;background:#1f1916;border-radius:8px;font-size:11px}.row button{min-height:36px}header strong{font-family:Georgia,serif}#sheet svg{display:block;width:100%;margin:12px auto}#sheet .row{flex-wrap:wrap}
 </style>
 <main><header><strong class="fill">Инженерия</strong><button onclick="undo(-1)" id="u">↶</button><button onclick="undo(1)" id="r">↷</button><button onclick="layers()" aria-label="Слои" id="layers"></button></header>
-<button class="row" onclick="room()"><b class="fill" style="text-align:left">Санузел　⌄</b><span id="size"></span><span style="color:#edba8a">P10</span></button>
-<section id="filter"></section>
+<button class="row" onclick="room()"><b class="fill" style="text-align:left">Санузел　⌄</b><span id="size"></span><span style="color:#edba8a">P27</span></button>
+<div id="systems"></div><div id="views"></div><section id="filter"></section>
 <div id="area"><svg id="view" xmlns="http://www.w3.org/2000/svg"></svg><button id="fit" onclick="fit()">⛶</button><div id="fan"></div><button id="plus" class="gold" onclick="toggleFan()">＋</button></div>
 <div class="panel" id="card"></div><nav id="nav"></nav></main>
 <div id="shade" hidden onclick="if(event.target===this)closeSheet()"><div class="panel" id="sheet"></div></div><div hidden id="msg"></div>
@@ -20,11 +21,11 @@ function fixture(id,t,w,a){
 }
 function example(){return {v:1,W:2400,H:3250,next:4,items:[fixture(1,0,0,1300),fixture(2,1,1,1600),fixture(3,2,3,1550)]}}
 let db=example(),sel=null,filter=-1,edit=null,hist=[],redo=[],opt={dim:true,grid:false,snap:true,body:true,water:true},cam={x:0,y:0,k:1},timer
-try{let q=JSON.parse(localStorage.eng10);if(q.v===1)db=q}catch{}
+try{let q=JSON.parse(localStorage.eng27);if(q.v===1)db=q}catch{}
 function msg(s){$('msg').hidden=false;$('msg').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,2400)}
-function persist(){try{localStorage.eng10=JSON.stringify(db)}catch{msg('Не удалось сохранить проект')}}
-function apply(fn){hist.push(copy(db));if(hist.length>60)hist.shift();redo=[];fn();persist();closeSheet();render()}
-function undo(d){if(edit)return msg('Завершите правку трассы');let a=d<0?hist:redo,b=d<0?redo:hist;if(!a.length)return;b.push(db);db=a.pop();sel=null;persist();fit()}
+function persist(){try{localStorage.eng27=JSON.stringify(db)}catch{msg('Не удалось сохранить проект')}}
+function apply(fn){hist.push(copy(db));if(hist.length>60)hist.shift();redo=[];fn();initialise();persist();closeSheet();render()}
+function historyStep(d){if(edit)return msg('Завершите правку трассы');let a=d<0?hist:redo,b=d<0?redo:hist;if(!a.length)return;b.push(db);db=a.pop();sel=null;persist();fit()}
 const obj=()=>db.items.find(o=>o.id===sel),title=o=>catalog[o.t][0]+' №'+o.id
 const span=w=>w%2?db.H:db.W
 function point(w,a,h){return [[a,h],[db.W-h,a],[db.W-a,db.H-h],[h,db.H-a]][w]}
@@ -35,7 +36,7 @@ function valid(o){
  return ![[0,0,430,330],[db.W/2-380,db.H-100,db.W/2+380,db.H],...db.items.filter(j=>j.id!==o.id).map(box)].some(([a,b,c,d])=>x<c&&u>a&&y<d&&v>b)
 }
 function route(o,i,p=o.ports[i]){
- let h=80+i*65,W=db.W,H=db.H,start=[140+i*140,205],end=point(o.w,o.a+p.offset,h),[x,y]=end
+ let h=70+i*60+slot(o,i)*20,W=db.W,H=db.H,start=origin(o,i),end=point(o.w,o.a+p.offset,h),[x,y]=end
  let r=[start]
  if(p.via.length){
   for(let q of [...p.via,end]){let [a,b]=r.at(-1);r.push([q[0],b],q)}
@@ -50,7 +51,7 @@ function route(o,i,p=o.ports[i]){
  r.push(point(o.w,o.a+p.offset,0))
  return r.filter((q,j)=>!j||q[0]!==r[j-1][0]||q[1]!==r[j-1][1])
 }
-function lengthMM(o,i,p=o.ports[i]){let r=route(o,i,p);return r.slice(1).reduce((s,q,j)=>s+Math.hypot(q[0]-r[j][0],q[1]-r[j][1]),0)+Math.abs(p.z-300)}
+function lengthMM(o,i,p=o.ports[i]){let r=route(o,i,p);return r.slice(1).reduce((s,q,j)=>s+Math.hypot(q[0]-r[j][0],q[1]-r[j][1]),0)+Math.abs(p.z-level(o,i))}
 const m=n=>(n/1000).toFixed(2).replace('.',',')+' м'
 function lines(){return db.items.flatMap(o=>o.ports.map((p,i)=>({o,p,i})))}
 const icons=['M3 3h18v18H3zM12 3v9H3m9 4v5m4-9h5','M2 11h20q-1 8-10 8T2 11M9 8V5q3-4 6 0v2M10 19v3m4-3v3','M4 5h12a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h12','M5 4h14v17H5zM9 9h6m-6 4h6m-6 4h4','M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5']
@@ -66,13 +67,13 @@ const path=(d,c,w=7,extra='')=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+w
 const txt=(x,y,t,c='#efdecc',s=94)=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+s+'" text-anchor="middle" dominant-baseline="central">'+t+'</text>'
 function model(o){
  let [x,y]=point(o.w,o.a,0),b=o.b,d=o.d,k=catalog[o.t][5],wh='url(#white)',well='url(#well)',a=''
- if(k==='sink')a=rect(0,0,b,d,'url(#wood)',16)+Array.from({length:24},(_,j)=>path('M0 '+j*d/24+'h'+b,'#533a282e',3)).join('')+rect(.15*b,60,b*.7,d-95,wh,65)+rect(.19*b,90,b*.62,d-158,well,51)+circle(b/2,d*.48,19,'#453a30')+rect(b/2-16,16,32,115,'#292521',10)+circle(b*.92,100,35,'#594022','#e6ce9a')
+ if(o.t>=10)a=deviceShape(o);if(k==='sink')a=rect(0,0,b,d,'url(#wood)',16)+Array.from({length:24},(_,j)=>path('M0 '+j*d/24+'h'+b,'#533a282e',3)).join('')+rect(.15*b,60,b*.7,d-95,wh,65)+rect(.19*b,90,b*.62,d-158,well,51)+circle(b/2,d*.48,19,'#453a30')+rect(b/2-16,16,32,115,'#292521',10)+circle(b*.92,100,35,'#594022','#e6ce9a')
  if(k==='bath'||k==='shower')a=rect(0,0,b,d,wh,50)+rect(44,40,b-88,d-80,well,Math.min(b,d)*.33)+circle(b*.17,d*.5,24,'#857d74','#eee')+rect(b/2-18,0,36,125,'#494744',12)
  if(k==='wc')a=rect(0,0,b,d*.33,wh,30)+rect(b*.05,d*.27,b*.9,d*.73,wh,b*.39)+rect(b*.12,d*.34,b*.76,d*.59,'#eee9df',b*.35,'#b1aa9d')+circle(b/2,60,24,'#96938e')
  if(k==='wash'||k==='tank')a=rect(0,0,b,d,wh,25)+rect(16,d-85,b-32,72,'#595651',8)+circle(b*.25,d-49,27,'#c7c1bc')+rect(b*.58,d-71,b*.34,42,'#1b2020',4)
  return '<g transform="translate('+x+' '+y+') rotate('+o.w*90+') translate('+(-b/2)+' 0)" opacity="'+(edit?.36:sel&&sel!==o.id?.64:1)+'" filter="url(#shadow)">'+a+(sel===o.id?rect(-6,-6,b+12,d+12,'none',30,'#ffd3a0',15):'')+'</g>'
 }
-function draw(){
+function planDraw(){
  let {W,H}=db,v=$('view'),q=v.clientWidth/v.clientHeight||1
  let h=Math.max(H+680,(W+690)/q)/cam.k,w=h*q
  v.setAttribute('viewBox',[W/2+cam.x-w/2,H/2+cam.y-h/2,w,h].join(' '))
@@ -89,7 +90,7 @@ function draw(){
  if(obj()&&!edit){let o=obj(),[x,y]=point(o.w,0,0)
  a+='<g transform="translate('+x+' '+y+') rotate('+o.w*90+')">'+path('M0 0V'+(o.d+190)+'M'+o.a+' 0V'+(o.d+190)+'M0 '+(o.d+135)+'H'+o.a,'#ffd19d',8,'stroke-dasharray="27 18"')+rect(o.a/2-144,o.d+61,288,142,'#4e3725',24)+txt(o.a/2,o.d+130,o.a,'#ffdeae')+'</g>'}
  }
- if(opt.water||edit)for(let {o,p,i} of lines().sort((a,b)=>(a.o.id===sel)-(b.o.id===sel))){
+ if(false)for(let {o,p,i} of lines().sort((a,b)=>(a.o.id===sel)-(b.o.id===sel))){
  let active=edit&&sel===o.id&&i===edit.i
  if(!active&&(!p.on||filter>=0&&filter!==i))continue
  if(active)p=edit.p
@@ -97,14 +98,14 @@ function draw(){
  a+='<g opacity="'+(active||!edit&&(!sel||o.id===sel)?1:.19)+'">'+path(d,'#221b19',46)+path(d,c,30)+path(d,'#ffffff82',7)+circle(x,y,38,c,'#fff',10)+'</g>'
  if(active)p.via.forEach(([x,y])=>a+=circle(x,y,47,c,'white',14))
  }
- if(obj()&&!edit){
+ a+=overlayPlan();if(obj()&&!edit){
  let o=obj(),[x,y]=point(o.w,o.a,o.d*.5),label=catalog[o.t][0],b=label.length*54+135,cx=clamp(x,b/2,W-b/2),cy=y>H/2?y-320:y+320
  a+=path('M'+x+' '+y+'L'+cx+' '+cy,'#ffe0ba',9)+circle(x,y,30,'#613a20','#ffd09b',13)+rect(cx-b/2,cy-78,b,156,'#ffd09d',38)+txt(cx,cy,label,'#2a1a0e',92)
  }
  v.innerHTML=a
 }
 function fit(){cam={x:0,y:0,k:1};render()}
-function render(){
+function planRender(){
  $('size').textContent=(db.W*db.H/1e6).toFixed(2).replace('.',',')+' м²'
  $('u').disabled=!hist.length||!!edit;$('r').disabled=!redo.length||!!edit
  $('filter').innerHTML=['Все линии','ХВС','ГВС'].map((n,i)=>'<button '+(edit?'disabled':'')+' class="'+(filter===i-1?'active':i===1?'cold':'hot')+'" onclick="filter='+(i-1)+';opt.water=true;render()">'+n+'</button>').join('')
@@ -112,13 +113,13 @@ function render(){
  let o=obj(),a=''
  if(edit){
  let p=edit.p
- a='<div class="row"><b class="fill">'+names[edit.i]+' · '+m(lengthMM(o,edit.i,p))+'</b><button onclick="edit.p.via.pop();render()">↶ Точка</button><button onclick="edit.p.via=[];render()">Авто</button></div><small>Коснись плана, чтобы задать поворот. Узлы можно двигать.</small><div class="row" style="margin-top:8px"><button onclick="cancel()">Отмена</button><button class="gold fill" onclick="done()">Готово</button></div>'
+ a='<div class="row"><b class="fill">'+portName(o,edit.i)+' · '+m(lengthMM(o,edit.i,p))+'</b><button onclick="edit.p.via.pop();render()">↶ Точка</button><button onclick="edit.p.via=[];render()">Авто</button></div><small>Коснись плана, чтобы задать поворот. Узлы можно двигать.</small><div class="row" style="margin-top:8px"><button onclick="cancel()">Отмена</button><button class="gold fill" onclick="done()">Готово</button></div>'
  }else if(o){
- a='<div class="row"><div class="fill"><b>'+title(o)+'</b><small>'+walls[o.w]+' · от угла '+o.a+' мм</small></div><button onclick="openFixture()">Изменить</button></div><div class="row">'+o.ports.map((p,i)=>'<button class="fill '+(i?'hot':'cold')+'" onclick="begin('+i+')">'+names[i]+' · '+(p.on?m(lengthMM(o,i)):'Подключить')+' ›</button>').join('')+'</div>'
+ a='<div class="row"><div class="fill"><b>'+title(o)+'</b><small>'+walls[o.w]+' · от угла '+o.a+' мм</small></div><button onclick="openFixture()">Изменить</button></div><div class="row">'+o.ports.map((p,i)=>'<button class="fill '+(i?'hot':'cold')+'" onclick="begin('+i+')">'+portName(o,i)+' · '+(p.on?m(lengthMM(o,i)):'Подключить')+' ›</button>').join('')+'</div>'
  }else a='<div class="row"><div class="fill"><b>Водоснабжение</b><small>'+db.items.length+' приб.　·　'+m(lines().reduce((s,{o,i,p})=>s+(p.on?lengthMM(o,i):0),0))+' труб</small></div><button class="gold" onclick="add()">＋ Прибор</button></div><small>Выбери прибор или перетащи его вдоль стены</small>'
  $('card').innerHTML=a;draw()
 }
-function begin(i){closeSheet();edit={i,p:copy(obj().ports[i])};edit.p.on=true;filter=i;render()}
+function startEdit(i){closeSheet();edit={i,p:copy(obj().ports[i])};edit.p.on=true;filter=i;render()}
 function cancel(){edit=null;filter=-1;render()}
 function done(){apply(()=>{obj().ports[edit.i]=edit.p;edit=null;filter=-1;opt.water=true})}
 function modal(t,a){$('shade').hidden=false;$('sheet').innerHTML='<div class="row"><strong class="fill">'+t+'</strong><button onclick="closeSheet()">✕</button></div>'+a;$('sheet').scrollTop=0}
@@ -129,25 +130,25 @@ function room(){
  if(edit)return msg('Завершите трассу')
  modal('Санузел','<form onsubmit="resizeRoom();return false"><div class="grid">'+field('ww','Ширина, мм',db.W,1500,12000)+field('hh','Длина, мм',db.H,1500,12000)+'</div><button class="gold">Применить</button></form><p>Одна прямоугольная комната. Ввод в левом верхнем углу. Привязка приборов по часовой стрелке от начала стены до оси.</p><button onclick="reset(false)">Очистить план</button> <button onclick="reset(true)">Вернуть пример</button>')
 }
-function reset(demo){apply(()=>{db=example();if(!demo)db.items=[];sel=null;filter=-1});fit()}
+function reset(demo){mode=system=0;apply(()=>{db=example();if(!demo)db.items=[];sel=null;filter=-1});fit()}
 function resizeRoom(){
  let prev=db;db={...db,W:val('ww'),H:val('hh')}
  let bad=db.items.some(o=>!valid(o))||lines().some(({p})=>p.via.some(([x,y])=>x>db.W||y>db.H)),next=db;db=prev
- if(bad)return msg('Прибор или точка трассы не помещается')
+ if(bad||!fitsRoom(next))return msg('Прибор или точка трассы не помещается')
  apply(()=>db=next);fit()
 }
-function layers(){modal('Слои и привязки',Object.keys(opt).map((k,i)=>'<button class="item" onclick="opt.'+k+'=!opt.'+k+';render();layers()">'+(opt[k]?'✓':'○')+'　'+['Размеры от углов','Сетка 100 мм','Привязка с шагом 50 мм','Приборы','Трубы'][i]+'</button>').join('')+'<p>Два пальца меняют масштаб. Перетащи фон для сдвига. Кнопка ⛶ возвращает общий вид.</p>')}
-function add(){modal('Добавить прибор',catalog.map(([n,b,d,z,k],t)=>'<button class="item" onclick="place('+t+')"><span class="fill">'+n+'<small>'+b+' × '+d+' мм</small></span><span class="cold">ХВС</span>'+(k===2?'<span class="hot">ГВС</span>':'')+'</button>').join(''))}
-function place(t){
+function oldLayers(){modal('Слои и привязки',Object.keys(opt).map((k,i)=>'<button class="item" onclick="opt.'+k+'=!opt.'+k+';render();layers()">'+(opt[k]?'✓':'○')+'　'+['Размеры от углов','Сетка 100 мм','Привязка с шагом 50 мм','Приборы','Трубы'][i]+'</button>').join('')+'<p>Два пальца меняют масштаб. Перетащи фон для сдвига. Кнопка ⛶ возвращает общий вид.</p>')}
+function oldAdd(){modal('Добавить прибор',catalog.map(([n,b,d,z,k],t)=>'<button class="item" onclick="place('+t+')"><span class="fill">'+n+'<small>'+b+' × '+d+' мм</small></span><span class="cold">ХВС</span>'+(k===2?'<span class="hot">ГВС</span>':'')+'</button>').join(''))}
+function place(t){mode=0;system=typeOf(t);
  for(let w=0;w<4;w++)for(let a=Math.ceil(catalog[t][1]/100)*50;a<span(w);a+=50){
  let o=fixture(db.next,t,w,a)
- if(valid(o)){apply(()=>{db.items.push(o);sel=db.next++;filter=-1;opt.body=opt.water=true});fit();return}
+ if(valid(o)){apply(()=>{initPart(o);db.items.push(o);sel=db.next++;filter=-1;opt.body=opt.water=true});fit();return}
  }
  msg('Недостаточно места вдоль стен')
 }
-function openFixture(){
+function fixtureForm(){
  let o=obj()
- modal(title(o),'<form onsubmit="saveFixture();return false"><div class="grid"><label>Стена<select id="wall">'+walls.map((w,j)=>'<option value="'+j+'" '+(j===o.w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+field('axis','От начала стены, мм',o.a,0,12000)+field('breadth','Вдоль стены, мм',o.b,150,5000)+field('depth','Глубина, мм',o.d,120,4000)+'</div>'+o.ports.map((p,i)=>'<div class="row"><b class="'+(i?'hot':'cold')+'">'+names[i]+'</b><label class="row"><input type="checkbox" id="on'+i+'" '+(p.on?'checked':'')+'>Подключено</label></div><div class="grid">'+field('z'+i,'Высота от пола, мм',p.z,0,4000)+field('off'+i,'Сдвиг от оси, мм',p.offset,-2500,2500)+field('dia'+i,'Диаметр, мм',p.dia,6,110)+'</div>').join('')+'<div class="row"><button type="button" onclick="removeFixture()">Удалить</button><button class="fill gold">Сохранить</button></div></form>')
+ modal(title(o),'<form onsubmit="saveFixture();return false"><div class="grid"><label>Стена<select id="wall">'+walls.map((w,j)=>'<option value="'+j+'" '+(j===o.w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+field('axis','От начала стены, мм',o.a,0,12000)+field('breadth','Вдоль стены, мм',o.b,150,5000)+field('depth','Глубина, мм',o.d,120,4000)+'</div>'+o.ports.map((p,i)=>'<div class="row"><b class="'+(i?'hot':'cold')+'">'+portName(o,i)+'</b><label class="row"><input type="checkbox" id="on'+i+'" '+(p.on?'checked':'')+'>Подключено</label></div><div class="grid">'+field('z'+i,'Высота от пола, мм',p.z,0,4000)+field('off'+i,'Сдвиг от оси, мм',p.offset,-2500,2500)+field('dia'+i,'Диаметр, мм',p.dia,6,110)+'</div>').join('')+'<div class="row"><button type="button" onclick="removeFixture()">Удалить</button><button class="fill gold">Сохранить</button></div></form>')
 }
 function removeFixture(){apply(()=>{db.items=db.items.filter(x=>x.id!==sel);sel=null})}
 function saveFixture(){
@@ -156,7 +157,7 @@ function saveFixture(){
  if(!valid(o))return msg('Проверь границы, пересечения и сдвиг вывода')
  apply(()=>Object.assign(obj(),o))
 }
-function navigate(i){
+function legacyNav(i){
  if(edit)return msg('Сохраните или отмените правку')
  if(!i){sel=null;filter=-1;fit();return}
  if(i===1)return modal('Приборы','<button class="item gold" onclick="add()">＋ Добавить</button>'+db.items.map(o=>'<button class="item" onclick="sel='+o.id+';opt.body=true;closeSheet();fit()">'+title(o)+'<small>'+walls[o.w]+'</small></button>').join(''))
@@ -169,12 +170,13 @@ function toggleFan(){
  let a=$('fan');if(a.innerHTML){a.innerHTML='';return}
  a.innerHTML=(sel?[['Удалить','removeFixture()'],['Правка','openFixture()'],['Копия','place(obj().t)'],['Добавить','add()']]:[['Прибор','add()'],['Трассы','navigate(2)'],['Слои','layers()'],['Комната','room()']]).map(([t,f],i)=>'<button style="right:'+ [7,85,131,150][i]+'px;bottom:'+ [165,137,78,13][i]+'px" onclick="$(&quot;fan&quot;).innerHTML=&quot;&quot;;'+f+'">'+t+'</button>').join('')
 }
-function backAction(){if(!$('shade').hidden||$('fan').innerHTML)closeSheet();else if(edit)cancel();else if(sel){sel=null;render()}else return false;return true}
+function backAction(){if($('shade').hidden&&mode){showMode(0);return true}if(!$('shade').hidden||$('fan').innerHTML)closeSheet();else if(edit)cancel();else if(sel){sel=null;render()}else return false;return true}
 const v=$('view'),pts=new Map(),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),snap=x=>opt.snap?Math.round(x/50)*50:Math.round(x)
 let drag,pinch
 function coord(e){let p=new DOMPoint(e.clientX,e.clientY).matrixTransform(v.getScreenCTM().inverse());return [p.x,p.y]}
 function restore(){if(drag?.old)Object.assign(drag.o,drag.old);if(drag?.via)edit.p.via=drag.via}
 v.onpointerdown=e=>{
+ if(mode!==0)return;
  closeSheet();v.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY])
  if(pts.size>1){restore();drag=null;pinch={d:dist(...pts.values()),k:cam.k};draw();return}
  let [x,y]=coord(e),scale=1/v.getScreenCTM().a
@@ -182,7 +184,7 @@ v.onpointerdown=e=>{
  drag={x,y,sx:e.clientX,sy:e.clientY,scale,o,old:o&&copy(o),cam:{...cam},via:edit&&copy(edit.p.via),idx:edit?edit.p.via.findIndex(p=>dist(p,[x,y])<18*scale):-1}
 }
 v.onpointermove=e=>{
- if(!pts.has(e.pointerId))return
+ if(!pts.has(e.pointerId)||mode!==0)return
  pts.set(e.pointerId,[e.clientX,e.clientY])
  if(pts.size>1){cam.k=clamp(pinch.k*dist(...pts.values())/Math.max(1,pinch.d),.7,5);draw();return}
  if(!drag)return
@@ -207,6 +209,6 @@ v.onpointerup=e=>{
  render()
 }
 v.onpointercancel=e=>{pts.delete(e.pointerId);restore();drag=null;render()}
-v.onwheel=e=>{e.preventDefault();cam.k=clamp(cam.k*Math.exp(-e.deltaY*.002),.7,5);draw()}
-window.onresize=draw;render()
+v.onwheel=e=>{if(mode!==0)return;e.preventDefault();cam.k=clamp(cam.k*Math.exp(-e.deltaY*.002),.7,5);draw()}
+</script><script src="lab.js"></script><script>window.onresize=draw;render()
 </script></html>

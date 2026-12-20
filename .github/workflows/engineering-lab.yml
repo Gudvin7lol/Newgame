@@ -1,4 +1,4 @@
-name: Engineering Lab P10
+name: Engineering Lab P27
 on:
   push:
     branches: [feat/engineering-lab]
@@ -17,12 +17,12 @@ jobs:
       - run: cd engineering && bash build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Engineering-P10
-          path: engineering/Zamer-Engineering-Lab-P10.apk*
+          name: Engineering-P27
+          path: engineering/Zamer-Engineering-Lab-P27.apk*
       - if: always()
         run: pip install playwright && cd engineering && python smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: plan
-          path: engineering/plan.png
+          path: engineering/*.png
