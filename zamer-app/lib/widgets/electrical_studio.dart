@@ -45,10 +45,6 @@ class DeviceSkin extends CustomPainter{
     f.bevel(0,18,w,61,2,[0xffa3998c,0xff756b60,0xff322c27]);
     f.bevel(.5,18,w-1,57,2,km?[0xffeafffa,0xffadcabf,0xff87a298]:[0xfffff8ee,0xffe9ded1,0xffd5c9ba,0xffc3b9ab]);
     f.edge(Rect.fromLTWH(1,19,w-2,55),2,Colors.white54,.6);
-    final txt=TextPainter(text:TextSpan(text:label,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:10,color:Color(0xff30261f))),
-      textDirection:TextDirection.ltr,maxLines:1)..layout();
-    final scale=math.min(1.0,(w-4)/math.max(1.0,txt.width));
-    c.save();c.translate((w-txt.width*scale)/2,22);c.scale(scale);txt.paint(c,Offset.zero);c.restore();txt.dispose();
     final x=diff&&w>34?17.0:3.0;
     f.bevel(x,37,w-x-3,26,2,[0xff221c18,0xff4b433b,0xff847a6e]);
     final y=40+progress*4;
@@ -71,7 +67,8 @@ class DeviceSkin extends CustomPainter{
 }
 
 class StudioBox extends StatefulWidget{
-  const StudioBox({super.key,required this.terms,required this.cables,required this.selected,required this.choose,required this.tone});
+  const StudioBox({super.key,required this.terms,required this.cables,required this.selected,required this.choose,required this.number,required this.tone});
+  final String Function(ElectricalCableRecord) number;
   final List<ElectricalTerminalRecord> terms;
   final List<ElectricalCableRecord> cables;
   final ElectricalTerminalRecord? selected;
@@ -92,12 +89,14 @@ class _StudioBoxState extends State<StudioBox>{
     final shown=only?[selected]:all.skip(start).take(3).toList();
     final colors=[for(final t in shown)[for(final r in t.members)widget.cables.where((c)=>c.id==r.cableId)
       .expand((c)=>c.cores).where((w)=>w.id==r.coreId).map(widget.tone).firstOrNull]];
+    final entries=widget.cables.where((c)=>shown.any((t)=>t.members.any((r)=>r.cableId==c.id))).toList();
+    final ports=[for(final t in shown)[for(final r in t.members)entries.indexWhere((c)=>c.id==r.cableId)]];
     final active=shown.indexWhere((e)=>e==selected);
     final motion=MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:540);
     return Column(children:[
-      AspectRatio(aspectRatio:MediaQuery.sizeOf(context).height<=660?1.64:1.26,child:RepaintBoundary(child:TweenAnimationBuilder<double>(
+      AspectRatio(aspectRatio:MediaQuery.sizeOf(context).height<=660?1.78:1.26,child:RepaintBoundary(child:TweenAnimationBuilder<double>(
         key:ValueKey((selected?.id,only,start)),duration:motion,tween:Tween(begin:0.0,end:1.0),curve:Curves.easeOutCubic,
-        builder:(context,v,child)=>CustomPaint(painter:_Enclosure(colors,active,v),child:child),
+        builder:(context,v,child)=>CustomPaint(painter:_Enclosure(colors,active,v,ports,entries.length),child:child),
         child:Row(children:[for(final (i,t) in shown.indexed)Expanded(child:Semantics(button:true,selected:t==selected,
           child:GestureDetector(key:ValueKey('connector-${t.id}'),behavior:HitTestBehavior.opaque,
             onTap:()=>widget.choose(t),child:Align(alignment:const Alignment(0,-.55),
@@ -105,6 +104,10 @@ class _StudioBoxState extends State<StudioBox>{
                 decoration:BoxDecoration(color:active==i?_amber:const Color(0xff38312c),borderRadius:BorderRadius.circular(9)),
                 child:Text(t.mark.isEmpty?'X${all.indexOf(t)+1}':t.mark.split('·').first.trim(),maxLines:1,overflow:TextOverflow.ellipsis,
                   style:TextStyle(color:i==active?Colors.black:Colors.white,fontSize:12,fontWeight:FontWeight.bold)))))))])))),
+      if(entries.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:Row(children:[
+        for(final e in entries)Expanded(child:Center(child:FittedBox(fit:BoxFit.scaleDown,
+          child:Text(widget.number(e),style:TextStyle(fontSize:11,color:selected?.members.any((m)=>m.cableId==e.id)==true?_amber:Colors.white60))))),
+      ])),
       if(selected==null&&all.length>3)Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         IconButton(tooltip:'Назад',onPressed:start==0?null:()=>setState(()=>page=start~/3-1),icon:const Icon(Icons.chevron_left)),
         Text('${start+1}–${start+shown.length} из ${all.length}'),
@@ -118,7 +121,9 @@ class _StudioBoxState extends State<StudioBox>{
 }
 
 class _Enclosure extends CustomPainter{
-  const _Enclosure(this.colors,this.active,this.v);
+  const _Enclosure(this.colors,this.active,this.v,this.ports,this.count);
+  final List<List<int>> ports;
+  final int count;
   final List<List<Color?>> colors;
   final int active;
   final double v;
@@ -131,17 +136,24 @@ class _Enclosure extends CustomPainter{
     f.edge(const Rect.fromLTWH(13,16,294,222),30,Colors.black54,6,6);
     for(final x in [28.0,292.0])for(final y in [29.0,225.0])f.screw(x,y);
     final step=320/colors.length;
-    for(final (i,cores) in colors.indexed){
+    final stride=300/math.max(1,count);
+    final totals=List.generate(count,(k)=>ports.expand((row)=>row).where((i)=>i==k).length);
+
+    final order=[for(final pair in colors.indexed)if(pair.$1!=active)pair,if(active>=0)(active,colors[active])];
+    for(final (i,cores) in order){
       final x=(i+.5)*step,hot=i==active;
       final n=math.max(1,cores.length);
       final wide=math.min(step-27,math.max(54.0,n*23.0)),pitch=(wide-8)/n;
       final left=x-wide/2;
       for(final (j,color) in cores.indexed){
         if(color==null)continue;
-        final a=x+(j-(n-1)/2)*math.min(9.0,pitch),b=left+4+pitch*(j+.5);
-        final bend=i.isEven?11.0:-11.0;
-        final path=Path()..moveTo(a,242)..cubicTo(a,192,b+bend,209,b,158);
-        final width=math.min(8.0,pitch*.78);
+        final k=ports[i][j];
+        if(k<0)continue;
+        final pitchIn=math.min(10.0,stride*.76/totals[k]);
+        final a=10+(k+.5)*stride+(ports.take(i).expand((e)=>e).followedBy(ports[i].take(j)).where((e)=>e==k).length-(totals[k]-1)/2)*pitchIn,b=left+4+pitch*(j+.5);
+        final bend=188.0+9*i;
+        final path=Path()..moveTo(a,242)..cubicTo(a,bend,b,bend,b,158);
+        final width=math.min(pitchIn*.83,math.min(8.0,pitch*.78));
         void wire(Color shade,double w,double offset,[Path? part]){
           c.save();c.translate(offset,0);c.drawPath(part??path,Paint()..style=PaintingStyle.stroke..strokeCap=StrokeCap.round..strokeWidth=w..color=shade);c.restore();
         }
@@ -154,9 +166,17 @@ class _Enclosure extends CustomPainter{
           wire(Colors.white,width*.18,0,m.extractPath(0,m.length*v));
         }
       }
-      final gland=math.min(wide,math.max(33.0,n*10.0+9));
+    }
+    for(int k=0;k<count;k++){
+      final x=10+(k+.5)*stride,gland=math.min(stride*.88,math.max(29.0,totals[k]*10.0+8));
       f.bevel(x-gland/2,227,gland,26,4,[0xff2d2824,0xff9a8f81,0xff564f48,0xff211d19],side:true);
       for(double dx=3;dx<gland-1;dx+=3)f.bevel(x-gland/2+dx,231,1,16,0,[0x80ffffff,0x55ffffff]);
+    }
+    for(final (i,cores) in colors.indexed){
+      final x=(i+.5)*step,hot=i==active;
+      final n=math.max(1,cores.length);
+      final wide=math.min(step-27,math.max(54.0,n*23.0)),pitch=(wide-8)/n;
+      final left=x-wide/2;
       final frame=Rect.fromLTWH(left,87,wide,77);
       f.bevel(left,88,wide,80,8,[0xff4f4741,0xff120f0c]);
       f.bevel(left,87,wide,77,7,[0xffefe3d5,0xff96897d,0xff534a43,0xffb3a394,0xff49413a]);

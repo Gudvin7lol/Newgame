@@ -210,7 +210,7 @@ class _BoxTraceState extends State<BoxTrace> {
         borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white12)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Клемм · ${all.length}    Свободных жил · $free',style:_small),
-        if(!full||selected!=null)StudioBox(terms:relevant,cables:cables,selected:selected,tone:tone,
+        if(!full||selected!=null)StudioBox(number:number,terms:relevant,cables:cables,selected:selected,tone:tone,
           choose:(t){if(selected==null){pick(terms.indexOf(t));}else{setState(()=>focus=t.id);}}),
         if(selected==null&&chosen==null)TravellerView(cables:cables,terms:all,
           label:(c)=>'${number(c)} · ${widget.name(c)}',

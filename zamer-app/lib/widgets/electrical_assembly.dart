@@ -124,9 +124,11 @@ class _CabinetState extends State<CabinetView>{
                 TweenAnimationBuilder<double>(tween:Tween(end:active?1.0:0.0),duration:_motion(context),
                   curve:Curves.easeOutCubic,builder:(_,v,child)=>SizedBox(height:100,width:double.infinity,
                     child:CustomPaint(painter:DeviceSkin(dim,km,v,w,name,i!=null&&!km&&(i<=-3?d.heads[-3-i].line!=null:
-                      i>=0&&p.device(i)?.protection==ElectricalProtection.rcbo),missing)))),
+                      i>=0&&p.device(i)?.protection==ElectricalProtection.rcbo),missing),
+                        child:Align(alignment:const Alignment(0,-.52),child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),
+                          child:FittedBox(fit:BoxFit.scaleDown,child:Text(name,style:const TextStyle(color:Color(0xff30261f),fontWeight:FontWeight.w800,fontSize:10)))))))),
                 const SizedBox(height:6),
-                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(active||km?name:missing?'—':
+                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(km?'Эскиз':missing?'—':
                   dim?'':i!<0?rating(d.heads[-3-i].amps,' А'):p.label(i),style:_bold.copyWith(fontSize:11,color:active?_gold:km?tint:Colors.white70)))),
               ]))))));
       }
@@ -182,7 +184,7 @@ class _CabinetState extends State<CabinetView>{
         if(current<=-10000)Text('${code(current)} · примерка для ${p.names.point(masters[-10000-current].id)}',style:_bold)
         else ...[
           Row(children:[const Icon(Icons.bolt_rounded,color:_gold),const SizedBox(width:8),
-            Expanded(child:Text(head==null?'Группа ${code(current)} · ${p.label(current)}':head.line==null?'Вводной автомат':'УЗО · ${head.name}',style:_bold))]),
+            Expanded(child:Text(head==null?'Группа ${code(current)} · ${p.device(current)?.breakerAmps==null?'Без номинала':p.label(current)}':head.line==null?'Вводной автомат':'УЗО · ${head.name}',style:_bold))]),
           if(head!=null&&head.line==null)TextButton(onPressed:widget.supply,child:const Text('Настроить ввод')),
           for(final i in related)ListTile(key:ValueKey('cab-line-$i'),dense:true,contentPadding:EdgeInsets.zero,
             title:Text('C${i+1} · ${p.title(i)}'),trailing:const Icon(Icons.chevron_right),onTap:()=>widget.open(i)),
