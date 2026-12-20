@@ -114,7 +114,7 @@ function render(){
  let p=edit.p
  a='<div class="row"><b class="fill">'+names[edit.i]+' · '+m(lengthMM(o,edit.i,p))+'</b><button onclick="edit.p.via.pop();render()">↶ Точка</button><button onclick="edit.p.via=[];render()">Авто</button></div><small>Коснись плана, чтобы задать поворот. Узлы можно двигать.</small><div class="row" style="margin-top:8px"><button onclick="cancel()">Отмена</button><button class="gold fill" onclick="done()">Готово</button></div>'
  }else if(o){
- a='<div class="row"><div class="fill"><b>'+title(o)+'</b><small>'+walls[o.w]+' · от угла '+o.a+' мм</small></div><button onclick="form()">Изменить</button></div><div class="row">'+o.ports.map((p,i)=>'<button class="fill '+(i?'hot':'cold')+'" onclick="begin('+i+')">'+names[i]+' · '+(p.on?m(lengthMM(o,i)):'Подключить')+' ›</button>').join('')+'</div>'
+ a='<div class="row"><div class="fill"><b>'+title(o)+'</b><small>'+walls[o.w]+' · от угла '+o.a+' мм</small></div><button onclick="openFixture()">Изменить</button></div><div class="row">'+o.ports.map((p,i)=>'<button class="fill '+(i?'hot':'cold')+'" onclick="begin('+i+')">'+names[i]+' · '+(p.on?m(lengthMM(o,i)):'Подключить')+' ›</button>').join('')+'</div>'
  }else a='<div class="row"><div class="fill"><b>Водоснабжение</b><small>'+db.items.length+' приб.　·　'+m(lines().reduce((s,{o,i,p})=>s+(p.on?lengthMM(o,i):0),0))+' труб</small></div><button class="gold" onclick="add()">＋ Прибор</button></div><small>Выбери прибор или перетащи его вдоль стены</small>'
  $('card').innerHTML=a;draw()
 }
@@ -145,11 +145,11 @@ function place(t){
  }
  msg('Недостаточно места вдоль стен')
 }
-function form(){
+function openFixture(){
  let o=obj()
- modal(title(o),'<form onsubmit="saveFixture();return false"><div class="grid"><label>Стена<select id="wall">'+walls.map((w,j)=>'<option value="'+j+'" '+(j===o.w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+field('axis','От начала стены, мм',o.a,0,12000)+field('breadth','Вдоль стены, мм',o.b,150,5000)+field('depth','Глубина, мм',o.d,120,4000)+'</div>'+o.ports.map((p,i)=>'<div class="row"><b class="'+(i?'hot':'cold')+'">'+names[i]+'</b><label class="row"><input type="checkbox" id="on'+i+'" '+(p.on?'checked':'')+'>Подключено</label></div><div class="grid">'+field('z'+i,'Высота от пола, мм',p.z,0,4000)+field('off'+i,'Сдвиг от оси, мм',p.offset,-2500,2500)+field('dia'+i,'Диаметр, мм',p.dia,6,110)+'</div>').join('')+'<div class="row"><button type="button" onclick="remove()">Удалить</button><button class="fill gold">Сохранить</button></div></form>')
+ modal(title(o),'<form onsubmit="saveFixture();return false"><div class="grid"><label>Стена<select id="wall">'+walls.map((w,j)=>'<option value="'+j+'" '+(j===o.w?'selected':'')+'>'+w+'</option>').join('')+'</select></label>'+field('axis','От начала стены, мм',o.a,0,12000)+field('breadth','Вдоль стены, мм',o.b,150,5000)+field('depth','Глубина, мм',o.d,120,4000)+'</div>'+o.ports.map((p,i)=>'<div class="row"><b class="'+(i?'hot':'cold')+'">'+names[i]+'</b><label class="row"><input type="checkbox" id="on'+i+'" '+(p.on?'checked':'')+'>Подключено</label></div><div class="grid">'+field('z'+i,'Высота от пола, мм',p.z,0,4000)+field('off'+i,'Сдвиг от оси, мм',p.offset,-2500,2500)+field('dia'+i,'Диаметр, мм',p.dia,6,110)+'</div>').join('')+'<div class="row"><button type="button" onclick="removeFixture()">Удалить</button><button class="fill gold">Сохранить</button></div></form>')
 }
-function remove(){apply(()=>{db.items=db.items.filter(x=>x.id!==sel);sel=null})}
+function removeFixture(){apply(()=>{db.items=db.items.filter(x=>x.id!==sel);sel=null})}
 function saveFixture(){
  let o=copy(obj());Object.assign(o,{a:val('axis'),w:val('wall'),b:val('breadth'),d:val('depth')})
  o.ports.forEach((p,i)=>Object.assign(p,{z:val('z'+i),offset:val('off'+i),dia:val('dia'+i),on:$('on'+i).checked}))
@@ -167,7 +167,7 @@ function navigate(i){
 }
 function toggleFan(){
  let a=$('fan');if(a.innerHTML){a.innerHTML='';return}
- a.innerHTML=(sel?[['Удалить','remove()'],['Правка','form()'],['Копия','place(obj().t)'],['Добавить','add()']]:[['Прибор','add()'],['Трассы','navigate(2)'],['Слои','layers()'],['Комната','room()']]).map(([t,f],i)=>'<button style="right:'+ [7,85,131,150][i]+'px;bottom:'+ [165,137,78,13][i]+'px" onclick="$(&quot;fan&quot;).innerHTML=&quot;&quot;;'+f+'">'+t+'</button>').join('')
+ a.innerHTML=(sel?[['Удалить','removeFixture()'],['Правка','openFixture()'],['Копия','place(obj().t)'],['Добавить','add()']]:[['Прибор','add()'],['Трассы','navigate(2)'],['Слои','layers()'],['Комната','room()']]).map(([t,f],i)=>'<button style="right:'+ [7,85,131,150][i]+'px;bottom:'+ [165,137,78,13][i]+'px" onclick="$(&quot;fan&quot;).innerHTML=&quot;&quot;;'+f+'">'+t+'</button>').join('')
 }
 function backAction(){if(!$('shade').hidden||$('fan').innerHTML)closeSheet();else if(edit)cancel();else if(sel){sel=null;render()}else return false;return true}
 const v=$('view'),pts=new Map(),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),snap=x=>opt.snap?Math.round(x/50)*50:Math.round(x)
