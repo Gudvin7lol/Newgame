@@ -200,10 +200,10 @@ class TravellerView extends StatelessWidget{
         ])));
     }
     if(cards.isEmpty&&!incomplete)return const SizedBox.shrink();
-    return ExpansionTile(key:const ValueKey('traveller-view'),tilePadding:EdgeInsets.zero,
+    return Material(type:MaterialType.transparency,child:ExpansionTile(key:const ValueKey('traveller-view'),tilePadding:EdgeInsets.zero,
       childrenPadding:const EdgeInsets.only(bottom:8),expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
       title:const Text('Проходные выключатели',style:_bold),
       subtitle:Text(incomplete?'Проверь пары жил A и B':'Участков · ${cards.length}   /   Выбери A или B',style:_small),
-      children:[...cards,if(incomplete)const Text('Неполная или неоднозначная пара. Проверь жилы и клеммы.',style:TextStyle(color:_gold))]);
+      children:[...cards,if(incomplete)const Text('Неполная или неоднозначная пара. Проверь жилы и клеммы.',style:TextStyle(color:_gold))]));
   }
 }
