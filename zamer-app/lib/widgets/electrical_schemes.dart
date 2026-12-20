@@ -181,14 +181,14 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final count=data.lines.indexed.where((e)=>data.device(e.$1)?.breakerAmps!=null).length;
     final index=data.lines.indexWhere((l)=>l.id==focus);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text(cabinet?'Компоновка щита':'Однолинейная схема',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
-      const SizedBox(height:4),
-      Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
+      Row(children:[
+        Expanded(child:Text(cabinet?'Компоновка':'Однолинейная схема',style:const TextStyle(fontSize:19,fontWeight:FontWeight.w700))),
+        if(din!=null)TextButton.icon(key:const ValueKey('cabinet-switch'),
+          icon:Icon(cabinet?Icons.account_tree_outlined:Icons.view_column_outlined,size:18),
+          label:Text(cabinet?'Схема':'Рейки'),onPressed:()=>setState(()=>cabinet=!cabinet)),
+      ]),
+      if(!cabinet)Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
-      if(din!=null)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(
-        key:const ValueKey('cabinet-switch'),icon:Icon(cabinet?Icons.account_tree_outlined:Icons.view_column_outlined),
-        label:Text(cabinet?'К схеме групп':'Показать рейки и места'),
-        onPressed:()=>setState(()=>cabinet=!cabinet))),
       if(cabinet&&din!=null)SoftEntry(child:CabinetView(data,din!,supply:supply,
         open:(i)=>setState((){focus=data.lines[i].id;cabinet=false;}))) else ...[
       if(data.lines.isNotEmpty)...[
@@ -233,8 +233,8 @@ class _BoardDiagramState extends State<BoardDiagram>{
       const SizedBox(height:12),
       const Text('Нажми аппарат для настройки. Прочерк — нет данных.',style:_small),
       ],
+      if(!cabinet)const Text('Логическая схема для проверки, без монтажных клемм.',style:_small),
       ],
-      const Text('Логическая схема для проверки, без монтажных клемм.',style:_small),
     ]);
   }
 }

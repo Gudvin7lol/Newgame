@@ -141,15 +141,20 @@ void main(){
         final data=await img.toByteData(format:ui.ImageByteFormat.png);
         img.dispose();
         final dir=await Directory('build/electrical-preview').create(recursive:true);
-        await File('${dir.path}/Zamer-P45-$name.png').writeAsBytes(data!.buffer.asUint8List());
+        await File('${dir.path}/Zamer-P46-$name.png').writeAsBytes(data!.buffer.asUint8List());
       });
     }
     await show('Щит',layout(masterPlan()));
     await tap(t,'cabinet-switch');
     await tap(t,'km-master-2');
+    expect(find.text('?'),findsNothing);
+    expect(t.getRect(find.byKey(const ValueKey('cab-0-11'))).right,lessThanOrEqualTo(360));
     await save('Board');
     await show('Коробка  /  Освещение',box(wired().electricalNetwork!));
     await tap(t,'traveller-view');
+    expect(find.text('У кровати'),findsOneWidget);
+    expect(find.text('У входа'),findsOneWidget);
+    expect(find.text('У окна'),findsOneWidget);
     await save('Box');
   });
 }

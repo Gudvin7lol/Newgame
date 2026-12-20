@@ -1,10 +1,58 @@
+import '../models/electrical_design_draft.dart';
 import 'package:flutter/material.dart';
 import '../services/electrical_din_layout.dart';
 import '../services/electrical_schemes.dart';
 import '../services/electrical_p36.dart';
 import '../models/electrical_network.dart';
-import '../models/electrical_design_draft.dart';
-import 'electrical_pictorial.dart';
+
+BoxDecoration _surface()=>BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white12),
+  gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff342f2b),Color(0xff242221)]));
+
+class _Module extends CustomPainter{
+  const _Module(this.tint,this.empty,this.km,this.active,this.span);
+  final Color tint;
+  final bool empty,km,active;
+  final int span;
+  @override
+  void paint(Canvas c,Size s){
+    final p=Paint();
+    final w=s.width;
+    void bar(double x,double y,double width,double h,Color color,[double radius=1]){
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,width,h),Radius.circular(radius)),p..color=color);
+    }
+    if(empty){
+      bar(w/2-2,38,4,4,Colors.black54,3);return;
+    }
+    bar(0,2,w,78,Colors.black54,4);
+    bar(.5,0,w-1,77,active?tint:const Color(0xffb3afa7),3);
+    bar(1.5,1,w-3,74,km?const Color(0xffacd8ce):const Color(0xffdedbd2),2);
+    for(int j=0;j<span;j++){
+      final x=w*(j+.5)/span;
+      for(final y in [8.0,68.0]){
+        c.drawCircle(Offset(x,y),4.6,p..color=const Color(0xff8d8982));
+        c.drawCircle(Offset(x,y),3.7,p..color=const Color(0xff403f3c));
+        c.drawCircle(Offset(x,y),2.7,p..color=const Color(0xffa4a39e));
+        c.drawLine(Offset(x-2,y-1.6),Offset(x+2,y+1.6),p..color=Colors.black87..strokeWidth=1.2);
+      }
+    }
+    bar(0,16,w,46,const Color(0xff9b988f),2);
+    bar(0,15,w,44,const Color(0xfff1eee8),2);
+    bar(2,18,w-4,4,tint==_gold?const Color(0xffcc803d):km?const Color(0xff278977):const Color(0xff4076a3));
+    bar(3,25,w-6,1,Colors.black38);
+    if(km){
+      bar(5,32,w-10,15,const Color(0xff316255),2);
+      bar(w/2-3,36,6,6,_mint,3);
+    }else{
+      bar(2,30,w-4,21,const Color(0xff292928),2);
+      bar(3,33,w-6,13,const Color(0xff525555),2);
+      for(final y in [34.0,37.0,40.0])bar(4,y,w-8,1,Colors.white38);
+    }
+    bar(3,54,w-6,1,Colors.black38);
+  }
+  @override
+  bool shouldRepaint(_Module old)=>old.active!=active||old.km!=km||old.tint!=tint||old.empty!=empty||old.span!=span;
+}
+
 
 const _gold=Color(0xffffcc96),_mint=Color(0xff95dfcb);
 const _small=TextStyle(fontSize:12,height:1.35,color:Color(0xffcdc6bd));
@@ -56,27 +104,36 @@ class _CabinetState extends State<CabinetView>{
           if(pos!=null)break;
         }
       }
-      cards.add(Container(margin:const EdgeInsets.only(top:10),padding:const EdgeInsets.all(12),
-        decoration:BoxDecoration(color:const Color(0xff2e2a26),borderRadius:BorderRadius.circular(16)),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text('Мастер · ${p.names.point(m.id)}',style:_bold),
-          const SizedBox(height:8),
+      cards.add(Container(margin:const EdgeInsets.only(top:8),padding:const EdgeInsets.all(14),
+        decoration:_surface(),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(children:[
-            const Icon(Icons.power_settings_new,color:_gold),const Icon(Icons.arrow_forward_rounded,size:18),
-            Expanded(child:Text('KM${n+1} · контактор?',style:const TextStyle(color:_gold,fontWeight:FontWeight.bold))),
-            const Icon(Icons.arrow_forward_rounded,size:18),const Icon(Icons.lightbulb_outline,color:_mint),Text(' × ${lamps.length}'),
+            Container(width:42,height:42,decoration:BoxDecoration(color:_gold.withValues(alpha:.12),borderRadius:BorderRadius.circular(14)),
+              child:const Icon(Icons.power_settings_new_rounded,color:_gold)),
+            const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Мастер · ${p.names.point(m.id)}',style:_bold.copyWith(fontSize:16)),
+              Text('Светильников · ${lamps.length}',style:_small),
+            ])),
           ]),
-          Wrap(spacing:6,children:[for(final i in affected)ActionChip(
-            label:Text('C${i+1} · ${p.title(i)}',overflow:TextOverflow.ellipsis),onPressed:()=>widget.open(i))]),
+          for(final i in affected)InkWell(onTap:()=>widget.open(i),child:Padding(padding:const EdgeInsets.symmetric(vertical:11),
+            child:Row(children:[const Icon(Icons.lightbulb_outline,color:_gold,size:18),const SizedBox(width:8),
+              Expanded(child:Text('C${i+1}  ·  ${p.title(i)}',style:_small)),const Icon(Icons.chevron_right,size:18)]))),
+          const Divider(color:Colors.white12,height:16),
+          Text('Контактор KM${n+1}  ·  примерка',style:_bold),
           if(reason!=null)Text(reason,style:_small.copyWith(color:_gold)) else ...[
-            const Text('Примерить ширину на рейке',style:_small),
-            Wrap(spacing:5,children:[for(final w in [1,2,3,4])ChoiceChip(key:ValueKey('km-${m.id}-$w'),
-              showCheckmark:false,selected:width==w,label:Text('$w М'),
-              onSelected:(on)=>setState(()=>widths[m.id]=on?w:0))]),
-            if(width>0)Text(pos==null?'Нет смежных мест': 'KM${n+1} · рейка ${pos.row+1} · место ${pos.slot+1} · $width М',
-              key:ValueKey('fit-${m.id}'),style:_small.copyWith(color:pos==null?_gold:_mint)),
+            const SizedBox(height:10),
+            Row(children:[for(final w in [1,2,3,4])Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),
+              child:Semantics(button:true,selected:width==w,child:GestureDetector(key:ValueKey('km-${m.id}-$w'),
+                onTap:()=>setState(()=>widths[m.id]=width==w?0:w),
+                child:AnimatedContainer(duration:_motion(context),height:44,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:width==w?_gold:Colors.white.withValues(alpha:.065),borderRadius:BorderRadius.circular(12)),
+                  child:Text('$w М',style:_bold.copyWith(color:width==w?Colors.black:Colors.white)))))))]),
+            const SizedBox(height:8),
+            AnimatedSize(duration:_motion(context),child:Text(width==0?'Выбери ширину в модулях':pos==null?'Нет смежных мест':
+              'Рейка ${pos.row+1}   ·   ${width==1?"место":"места"} ${pos.slot+1}${width==1?"":"–${pos.slot+width}"}',
+              key:width==0?null:ValueKey('fit-${m.id}'),style:_bold.copyWith(color:pos==null?_gold:_mint))),
           ],
-          const Text('Эскиз управления. Модель и защита цепи управления не выбраны. Примерка не меняет проект и смету.',style:_small),
+          const SizedBox(height:8),
+          const Text('Модель и защита не выбраны. Примерка не сохраняется в проекте и смете.',style:_small),
         ])));
     }
     final id=selected;
@@ -88,41 +145,68 @@ class _CabinetState extends State<CabinetView>{
     Widget rowView(int r,List<int?> row){
       final items=<Widget>[];
       for(int c=0;c<row.length;){
-        final i=row[c];
-        final start=c++;
+        final i=row[c],start=c++;
         if(i!=null&&i!=-1){while(c<row.length&&row[c]==i){c++;}}
         final w=c-start;
-        final name=i==null?'—':i==-1?'Рез.':code(i);
+        final name=i==null?'':i==-1?'Р':code(i);
         final dim=i==null||i==-1;
         final km=i!=null&&i<=-10000;
-        final mark=dim||km?'':i!<0?rating(d.heads[-3-i].amps,' А'):p.label(i);
-        final diff=!dim&&!km&&(i!<0?d.heads[-3-i].line!=null:p.device(i)?.protection==ElectricalProtection.rcbo);
         final active=!dim&&(i==current||related.contains(i));
-        items.add(Semantics(button:!dim,label:'Рейка ${r+1}, место ${start+1}, $name',child:GestureDetector(
-          key:ValueKey('cab-$r-$start'),onTap:dim?null:()=>setState(()=>selected=i==current?null:i),
-          child:AnimatedContainer(duration:_motion(context),width:54.0*w,margin:EdgeInsets.zero,
-            decoration:BoxDecoration(borderRadius:BorderRadius.circular(8),border:Border.all(color:active?_gold:km?_mint:Colors.white12),
-              color:active?const Color(0xff564334):const Color(0xff262627)),
-            padding:const EdgeInsets.all(3),child:Column(children:[
-              Text(w==1?'${start+1}':'${start+1}–${start+w}',style:_small),
-              SizedBox(height:75,child:Center(child:dim?const Icon(Icons.more_horiz,color:Colors.white24):
-                km?const Icon(Icons.electrical_services,size:32,color:_mint):ModuleFace(differential:diff,
-                  missing:mark=='—'||mark=='Не задан'||mark=='Проверить',mark:mark=='Не задан'?'?':mark))),
-              FittedBox(fit:BoxFit.scaleDown,child:Text(name,style:_bold.copyWith(color:active?_gold:km?_mint:Colors.white))),
-            ])))));
+        final missing=i!=null&&i>=0&&p.device(i)?.breakerAmps==null;
+        final tint=km?_mint:missing?_gold:const Color(0xff83bafe);
+        items.add(Expanded(flex:w,child:Semantics(button:!dim,label:'Рейка ${r+1}, место ${start+1}, $name',
+          child:GestureDetector(behavior:HitTestBehavior.opaque,key:ValueKey('cab-$r-$start'),
+            onTap:dim?null:()=>setState(()=>selected=i==current?null:i),
+            child:AnimatedContainer(duration:_motion(context),padding:const EdgeInsets.symmetric(horizontal:1,vertical:5),
+              decoration:BoxDecoration(color:active?tint.withValues(alpha:.21):Colors.transparent,borderRadius:BorderRadius.circular(7)),
+              child:Column(children:[
+                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text('${start+1}',style:_small.copyWith(fontSize:10)))),
+                const SizedBox(height:5),
+                SizedBox(height:80,width:double.infinity,child:CustomPaint(painter:_Module(tint,dim,km,active,w))),
+                const SizedBox(height:6),
+                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(name,style:_bold.copyWith(fontSize:11,color:active||km?tint:Colors.white)))),
+              ]))))));
       }
-      return Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Рейка ${r+1}   ·   ${row.length} М',style:_small),
-        const SizedBox(height:4),
-        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:items)),
+      return Padding(padding:const EdgeInsets.only(top:14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[Text('DIN  ${(r+1).toString().padLeft(2,"0")}',style:_bold.copyWith(letterSpacing:1.2)),
+          const Spacer(),Text('${row.length} мод.',style:_small)]),
+        const SizedBox(height:6),
+        LayoutBuilder(builder:(context,b)=>SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(
+          width:b.maxWidth<row.length*21.0?row.length*21.0:b.maxWidth,child:Stack(alignment:Alignment.center,children:[
+            Container(height:29,decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
+              colors:[Color(0xff777675),Color(0xff393939),Color(0xff575757),Color(0xff878785)],stops:[0,.13,.9,1]))),
+            Row(children:items),
+          ])))),
       ]));
     }
+    final reserved=d.cabinet.reserved;
+    final fitted=grid.expand((e)=>e).where((i)=>i!=null&&i<=-10000).length;
+    final used=d.capacity-remaining-reserved-fitted;
+    final missingCount=p.lines.indexed.where((e)=>p.device(e.$1)?.breakerAmps==null).length;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('Свободно $remaining из ${d.capacity} М   ·   Резерв ${d.cabinet.reserved} М',style:_bold),
-      if((remaining+d.cabinet.reserved)*100<d.capacity*d.cabinet.reservePercent)
-        const Text('Запас меньше заданного',style:TextStyle(color:_gold)),
-      const Text('Листай рейку в сторону. Нажми аппарат, чтобы увидеть его группы.',style:_small),
-      for(final (r,row) in grid.indexed)rowView(r,row),
+      Container(padding:const EdgeInsets.all(14),decoration:_surface(),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[
+          for(final v in [(used,'Занято',Colors.white),(fitted,'Примерка',_mint),(remaining,'Свободно',_gold)])
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${v.$1}',style:TextStyle(color:v.$3,fontSize:26,fontWeight:FontWeight.w600)),
+              Text(v.$2,style:_small),
+            ])),
+        ]),
+        const SizedBox(height:12),
+        ClipRRect(borderRadius:BorderRadius.circular(6),child:Row(children:[
+          for(final item in [(used,const Color(0xffe4d7c6)),(fitted,_mint),(reserved,const Color(0xff897970)),(remaining,Colors.white12)])
+            if(item.$1>0)Expanded(flex:item.$1,child:Container(height:5,color:item.$2)),
+        ])),
+        if(reserved>0)Text('Резерв · $reserved М',style:_small),
+        if((remaining+reserved)*100<d.capacity*d.cabinet.reservePercent)const Text('Запас меньше заданного',style:TextStyle(color:_gold)),
+        for(final (r,row) in grid.indexed)rowView(r,row),
+        if(missingCount>0)Padding(padding:const EdgeInsets.only(top:6),child:Row(children:[
+          const Icon(Icons.circle,size:8,color:_gold),const SizedBox(width:8),
+          Expanded(child:Text('Без номинала · $missingCount',style:_small)),
+        ])),
+        const SizedBox(height:5),
+        const Text('Нажми на модуль, чтобы увидеть его группу',style:_small),
+      ])),
       if(current!=null)AnimatedSize(duration:_motion(context),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(current<=-10000)Text('${code(current)} · примерка для ${p.names.point(masters[-10000-current].id)}',style:_bold)
         else ...[
@@ -182,28 +266,59 @@ class TravellerView extends StatelessWidget{
       return a.group==b.group?a.step.compareTo(b.step):a.group.compareTo(b.group);
     });
     final cards=<Widget>[];
+    int count=0;
+    String? lastNode;
+    ({String circuit,String group,int step})? lastKey;
+    Widget station(String id){
+      final parts=nodes[id]!.split(' · ');
+      return Row(children:[
+        Container(width:44,height:44,decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),
+          gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xfff4ddbc),Color(0xffc7a688)])),
+          child:const Icon(Icons.switch_left_rounded,color:Color(0xff30251f),size:28)),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(parts.length>2?parts.sublist(1,parts.length-1).join(' · '):parts.first,style:_bold.copyWith(fontSize:16)),
+          Text('${parts.length>2?"${parts.first}   /   ":""}${parts.last.replaceFirst("Кл.","Клавиша")}',style:_small),
+        ])),
+      ]);
+    }
     for(final k in keys){
       final pair=pairs[k]!,a=pair['A'],b=pair['B'];
       if(a==null||b==null||pair.length!=2||!ends[a.id]!.containsAll(ends[b.id]!)){incomplete=true;continue;}
-      final from=ends[a.id]!.first,to=ends[a.id]!.last;
-      cards.add(Container(margin:const EdgeInsets.only(top:6),padding:const EdgeInsets.all(10),
-        decoration:BoxDecoration(color:const Color(0xff302e2c),borderRadius:BorderRadius.circular(14)),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text('Цепь T${k.group}   /   участок ${k.step}',style:_small),
-          Text(nodes[from]!,style:_bold),
-          Row(children:[for(final side in ['A','B'])Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),
-            child:OutlinedButton(key:ValueKey('pair-${pair[side]!.id}'),style:OutlinedButton.styleFrom(
-              foregroundColor:side=='A'?_gold:_mint,padding:const EdgeInsets.symmetric(horizontal:4)),
-              onPressed:()=>open(pair[side]!.id),child:FittedBox(fit:BoxFit.scaleDown,
-                child:Text('↕ $side · ${pair[side]!.mark.split("·").first.trim()}')))))]),
-          Text(nodes[to]!,style:_bold),
-        ])));
+      final prev=(circuit:k.circuit,group:k.group,step:k.step-1);
+      final next=(circuit:k.circuit,group:k.group,step:k.step+1);
+      final before=ends[pairs[prev]?['A']?.id];
+      final after=ends[pairs[next]?['A']?.id];
+      final both=ends[a.id]!;
+      final start=before?.intersection(both);
+      final finish=after?.intersection(both);
+      final from=start?.length==1?start!.first:finish?.length==1?both.firstWhere((e)=>e!=finish!.first):both.first;
+      final to=both.firstWhere((e)=>e!=from);
+      final join=lastNode==from&&lastKey==prev;
+      if(!join){
+        cards.add(Padding(padding:const EdgeInsets.only(top:10,bottom:6),child:Text('ЦЕПЬ  T${k.group}',style:_small.copyWith(letterSpacing:1.6,fontSize:10))));
+        cards.add(station(from));
+      }
+      cards.add(Row(children:[
+        SizedBox(width:44,height:63,child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+          for(final color in [_gold,_mint])Container(width:3,margin:const EdgeInsets.symmetric(horizontal:3),color:color),
+        ])),
+        const SizedBox(width:10),
+        for(final side in ['A','B'])Expanded(child:Padding(padding:const EdgeInsets.only(right:5),
+          child:Material(color:(side=='A'?_gold:_mint).withValues(alpha:.11),borderRadius:BorderRadius.circular(13),
+            child:InkWell(key:ValueKey('pair-${pair[side]!.id}'),borderRadius:BorderRadius.circular(13),onTap:()=>open(pair[side]!.id),
+              child:Container(height:45,alignment:Alignment.center,padding:const EdgeInsets.symmetric(horizontal:5),
+                child:FittedBox(fit:BoxFit.scaleDown,child:Text('$side   ·   ${pair[side]!.mark.split("·").first.trim()}',
+                  style:_bold.copyWith(color:side=='A'?_gold:_mint)))))))),
+      ]));
+      cards.add(station(to));
+      lastNode=to;lastKey=k;count++;
     }
     if(cards.isEmpty&&!incomplete)return const SizedBox.shrink();
     return Material(type:MaterialType.transparency,child:ExpansionTile(key:const ValueKey('traveller-view'),tilePadding:EdgeInsets.zero,
       childrenPadding:const EdgeInsets.only(bottom:8),expandedCrossAxisAlignment:CrossAxisAlignment.stretch,
       title:const Text('Проходные выключатели',style:_bold),
-      subtitle:Text(incomplete?'Проверь пары жил A и B':'Участков · ${cards.length}   /   Выбери A или B',style:_small),
+      subtitle:Text(incomplete?'Проверь пары жил A и B':'Участков · $count    /    Нажми A или B',style:_small),
       children:[...cards,if(incomplete)const Text('Неполная или неоднозначная пара. Проверь жилы и клеммы.',style:TextStyle(color:_gold))]));
   }
 }
