@@ -8,7 +8,8 @@ with sync_playwright() as pw:
  p.on('pageerror',lambda e:errors.append(str(e)))
  p.goto(Path('assets/index.html').resolve().as_uri())
  p.set_default_timeout(4000)
- p.wait_for_selector('#view rect')
+ print(errors)
+ p.wait_for_selector('#view > rect')
  p.screenshot(path='plan.png')
  E=p.evaluate
  x,y=E("()=>{let p=new DOMPoint(1300,250).matrixTransform(v.getScreenCTM());return [p.x,p.y]}")
