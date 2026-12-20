@@ -21,6 +21,8 @@ class ElevationPainter extends CustomPainter {
     this.drawMaterialFill = true,
     this.drawBackground = true,
     this.projection = false,
+    this.dimensionProgress = 1,
+    this.badge = true,
   });
 
   final FloorPlan floor;
@@ -30,7 +32,8 @@ class ElevationPainter extends CustomPainter {
   final RoomMaterialSettings settings;
   final bool drawMaterialFill;
   final bool drawBackground;
-  final bool projection;
+  final bool projection, badge;
+  final double dimensionProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -133,12 +136,23 @@ class ElevationPainter extends CustomPainter {
       accumulated += segmentLen;
     }
 
-    if (!projection) _materialBadge(
+    if (!projection && badge) _materialBadge(
       canvas,
       rect.topLeft + const Offset(8, 8),
       wallFinish.name,
       wallFinish.color,
     );
+    if (dimensionProgress <= 0) return;
+    canvas.save();
+    if (dimensionProgress < 1) {
+      final x = size.width * (dimensionProgress * 1.65).clamp(0, 1);
+      final y = size.height * ((dimensionProgress - .16) * 1.75).clamp(0, 1);
+      final lower = size.width * ((dimensionProgress - .4) * 1.67).clamp(0, 1);
+      canvas.clipPath(Path()
+        ..addRect(Rect.fromLTWH(0, 0, x, top))
+        ..addRect(Rect.fromLTWH(0, top, left, y))
+        ..addRect(Rect.fromLTWH(left, rect.bottom, lower, size.height - rect.bottom)));
+    }
     _drawDimensionChain(canvas, rect, scale, openingSpans, runLen);
 
     _dimensionLine(
@@ -154,6 +168,7 @@ class ElevationPainter extends CustomPainter {
       '${heightMm.round()} мм',
       vertical: true,
     );
+    canvas.restore();
   }
 
   void _drawWallFinish(
@@ -442,7 +457,7 @@ class ElevationPainter extends CustomPainter {
         objectRect.center,
         8,
       );
-      _dimensionText(
+      if (dimensionProgress > 0) _dimensionText(
         canvas,
         '${object.elevationMm.round()} мм',
         Offset(objectRect.right + 18, objectRect.bottom),

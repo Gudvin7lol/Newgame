@@ -462,7 +462,7 @@ class _RecoveredProjectWorkspaceScreenState
     final roomCount = GeometryService.roomFaces(widget.floor).length;
     return Scaffold(
       backgroundColor: ZamerColors.background,
-      appBar: ZWorkspaceHeader(
+      appBar: _mode == 2 ? null : ZWorkspaceHeader(
         projectName: widget.project.name,
         floorName: widget.floor.name,
         modeLabel: label,
@@ -500,7 +500,7 @@ class _RecoveredProjectWorkspaceScreenState
               ),
             ],
           ),
-          Expanded(child: child),
+          Expanded(child: _mode == 2 ? SafeArea(bottom: false, child: child) : child),
           ZRecoveredWorkspacePrimaryNav(
             selectedIndex: _mode,
             onSelected: _selectPrimaryMode,
@@ -583,6 +583,9 @@ class _RecoveredProjectWorkspaceScreenState
       subtitle: 'Стены, проёмы, электрика, инженерия, объекты и отделка',
       icon: Icons.view_carousel_outlined,
       child: LayeredElevationsScreen(
+        onMore: _showProjectActions, onCheck: _openMeasurementReview,
+        onUndo: _historyIndex > 0 ? () => _travel(-1) : null,
+        onRedo: _historyIndex < _history.length - 1 ? () => _travel(1) : null,
         project: widget.project,
         floor: widget.floor,
         onChanged: _changed,

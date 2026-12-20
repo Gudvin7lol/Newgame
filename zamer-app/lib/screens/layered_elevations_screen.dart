@@ -36,8 +36,10 @@ class LayeredElevationsScreen extends StatefulWidget {
     required this.project,
     required this.floor,
     required this.onChanged,
+    this.onUndo, this.onRedo, this.onCheck, this.onMore,
   });
 
+  final VoidCallback? onUndo, onRedo, onCheck, onMore;
   final MeasureProject project;
   final FloorPlan floor;
   final Future<void> Function() onChanged;
@@ -57,28 +59,41 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   bool _showMaterials = true;
   bool _visualFinish = NativeProjectScreen.enabled;
   bool _openingProjection = false;
-  bool _tools = false;
+  bool _expanded = false;
+  double _step = 92;
+  double _direction = 1;
+  double _drag = 0;
+  bool _swipe = false;
+  bool _zoomed = false;
+  final _shift = ValueNotifier<double>(0);
+  final _previews = _PreviewQueue();
+  Duration get motion => Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 360);
   bool _dimensions = true;
   final _camera = TransformationController();
   final _strip = ScrollController();
 
   @override
   void dispose() {
+    _shift.dispose();
     _camera.dispose();
     _strip.dispose();
     super.dispose();
   }
 
-  void _fit() => _camera.value = Matrix4.identity();
+  void _fit() {
+    _camera.value = Matrix4.identity();
+    if (_zoomed) setState(() => _zoomed = false);
+  }
 
-  void _selectWall(int index) {
+  void _selectWall(int index, {double? direction}) {
+    _direction = direction ?? (index < _wallIndex ? -1 : 1);
     _fit();
     setState(() => _wallIndex = index);
-    if (_strip.hasClients) {
+    if (_strip.hasClients && motion != Duration.zero) {
       final p = _strip.position;
-      final target = (index * 114.0 + 69 - p.viewportDimension / 2)
+      final target = ((index + .5) * _step - p.viewportDimension / 2)
           .clamp(0.0, p.maxScrollExtent).toDouble();
-      _strip.animateTo(target, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+      _strip.animateTo(target, duration: motion, curve: Curves.easeOutCubic);
     }
   }
 
@@ -304,42 +319,30 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           : settings.wallMaterialId,
     );
 
-    String? packet;
-    final requestFrame = _visualFinish && NativeProjectScreen.enabled &&
-        !sourceRun.isCurved && sourceRun.edges.length == 1;
-    if (requestFrame) {
+    final letter = String.fromCharCode(65 + _wallIndex);
+    final gross = sourceRun.lengthMm * sourceHeight / 1000000;
+    final holes = widget.floor.walls.where((w) => wallIds.contains(w.id))
+        .expand((w) => w.openings).fold<double>(0, (v, o) => v +
+          o.widthMm * math.min(o.heightMm, math.max(0.0, sourceHeight-o.sillHeightMm)) / 1000000);
+    String area(double v) => '${v.toStringAsFixed(2).replaceAll('.', ',')} м²';
+    String? baseScene;
+    String? packetFor(ElevationRun wall) {
+      if (!NativeProjectScreen.enabled || wall.isCurved || wall.edges.length != 1) return null;
       try {
-        packet = NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(displayFloor),
-          elevation: NativeElevationView.fromWall(widget.floor, sourceFace, sourceRun, sourceHeight));
+        baseScene ??= NativeProjectScene.encode(ZamerSceneGeometry.fromFloor(displayFloor));
+        final camera = NativeElevationView.fromWall(widget.floor, sourceFace, wall, sourceHeight);
+        return '{"elevationView":${jsonEncode(camera)},${baseScene!.substring(1)}';
       } catch (error) {
         debugPrint('Elevation packet: $error');
+        return null;
       }
     }
-    return ColoredBox(
-      color: ZamerColors.background,
-      child: DrawingWorkspace(
-        controls: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 54),
-                padding: const EdgeInsets.only(left: 14, right: 6),
-                decoration: BoxDecoration(
-                  color: ZamerColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: ZamerColors.outline),
-                ),
-                child: Row(
-                  children: [
-                    Semantics(
-                      button: true,
-                      label: 'Положение стены ${String.fromCharCode(65 + _wallIndex)} на плане',
-                      child: InkWell(
-                        key: const ValueKey('elevation-wall-locator'),
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => showModalBottomSheet<void>(
+    final packet = packetFor(sourceRun);
+    final small = MediaQuery.sizeOf(context).height < 745;
+    final duration = motion;
+    final wallKey = (sourceFace.key,sourceRun.id);
+    void locator() {
+      showModalBottomSheet<void>(
                           context: context,
                           showDragHandle: true,
                           useSafeArea: true,
@@ -376,173 +379,64 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                               ]),
                             ])),
                           )),
-                        ),
-                        child: SizedBox(width: 62, height: 48, child: CustomPaint(
-                          painter: _WallLocatorPainter(widget.floor, sourceFace, sourceRuns, _wallIndex))),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _pickRoom(sourceFaces),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              sourceMeta.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ZamerTypography.bodySmall.copyWith(
-                                color: ZamerColors.textPrimary,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              '${sourceFace.areaM2.toStringAsFixed(2)} м² • ${sourceRuns.length} стен',
-                              maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: ZamerTypography.caption,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () =>
-                          _editRoomHeight(sourceFace, sourceHeight),
-                      icon: const Icon(Icons.height_rounded, size: 17),
-                      label: Text('${sourceHeight.round()} мм'),
-                    ),
-                    IconButton(
-                      tooltip: 'Выбрать помещение',
-                      onPressed: () => _pickRoom(sourceFaces),
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 46,
-              child: ListView.builder(
-                controller: _strip,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                scrollDirection: Axis.horizontal,
-                itemExtent: 114,
-                itemCount: sourceRuns.length,
-                itemBuilder: (_, index) {
-                  final selected = index == _wallIndex;
-                  return Semantics(selected: selected, button: true, label: 'Выбрать стену ${String.fromCharCode(65+index)}', child: GestureDetector(
-                    onTap: () => _selectWall(index),
-                    child: AnimatedContainer(
-                      key: ValueKey('wall-tab-$index'),
-                      duration: const Duration(milliseconds: 210),
-                      margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: selected ? ZamerColors.accent : ZamerColors.surface,
-                        border: Border.all(color: selected ? ZamerColors.accent : ZamerColors.outline),
-                        borderRadius: BorderRadius.circular(14)),
-                      child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
-                        '${String.fromCharCode(65 + index)}  ${sourceRuns[index].lengthMm.round()} мм',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13,
-                          color: selected ? ZamerColors.accentInk : ZamerColors.textSecondary)))),
-                    ),
-                  ));
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-              child: Row(children: [
-                for (final (visual, label, icon) in const [
-                  (false, 'Чертёж', Icons.straighten_rounded),
-                  (true, 'Отделка', Icons.texture_rounded),
-                ]) ...[
-                  if (visual) const SizedBox(width: 6),
-                  Expanded(child: Material(
-                    color: _visualFinish == visual ? ZamerColors.accent : ZamerColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      key: ValueKey('cashmere-elevation-view-$visual'),
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => setState(() => _visualFinish = visual),
-                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          Icon(icon, size: 15, color: _visualFinish == visual
-                              ? ZamerColors.accentInk : ZamerColors.textSecondary),
-                          const SizedBox(width: 6),
-                          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                            color: _visualFinish == visual ? ZamerColors.accentInk : ZamerColors.textSecondary)))),
-                        ])),
-                    ),
-                  )),
-                ],
-                if (NativeProjectScreen.enabled && !sourceRun.isCurved) ...[
-                  const SizedBox(width: 6),
-                  Expanded(child: OutlinedButton.icon(
-                    onPressed: _openingProjection ? null : () => _openProjection(sourceFace, sourceRun, sourceHeight),
-                    icon: const Icon(Icons.view_in_ar_outlined, size: 15),
-                    label: const Text('3D-вид'),
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
-                  )),
-                ],
-                IconButton(tooltip: 'Слои и правка', key: const ValueKey('elevation-tools'),
-                  onPressed: () => setState(() => _tools = !_tools),
-                  color: _tools ? ZamerColors.accent : ZamerColors.textPrimary,
-                  icon: Icon(_tools ? Icons.close_rounded : Icons.tune_rounded)),
-              ]),
-            ),
-            AnimatedSize(duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: !_tools ? const SizedBox(width: double.infinity) : Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(
-              height: 44,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                scrollDirection: Axis.horizontal,
-                children: [
+                        );
+    }
+    Widget action(String name, IconData icon, VoidCallback? tap, {bool active=false}) =>
+        IconButton(tooltip:name, onPressed:tap, icon:Icon(icon,size:20),
+          style: IconButton.styleFrom(
+            foregroundColor:active ? ZamerColors.accentInk : ZamerColors.accent,
+            backgroundColor:active ? ZamerColors.accent : ZamerColors.surface,
+            side:BorderSide(color:active ? ZamerColors.accent : ZamerColors.outline),
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))));
+    void tools() {
+      showModalBottomSheet<void>(context:context,showDragHandle:true,useSafeArea:true,
+        isScrollControlled:true,backgroundColor:ZamerColors.surface,
+        builder:(sheet)=>SafeArea(top:false,child:StatefulBuilder(builder:(ctx,refresh){
+          void change(VoidCallback apply) {
+            if(mounted) setState(apply);
+            if(ctx.mounted) refresh((){});
+          }
+          return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+            Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+              Expanded(child:Text('Слои и правка · $letter',style:ZamerTypography.h3)),
+              IconButton(onPressed:()=>Navigator.pop(sheet),icon:const Icon(Icons.close))
+            ])),
+            Padding(padding:const EdgeInsets.symmetric(horizontal:12), child:Wrap(spacing:6, children:[
                   _layerChip(label: 'Привязки', icon: Icons.straighten_rounded, value: _dimensions,
-                    onChanged: (v) => setState(() => _dimensions = v)),
-                  const SizedBox(width: 6),
+                    onChanged: (v) => change(() => _dimensions = v)),
                   _layerChip(
                     label: 'Проёмы',
                     icon: Icons.door_front_door_outlined,
                     value: _showOpenings,
-                    onChanged: (v) => setState(() => _showOpenings = v),
+                    onChanged: (v) => change(() => _showOpenings = v),
                   ),
-                  const SizedBox(width: 6),
                   _layerChip(
                     label: 'Электрика',
                     icon: Icons.electrical_services_outlined,
                     value: _showElectrical,
-                    onChanged: (v) => setState(() => _showElectrical = v),
+                    onChanged: (v) => change(() => _showElectrical = v),
                   ),
-                  const SizedBox(width: 6),
                   Tooltip(message: 'Трасс на этаже: ${widget.floor.serviceRuns.length}',
                     child: _layerChip(
                     label: 'Инженерия',
                     icon: Icons.plumbing_outlined,
                     value: _showEngineering,
-                    onChanged: (v) => setState(() => _showEngineering = v),
+                    onChanged: (v) => change(() => _showEngineering = v),
                   )),
-                  const SizedBox(width: 6),
                   _layerChip(
                     label: 'Объекты',
                     icon: Icons.chair_alt_outlined,
                     value: _showObjects,
-                    onChanged: (v) => setState(() => _showObjects = v),
+                    onChanged: (v) => change(() => _showObjects = v),
                   ),
-                  const SizedBox(width: 6),
                   _layerChip(
                     label: 'Материалы',
                     icon: Icons.inventory_2_outlined,
                     value: _showMaterials,
-                    onChanged: (v) => setState(() => _showMaterials = v),
+                    onChanged: (v) => change(() => _showMaterials = v),
                   ),
-                ],
-              ),
-            ),
+            ])),
+            const Divider(),
             if (_showElectrical)
               ElevationElectricalEditor(
                 face: sourceFace,
@@ -561,58 +455,177 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 settings: sourceMeta.materials,
                 run: sourceRun,
                 heightMm: sourceHeight,
-                onChanged: _changed,
+                onChanged: () async { await _changed(); if (ctx.mounted) refresh((){}); },
               ),
-              ])),
-            const Divider(height: 1, color: ZamerColors.outlineSoft),
-          ],
-        ),
-        drawing: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: Container(
-            decoration: BoxDecoration(
-              color: ZamerColors.surfaceLow,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: ZamerColors.outline),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(fit: StackFit.expand, children: [
-              InteractiveViewer(
-              transformationController: _camera,
-              minScale: .8,
-              maxScale: 5,
-              boundaryMargin: const EdgeInsets.all(180),
-              child: SizedBox.expand(
-                child: _WallFrame(packet: packet, builder: (frame, loading) => Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (frame != null)
-                      Semantics(label: 'Проекция стены ${String.fromCharCode(65+_wallIndex)} готова',
-                        child: LayoutBuilder(builder: (_, bounds) {
-                          final scale = elevationScale(bounds.biggest, run.lengthMm, height);
-                          return Center(child: SizedBox(width: run.lengthMm * scale,
-                            height: height * scale, child: RawImage(image: frame,
-                              fit: BoxFit.fill, filterQuality: FilterQuality.medium)));
-                        }))
-                    else if (!loading && _visualFinish && _showMaterials)
-                    _ElevationMaterialSurface(
-                      runLengthMm: run.lengthMm,
-                      heightMm: height,
-                      material: finish,
-                    ),
-                    CustomPaint(
-                      painter: ElevationPainter(
-                        floor: displayFloor,
-                        face: face,
-                        run: run,
-                        heightMm: height,
-                        settings: settings,
-                        drawMaterialFill: false,
-                        projection: frame != null || loading,
-                        drawBackground: frame == null && !(_visualFinish && _showMaterials),
-                      ),
-                    ),
-                    if (_showObjects && frame == null && !loading)
+            ListTile(leading:const Icon(Icons.height),title:const Text('Высота помещения'),
+              trailing:Text('${sourceHeight.round()} мм'),
+              onTap:(){Navigator.pop(sheet);_editRoomHeight(sourceFace, sourceHeight);}),
+            if(NativeProjectScreen.enabled && !sourceRun.isCurved && sourceRun.edges.length==1)
+              ListTile(leading:const Icon(Icons.view_in_ar_outlined), title:const Text('3D-вид'),
+                onTap:(){Navigator.pop(sheet);_openProjection(sourceFace,sourceRun,sourceHeight);}),
+            Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+              action('Отменить',Icons.undo_rounded,widget.onUndo==null?null:(){Navigator.pop(sheet);widget.onUndo!();}),
+              action('Повторить',Icons.redo_rounded,widget.onRedo==null?null:(){Navigator.pop(sheet);widget.onRedo!();}),
+              if(widget.onCheck!=null) action('Проверка обмера',Icons.fact_check_outlined,(){Navigator.pop(sheet);widget.onCheck!();}),
+              if(widget.onMore!=null) action('Действия проекта',Icons.more_horiz,(){Navigator.pop(sheet);widget.onMore!();}),
+            ]),
+            const SizedBox(height:14),
+          ]));
+        })));
+    }
+    void materialDetails() {
+      showModalBottomSheet<void>(context:context,showDragHandle:true,
+        builder:(sheet)=>SafeArea(top:false,child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(18,0,18,16),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+            Text('Стена $letter · ${finish.name}',style:ZamerTypography.h3),
+            const SizedBox(height:10),
+            for(final item in [
+              ('Габариты','${sourceRun.lengthMm.round()} × ${sourceHeight.round()} мм'),
+              ('Площадь стены',area(gross)),('Проёмы · $openings',area(holes)),
+              ('Без проёмов',area(math.max(0.0,gross-holes))),('Электроточки','$points')
+            ]) Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Row(children:[
+              Expanded(child:Text(item.$1)),Text(item.$2,style:ZamerTypography.h4)
+            ])),
+            const SizedBox(height:12),
+            FilledButton(onPressed:(){Navigator.pop(sheet);tools();},child:const Text('Слои и правка')),
+          ]))));
+    }
+
+
+    Widget enter(Widget child, double delay) => TweenAnimationBuilder<double>(
+      duration: duration==Duration.zero ? duration : const Duration(milliseconds:540),
+      tween:Tween(begin:0.0,end:1.0),curve:Interval(delay,1,curve:Curves.easeOutCubic),
+      builder:(_,v,c)=>Opacity(opacity:v,child:Transform.translate(offset:Offset(0,12*(1-v)),child:c)),child:child);
+    Widget toolbar() => enter(Padding(padding:EdgeInsets.fromLTRB(13,small?4:10,13,9),child:Column(mainAxisSize:MainAxisSize.min,children:[
+      if(!_expanded) ...[
+        Row(children:[
+          action('Назад', Icons.arrow_back_ios_new_rounded,()=>Navigator.maybePop(context)),
+          const SizedBox(width:10),
+          Expanded(child:InkWell(onTap:()=>_pickRoom(sourceFaces),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Развёртки',style:ZamerTypography.h2),
+              Row(children:[
+                Flexible(child:Text('${sourceMeta.name} · ${area(sourceFace.areaM2)} · ${widget.floor.name}',
+                  maxLines:1,overflow:TextOverflow.ellipsis,style:ZamerTypography.caption)),
+                if(sourceFaces.length>1) const Icon(Icons.expand_more,size:16,color:ZamerColors.accent)
+              ])
+            ]))),
+          const SizedBox(width:6),
+          Semantics(label:'Положение стены $letter на плане',button:true,child:InkWell(
+            key:const ValueKey('elevation-wall-locator'),onTap:locator,child:Container(
+              width:65,height:47,padding:const EdgeInsets.all(2),
+              decoration:_surfaceBox(), child:CustomPaint(painter:_WallLocatorPainter(widget.floor,sourceFace,sourceRuns,_wallIndex))))),
+        ]),
+        SizedBox(height:small?6:12),
+      ],
+      Row(children:[
+        Expanded(child:Container(height:43,padding:const EdgeInsets.all(3),decoration:_surfaceBox(),child:Stack(children:[
+          AnimatedAlign(duration:duration,curve:Curves.easeOutCubic,
+            alignment:_visualFinish?Alignment.centerLeft:Alignment.centerRight,
+            child:FractionallySizedBox(widthFactor:.5,heightFactor:1,
+              child:DecoratedBox(decoration:BoxDecoration(borderRadius:BorderRadius.circular(10),
+                gradient:const LinearGradient(colors:[Color(0xfff4d8b7),Color(0xffe0b68f)]))))),
+          Row(children:[for(final (visual,label,icon) in const [
+            (true,'Отделка',Icons.grid_view_rounded),(false,'Чертёж',Icons.architecture_rounded)
+          ]) Expanded(child:InkWell(key:ValueKey('cashmere-elevation-view-$visual'),
+              onTap:()=>setState(()=>_visualFinish=visual),
+              child:Center(child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Icon(icon,size:17,color:_visualFinish==visual?ZamerColors.accentInk:ZamerColors.textSecondary),
+                const SizedBox(width:4),
+                Text(label,style:TextStyle(fontSize:13,fontWeight:FontWeight.w700,
+                  color:_visualFinish==visual?ZamerColors.accentInk:ZamerColors.textSecondary))
+              ])))))]),
+        ]))),
+        const SizedBox(width:6),
+        action('Размеры',Icons.straighten_rounded,()=>setState(()=>_dimensions=!_dimensions),active:_dimensions),
+        const SizedBox(width:4),
+        KeyedSubtree(key:const ValueKey('elevation-tools'),child:action('Слои и правка',Icons.layers_outlined,tools)),
+      ]),
+    ])),0);
+
+    Widget gallery() => enter(Padding(padding:const EdgeInsets.fromLTRB(13,0,13,8),
+      child:Column(mainAxisSize:MainAxisSize.min,children:[
+        SizedBox(height:small?34:40,child:Row(children:[
+          Expanded(child:AnimatedSwitcher(duration:duration,child:Align(key:ValueKey(wallKey),alignment:Alignment.centerLeft,
+            child:Semantics(label:'На стене $letter',child:Text('Стена $letter',style:ZamerTypography.h3))))),
+          TextButton.icon(onPressed:locator,icon:const Icon(Icons.map_outlined,size:16),label:const Text('На плане')),
+        ])),
+        SizedBox(height:small?68:86,child:LayoutBuilder(builder:(_,box){
+          _step = box.maxWidth / math.min(4,sourceRuns.length);
+          return ListView.builder(controller:_strip,scrollDirection:Axis.horizontal,itemExtent:_step,
+            itemCount:sourceRuns.length,itemBuilder:(_,index){
+              final wall=sourceRuns[index];
+              final selected=index==_wallIndex;
+              final label=String.fromCharCode(65+index);
+              return enter(Semantics(label:'Выбрать стену $label',selected:selected,button:true,
+                child:GestureDetector(onTap:()=>_selectWall(index),
+                child:AnimatedContainer(key:ValueKey('wall-tab-$index'),duration:duration,curve:Curves.easeOutCubic,
+                  padding:const EdgeInsets.all(4),margin:const EdgeInsets.symmetric(horizontal:3),
+                  decoration:BoxDecoration(
+                    color:selected?const Color(0xff47362a):ZamerColors.surface,borderRadius:BorderRadius.circular(14),
+                    border:Border.all(color:selected?ZamerColors.accent:ZamerColors.outline,width:1.3)),
+                  child:Column(children:[
+                    Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(9),child:Stack(fit:StackFit.expand,children:[
+                      AnimatedOpacity(duration:duration,opacity:selected?1:.72,
+                        child:_WallFrame(packet:packetFor(wall),queue:_previews,builder:(image,loading){
+                          return AnimatedSwitcher(duration:duration,child:image==null?
+                            SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
+                              child:SizedBox(width:wall.lengthMm*.12+98,height:sourceHeight*.12+116,
+                                child:CustomPaint(painter:ElevationPainter(floor:displayFloor,face:face,
+                                  run:runs[index],heightMm:height,settings:settings,badge:false,dimensionProgress:0)))))
+                            : SizedBox.expand(key:ValueKey(image),child:RawImage(image:image,fit:BoxFit.cover)));
+                        })),
+                      Positioned(top:3,left:3,child:AnimatedContainer(duration:duration,
+                        padding:const EdgeInsets.symmetric(horizontal:6,vertical:2),
+                        decoration:BoxDecoration(borderRadius:BorderRadius.circular(6),
+                          color:selected?ZamerColors.accent:const Color(0xd9201a15)),
+                        child:Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:11,
+                          color:selected?ZamerColors.accentInk:ZamerColors.textPrimary)))),
+                    ]))),
+                    const SizedBox(height:3),
+                    FittedBox(child:Text('${wall.lengthMm.round()} мм',style:TextStyle(fontWeight:FontWeight.w700,
+                      fontSize:11,color:selected?ZamerColors.accent:ZamerColors.textSecondary))),
+                  ])))),.15+.09*(index%4));
+            });
+        })),
+        const SizedBox(height:9),
+        InkWell(onTap:materialDetails,child:Container(padding:EdgeInsets.all(small?7:10),decoration:_surfaceBox(),
+          child:Row(children:[
+            AnimatedContainer(duration:duration,width:36,height:36,decoration:BoxDecoration(
+              color:_showMaterials?finish.color:ZamerColors.surfaceHigh,borderRadius:BorderRadius.circular(10),
+              image:_showMaterials && finish.textureAsset!=null ? DecorationImage(image:AssetImage(finish.textureAsset!),
+                fit:BoxFit.cover,onError:(_,_){}):null)),
+            const SizedBox(width:10),
+            Expanded(child:AnimatedSwitcher(duration:duration,child:Column(key:ValueKey(wallKey),crossAxisAlignment:CrossAxisAlignment.start,
+              children:[
+                SizedBox(width:double.infinity,child:Text(_showMaterials?finish.name:'Материал скрыт',maxLines:1,
+                  overflow:TextOverflow.ellipsis,style:ZamerTypography.h4)),
+                Text('${area(math.max(0.0,gross-holes))} без проёмов · $points точ. · $openings проём.',
+                  overflow:TextOverflow.ellipsis,maxLines:1,style:ZamerTypography.caption)
+              ]))),
+            const Icon(Icons.chevron_right_rounded,color:ZamerColors.accent)
+          ]))),
+      ])),.12);
+
+
+    Widget wallView(ui.Image? frame, bool loading) {
+      Widget layer(bool visual) => Stack(fit:StackFit.expand,children:[
+        if(visual && frame!=null)
+          LayoutBuilder(builder:(_,bounds){
+            final scale=elevationScale(bounds.biggest,run.lengthMm,height);
+            return Center(child:SizedBox(width:run.lengthMm*scale,height:height*scale,
+              child:RawImage(image:frame,fit:BoxFit.fill,filterQuality:FilterQuality.medium)));
+          })
+        else if(visual && _showMaterials)
+          _ElevationMaterialSurface(runLengthMm:run.lengthMm,heightMm:height,material:finish),
+        TweenAnimationBuilder<double>(
+          key:ValueKey((wallKey,_dimensions,visual)),duration:duration==Duration.zero?duration:const Duration(milliseconds:560),
+          tween:Tween(begin:0.0,end:_dimensions?1.0:0.0),curve:Curves.easeOutCubic,
+          builder:(_,v,_)=>CustomPaint(painter:ElevationPainter(
+            floor:displayFloor,face:face,run:run,heightMm:height,settings:settings,
+            drawMaterialFill:false,projection:visual && frame!=null,badge:false,
+            dimensionProgress:v,drawBackground:false))),
+        if (_showObjects && (!visual || frame==null))
                       IgnorePointer(
                         child: CustomPaint(
                           painter: ElevationRadiatorOverlayPainter(
@@ -623,6 +636,22 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                           ),
                         ),
                       ),
+      ]);
+      return Semantics(label:frame!=null && _visualFinish?'Проекция стены $letter готова':'Стена $letter',
+        child:Stack(fit:StackFit.expand,children:[
+          TweenAnimationBuilder<double>(duration:duration==Duration.zero?duration:const Duration(milliseconds:540),
+            tween:Tween(end:_visualFinish?0.0:1.0),curve:Curves.easeInOutCubic,
+            builder:(_,t,_) {
+              if(t==0) return layer(true);
+              if(t==1) return layer(false);
+              return LayoutBuilder(builder:(_,box)=>Stack(fit:StackFit.expand,children:[
+                ClipRect(clipper:_Reveal(t,false),child:layer(true)),
+                ClipRect(clipper:_Reveal(t,true),child:layer(false)),
+                Positioned(left:box.maxWidth*t,top:18,bottom:18,width:1.6,
+                  child:const DecoratedBox(decoration:BoxDecoration(color:Color(0xffffe7cd),
+                    boxShadow:[BoxShadow(color:ZamerColors.accent,blurRadius:10,spreadRadius:2)])))
+              ]));
+            }),
                     if (_showEngineering)
                       IgnorePointer(
                         child: CustomPaint(
@@ -645,52 +674,103 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         ),
                       ),
                     ),
-                    if (loading)
-                      const Center(child: SizedBox.square(dimension: 26,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: ZamerColors.accent))),
-                    if (!loading && frame == null && requestFrame)
-                      Positioned(bottom: 3, left: 0, right: 0, child: Text(
-                        '3D недоступно · показана схема', textAlign: TextAlign.center,
-                        style: ZamerTypography.caption)),
-                  ],
-                )),
-              ),
-            ),
-              Positioned(top: 5, right: 6, child: IconButton.filledTonal(
-                tooltip: 'Вписать стену', onPressed: _fit,
-                icon: const Icon(Icons.fit_screen_rounded, size: 19))),
-              Positioned(top: 10, left: 12, child: IgnorePointer(child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: Text('Стена ${String.fromCharCode(65 + _wallIndex)}',
-                  key: ValueKey(sourceRun.id), style: ZamerTypography.h4.copyWith(color: ZamerColors.accent))))),
-            ]),
-          ),
-        ),
-        details: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: _InfoCard(
-                  icon: Icons.inventory_2_outlined,
-                  title: _showMaterials ? finish.name : 'Материал скрыт',
-                  subtitle: '${run.lengthMm.round()} × ${height.round()} мм',
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _InfoCard(
-                  icon: Icons.architecture_rounded,
-                  title: 'На стене ${String.fromCharCode(65+_wallIndex)}',
-                  subtitle: 'Точек $points · проёмов $openings',
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+          if (loading && _visualFinish) const Positioned(top:8,left:12,right:12,
+            child:LinearProgressIndicator(minHeight:2,color:ZamerColors.accent)),
+          if (!loading && frame==null && packet!=null && _visualFinish)
+            const Positioned(bottom:2,left:0,right:0,child:Text('3D недоступно · показана схема',
+              textAlign:TextAlign.center,style:TextStyle(fontSize:11))),
+        ]));
+    }
+    return PopScope(canPop:!_expanded,onPopInvokedWithResult:(popped,_){
+      if(!popped && _expanded)setState(()=>_expanded=false);
+    }, child:ColoredBox(color:ZamerColors.background,child:DrawingWorkspace(
+      controls:toolbar(),
+      details:_expanded?const SizedBox.shrink():gallery(),
+      drawing:DecoratedBox(decoration:const BoxDecoration(color:Color(0xff171411),
+        border:Border.symmetric(horizontal:BorderSide(color:Color(0xff3d342d)))),
+        child:ClipRect(child:Stack(fit:StackFit.expand,children:[
+          const CustomPaint(painter:_Paper()),
+          ValueListenableBuilder<double>(valueListenable:_shift,
+            builder:(_,offset,child)=>AnimatedContainer(
+              duration:offset==0?duration:Duration.zero,curve:Curves.easeOutCubic,
+              transform:Matrix4.translationValues(offset,0,0),child:child),
+            child:InteractiveViewer(transformationController:_camera,minScale:1,maxScale:5,
+              boundaryMargin:const EdgeInsets.all(180),panEnabled:_zoomed,
+              onInteractionStart:(details){
+                _swipe=details.pointerCount==1 && _camera.value.getMaxScaleOnAxis()<=1.001;
+                _drag=0;
+              },
+              onInteractionUpdate:(details){
+                if(details.pointerCount>1 || details.scale!=1){
+                  _swipe=false;
+                  _shift.value=0;
+                }
+                if(_swipe){
+                  _drag+=details.focalPointDelta.dx;
+                  _fit();
+                  _shift.value=(_drag*.36).clamp(-92.0,92.0).toDouble();
+                }
+              },
+              onInteractionEnd:(details){
+                _shift.value=0;
+                if(!_swipe){
+                  final zoom = _camera.value.getMaxScaleOnAxis()>1.001;
+                  if (zoom!=_zoomed) setState(()=>_zoomed=zoom);
+                  return;
+                }
+                _swipe=false;
+                _fit();
+                if(_drag.abs()>46 && sourceRuns.length>1){
+                  final step=_drag<0?1:-1;
+                  _selectWall((_wallIndex+step)%sourceRuns.length,direction:step.toDouble());
+                }
+              },
+              child:SizedBox.expand(child:TweenAnimationBuilder<double>(
+                key:const ValueKey('elevation-canvas'),tween:Tween(begin:0.0,end:1.0),
+                duration:duration,curve:Curves.easeOutCubic,
+                builder:(_,v,child)=>Opacity(opacity:v,child:child),
+                child:_WallFrame(packet:packet,builder:(frame,loading)=>TweenAnimationBuilder<double>(
+                  key:ValueKey(wallKey),tween:Tween(begin:0.0,end:1.0),duration:duration,curve:Curves.easeOutCubic,
+                  builder:(_,v,c)=>Opacity(opacity:v,child:FractionalTranslation(translation:Offset(_direction*.26*(1-v),0),child:c)),
+                  child:wallView(frame,loading))))))),
+          Positioned(bottom:3,right:4,child:action(_expanded?'Свернуть':'Во весь экран',
+            _expanded?Icons.fullscreen_exit_rounded:Icons.fullscreen_rounded,(){
+              _fit();setState(()=>_expanded=!_expanded);
+            })),
+          Positioned(top:3,right:4,child:ValueListenableBuilder<Matrix4>(valueListenable:_camera,
+            builder:(_,m,_)=>m.getMaxScaleOnAxis()>1.001?
+              action('Вписать стену',Icons.fit_screen_rounded,_fit):const SizedBox.shrink())),
+        ]))),
+    )));
   }
+}
+
+BoxDecoration _surfaceBox()=>BoxDecoration(
+  gradient:const LinearGradient(colors:[Color(0xff372e27),Color(0xff241f1b)],
+    begin:Alignment.topLeft,end:Alignment.bottomRight),
+  borderRadius:BorderRadius.circular(15),border:Border.all(color:ZamerColors.outline));
+
+class _Reveal extends CustomClipper<Rect>{
+  const _Reveal(this.t,this.left);
+  final double t;
+  final bool left;
+  @override
+  Rect getClip(Size s)=>Rect.fromLTRB(left?0:s.width*t,0,left?s.width*t:s.width,s.height);
+  @override
+  bool shouldReclip(_Reveal old)=>old.t!=t||old.left!=left;
+}
+
+class _Paper extends CustomPainter{
+  const _Paper();
+  @override
+  void paint(Canvas canvas,Size size){
+    final paint=Paint()..color=const Color(0x348e806e);
+    for(double x=8;x<size.width;x+=16){
+      for(double y=8;y<size.height;y+=16){canvas.drawCircle(Offset(x,y),.7,paint);}
+    }
+  }
+  @override
+  bool shouldRepaint(_Paper old)=>false;
 }
 
 class _WallLocatorPainter extends CustomPainter {
@@ -834,59 +914,17 @@ class _ElevationMaterialSurface extends StatelessWidget {
   );
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 66),
-    padding: const EdgeInsets.all(10),
-    decoration: BoxDecoration(
-      color: ZamerColors.surface,
-      borderRadius: BorderRadius.circular(11),
-      border: Border.all(color: ZamerColors.outline),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, color: ZamerColors.accent, size: 20),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: ZamerTypography.caption.copyWith(
-                  color: ZamerColors.textPrimary,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle, style: ZamerTypography.caption),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+class _PreviewQueue {
+  Future<void> last = Future<void>.value();
+  void add(Future<void> Function() task){
+    last=last.then((_)=>task());
+  }
 }
-
-
 /// Keep only the last three wall images in the active elevation workspace.
 /// The full scene packet identifies both the camera and every visible layer.
 class _WallFrame extends StatefulWidget {
-  const _WallFrame({required this.packet, required this.builder});
+  const _WallFrame({required this.packet, required this.builder, this.queue});
+  final _PreviewQueue? queue;
   final String? packet;
   final Widget Function(ui.Image?, bool) builder;
   @override
@@ -917,7 +955,16 @@ class _WallFrameState extends State<_WallFrame> {
     final packet = widget.packet;
     _loading = packet != null && !_frames.containsKey(packet);
     if (!_loading || packet == null) return;
-    _timer = Timer(const Duration(milliseconds: 110), () => _render(packet, revision));
+    final queue=widget.queue;
+    _timer = Timer(Duration(milliseconds: queue==null?90:410), () {
+      if(queue==null){
+        _render(packet,revision);
+      }else{
+        queue.add(()async{
+          if(mounted && revision==_revision) await _render(packet,revision);
+        });
+      }
+    });
   }
 
   Future<void> _render(String packet, int revision) async {
@@ -925,7 +972,7 @@ class _WallFrameState extends State<_WallFrame> {
       final view = jsonDecode(packet)['elevationView'];
       final width = (view['width'] as num).toDouble();
       final height = (view['height'] as num).toDouble();
-      final density = 1200 / math.max(width, height);
+      final density = (widget.queue==null?1200:240) / math.max(width, height);
       final w = math.max(1, (width * density).round());
       final h = math.max(1, (height * density).round());
       final bytes = await const MethodChannel('ru.zamer/render_lab')
