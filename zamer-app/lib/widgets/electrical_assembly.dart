@@ -1,3 +1,4 @@
+import 'electrical_studio.dart';
 import '../models/electrical_design_draft.dart';
 import 'package:flutter/material.dart';
 import '../services/electrical_din_layout.dart';
@@ -8,50 +9,6 @@ import '../models/electrical_network.dart';
 BoxDecoration _surface()=>BoxDecoration(borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white12),
   gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff342f2b),Color(0xff242221)]));
 
-class _Module extends CustomPainter{
-  const _Module(this.tint,this.empty,this.km,this.active,this.span);
-  final Color tint;
-  final bool empty,km,active;
-  final int span;
-  @override
-  void paint(Canvas c,Size s){
-    final p=Paint();
-    final w=s.width;
-    void bar(double x,double y,double width,double h,Color color,[double radius=1]){
-      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x,y,width,h),Radius.circular(radius)),p..color=color);
-    }
-    if(empty){
-      bar(w/2-2,38,4,4,Colors.black54,3);return;
-    }
-    bar(0,2,w,78,Colors.black54,4);
-    bar(.5,0,w-1,77,active?tint:const Color(0xffb3afa7),3);
-    bar(1.5,1,w-3,74,km?const Color(0xffacd8ce):const Color(0xffdedbd2),2);
-    for(int j=0;j<span;j++){
-      final x=w*(j+.5)/span;
-      for(final y in [8.0,68.0]){
-        c.drawCircle(Offset(x,y),4.6,p..color=const Color(0xff8d8982));
-        c.drawCircle(Offset(x,y),3.7,p..color=const Color(0xff403f3c));
-        c.drawCircle(Offset(x,y),2.7,p..color=const Color(0xffa4a39e));
-        c.drawLine(Offset(x-2,y-1.6),Offset(x+2,y+1.6),p..color=Colors.black87..strokeWidth=1.2);
-      }
-    }
-    bar(0,16,w,46,const Color(0xff9b988f),2);
-    bar(0,15,w,44,const Color(0xfff1eee8),2);
-    bar(2,18,w-4,4,tint==_gold?const Color(0xffcc803d):km?const Color(0xff278977):const Color(0xff4076a3));
-    bar(3,25,w-6,1,Colors.black38);
-    if(km){
-      bar(5,32,w-10,15,const Color(0xff316255),2);
-      bar(w/2-3,36,6,6,_mint,3);
-    }else{
-      bar(2,30,w-4,21,const Color(0xff292928),2);
-      bar(3,33,w-6,13,const Color(0xff525555),2);
-      for(final y in [34.0,37.0,40.0])bar(4,y,w-8,1,Colors.white38);
-    }
-    bar(3,54,w-6,1,Colors.black38);
-  }
-  @override
-  bool shouldRepaint(_Module old)=>old.active!=active||old.km!=km||old.tint!=tint||old.empty!=empty||old.span!=span;
-}
 
 
 const _gold=Color(0xffffcc96),_mint=Color(0xff95dfcb);
@@ -60,7 +17,8 @@ const _bold=TextStyle(fontSize:14,fontWeight:FontWeight.w700);
 Duration _motion(BuildContext context)=>MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:210);
 
 class CabinetView extends StatefulWidget {
-  const CabinetView(this.plan,this.layout,{super.key,required this.open,required this.supply});
+  const CabinetView(this.plan,this.layout,{super.key,required this.open,required this.supply,this.links});
+  final List<Widget> Function(int)? links;
   final PanelPlan plan;
   final ElectricalDinLayout layout;
   final ValueChanged<int> open;
@@ -151,7 +109,8 @@ class _CabinetState extends State<CabinetView>{
         final name=i==null?'':i==-1?'Р':code(i);
         final dim=i==null||i==-1;
         final km=i!=null&&i<=-10000;
-        final active=!dim&&(i==current||related.contains(i));
+        final active=!dim&&(i==current||related.contains(i)||current!=null&&current>=0&&i!=null&&i<=-3&&i>-10000&&
+          (d.heads[-3-i].line==null||p.shared(current)==d.heads[-3-i].name));
         final missing=i!=null&&i>=0&&p.device(i)?.breakerAmps==null;
         final tint=km?_mint:missing?_gold:const Color(0xff83bafe);
         items.add(Expanded(flex:w,child:Semantics(button:!dim,label:'Рейка ${r+1}, место ${start+1}, $name',
@@ -162,9 +121,13 @@ class _CabinetState extends State<CabinetView>{
               child:Column(children:[
                 SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(w==1?'${start+1}':'${start+1}–${start+w}',style:_small.copyWith(fontSize:10)))),
                 const SizedBox(height:5),
-                SizedBox(height:80,width:double.infinity,child:CustomPaint(painter:_Module(tint,dim,km,active,w))),
+                TweenAnimationBuilder<double>(tween:Tween(end:active?1.0:0.0),duration:_motion(context),
+                  curve:Curves.easeOutCubic,builder:(_,v,child)=>SizedBox(height:100,width:double.infinity,
+                    child:CustomPaint(painter:DeviceSkin(dim,km,v,w,name,i!=null&&!km&&(i<=-3?d.heads[-3-i].line!=null:
+                      i>=0&&p.device(i)?.protection==ElectricalProtection.rcbo),missing)))),
                 const SizedBox(height:6),
-                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(name,style:_bold.copyWith(fontSize:11,color:active||km?tint:Colors.white)))),
+                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(active||km?name:missing?'—':
+                  dim?'':i!<0?rating(d.heads[-3-i].amps,' А'):p.label(i),style:_bold.copyWith(fontSize:11,color:active?_gold:km?tint:Colors.white70)))),
               ]))))));
       }
       return Padding(padding:const EdgeInsets.only(top:14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -184,7 +147,15 @@ class _CabinetState extends State<CabinetView>{
     final used=d.capacity-remaining-reserved-fitted;
     final missingCount=p.lines.indexed.where((e)=>p.device(e.$1)?.breakerAmps==null).length;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Container(padding:const EdgeInsets.all(14),decoration:_surface(),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Container(padding:const EdgeInsets.fromLTRB(11,0,11,14),decoration:BoxDecoration(
+        borderRadius:BorderRadius.circular(24),border:Border.all(width:5,color:const Color(0xff524b45)),
+        gradient:const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff100e0c),Color(0xff342d27),Color(0xff161311)]),
+        boxShadow:const [BoxShadow(color:Colors.black38,offset:Offset(0,5),blurRadius:10)]),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          for(final (r,row) in grid.indexed)rowView(r,row),
+        ])),
+      const SizedBox(height:14),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children:[
           for(final v in [(used,'Занято',Colors.white),(fitted,'Примерка',_mint),(remaining,'Свободно',_gold)])
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -199,23 +170,25 @@ class _CabinetState extends State<CabinetView>{
         ])),
         if(reserved>0)Text('Резерв · $reserved М',style:_small),
         if((remaining+reserved)*100<d.capacity*d.cabinet.reservePercent)const Text('Запас меньше заданного',style:TextStyle(color:_gold)),
-        for(final (r,row) in grid.indexed)rowView(r,row),
         if(missingCount>0)Padding(padding:const EdgeInsets.only(top:6),child:Row(children:[
           const Icon(Icons.circle,size:8,color:_gold),const SizedBox(width:8),
           Expanded(child:Text('Без номинала · $missingCount',style:_small)),
         ])),
         const SizedBox(height:5),
-        const Text('Нажми на модуль, чтобы увидеть его группу',style:_small),
+        if(current==null)const Text('Выбери аппарат на рейке',style:_small),
       ])),
-      if(current!=null)AnimatedSize(duration:_motion(context),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(current!=null)AnimatedSize(duration:_motion(context),child:Material(color:const Color(0xff312c27),borderRadius:BorderRadius.circular(18),
+        child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(current<=-10000)Text('${code(current)} · примерка для ${p.names.point(masters[-10000-current].id)}',style:_bold)
         else ...[
-          Text(head==null?'${code(current)} · ${p.label(current)}':head.line==null?'Вводной автомат':'УЗО · ${head.name}',style:_bold),
+          Row(children:[const Icon(Icons.bolt_rounded,color:_gold),const SizedBox(width:8),
+            Expanded(child:Text(head==null?'Группа ${code(current)} · ${p.label(current)}':head.line==null?'Вводной автомат':'УЗО · ${head.name}',style:_bold))]),
           if(head!=null&&head.line==null)TextButton(onPressed:widget.supply,child:const Text('Настроить ввод')),
           for(final i in related)ListTile(key:ValueKey('cab-line-$i'),dense:true,contentPadding:EdgeInsets.zero,
             title:Text('C${i+1} · ${p.title(i)}'),trailing:const Icon(Icons.chevron_right),onTap:()=>widget.open(i)),
         ],
-      ])),
+          if(current>=0)...?widget.links?.call(current),
+      ])))),
       if(p.supply.inputBreakerAmps==null)Align(alignment:Alignment.centerLeft,child:TextButton.icon(
         onPressed:widget.supply,icon:const Icon(Icons.add),label:const Text('Задать вводной автомат'))),
       for(final issue in d.headIssues)Text(issue,style:const TextStyle(color:_gold)),

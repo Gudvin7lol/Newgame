@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
@@ -14,12 +15,13 @@ class ElectricalJunctionEditor extends StatefulWidget {
     super.key,
     required this.floor,
     required this.junctionPointId,
-    this.diagram=false,
+    this.diagram=false,this.locate,
   });
 
   final FloorPlan floor;
   final String junctionPointId;
   final bool diagram;
+  final VoidCallback? locate;
 
   @override
   State<ElectricalJunctionEditor> createState() => _ElectricalJunctionEditorState();
@@ -633,6 +635,17 @@ class _ElectricalJunctionEditorState extends State<ElectricalJunctionEditor> {
             ],
             if(widget.diagram) JunctionDiagram(floor:widget.floor,box:widget.junctionPointId,
               draft:draft,id:id,change:(next)=>setState((){draft=next;error=null;})),
+            if(widget.diagram&&widget.locate!=null)
+              FilledButton.icon(key:const ValueKey('junction-on-plan'),icon:const Icon(Icons.map_outlined),
+                onPressed:(){
+                  if(jsonEncode(draft.toJson())!=jsonEncode(ElectricalJunctionEditService.copy(widget.floor.electricalNetwork).toJson())){
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сначала сохрани изменения в коробке.')));
+                    return;
+                  }
+                  final locate=widget.locate!;
+                  Navigator.pop(context);
+                  locate();
+                },label:const Text('Показать на плане')),
             const SizedBox(height: 22),
             ExpansionTile(initiallyExpanded:!widget.diagram || terminals.isEmpty,
               title:const Text('Редактор цепей и кабелей'),tilePadding:EdgeInsets.zero,children:[

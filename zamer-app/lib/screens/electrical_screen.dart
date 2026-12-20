@@ -2373,7 +2373,22 @@ class _ElectricalScreenState extends State<ElectricalScreen> with TickerProvider
     final before = jsonEncode(widget.floor.toJson());
     final updated = await Navigator.of(context).push<ElectricalNetwork>(
         MaterialPageRoute(builder: (_) => ElectricalJunctionEditor(
-          floor: widget.floor, junctionPointId: p.id, diagram: widget.labCompactUi)));
+          floor: widget.floor, junctionPointId: p.id, diagram: widget.labCompactUi,
+          locate:(){
+            if(!mounted||!widget.floor.electricalPoints.any((e)=>e.id==p.id))return;
+            setState((){
+              _workspaceView=ElectricalWorkspaceView.pointsRoutes;
+              _selectedId=p.id;
+              _measurePoint=_measureCable=_wireStartId=_routeCircuitFilterId=null;
+              _labMulti=_addArcOpen=false;
+              _labSelection.clear();
+              _mode=ElectricalMode.select;
+              _camera=null;
+              _revealLabType(p.type);
+              if(CableTrace(widget.floor,p.id).cables.isNotEmpty)_show3dRoutes=true;
+            });
+            widget.onWorkspaceViewChanged?.call(_workspaceView);
+          })));
     if (!mounted || updated == null) return;
     if (before != jsonEncode(widget.floor.toJson())) {
       _notice('План изменился. Открой коробку заново.');

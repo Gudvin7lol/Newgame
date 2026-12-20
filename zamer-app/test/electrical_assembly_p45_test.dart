@@ -107,6 +107,34 @@ void main(){
     expect(find.text('Проверь пары жил A и B'),findsOneWidget);
     expect(t.takeException(),isNull);
   });
+  testWidgets('P47 pick adjacent connector, isolate and reset',(t)async{
+    final n=wired().electricalNetwork!;
+    await t.pumpWidget(narrow(box(n)));
+    await tap(t,'connector-${n.terminals.first.id}');
+    await tap(t,'connector-${n.terminals[1].id}');
+    expect(find.byKey(ValueKey('terminal-${n.terminals[1].id}')),findsOneWidget);
+    await tap(t,'isolate-contact');
+    expect(find.byKey(ValueKey('connector-${n.terminals.first.id}')),findsNothing);
+    await tap(t,'terminal-reset');
+    expect(find.byKey(ValueKey('connector-${n.terminals.first.id}')),findsOneWidget);
+    expect(t.takeException(),isNull);
+  });
+  testWidgets('P47 open a linked junction from rail',(t)async{
+    final p=masterPlan(),d=ElectricalDinLayout(p.floor);
+    final circuit=p.floor.electricalNetwork!.circuits.firstWhere((e)=>e.generatedLineId!=null);
+    final i=p.lines.indexWhere((e)=>e.id==circuit.generatedLineId);
+    final pos=d.places[i]!;
+    ElectricalPoint? selected;
+    await t.pumpWidget(narrow(BoardDiagram(data:p,din:d,supply:(){},edit:(_){},openBox:(b)=>selected=b)));
+    await tap(t,'cabinet-switch');
+    await tap(t,'cab-${pos.row}-${pos.slot}');
+    final target=find.byWidgetPredicate((w)=>w.key is ValueKey<String>&&(w.key as ValueKey<String>).value.startsWith('cab-box-')).first;
+    await t.ensureVisible(target);
+    await t.pumpAndSettle();
+    await t.tap(target);
+    await t.pumpAndSettle();
+    expect(selected?.type,ElectricalPointType.junctionBox);
+  });
   if(Platform.environment['ELECTRIC_SHOTS']=='true')testWidgets('P45 phone previews',(t)async{
     t.view.physicalSize=const Size(360,820);
     t.view.devicePixelRatio=1;
@@ -141,7 +169,7 @@ void main(){
         final data=await img.toByteData(format:ui.ImageByteFormat.png);
         img.dispose();
         final dir=await Directory('build/electrical-preview').create(recursive:true);
-        await File('${dir.path}/Zamer-P46-$name.png').writeAsBytes(data!.buffer.asUint8List());
+        await File('${dir.path}/Zamer-P47-$name.png').writeAsBytes(data!.buffer.asUint8List());
       });
     }
     await show('Щит',layout(masterPlan()));
@@ -150,12 +178,21 @@ void main(){
     expect(find.text('?'),findsNothing);
     expect(find.text('9–10'),findsOneWidget);
     expect(t.getRect(find.byKey(const ValueKey('cab-0-11'))).right,lessThanOrEqualTo(360));
+    final demo=masterPlan(),d=ElectricalDinLayout(demo.floor);
+    await t.pumpWidget(const SizedBox.shrink());
+    await show('Щит',BoardDiagram(data:demo,din:d,supply:(){},edit:(_){},openBox:(_){}));
+    await tap(t,'cabinet-switch');
+    final slot=d.places[0]!;
+    await tap(t,'cab-${slot.row}-${slot.slot}');
     await save('Board');
-    await show('Коробка  /  Освещение',box(wired().electricalNetwork!));
+    final net=wired().electricalNetwork!;
+    await show('Коробка  /  Освещение',box(net));
     await tap(t,'traveller-view');
     expect(find.text('У кровати'),findsOneWidget);
     expect(find.text('У входа'),findsOneWidget);
     expect(find.text('У окна'),findsOneWidget);
+    await tap(t,'traveller-view');
+    await tap(t,'connector-${net.terminals[1].id}');
     await save('Box');
   });
 }

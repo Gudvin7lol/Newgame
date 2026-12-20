@@ -73,6 +73,14 @@ class BoardDiagram extends StatefulWidget {
 class _BoardDiagramState extends State<BoardDiagram>{
   bool details=false, cabinet=false;
   late String? focus=widget.startLine;
+  Set<String> boxesFor(int i){
+    final l=data.lines[i],points=l.pointIds;
+    final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??<ElectricalCircuitRecord>[];
+    if(circuits.any((c)=>c.generatedSnapshot==null||c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,points)))return {};
+    return {for(final c in data.floor.electricalNetwork?.cables??const <ElectricalCableRecord>[])
+      if(circuits.any((a)=>a.id==c.circuitId))for(final id in [c.fromPointId,c.toPointId])
+        if(data.names.points[id]?.type==ElectricalPointType.junctionBox)id};
+  }
   Widget path(int i){
     final l=data.lines[i];
     final problems=data.problems(i);
@@ -80,12 +88,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final circuits=data.floor.electricalNetwork?.circuits.where((c)=>c.generatedLineId==l.id).toList()??<ElectricalCircuitRecord>[];
     final stale=circuits.any((c)=>c.generatedSnapshot==null ||
       c.generatedSnapshot!=ElectricalGeneration.snapshot(data.floor,points));
-    final boxes=<String>{
-      if(!stale)for(final c in data.floor.electricalNetwork?.cables??const <ElectricalCableRecord>[])
-        if(circuits.any((a)=>a.id==c.circuitId))
-          for(final id in [c.fromPointId,c.toPointId])
-            if(data.names.points[id]?.type==ElectricalPointType.junctionBox)id,
-    };
+    final boxes=boxesFor(i);
     return SoftEntry(key:ValueKey('path-$i'),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       SupplyStrip(key:ValueKey('supply-strip-${l.id}'),plan:data,index:i,slot:placement(i),
         supply:supply,edit:()=>edit(i)),
@@ -181,15 +184,23 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final count=data.lines.indexed.where((e)=>data.device(e.$1)?.breakerAmps!=null).length;
     final index=data.lines.indexWhere((l)=>l.id==focus);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Row(children:[
-        Expanded(child:Text(cabinet?'Компоновка':'Однолинейная схема',style:const TextStyle(fontSize:19,fontWeight:FontWeight.w700))),
-        if(din!=null)TextButton.icon(key:const ValueKey('cabinet-switch'),
-          icon:Icon(cabinet?Icons.account_tree_outlined:Icons.view_column_outlined,size:18),
-          label:Text(cabinet?'Схема':'Рейки'),onPressed:()=>setState(()=>cabinet=!cabinet)),
-      ]),
+      if(din==null)const Text('Однолинейная схема',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700)) else
+        Container(padding:const EdgeInsets.all(4),decoration:BoxDecoration(color:const Color(0xff302a25),
+          borderRadius:BorderRadius.circular(15),border:Border.all(color:Colors.white12)),child:Row(children:[
+            for(final isRack in [true,false])Expanded(child:GestureDetector(
+              key:isRack!=cabinet?const ValueKey('cabinet-switch'):null,
+              onTap:()=>setState(()=>cabinet=isRack),child:AnimatedContainer(
+                duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:200),
+                height:44,alignment:Alignment.center,decoration:BoxDecoration(color:isRack==cabinet?_gold:Colors.transparent,
+                  borderRadius:BorderRadius.circular(11)),child:Text(isRack?'Компоновка':'Схема',
+                    style:_strong.copyWith(color:isRack==cabinet?Colors.black:Colors.white70))))),
+          ])),
       if(!cabinet)Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
       if(cabinet&&din!=null)SoftEntry(child:CabinetView(data,din!,supply:supply,
+        links:(i)=>[if(widget.openBox!=null)for(final id in boxesFor(i))
+          FilledButton.icon(key:ValueKey('cab-box-$id'),icon:const Icon(Icons.arrow_forward_rounded),
+            onPressed:()=>widget.openBox!(data.names.points[id]!),label:Text('Открыть коробку · ${data.names.point(id)}'))],
         open:(i)=>setState((){focus=data.lines[i].id;cabinet=false;}))) else ...[
       if(data.lines.isNotEmpty)...[
         Row(children:[
