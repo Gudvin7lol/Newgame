@@ -146,7 +146,7 @@ class _Enclosure extends CustomPainter{
           c.save();c.translate(offset,0);c.drawPath(part??path,Paint()..style=PaintingStyle.stroke..strokeCap=StrokeCap.round..strokeWidth=w..color=shade);c.restore();
         }
         wire(Colors.black54,width+2,1);
-        wire(Color.lerp(const Color(0xff706960),color,active<0||hot?.84:.18)!,width,0);
+        wire(Color.lerp(const Color(0xff706960),color,(active<0||hot) ? 0.84 : 0.18)!,width,0);
         wire(Colors.white30,width*.25,-width*.18);
         if(hot){
           final m=path.computeMetrics().first;
