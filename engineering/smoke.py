@@ -57,3 +57,14 @@ with sync_playwright() as pw:
  p.get_by_text('Применить',exact=True).tap()
  assert E("db.condensate.z===240")
  assert not errors,errors
+ E('reset(true);showMode(3);cabForm()')
+ p.get_by_text("Авто",exact=True).tap()
+ assert E('db.cabs[0].n')==3
+ E('assignments()')
+ p.locator('#sheet select').first.select_option('1')
+ assert E('db.items[0].ports[0].slot')==1
+ E('closeSheet();selectSystem(6);showMode(2)')
+ for j in range(4):
+  E("angle+=1.57;draw()")
+  assert not E("v.innerHTML.includes('NaN')")
+ assert not errors,errors

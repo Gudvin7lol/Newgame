@@ -1,5 +1,7 @@
 // Scene geometry in millimetres. Positive z above finished floor.
 catalog.push(['Радиатор',800,120,240,2,'rad'],['Полотенцесушитель',500,150,950,2,'rad'],['Вытяжная решётка',300,150,2400,1,'vent'],['Приточный клапан',220,150,2250,1,'vent'],['Кондиционер',790,230,2200,2,'ac'])
+$('fit').innerHTML='<svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6" stroke="currentColor" stroke-width="2" fill="none"/></svg>'
+$('plus').innerHTML=icon(0).replace(icons[0],'M3 12H21M12 3V21')
 let mode=0,system=0,angle=.66,xray=false,wallIndex=0,focus=null
 const systems=['Вода','Канализация','Отопление','Тёплый пол','Вентиляция','Кондиционер','Все сети']
 const typeOf=t=>t<10?0:t<12?2:t<14?4:5
@@ -241,7 +243,7 @@ function cabinetView(){
  a+='</g>'
  }
  let dx=(w-125)/Math.max(c.parts.length,1)
- if(c.parts.length)a+=path('M52 '+(i?84:177)+'H'+(w-55),'#b99058',16)
+ if(c.parts.length)a+=path('M52 '+(i?84:177)+'H'+(w-55)+'V'+(y-38)+'H'+(w-40)+'V'+y,'#b99058',16)
  c.parts.forEach((k,j)=>{
  let x=60+(j+.5)*dx,y0=i?84:177
  a+=rect(x-27,y0-20,54,40,'url(#brass)',6)
@@ -291,19 +293,65 @@ function spatial(){
  let {W,H}=db,C=Math.cos(angle),S=Math.sin(angle)
  let proj=([x,y,z])=>[(x-W/2)*C-(y-H/2)*S,((x-W/2)*S+(y-H/2)*C)*.53-z*.848]
  let corners=(x,y,b,d,z)=>[[x,y,z],[b,y,z],[b,d,z],[x,d,z]].map(proj)
- let ns=visible(),ps=[...corners(0,0,W,H,0),...corners(0,0,W,H,2300),...ns.flatMap(n=>n.r.map(proj))]
- let X=ps.map(p=>p[0]),Y=ps.map(p=>p[1]),l=Math.min(...X)-200,t=Math.min(...Y)-180
- v.setAttribute('viewBox',[l,t,Math.max(...X)-l+200,Math.max(...Y)-t+210].join(' '))
- let poly=(p,f)=>'<polygon points="'+p.join(' ')+'" fill="'+f+'" stroke="#b09a80" stroke-width="6"/>'
- let a=defs+poly(corners(0,0,W,H,0),'#3c342e')
- for(let x=0;x<W;x+=400)a+=path('M'+proj([x,0,0])+'L'+proj([x,H,0]),'#54483c')
- for(let y=0;y<H;y+=400)a+=path('M'+proj([0,y,0])+'L'+proj([W,y,0]),'#54483c')
- for(let o of db.items){
- let [x,y,b,d]=box(o),z=o.t>=12?o.ports[0].z:0,h=o.t>=12?220:o.t===2?410:o.t===1?590:840
- let base=corners(x,y,b,d,z),top=corners(x,y,b,d,z+h)
- a+='<g opacity="'+(xray?.09:.49)+'" onclick="sel='+o.id+';render()">'
- for(let i=0;i<4;i++){let j=(i+1)%4;if(base[i][0]>base[j][0])a+=poly([base[i],base[j],top[j],top[i]],'#937b65')}
- a+=poly(top,o.t===0?'#ab7547':'#d7cbbc')+'</g>'
+ let upper=Math.max(1550,...db.items.map(o=>o.t>=12?o.ports[0].z+250:1450))
+ let ns=visible(),ps=[...corners(0,0,W,H,0),...corners(0,0,W,H,upper),...ns.flatMap(n=>n.r.map(proj))]
+ let X=ps.map(p=>p[0]),Y=ps.map(p=>p[1]),l=Math.min(...X)-140,t=Math.min(...Y)-130
+ v.setAttribute('viewBox',[l,t,Math.max(...X)-l+140,Math.max(...Y)-t+140].join(' '))
+ let poly=(p,f,s='#b09a80')=>'<polygon points="'+p.join(' ')+'" fill="'+f+'" stroke="'+s+'" stroke-width="5"/>'
+ let a=defs+grad('glaze',['#fffaf2','#b3aca4','#ded7cc'])+grad('sides',['#786e66','#413b36'])+grad('panel',['#a1714c','#5b3821'])
+ let base=corners(0,0,W,H,0),cap=corners(0,0,W,H,upper)
+ for(let i=0;i<4;i++){
+ let j=(i+1)%4
+ if(base[i][0]>=base[j][0])continue
+ a+=poly([base[i],base[j],cap[j],cap[i]],'url(#sides)')
+ let len=span(i)
+ for(let x=600;x<len;x+=600)a+=path('M'+proj([...point(i,x,0),0])+'L'+proj([...point(i,x,0),upper]),'#443931',5)
+ for(let z=600;z<upper;z+=600)a+=path('M'+proj([...point(i,0,0),z])+'L'+proj([...point(i,len,0),z]),'#443931',5)
+ }
+ a+=poly(base,'#463f38')
+ for(let x=0;x<W;x+=600)a+=path('M'+proj([x,0,0])+'L'+proj([x,H,0]),'#716456')
+ for(let y=0;y<H;y+=600)a+=path('M'+proj([0,y,0])+'L'+proj([W,y,0]),'#716456')
+ if([0,2,6].includes(system)){
+ for(let i=0;i<2;i++){
+ let z=cab(system).z+150*i
+ a+=pipe('M'+proj([30,140,z])+'L'+proj([420,140,z]),'#d5a361',55)
+ for(let j=0;j<4;j++)a+=circle(...proj([75+j*95,140,z]),21,palette[system===2?2:0][i],'#f4d0a6',6)
+ }
+ }
+ let depth=o=>{let [x,y]=point(o.w,o.a,o.d/2);return proj([x,y,0])[1]}
+ for(let o of [...db.items].sort((a,b)=>depth(a)-depth(b))){
+ let {t,b,d}=o,at=(x,y,z)=>proj([...point(o.w,o.a+x,y),z])
+ function ring(x,y,z,w,h,r){
+ let out=[];r=Math.min(r,w/2,h/2)
+ for(let k=0;k<4;k++)for(let j=0;j<=5;j++){
+ let q=(k+j/5)*Math.PI/2
+ out.push(at(x+([0,3].includes(k)?1:-1)*(w/2-r)+r*Math.cos(q),y+(k<2?1:-1)*(h/2-r)+r*Math.sin(q),z))
+ }
+ return out
+ }
+ function solid(x,y,z,w,h,height,r,wood=false){
+ let u=ring(x,y,z,w,h,r),v=ring(x,y,z+height,w,h,r),s=''
+ for(let i=0;i<u.length;i++){let j=(i+1)%u.length
+ if(u[i][0]>u[j][0])s+=poly([u[i],u[j],v[j],v[i]],wood?'url(#panel)':'url(#glaze)','none')}
+ return s+poly(v,wood?'url(#wood)':'#efe9df',wood?'#ba9168':'#fff9ee')
+ }
+ a+='<g opacity="'+(xray?.12:1)+'" onclick="sel='+o.id+';render()">'
+ a+=poly(ring(0,d*.5,2,b+60,d+30,70),'#20191388','none')
+ if(t===0||t===5){
+ a+=solid(0,d/2,165,b,d,560,12,true)+solid(0,d*.55,725,b*.72,d*.72,110,66)
+ a+=poly(ring(0,d*.55,838,b*.63,d*.58,55),'url(#well)')+circle(...at(0,d*.45,840),16,'#3b342e')
+ a+=pipe('M'+at(0,55,728)+'L'+at(0,55,992)+'L'+at(0,d*.4,992),'#4d4a47',26)
+ }else if(t===1||t===4){
+ let h=t===1?580:110
+ a+=solid(0,d/2,0,b,d,h,65)+poly(ring(0,d/2,h+2,b-105,d-110,235),'url(#well)')+circle(...at(-b*.3,d/2,h+4),23,'#756c60')
+ }else if(t===2||t===7){
+ a+=solid(0,95,0,b,190,760,25)+solid(0,d*.6,85,b*.91,d*.79,330,180)+solid(0,d*.6,415,b*.95,d*.8,30,170)
+ }else{
+ let h=t>=12?230:t===10?600:820,z=t>=12?o.ports[0].z-110:t===10?135:t===11?620:0
+ a+=solid(0,d/2,z,b,d,h,22)
+ if(t>=10)for(let k=-b/2+32;k<b/2;k+=42)a+=path('M'+at(k,d,z+30)+'L'+at(k,d,z+h-30),'#82766a',12)
+ }
+ a+='</g>'
  }
  for(let n of ns){
  let p=n.r.map(proj),w=Math.max(26,n.p.dia)
