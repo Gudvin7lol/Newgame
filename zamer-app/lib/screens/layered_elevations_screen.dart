@@ -505,12 +505,13 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                     onChanged: (v) => setState(() => _showElectrical = v),
                   ),
                   const SizedBox(width: 6),
-                  _layerChip(
+                  Tooltip(message: 'Трасс на этаже: ${widget.floor.serviceRuns.length}',
+                    child: _layerChip(
                     label: 'Инженерия',
                     icon: Icons.plumbing_outlined,
                     value: _showEngineering,
                     onChanged: (v) => setState(() => _showEngineering = v),
-                  ),
+                  )),
                   const SizedBox(width: 6),
                   _layerChip(
                     label: 'Объекты',

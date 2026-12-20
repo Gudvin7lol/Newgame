@@ -71,13 +71,8 @@ class ElevationElectricalEditor extends StatelessWidget {
     if (wall == null) return;
     final wallLength = floor.wallLengthMm(wall);
     final axis = _axis(point);
-    final offsetController = TextEditingController(
-      text: _left(point).round().toString(),
-    );
-    final heightController = TextEditingController(
-      text: point.heightMm.round().toString(),
-    );
-
+    var rawOffset = _left(point).round().toString();
+    var rawHeight = point.heightMm.round().toString();
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -88,8 +83,8 @@ class ElevationElectricalEditor extends StatelessWidget {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: offsetController,
+            TextFormField(
+              initialValue: rawOffset, onChanged: (s) => rawOffset=s,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
@@ -99,8 +94,8 @@ class ElevationElectricalEditor extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: heightController,
+            TextFormField(
+              initialValue: rawHeight, onChanged: (s) => rawHeight=s,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 labelText: 'Высота от чистого пола',
@@ -122,16 +117,9 @@ class ElevationElectricalEditor extends StatelessWidget {
       ),
     );
 
-    if (accepted != true) {
-      offsetController.dispose();
-      heightController.dispose();
-      return;
-    }
-
-    final left = double.tryParse(offsetController.text.replaceAll(',', '.'));
-    final height = double.tryParse(heightController.text.replaceAll(',', '.'));
-    offsetController.dispose();
-    heightController.dispose();
+    if (accepted != true) return;
+    final left = double.tryParse(rawOffset.replaceAll(',', '.'));
+    final height = double.tryParse(rawHeight.replaceAll(',', '.'));
     final offset = left == null ? null : (left - axis.zero) * axis.sign;
     if (left == null || left < axis.min || left > axis.max || offset == null ||
         height == null ||
