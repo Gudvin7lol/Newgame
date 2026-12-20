@@ -95,7 +95,7 @@ class _StudioBoxState extends State<StudioBox>{
     final active=shown.indexWhere((e)=>e==selected);
     final motion=MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:540);
     return Column(children:[
-      AspectRatio(aspectRatio:1.26,child:RepaintBoundary(child:TweenAnimationBuilder<double>(
+      AspectRatio(aspectRatio:MediaQuery.sizeOf(context).height<=660?1.64:1.26,child:RepaintBoundary(child:TweenAnimationBuilder<double>(
         key:ValueKey((selected?.id,only,start)),duration:motion,tween:Tween(begin:0.0,end:1.0),curve:Curves.easeOutCubic,
         builder:(context,v,child)=>CustomPaint(painter:_Enclosure(colors,active,v),child:child),
         child:Row(children:[for(final (i,t) in shown.indexed)Expanded(child:Semantics(button:true,selected:t==selected,
