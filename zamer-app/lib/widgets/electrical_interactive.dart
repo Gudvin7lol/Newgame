@@ -1,3 +1,4 @@
+import 'electrical_assembly.dart';
 import 'package:flutter/material.dart';
 import 'electrical_pictorial.dart';
 import '../models/electrical_network.dart';
@@ -208,6 +209,9 @@ class _BoxTraceState extends State<BoxTrace> {
         borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white12)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('Клемм · ${all.length}    Свободных жил · $free',style:_small),
+        if(selected==null&&chosen==null)TravellerView(cables:cables,terms:all,
+          label:(c)=>'${number(c)} · ${widget.name(c)}',
+          open:(id)=>pick(terms.indexWhere((e)=>e.id==id))),
         if(selected==null)const Text('Выбери кабель или нажми соединение',style:_small),
         SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           for(final (i,c) in cables.indexed) Padding(padding:const EdgeInsets.only(right:5),

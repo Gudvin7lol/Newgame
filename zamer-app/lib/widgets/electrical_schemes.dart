@@ -1,3 +1,4 @@
+import 'electrical_assembly.dart';
 import 'package:flutter/material.dart';
 import 'electrical_pictorial.dart';
 import 'electrical_path.dart';
@@ -70,7 +71,7 @@ class BoardDiagram extends StatefulWidget {
   State<BoardDiagram> createState()=>_BoardDiagramState();
 }
 class _BoardDiagramState extends State<BoardDiagram>{
-  bool details=false;
+  bool details=false, cabinet=false;
   late String? focus=widget.startLine;
   Widget path(int i){
     final l=data.lines[i];
@@ -180,10 +181,16 @@ class _BoardDiagramState extends State<BoardDiagram>{
     final count=data.lines.indexed.where((e)=>data.device(e.$1)?.breakerAmps!=null).length;
     final index=data.lines.indexWhere((l)=>l.id==focus);
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const Text('Однолинейная схема',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
+      Text(cabinet?'Компоновка щита':'Однолинейная схема',style:TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
       const SizedBox(height:4),
       Text('Номиналы · $count из ${data.lines.length}   /   УЗО · ${branches.where((b)=>data.shared(b.first)!=null).length}',style:_small),
       const SizedBox(height:8),
+      if(din!=null)Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(
+        key:const ValueKey('cabinet-switch'),icon:Icon(cabinet?Icons.account_tree_outlined:Icons.view_column_outlined),
+        label:Text(cabinet?'К схеме групп':'Показать рейки и места'),
+        onPressed:()=>setState(()=>cabinet=!cabinet))),
+      if(cabinet&&din!=null)SoftEntry(child:CabinetView(data,din!,supply:supply,
+        open:(i)=>setState((){focus=data.lines[i].id;cabinet=false;}))) else ...[
       if(data.lines.isNotEmpty)...[
         Row(children:[
           Expanded(child:Text(index<0?'Выбери группу, чтобы увидеть её путь':'Путь группы · C${index+1}',style:_small)),
@@ -225,6 +232,7 @@ class _BoardDiagramState extends State<BoardDiagram>{
           ]),
       const SizedBox(height:12),
       const Text('Нажми аппарат для настройки. Прочерк — нет данных.',style:_small),
+      ],
       ],
       const Text('Логическая схема для проверки, без монтажных клемм.',style:_small),
     ]);

@@ -1,4 +1,4 @@
-name: Electrical Lab P44.0 Lite
+name: Electrical Lab P45.0 Lite
 on:
   workflow_dispatch:
   push:
@@ -14,7 +14,7 @@ jobs:
       ZAMER_ELECTRICAL_LAB: 'true'
       ZAMER_ELECTRICAL_LAB_LITE: 'true'
       ELECTRIC_SHOTS: 'true'
-      ZAMER_ELECTRICAL_LAB_TAG: 'P44'
+      ZAMER_ELECTRICAL_LAB_TAG: 'P45'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -40,7 +40,7 @@ jobs:
         run: flutter test test/electrical*_test.dart test/elevation_electrical_editor_release_gate_test.dart test/integration_finance_electric_roundtrip_test.dart
       - uses: actions/upload-artifact@v4
         with:
-          name: P44-preview
+          name: P45-preview
           path: zamer-app/build/electrical-preview/*.png
           retention-days: 7
       - name: Prepare Lite-only asset manifest
@@ -58,18 +58,18 @@ jobs:
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
           test -n "$AAPT"
           "$AAPT" dump badging build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | tee "$RUNNER_TEMP/electrical-lab-badging.txt"
-          grep -F "package: name='ru.zamer.zamer_app.electrical.lab.p44'" "$RUNNER_TEMP/electrical-lab-badging.txt"
+          grep -F "package: name='ru.zamer.zamer_app.electrical.lab.p45'" "$RUNNER_TEMP/electrical-lab-badging.txt"
       - name: Prepare APK
         run: |
-          cp zamer-app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P44.0-Lite.apk"
+          cp zamer-app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$RUNNER_TEMP/Zamer-Electrical-Lab-P45.0-Lite.apk"
           cd "$RUNNER_TEMP"
-          sha256sum Zamer-Electrical-Lab-P44.0-Lite.apk > Zamer-Electrical-Lab-P44.0-Lite.apk.sha256
+          sha256sum Zamer-Electrical-Lab-P45.0-Lite.apk > Zamer-Electrical-Lab-P45.0-Lite.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Zamer-Electrical-Lab-P44.0-Lite
+          name: Zamer-Electrical-Lab-P45.0-Lite
           path: |
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P44.0-Lite.apk
-            ${{ runner.temp }}/Zamer-Electrical-Lab-P44.0-Lite.apk.sha256
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P45.0-Lite.apk
+            ${{ runner.temp }}/Zamer-Electrical-Lab-P45.0-Lite.apk.sha256
             ${{ runner.temp }}/electrical-lab-badging.txt
             ${{ runner.temp }}/electrical-lab-size.json
           retention-days: 14
