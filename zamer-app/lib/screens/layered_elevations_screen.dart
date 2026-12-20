@@ -552,7 +552,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
         ])),
         SizedBox(height:small?68:86,child:LayoutBuilder(builder:(_,box){
           _step = box.maxWidth / math.min(4,sourceRuns.length);
-          return ListView.builder(controller:_strip,scrollDirection:Axis.horizontal,itemExtent:_step,
+          final strip=ListView.builder(controller:_strip,scrollDirection:Axis.horizontal,itemExtent:_step,
             itemCount:sourceRuns.length,itemBuilder:(_,index){
               final wall=sourceRuns[index];
               final selected=index==_wallIndex;
@@ -563,7 +563,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                   padding:const EdgeInsets.all(4),margin:const EdgeInsets.symmetric(horizontal:3),
                   decoration:BoxDecoration(
                     color:selected?const Color(0xff47362a):ZamerColors.surface,borderRadius:BorderRadius.circular(14),
-                    border:Border.all(color:selected?ZamerColors.accent:ZamerColors.outline,width:1.3)),
+                    border:Border.all(color:selected && sourceRuns.length>4?ZamerColors.accent:ZamerColors.outline,width:1.3)),
                   child:Column(children:[
                     Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(9),child:Stack(fit:StackFit.expand,children:[
                       AnimatedOpacity(duration:duration,opacity:selected?1:.72,
@@ -587,6 +587,18 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                       fontSize:11,color:selected?ZamerColors.accent:ZamerColors.textSecondary))),
                   ])))),.15+.09*(index%4));
             });
+          if (sourceRuns.length>4) return strip;
+          return Stack(fit:StackFit.expand,children:[
+            strip,
+            AnimatedPositioned(
+              duration:duration,curve:Curves.easeOutCubic,
+              left:_wallIndex*_step+3,top:0,bottom:0,width:_step-6,
+              child:IgnorePointer(child:DecoratedBox(decoration:BoxDecoration(
+                borderRadius:BorderRadius.circular(14),
+                border:Border.all(color:ZamerColors.accent,width:1.3),
+                boxShadow:const [BoxShadow(color:Color(0x10edc59b),blurRadius:8)]
+              ))))
+          ]);
         })),
         const SizedBox(height:9),
         InkWell(onTap:materialDetails,child:Container(padding:EdgeInsets.all(small?7:10),decoration:_surfaceBox(),
@@ -614,7 +626,9 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           LayoutBuilder(builder:(_,bounds){
             final scale=elevationScale(bounds.biggest,run.lengthMm,height);
             return Center(child:SizedBox(width:run.lengthMm*scale,height:height*scale,
-              child:RawImage(image:frame,fit:BoxFit.fill,filterQuality:FilterQuality.medium)));
+              child:TweenAnimationBuilder<double>(key:ValueKey(frame),duration:duration,
+                tween:Tween(begin:.45,end:1.0),builder:(_,opacity,child)=>Opacity(opacity:opacity,child:child),
+                child:RawImage(image:frame,fit:BoxFit.fill,filterQuality:FilterQuality.medium))));
           })
         else if(visual && _showMaterials)
           _ElevationMaterialSurface(runLengthMm:run.lengthMm,heightMm:height,material:finish),

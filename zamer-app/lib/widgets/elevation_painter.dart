@@ -558,13 +558,13 @@ class ElevationPainter extends CustomPainter {
       _dimensionText(
         canvas,
         text,
-        (a + b) / 2 + const Offset(-18, 0),
+        (a + b) / 2,
         rotate: true,
       );
     } else {
       canvas.drawLine(a + const Offset(0, -5), a + const Offset(0, 5), p);
       canvas.drawLine(b + const Offset(0, -5), b + const Offset(0, 5), p);
-      _dimensionText(canvas, text, (a + b) / 2 + const Offset(0, -10));
+      _dimensionText(canvas, text, (a + b) / 2);
     }
   }
 
