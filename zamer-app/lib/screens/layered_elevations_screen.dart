@@ -596,7 +596,6 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                         }))
                     else if (!loading && _visualFinish && _showMaterials)
                     _ElevationMaterialSurface(
-                    _ElevationMaterialSurface(
                       runLengthMm: run.lengthMm,
                       heightMm: height,
                       material: finish,
