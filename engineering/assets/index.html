@@ -36,7 +36,7 @@ function valid(o){
  return ![[0,0,430,330],[db.W/2-380,db.H-100,db.W/2+380,db.H],...db.items.filter(j=>j.id!==o.id).map(box)].some(([a,b,c,d])=>x<c&&u>a&&y<d&&v>b)
 }
 function route(o,i,p=o.ports[i]){
- let h=70+i*60+slot(o,i)*20,W=db.W,H=db.H,start=origin(o,i),end=point(o.w,o.a+p.offset,h),[x,y]=end
+ let h=70+i*60+slot(o,i)*20,W=db.W,H=db.H,start=pipeOrigin(o,i),end=point(o.w,o.a+p.offset,h),[x,y]=end
  let r=[start]
  if(p.via.length){
   for(let q of [...p.via,end]){let [a,b]=r.at(-1);r.push([q[0],b],q)}

@@ -18,6 +18,7 @@ function initialise(){
  db.stack??={x:170,y:380,z:50,depth:150}
  db.floor??={on:false,step:150,gap:130,limit:60,axis:0,areas:[]}
  db.duct??={x:200,y:150,z:2450}
+ db.condensate??={x:170,y:380,z:120}
  db.ac??={x:120,y:600,z:2100}
  for(let o of db.items)if(canDrain(o)&&!o.drain)initPart(o)
  for(let g of [0,2]){
@@ -31,15 +32,15 @@ function initialise(){
  }
 }
 initialise()
-const fitsRoom=d=>[d.stack,d.duct,d.ac].every(p=>p.x<=d.W&&p.y<=d.H)&&d.floor.areas.every(a=>a[2]<=d.W&&a[3]<=d.H)
+const fitsRoom=d=>[d.stack,d.duct,d.ac,d.condensate].every(p=>p.x<=d.W&&p.y<=d.H)&&d.floor.areas.every(a=>a[2]<=d.W&&a[3]<=d.H)
 const slot=(o,i)=>o.ports[i].slot||0
 const cab=g=>db.cabs[g===2?1:0]
-function origin(o,i){
+function pipeOrigin(o,i){
  let g=group(o)
- if(g>=4){let p=g===4?db.duct:db.ac;return [p.x,p.y]}
+ if(g>=4){let p=g===4?db.duct:i?db.condensate:db.ac;return [p.x,p.y]}
  return [60+slot(o,i)*320/Math.max(1,cab(g).n-1),g===2?300-i*70:205-i*85]
 }
-function level(o,i){let g=group(o);return g===4?db.duct.z:g===5?db.ac.z:cab(g).z+150*i}
+function level(o,i){let g=group(o);return g===4?db.duct.z:g===5?(i?db.condensate.z:db.ac.z):cab(g).z+150*i}
 const len3=r=>r.slice(1).reduce((s,p,j)=>s+Math.hypot(...p.map((x,k)=>x-r[j][k])),0)
 function sewer(o){
  let s=db.stack,d=o.drain,[x,y]=point(o.w,o.a,0)
@@ -102,6 +103,7 @@ function overlayPlan(){
  if(opt.water||edit)for(let n of visible()){
  let r=n.r.map(p=>p.slice(0,2)),[x,y]=r.at(-1),opacity=n.active||!edit&&(!sel||n.o===obj())?1:.17
  a+='<g opacity="'+opacity+'">'+pipe('M'+r.join('L'),n.c,n.g===3?19:clamp(n.p.dia,28,90))+circle(x,y,34,n.c,'white',9)+'</g>'
+ if(n.p.elbows)for(let [x,y] of bends(n))a+=rect(x-25,y-25,50,50,'url(#brass)',8)
  if(n.active)for(let q of n.p.via)a+=circle(...q,48,n.c,'white',13)
  }
  for(let [g,p,t] of [[1,db.stack,'К'],[4,db.duct,'В'],[5,db.ac,'А']])if(system===g||system===6)a+=circle(p.x,p.y,83,'#302722',palette[g][0],14)+txt(p.x,p.y,t)
@@ -162,7 +164,7 @@ function navigate(i){
  if(i===2)return modal('Трассы',ns.map(n=>btn(head(n.name,systems[n.g]+' · '+m(len3(n.r))),n.g===3?'floorForm()':n.g===1?'profile(db.items.find(x=>x.id==='+n.o.id+'))':'sel='+n.o.id+';begin('+n.i+')','item')).join('')||'<p>Нет подключений</p>')
  let sums={}
  for(let n of ns){let k=systems[n.g]+' · Ø'+n.p.dia;sums[k]=(sums[k]||0)+len3(n.r)}
- modal('Метраж',Object.entries(sums).map(([k,l])=>'<div class="item">'+head(k)+m(l)+'</div>').join('')+'<p>По осям, включая вертикали. Без запаса и подводов пола. Для кондиционера указана длина пары. Расчёт предварительный.</p>')
+ modal('Метраж',btn('Соединения и фитинги ›','fittings()','item gold')+Object.entries(sums).map(([k,l])=>'<div class="item">'+head(k)+m(l)+'</div>').join('')+'<p>По осям, включая вертикали. Без запаса и подводов пола. Для кондиционера указана длина пары. Расчёт предварительный.</p>')
 }
 function settingsForSystem(){
  if(system===3)return floorForm()
@@ -172,9 +174,9 @@ function settingsForSystem(){
 }
 function sourceForm(){
  let g=system,p=g===1?db.stack:g===4?db.duct:db.ac
- modal(['','Стояк','','','Вентшахта','Наружный блок'][g],'<form onsubmit="saveSource();return false"><div class="grid">'+field('sx','От левой стены, мм',p.x,0,db.W)+field('sy','От верхней стены, мм',p.y,0,db.H)+field('sz','Высота оси, мм',p.z,-1000,4000)+(g===1?field('sd','Пол до плиты, мм',p.depth,0,1000):'')+'</div><p>Координаты точки подключения. Ноль по высоте — чистый пол.</p><button class="gold">Применить</button></form>')
+ modal(['','Стояк','','','Вентшахта','Наружный блок'][g],'<form onsubmit="saveSource();return false"><div class="grid">'+field('sx','От левой стены, мм',p.x,0,db.W)+field('sy','От верхней стены, мм',p.y,0,db.H)+field('sz','Высота оси, мм',p.z,-1000,4000)+(g===1?field('sd','Пол до плиты, мм',p.depth,0,1000):g===5?field('drx','Слив слева, мм',db.condensate.x,0,db.W)+field('dry','Слив сверху, мм',db.condensate.y,0,db.H)+field('drz','Слив по высоте, мм',db.condensate.z,-1000,4000):'')+'</div><p>Координаты точки подключения. Ноль по высоте — чистый пол.</p><button class="gold">Применить</button></form>')
 }
-function saveSource(){let p=system===1?db.stack:system===4?db.duct:db.ac;apply(()=>{Object.assign(p,{x:val('sx'),y:val('sy'),z:val('sz')});if(system===1)p.depth=val('sd')})}
+function saveSource(){let p=system===1?db.stack:system===4?db.duct:db.ac;apply(()=>{Object.assign(p,{x:val('sx'),y:val('sy'),z:val('sz')});if(system===1)p.depth=val('sd');if(system===5)db.condensate={x:val('drx'),y:val('dry'),z:val('drz')}})}
 function drainForm(o){
  let d=o.drain
  modal('Сток · '+title(o),'<form onsubmit="saveDrain('+o.id+');return false"><label class="item"><input id="connected" type="checkbox" style="width:auto" '+(d.on?'checked':'')+'>Подключено к стояку</label><div class="grid">'+field('slope','Уклон, мм/м',d.slope,-200,300)+field('outlet','Ось выпуска, мм',d.z,-1000,3000)+field('dd','Диаметр, мм',d.dia,10,300)+'</div><p>Если расчётная отметка выше выпуска, на профиле появится предупреждение.</p><button class="gold">Применить</button></form>')
@@ -321,6 +323,7 @@ function proximity(a,b,c,d){
 function issues(){
  let out=[],ns=networks()
  for(let n of ns){
+ if(n.g===5&&n.i===1&&n.p.z<=db.condensate.z)out.push(['Слив выше прибора',n.name,n.r.at(-1)])
  if(n.g===1){
  let d=sewer(n.o),s=db.stack
  if(n.p.z<d.z||n.p.slope<=0)out.push(['Проверь уклон и высоту выпуска',n.name,n.r.at(-1)])
@@ -346,3 +349,29 @@ function checkUI(){
  modal('Проверка · '+list.length,'<p>Предварительно по осям и диаметрам. Общие участки могут потребовать тройник. Проверка не учитывает изоляцию и монтажные нормы.</p>'+list.map(([a,b,p])=>btn(head(a,b),'locate('+JSON.stringify(p)+')','item warn')).join('')+(list.length?'':'<p>По этим критериям совпадений нет.</p>'))
 }
 function locate(p){selectSystem(6);focus=p;cam={k:1.55,x:(p[0]-db.W/2)*.75,y:(p[1]-db.H/2)*.75};render()}
+// Connection takeoff from the actual bends. A bend may be formed or fitted.
+function bends(n){
+ let r=n.r.filter((p,j)=>!j||len3([p,n.r[j-1]])>.001)
+ return r.filter((q,j)=>{
+ if(!j||j===r.length-1)return false
+ let a=r[j-1],b=r[j+1]
+ let cosine=q.reduce((d,x,i)=>d+(x-a[i])*(b[i]-x),0)/(len3([a,q])*len3([q,b]))
+ return Math.abs(cosine)<.999
+ })
+}
+function fittings(){
+ let parts={},rows=''
+ for(let n of networks().filter(n=>[0,2].includes(n.g))){
+ let p=n.p,k=' Ø'+p.dia+' мм',count=bends(n).length
+ function inc(t,v){parts[t+k]=(parts[t+k]||0)+v}
+ inc('К коллектору',1);inc(p.end||'Водорозетка',1)
+ if(p.elbows)inc('Угольник',count)
+ rows+=btn(head(n.name,(p.end||'Водорозетка')+' · '+count+(p.elbows?' угольн.':' изгиб.')),'jointForm('+n.o.id+','+n.i+')','item')
+ }
+ modal('Соединения',Object.entries(parts).map(([k,v])=>'<div class="item">'+head(k)+v+' шт.</div>').join('')+'<p>Вода и отопление. Коснись линии, чтобы выбрать оконечное соединение и способ поворота.</p>'+rows)
+}
+function jointForm(id,i){
+ let o=db.items.find(o=>o.id===id),p=o.ports[i]
+ modal(title(o),'<p>'+portName(o,i)+' · Ø'+p.dia+' мм</p><label>На приборе<select id="end">'+['Водорозетка','Муфта','Переходник','Угловой кран'].map(t=>'<option '+(p.end===t?'selected':'')+'>'+t+'</option>').join('')+'</select></label><p>Повороты</p><select id="elbows"><option value="0">Изгиб трубы</option><option value="1" '+(p.elbows?'selected':'')+'>Угольники</option></select><p></p>'+btn('Применить','saveJoint('+id+','+i+')','gold'))
+}
+function saveJoint(id,i){let p=db.items.find(o=>o.id===id).ports[i];apply(()=>{p.end=$('end').value;p.elbows=!!val('elbows')});fittings()}

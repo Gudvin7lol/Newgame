@@ -46,3 +46,14 @@ with sync_playwright() as pw:
   p.locator('#sheet .item').first.tap()
   assert E('networks().length>0')
  assert not errors,errors
+ E('reset(true);navigate(4)')
+ p.get_by_text('Соединения и фитинги ›').tap()
+ p.locator('#sheet button.item').first.tap()
+ p.locator('#elbows').select_option('1')
+ p.get_by_text('Применить',exact=True).tap()
+ assert E('db.items[0].ports[0].elbows')
+ E("closeSheet();selectSystem(5);sourceForm()")
+ p.locator('#drz').fill('240')
+ p.get_by_text('Применить',exact=True).tap()
+ assert E("db.condensate.z===240")
+ assert not errors,errors
