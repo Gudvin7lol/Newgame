@@ -623,7 +623,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
           tween:Tween(begin:0.0,end:_dimensions?1.0:0.0),curve:Curves.easeOutCubic,
           builder:(_,v,_)=>CustomPaint(painter:ElevationPainter(
             floor:displayFloor,face:face,run:run,heightMm:height,settings:settings,
-            drawMaterialFill:false,projection:visual && frame!=null,badge:false,
+            drawMaterialFill: false, projection: visual && frame != null, badge: false,
             dimensionProgress:v,drawBackground:false))),
         if (_showObjects && (!visual || frame==null))
                       IgnorePointer(
