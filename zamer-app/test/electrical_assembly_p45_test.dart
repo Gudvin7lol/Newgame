@@ -148,6 +148,7 @@ void main(){
     await tap(t,'cabinet-switch');
     await tap(t,'km-master-2');
     expect(find.text('?'),findsNothing);
+    expect(find.text('9–10'),findsOneWidget);
     expect(t.getRect(find.byKey(const ValueKey('cab-0-11'))).right,lessThanOrEqualTo(360));
     await save('Board');
     await show('Коробка  /  Освещение',box(wired().electricalNetwork!));

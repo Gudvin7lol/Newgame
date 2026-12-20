@@ -160,7 +160,7 @@ class _CabinetState extends State<CabinetView>{
             child:AnimatedContainer(duration:_motion(context),padding:const EdgeInsets.symmetric(horizontal:1,vertical:5),
               decoration:BoxDecoration(color:active?tint.withValues(alpha:.21):Colors.transparent,borderRadius:BorderRadius.circular(7)),
               child:Column(children:[
-                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text('${start+1}',style:_small.copyWith(fontSize:10)))),
+                SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(w==1?'${start+1}':'${start+1}–${start+w}',style:_small.copyWith(fontSize:10)))),
                 const SizedBox(height:5),
                 SizedBox(height:80,width:double.infinity,child:CustomPaint(painter:_Module(tint,dim,km,active,w))),
                 const SizedBox(height:6),

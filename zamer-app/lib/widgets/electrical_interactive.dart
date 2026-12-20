@@ -212,13 +212,15 @@ class _BoxTraceState extends State<BoxTrace> {
         if(selected==null&&chosen==null)TravellerView(cables:cables,terms:all,
           label:(c)=>'${number(c)} · ${widget.name(c)}',
           open:(id)=>pick(terms.indexWhere((e)=>e.id==id))),
-        if(selected==null)const Text('Выбери кабель или нажми соединение',style:_small),
-        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-          for(final (i,c) in cables.indexed) Padding(padding:const EdgeInsets.only(right:5),
-            child:ChoiceChip(key:ValueKey('box-cable-${c.id}'),showCheckmark:false,selected:chosen==c,
-              label:Text('${number(c)} · ${endpoint(c)}'),visualDensity:VisualDensity.compact,
-              onSelected:(on)=>setState((){cableFocus=on?c.id:null;focus=null;}))),
-        ])),
+        const SizedBox(height:12),
+        if(selected==null)const Text('Кабели',style:_bold),
+        const SizedBox(height:5),
+        Wrap(spacing:6,runSpacing:2,children:[
+          for(final c in cables)ChoiceChip(key:ValueKey('box-cable-${c.id}'),showCheckmark:false,selected:chosen==c,
+            label:Text('${number(c)} · ${endpoint(c)}',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
+            visualDensity:VisualDensity.compact,labelPadding:const EdgeInsets.symmetric(horizontal:3),
+            onSelected:(on)=>setState((){cableFocus=on?c.id:null;focus=null;})),
+        ]),
         if(selected==null && chosen==null)
           TextButton.icon(icon:Icon(full?Icons.view_list_outlined:Icons.account_tree_outlined),
             onPressed:()=>setState(()=>full=!full),label:Text(full?'Кратко':'Показать все жилы')),
