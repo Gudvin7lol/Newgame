@@ -3990,6 +3990,7 @@ class _WorksScreenState extends State<WorksScreen> {
     if (saved == null) return;
     final previous = task.quantity;
     task.quantity = saved;
+    task.quantityOverride = true;
     if (previous > 0) task.hours = task.hours * saved / previous;
     task.needsQuantityReview = false;
     board.log('Подтверждён объём работы: ' + task.title +

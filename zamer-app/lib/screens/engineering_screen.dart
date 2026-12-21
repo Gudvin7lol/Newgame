@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../widgets/zamer_ui_kit_v2.dart';
 import '../services/engineering_service.dart';
 import '../services/geometry_service.dart';
 import '../services/layout_service.dart';
@@ -24,6 +25,62 @@ class EngineeringScreen extends StatefulWidget {
 
 class _EngineeringScreenState extends State<EngineeringScreen> {
   _EngineeringTab _tab = _EngineeringTab.ceiling;
+  bool _leftFan=false;
+
+  Widget _fan(RoomFace face, RoomMeta meta, List<RoomFace> faces){
+    final ceiling=meta.ceiling;
+    final heat=meta.heating;
+    final first=switch(_tab){
+      _EngineeringTab.ceiling=>const ZamerKitCommand('zone','Зона',Icons.add),
+      _EngineeringTab.warmFloor=>const ZamerKitCommand('step','Шаг',Icons.straighten),
+      _EngineeringTab.routes=>const ZamerKitCommand('ortho','90°',Icons.square_foot),
+    };
+    final second=switch(_tab){
+      _EngineeringTab.ceiling=>const ZamerKitCommand('drop','Отступ',Icons.height),
+      _EngineeringTab.warmFloor=>const ZamerKitCommand('cover','Площадь',Icons.grid_on),
+      _EngineeringTab.routes=>ZamerKitCommand('undo','Назад',Icons.undo,enabled:_draft.isNotEmpty),
+    };
+    return ZamerKitFan(contextId:'engineering.${_tab.name}',first:first,second:second,
+      onHandChanged:(v)=>setState(()=>_leftFan=v),
+      selectedCommand:_tab==_EngineeringTab.routes&&_orthogonalRoutes?'ortho':'select',
+      outer:const [
+        ZamerKitCommand('ceiling','Потолок',Icons.layers_outlined),
+        ZamerKitCommand('warmFloor','Обогрев',Icons.waves),
+        ZamerKitCommand('routes','Трассы',Icons.route_outlined),
+      ],
+      onCommand:(id)async{
+        switch(id){
+          case 'select':
+            final key=await showModalBottomSheet<String>(context:context,showDragHandle:true,
+              builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:[
+                for(final f in faces)ListTile(selected:face.key==f.key,
+                  title:Text(widget.floor.roomMetaByKey(f.key)?.name??'Помещение'),
+                  onTap:()=>Navigator.pop(ctx,f.key))
+              ])));
+            if(mounted&&key!=null)setState(()=>_faceKey=key);
+            return;
+          case 'zone':
+            ceiling.zones.add(CeilingZone(id:'cz-${DateTime.now().microsecondsSinceEpoch}',
+              xMm:face.centroid.x,yMm:face.centroid.y));
+            setState((){});
+            await widget.onChanged();
+            return;
+          case 'drop':
+            await _editNumber('Опускание потолка',ceiling.dropMm,'мм',
+              (v)=>v>=0&&v<=1200&&v<GeometryService.roomHeightMm(widget.floor,face)-1800,(v)=>ceiling.dropMm=v);
+            return;
+          case 'step':
+            await _editNumber('Шаг трубы',heat.spacingMm,'мм',(v)=>v>=75&&v<=300,(v)=>heat.spacingMm=v);
+            return;
+          case 'cover':
+            await _editNumber('Покрытие площади',heat.coveragePct,'%',(v)=>v>=0&&v<=100,(v)=>heat.coveragePct=v);
+            return;
+          case 'ortho':setState(()=>_orthogonalRoutes=!_orthogonalRoutes);return;
+          case 'undo':if(_draft.isNotEmpty)setState(()=>_draft.removeLast());return;
+          default:setState(()=>_tab=_EngineeringTab.values.byName(id));return;
+        }
+      });
+  }
   String? _faceKey;
   String? _dragZoneId;
   String? _dragRunId;
@@ -91,7 +148,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
     );
     return ListView(
       key: const PageStorageKey<String>('engineering-ceiling'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12,12,12,158),
       children: [
         if (widget.floor.planObjects.any(
           (o) => o.type == PlanObjectType.ceilingZone,
@@ -289,7 +346,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
     final takeoff = EngineeringService.warmFloor(face, spec);
     return ListView(
       key: const PageStorageKey<String>('engineering-warm-floor'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12,12,12,158),
       children: [
         SwitchListTile.adaptive(
           title: const Text('Водяной тёплый пол'),
@@ -392,7 +449,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
 
   Widget _routes(RoomFace face, RoomMeta meta) => ListView(
     key: const PageStorageKey<String>('engineering-routes'),
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.fromLTRB(12,12,12,158),
     children: [
       Row(
         children: [
@@ -727,11 +784,11 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
           ),
         ),
         Expanded(
-          child: switch (_tab) {
+          child:Stack(children:[Positioned.fill(child:switch (_tab) {
             _EngineeringTab.ceiling => _ceiling(face, meta),
             _EngineeringTab.warmFloor => _warmFloor(face, meta),
             _EngineeringTab.routes => _routes(face, meta),
-          },
+          }), Positioned(left:_leftFan?12:null,right:_leftFan?null:12,bottom:12,child:_fan(face,meta,faces))]),
         ),
       ],
     );

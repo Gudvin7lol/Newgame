@@ -61,11 +61,12 @@ void main() {
     await tester.pump();
     final topLeft = tester.getTopLeft(find.byType(ZamerKitFan));
     // Right-hand geometry is specified in kit dp, not physical screen px.
-    await tester.tapAt(topLeft + const Offset(188, 188));
+    await tester.tapAt(topLeft + const Offset(181, 181));
     await tester.pumpAndSettle();
-    await tester.tapAt(topLeft + const Offset(119, 188));
+    await tester.tapAt(topLeft + const Offset(108, 181));
     await tester.pumpAndSettle();
     expect(selected, ['select']);
+    expect(tester.getCenter(find.byKey(const ValueKey('fan-quick-select'))), topLeft + const Offset(108,181));
     expect(tester.takeException(), isNull);
   });
 }

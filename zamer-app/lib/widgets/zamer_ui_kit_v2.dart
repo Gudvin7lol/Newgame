@@ -52,12 +52,14 @@ class ZamerKitFan extends StatefulWidget {
     required this.outer,
     required this.onCommand,
     this.selectedCommand = 'select',
+    this.onHandChanged,
   });
 
   final String contextId;
   final ZamerKitCommand first, second;
   final List<ZamerKitCommand> outer;
   final String selectedCommand;
+  final ValueChanged<bool>? onHandChanged;
   final ValueChanged<String> onCommand;
 
   @override
@@ -73,7 +75,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   @override
   void didUpdateWidget(covariant ZamerKitFan oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.contextId!=oldWidget.contextId) { _scroll=0; _expanded=false; }
+    if (widget.contextId!=oldWidget.contextId) { _scroll=0; }
   }
   void _showAll() {
     showModalBottomSheet<void>(
@@ -118,6 +120,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 value: _leftHanded,
                 onChanged: (value) {
                   setState(() => _leftHanded = value);
+                  widget.onHandChanged?.call(value);
                   Navigator.pop(ctx);
                 },
               ),
@@ -134,7 +137,8 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
       tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
       duration:Duration(milliseconds:_expanded?260:200),curve:Curves.easeInOutCubic,
       builder:(context,reveal,_){
-        final side=148+60*reveal, center=Offset(_leftHanded?27:side-27,side-27);
+        const side=208.0;
+        final center=Offset(_leftHanded?27:side-27,side-27);
         Widget item(ZamerKitCommand cmd,double radius,double step,{bool outer=false}){
           final angle=math.pi+step*math.pi/8;
           final pos=center+Offset((_leftHanded?-1:1)*math.cos(angle),math.sin(angle))*radius;
@@ -176,7 +180,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
             color:ZamerColors.accent,shape:const CircleBorder(),
-            child:InkWell(key:const ValueKey('fan-expand'),customBorder:const CircleBorder(),
+            child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:_showAll,onTap:(){
                 if(extra.isEmpty){_showAll();return;}
                 setState(()=>_expanded=!_expanded);

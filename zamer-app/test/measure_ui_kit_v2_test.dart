@@ -53,19 +53,20 @@ void main() {
       ),
     ));
     await tester.pump();
-    // Default collapsed view leaves drawing canvas usable.
-    expect(find.text('Стена'), findsNothing);
+    // Like Electrical, the inner arc is always available.
+    expect(find.text('Стена').hitTestable(), findsOneWidget);
+    expect(find.text('Измерить'), findsNothing);
     expect(find.byKey(const ValueKey('fan-quick-select')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('fan-expand')));
     await tester.pumpAndSettle();
-    expect(find.text('Стена'), findsOneWidget);
+    expect(find.text('Измерить'), findsOneWidget);
     final top = tester.getTopLeft(find.byType(ZamerKitFan));
     await tester.tapAt(top + const Offset(134, 134));
     await tester.pump();
     expect(picked, ['wall']);
-    await tester.tapAt(top + const Offset(188, 188));
     await tester.pumpAndSettle();
-    expect(find.text('Стена'), findsNothing);
+    expect(find.text('Измерить'), findsNothing);
+    expect(find.text('Стена'), findsOneWidget);
     expect(find.byKey(const ValueKey('fan-quick-select')), findsOneWidget);
     expect(find.byKey(const ValueKey('fan-expand')), findsOneWidget);
     expect(tester.takeException(), isNull);

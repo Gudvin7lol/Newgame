@@ -186,14 +186,17 @@ class _FinanceState extends State<FinanceScreen> {
               ]));
             })),
             const Text('Заменит сметы помещений. Закупки попадут в «Общие». Расходы сохранятся.',style:TextStyle(fontSize:12)),
+            if(missing+unknown>0)
+              TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Сохранить цены без пересчёта')),
             FilledButton(onPressed:sum<=0||missing+unknown>0?null:()=>Navigator.pop(ctx,true),
               child:const Text('Применить смету')),
           ]));
       }));
-    if(ok!=true||!mounted)return;
-    p.workRates.addAll(rates);
-    p.unitPrices.addAll(prices);
+    if(ok==null||!mounted)return;
+    p.workRates.addEntries(rates.entries.where((e)=>e.value>0));
+    p.unitPrices.addEntries(prices.entries.where((e)=>e.value>0));
     book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
+    if(!ok){await save();return;}
     final amounts=<String,double>{};
     EstimateService.buildWork(p,roomCosts:amounts);
     amounts['']=(amounts['']??0)+EstimateService.buildPurchases(p).pricedTotal;

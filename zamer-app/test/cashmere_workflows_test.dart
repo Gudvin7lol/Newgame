@@ -32,6 +32,7 @@ void main() {
     final plan=WorkGenerationService.preview(p);
     for(final t in plan.tasks.where((t)=>t.operationCode=='ceiling_paint')){
       t.quantity=10;
+      t.quantityOverride=true;
       p.workBoard.tasks.add(t);
     }
     final count=p.workBoard.tasks.length;

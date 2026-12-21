@@ -37,8 +37,10 @@ void main() {
   test('radial dial stays compact in the live recovery shell', () {
     final src = File('lib/screens/recovered_measure_workspace_screen.dart')
         .readAsStringSync();
-    expect(src, contains('scale: .78'));
+    final fan = File('lib/widgets/zamer_ui_kit_v2.dart').readAsStringSync();
+    expect(fan, contains('const side=208.0'));
+    expect(fan, contains('CashmereFanArcPainter'));
     expect(src, contains("ValueKey('zamer-native-v2-fan')"));
-    expect(src, contains('bottom: 8'));
+    expect(src, contains('bottom: 12'));
   });
 }

@@ -91,6 +91,7 @@ class _RecoveredMeasureWorkspaceScreenState
   final ValueNotifier<String?> _floorFanCommands = ValueNotifier(null);
   late final ValueNotifier<PlanViewportSnapshot?> _sharedViewport;
   late bool _livePlan;
+  bool _leftFan = false;
 
   void _changePlanMode(bool value) {
     setState(() => _livePlan = value);
@@ -799,11 +800,9 @@ class _RecoveredMeasureWorkspaceScreenState
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
-                  left: null, right: 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
-                  child: Transform.scale(
-                    scale: 1,
-                    alignment: Alignment.bottomRight,
-                    child: ZamerKitFan(
+                  left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
+                  child: ZamerKitFan(
+                    onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
                     selectedCommand: _activeFanCommand,
@@ -827,7 +826,6 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                     ],
                     onCommand: _fanCommand,
-                    ),
                   ),
                 ),
             ],
