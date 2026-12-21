@@ -9,10 +9,17 @@ import 'electrical_design_draft.dart';
 import 'cost_entry.dart';
 import 'material_purchase.dart';
 
+enum ProjectStage {
+  planning('Подготовка'), active('В работе'), paused('На паузе'), completed('Завершён');
+  const ProjectStage(this.label);
+  final String label;
+}
+
 class MeasureProject {
   MeasureProject({
     required this.id,
     required this.name,
+    this.stage = ProjectStage.active,
     this.address = '',
     this.client = '',
     this.phone = '',
@@ -37,6 +44,7 @@ class MeasureProject {
 
   final String id;
   String name;
+  ProjectStage stage;
   String address;
   String client;
   String phone;
@@ -62,6 +70,7 @@ class MeasureProject {
     'floors': floors.map((e) => e.toJson()).toList(),
     'revisions': revisions.map((e) => e.toJson()).toList(),
     'unitPrices': unitPrices,
+    'stage': stage.name,
     'workRates': workRates,
     'workBoard': workBoard.toJson(),
     if (finance.isNotEmpty) 'finance': finance,
@@ -70,6 +79,7 @@ class MeasureProject {
   };
 
   factory MeasureProject.fromJson(Map<String, dynamic> json) => MeasureProject(
+    stage: ProjectStage.values.firstWhere((s) => s.name == json['stage'], orElse: () => ProjectStage.active),
     finance: Map<String,dynamic>.from(json['finance'] as Map? ?? {}),
     id: json['id'] as String,
     name: json['name'] as String? ?? 'Без названия',

@@ -32,7 +32,7 @@ const _lastOpenedProjectKey = 'zamer.last_opened_project_id';
 const _rememberLastProjectKey = 'zamer.home.remember_last_project';
 const _showDemoProjectKey = 'zamer.home.show_demo_project';
 
-enum _ProjectFilter { all, work, demo }
+enum _ProjectFilter { all, work, demo, planning, active, paused, completed }
 
 /// Production Home aligned with the field workflow.
 ///
@@ -143,6 +143,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       final demo = project.id.startsWith(DemoProjectFactory.demoPrefix);
       if (_filter == _ProjectFilter.work && demo) return false;
       if (_filter == _ProjectFilter.demo && !demo) return false;
+      if (_filter.index >= _ProjectFilter.planning.index && _filter.name != project.stage.name) return false;
       if (query.isEmpty) return true;
       return project.name.toLowerCase().contains(query) ||
           project.address.toLowerCase().contains(query);
@@ -171,7 +172,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
 
   Future<void> _openProject(
     MeasureProject project, {
-    int mode = 0,
+    int mode = 0, bool engineering = false,
     ElectricalWorkspaceView? electricalView,
   }) async {
     if (project.floors.isEmpty) {
@@ -198,7 +199,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
           resume: resume,
           onChanged: _save,
           initialMode: mode.clamp(0, 2),
-          initialElectricalView: electricalView,
+          initialElectricalView: electricalView, initialEngineering: engineering,
         )),
       ),
     );
@@ -473,6 +474,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Future<void> _projectMenu(MeasureProject project) async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: _surface,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -482,6 +484,14 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Wrap(spacing: 8, children: [
+                for (final stage in ProjectStage.values)
+                  ChoiceChip(label: Text(stage.label), selected: project.stage == stage, onSelected: (_) async {
+                    Navigator.pop(sheetContext);
+                    setState(() => project.stage = stage);
+                    await _save();
+                  }),
+              ]),
               _SheetAction(
                 icon: Icons.edit_outlined,
                 label: 'Переименовать',
@@ -525,6 +535,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Future<void> _filters() async {
     final value = await showModalBottomSheet<_ProjectFilter>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: _surface,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -545,6 +556,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                     _ProjectFilter.all => 'Все проекты',
                     _ProjectFilter.work => 'Только рабочие',
                     _ProjectFilter.demo => 'Только демо',
+                      _ => ProjectStage.values.byName(item.name).label,
                   }),
                   onChanged: (next) => Navigator.pop(sheetContext, next),
                 ),
@@ -700,8 +712,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       const SizedBox(height: 8),
                       Row(children: [
                         Expanded(child: Text('Рабочие инструменты', style: ZamerTypography.h3)),
-                        TextButton(onPressed: () => _openHomeElectrical(current, ElectricalWorkspaceView.loads),
-                            child: const Text('Нагрузки ›')),
+                        const SizedBox(height: 36),
                       ]),
                       Row(children: [
                         Expanded(child: _CashmereHomeTile(
@@ -720,17 +731,18 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                     ],
                     const SizedBox(height: 12),
                     if (current != null) ...[
-                      _CashmereHomeTile(title: 'Финансы', subtitle: financeCaption(current),
+                      Row(children: [
+                        Expanded(child: _CashmereHomeTile(artwork: _HomeArtwork.wallet, title: 'Финансы', subtitle: financeCaption(current),
                         icon: Icons.account_balance_wallet_outlined,
-                        onTap: () => _openHomePage(FinanceScreen(project: current, onChanged: _save))),
+                        onTap: () => _openHomePage(FinanceScreen(project: current, onChanged: _save)))),
+                        const SizedBox(width: 8),
+                        Expanded(child: _CashmereHomeTile(title: 'Инженерия', subtitle: 'Сети',
+                          artwork: _HomeArtwork.network, icon: Icons.plumbing_rounded,
+                          onTap: () => _openProject(current, engineering: true))),
+                      ]),
                       const SizedBox(height: 10),
                     ],
-                    _QuickGrid(
-                      onNew: () => _createProject(),
-                      onScan: _createAndScan,
-                      onImport: _importPlan,
-                      onRestore: _importBackup,
-                    ),
+
                     if (current != null) ...[
                       const SizedBox(height: 12),
                       _CashmereCalendar(project: current, onTap: () => _openHomePage(
@@ -744,6 +756,13 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       ),
                     ],
                     const SizedBox(height: 24),
+                    _QuickGrid(
+                      onNew: () => _createProject(),
+                      onScan: _createAndScan,
+                      onImport: _importPlan,
+                      onRestore: _importBackup,
+                    ),
+                    const SizedBox(height: 16),
                     Row(
                       children: [
                         Expanded(
@@ -897,7 +916,7 @@ class _ActiveProjectCard extends StatelessWidget {
         .expand((r) => r.photoPaths).where((p) => File(p).existsSync());
     final photo = photos.firstOrNull;
     Widget cover() => Image.asset(HomeConceptAssets.currentProjectCover,
-      fit: BoxFit.cover, alignment: Alignment.center,
+      fit: BoxFit.cover, filterQuality: FilterQuality.high, alignment: Alignment.center,
       errorBuilder: (_, _, _) => const ColoredBox(color: ZamerColors.surfaceHigh));
     return Material(
       color: _surface,
@@ -1000,7 +1019,7 @@ class _RenovationOverview extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text('Ход ремонта', style: ZamerTypography.h3)),
-        TextButton(onPressed: onProgress, child: const Text('Подробнее ›')),
+        const SizedBox(height: 34),
       ]),
       Material(color: _surface, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: onProgress, child: Container(
@@ -1106,8 +1125,8 @@ class _CashmereHomeTile extends StatelessWidget {
           Icon(icon, size: 23, color: ZamerColors.accent),
         ]) : SizedBox(height: 66, child: Stack(children: [
           Positioned(right: -3, bottom: 0, child: SizedBox(width: 65, height: 62,
-            child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
-          Positioned.fill(child: Padding(padding: const EdgeInsets.only(right: 59),
+            child: artwork == _HomeArtwork.wallet || artwork == _HomeArtwork.network ? Align(alignment: Alignment.bottomRight, child: Icon(icon, size: 46, color: ZamerColors.accent)) : CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
+          Positioned.fill(child: Padding(padding: const EdgeInsets.only(right: 48),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: ZamerTypography.h5.copyWith(fontWeight: FontWeight.w800)),
@@ -1197,7 +1216,7 @@ class _CalendarState extends State<_CashmereCalendar> {
   }
 }
 
-enum _HomeArtwork { socket, board, calendar }
+enum _HomeArtwork { socket, board, calendar, wallet, network }
 
 /// Small relief illustrations, drawn from vectors so they stay crisp on
 /// different Android densities. The board is an icon, not real equipment data.
@@ -1364,7 +1383,7 @@ class _ProjectRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${area.toStringAsFixed(1)} м² • ${project.floors.length} эт.',
+                        '${project.stage.label} • ${area.toStringAsFixed(1)} м²',
                         style: ZamerTypography.caption,
                       ),
                     ],

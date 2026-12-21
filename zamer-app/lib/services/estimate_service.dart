@@ -42,12 +42,14 @@ class _PurchaseGroup {
 }
 
 class EstimateService {
-  static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor}) {
+  static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor, Map<String,double>? roomCosts}) {
     final amounts = <String, double>{};
+    var room = '';
     void add(String name, String unit, double quantity) {
       if (!quantity.isFinite || quantity <= 0) return;
       final key = '$name|$unit';
       amounts[key] = (amounts[key] ?? 0) + quantity;
+      roomCosts?.update(room, (v) => v + quantity * (project.workRates[key] ?? 0), ifAbsent: () => quantity * (project.workRates[key] ?? 0));
     }
 
     for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
@@ -55,6 +57,7 @@ class EstimateService {
       for (final face in GeometryService.roomFaces(floor)) {
         final meta = floor.roomMetaByKey(face.key);
         if (meta == null) continue;
+        room = '${floor.id}/${meta.id}';
         final s = meta.materials;
         final area = face.areaM2;
         final walls = GeometryService.roomNetWallAreaM2(floor, face);
@@ -90,6 +93,7 @@ class EstimateService {
         final heating = EngineeringService.warmFloor(face, meta.heating);
         add('Монтаж водяного тёплого пола', 'м²', heating.areaM2);
       }
+      room = '';
       final partitions = MaterialService.partitionTakeoff(floor);
       add('Монтаж перегородок', 'м²', partitions.boardAreaM2 / 2);
       for (final wall in floor.walls) {

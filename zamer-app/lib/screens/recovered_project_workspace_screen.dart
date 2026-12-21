@@ -37,7 +37,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
     required this.project,
     required this.floor,
     required this.onChanged,
-    this.initialMode = 0,
+    this.initialMode = 0, this.initialEngineering = false,
     this.initialElectricalView,
     this.resume,
   });
@@ -48,6 +48,7 @@ class RecoveredProjectWorkspaceScreen extends StatefulWidget {
 
   /// 0 = Measure, 1 = 3D, 2 = Elevations.
   final int initialMode;
+  final bool initialEngineering;
   final ElectricalWorkspaceView? initialElectricalView;
   final WorkspaceResume? resume;
 
@@ -72,7 +73,7 @@ class _RecoveredProjectWorkspaceScreenState
     final resume = widget.resume;
     final id = widget.floor.id;
     _measureBookmark = MeasureBookmark(
-      domain: widget.initialElectricalView != null ? WorkspaceDomain.electrical :
+      domain: widget.initialEngineering ? WorkspaceDomain.engineering : widget.initialElectricalView != null ? WorkspaceDomain.electrical :
           resume?.domain(id) ?? WorkspaceDomain.plan,
       electricalView: widget.initialElectricalView ?? ElectricalWorkspaceView.pointsRoutes,
       onDomain: (domain) => unawaited(resume?.remember(id, domain)),

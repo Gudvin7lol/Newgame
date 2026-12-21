@@ -678,7 +678,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               Wrap(
                 spacing: 7,
                 runSpacing: 7,
-                children: ['Все', 'Квартиры', 'Дома', 'Коммерция'].map((value) {
+                children: ['Все', 'Квартиры', 'Дома', 'Коммерция', ...ProjectStage.values.map((s) => s.label)].map((value) {
                   final selected = _projectTypeFilter == value;
                   return ChoiceChip(
                     label: Text(value),
@@ -830,6 +830,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           project.address.toLowerCase().contains(query) ||
           project.client.toLowerCase().contains(query);
       if (!matchesQuery) return false;
+      if (ProjectStage.values.any((s) => s.label == _projectTypeFilter)) return project.stage.label == _projectTypeFilter;
       if (_projectTypeFilter == 'Все') return true;
       if (_projectTypeFilter == 'Квартиры') return searchable.contains('кварт');
       if (_projectTypeFilter == 'Дома') {

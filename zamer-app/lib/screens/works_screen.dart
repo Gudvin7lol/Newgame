@@ -30,6 +30,14 @@ const _muted = Color(0xFF9DA2AD);
 String _date(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}.${value.month.toString().padLeft(2, '0')}';
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+IconData _phaseIcon(String phase) => switch (phase) {
+  'Подготовка' => Icons.straighten, 'Демонтаж' => Icons.handyman_outlined,
+  'Инженерия' => Icons.plumbing_rounded, 'Конструктив' => Icons.foundation,
+  'Пол' => Icons.grid_on, 'Стены' => Icons.format_paint_outlined,
+  'Потолок' => Icons.vertical_align_top, 'Финиш' => Icons.door_front_door_outlined,
+  'Черновые' => Icons.layers_outlined, _ => Icons.fact_check_outlined,
+};
+
 String _number(double n) => n.toStringAsFixed(n % 1 == 0 ? 0 : 1);
 
 class WorksScreen extends StatefulWidget {
@@ -380,8 +388,8 @@ class _WorksScreenState extends State<WorksScreen> {
               style: TextStyle(color: _muted, fontSize: 11))),
           TextButton(
             key: ValueKey('work-details-' + task.id),
-            onPressed: () => _taskDetail(task),
-            child: const Text('Подробнее',
+            onPressed: () => _taskDetail(task, actionsOnly: true),
+            child: const Text('Действия',
               style: TextStyle(fontSize: 12)),
           ),
         ]),
@@ -404,9 +412,7 @@ class _WorksScreenState extends State<WorksScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
           child: Row(children: [
-            Container(width: 4, height: 37,
-              decoration: BoxDecoration(color: color,
-                borderRadius: BorderRadius.circular(5))),
+            Icon(_phaseIcon(task.category), size: 21, color: color),
             const SizedBox(width: 10),
             Expanded(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1103,6 +1109,7 @@ class _WorksScreenState extends State<WorksScreen> {
 
   Future<void> _generateTasks() async {
     var includeOptional = false;
+    var query = '';
     var selectedRoom = _roomId;
     final result = await showModalBottomSheet<bool>(
       context: context,
@@ -1117,6 +1124,12 @@ class _WorksScreenState extends State<WorksScreen> {
             includeOptional: includeOptional,
             roomIds: selectedRoom == null ? null : {selectedRoom!},
           );
+          final groups = <String,List<WorkTask>>{};
+          for (final task in plan.tasks) {
+            if ('${task.category} ${task.title} ${task.roomName}'.toLowerCase().contains(query)) {
+              (groups[task.category] ??= []).add(task);
+            }
+          }
           return SafeArea(top: false, child: SizedBox(
             height: MediaQuery.sizeOf(sheet).height * .84,
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
@@ -1171,22 +1184,22 @@ class _WorksScreenState extends State<WorksScreen> {
                 const SizedBox(height: 10),
                 const Text('Предварительный список',
                   style: TextStyle(fontWeight: FontWeight.w700)),
-                for (final task in plan.tasks.take(45))
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(task.title),
-                    subtitle: Text('${task.roomName} · '
-                      '${_number(task.quantity)} ${task.unit} · '
-                      '${_date(task.start)}–${_date(task.finish)}',
-                      maxLines: 2),
-                    trailing: task.needsQuantityReview ?
-                      const Icon(Icons.rule_outlined, color: _amber)
-                      : const Icon(Icons.check_circle_outline, color: _green),
-                  ),
-                if (plan.tasks.length > 45)
-                  Text('Показаны первые 45 из ${plan.tasks.length}.',
-                    style: const TextStyle(fontSize: 12, color: _muted)),
+                TextField(decoration: const InputDecoration(hintText:'Работа или комната',
+                  prefixIcon:Icon(Icons.search)), onChanged:(v)=>redraw(()=>query=v.trim().toLowerCase())),
+                if (groups.isEmpty && query.isNotEmpty) const Text('Совпадений нет'),
+                for (final group in groups.entries)
+                  Card(color: _bg, child: ExpansionTile(
+                    key: ValueKey((query.isEmpty ? 'all' : 'find') + group.key),
+                    initiallyExpanded: query.isNotEmpty,
+                    leading: Icon(_phaseIcon(group.key), color: _peach),
+                    title: Text(group.key), trailing: Text('${group.value.length}  ⌄',
+                      style: const TextStyle(color:_peach)),
+                    children: [for (final task in group.value)
+                      ListTile(dense:true, title:Text(task.title),
+                        subtitle:Text('${task.roomName} · ${_date(task.start)}–${_date(task.finish)}'),
+                        trailing:Text('${_number(task.quantity)} ${task.unit}',
+                          style:TextStyle(color:task.needsQuantityReview ? _amber : _peach))),
+                    ])),
                 const SizedBox(height: 14),
                 FilledButton(
                   onPressed: plan.tasks.isEmpty ? null : () {
@@ -3367,7 +3380,7 @@ class _WorksScreenState extends State<WorksScreen> {
     if (saved == true) await _save();
   }
 
-  Future<void> _taskDetail(WorkTask t) async {
+  Future<void> _taskDetail(WorkTask t, {bool actionsOnly = false}) async {
     final peers = WorkCoStageService.memberIds(board, t.id);
     final waiting = WorkStatusService.startBlocker(board, t);
     final pendingAcceptance = t.done > t.accepted;
@@ -3409,6 +3422,7 @@ class _WorksScreenState extends State<WorksScreen> {
                   style: const TextStyle(fontSize: 18,
                     fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
+                if (!actionsOnly) ...[
                 Text((t.roomName.isEmpty ? 'Весь объект' : t.roomName) +
                     '  ·  ' + _date(t.start) + '–' + _date(t.finish),
                   style: const TextStyle(color: _muted, fontSize: 12)),
@@ -3423,6 +3437,7 @@ class _WorksScreenState extends State<WorksScreen> {
                   style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 _meter(t.progress),
+                ],
                 if (waiting != null && !pendingAcceptance)
                   Padding(
                     padding: const EdgeInsets.only(top: 9),
@@ -3436,15 +3451,15 @@ class _WorksScreenState extends State<WorksScreen> {
                       (peers.length - 1).toString() + ' работами',
                       style: const TextStyle(color: _muted, fontSize: 11)),
                   ),
-                if (accepted)
+                if (!actionsOnly && accepted)
                   const Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Text('Работа полностью принята',
                       style: TextStyle(color: _green,
                         fontSize: 12, fontWeight: FontWeight.w700)),
                   )
-                else if (pendingAcceptance || t.needsQuantityReview ||
-                    t.paused || waiting == null)
+                else if (!actionsOnly && (pendingAcceptance || t.needsQuantityReview ||
+                    t.paused || waiting == null))
                   Padding(
                     padding: const EdgeInsets.only(top: 13),
                     child: SizedBox(width: double.infinity,
@@ -3993,6 +4008,13 @@ class _WorksScreenState extends State<WorksScreen> {
       AlertDialog(title: const Text('Обновить выполнение'), content: Column(
         mainAxisSize: MainAxisSize.min, children: [
           Text('Было: ' + _number(t.done) + ' / ' + _number(t.quantity) + ' ' + t.unit),
+          TextButton.icon(icon:const Icon(Icons.done_all), label:Text('Весь остаток · ${_number(t.visibleBalance)} ${t.unit}'),
+            onPressed:(){
+              final delta=t.quantity-t.done;
+              t.done=t.quantity;
+              board.log('Выполнено +' + _number(delta) + ' ' + t.unit + ': ' + t.title,taskId:t.id);
+              Navigator.pop(dialog,true);
+            }),
           const SizedBox(height:12),
           TextField(controller: controller, autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal:true),
@@ -4001,13 +4023,15 @@ class _WorksScreenState extends State<WorksScreen> {
           TextButton(onPressed:()=>Navigator.pop(dialog,false), child:const Text('Отмена')),
           FilledButton(onPressed:() {
             final add = double.tryParse(controller.text.replaceAll(',', '.'));
-            if (add == null || add <= 0 || t.done + add > t.quantity + .0001) {
+            final next = add == null ? null : t.afterAdding(add);
+            if (next == null) {
               ScaffoldMessenger.of(dialog).showSnackBar(
                 const SnackBar(content:Text('Объём должен быть больше 0 и не превышать остаток')));
               return;
             }
-            t.done += add;
-            board.log('Выполнено +' + _number(add) + ' ' + t.unit + ': ' + t.title,
+            final delta = next - t.done;
+            t.done = next;
+            board.log('Выполнено +' + _number(delta) + ' ' + t.unit + ': ' + t.title,
               taskId:t.id);
             Navigator.pop(dialog,true);
           }, child: const Text('Сохранить')),

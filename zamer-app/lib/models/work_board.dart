@@ -252,6 +252,17 @@ class WorkTask {
   final List<String> surfaceWallIds;
   bool needsQuantityReview;
 
+  // Match the rounded figures actually displayed, including legacy quantities.
+  double get visibleBalance => (double.parse(quantity.toStringAsFixed(1)) * 10 -
+      double.parse(done.toStringAsFixed(1)) * 10).round() / 10;
+  double? afterAdding(double value) {
+    if (!value.isFinite || value <= 0 || value > quantity + .1 || complete) return null;
+    final step = double.parse(value.toStringAsFixed(1));
+    if (step <= 0 || step > visibleBalance) return null;
+    if (step == visibleBalance) return quantity;
+    return double.parse((done + step).toStringAsFixed(1)).clamp(done, quantity).toDouble();
+  }
+
   double get progress => quantity <= 0 ? 0 : (done / quantity).clamp(0, 1).toDouble();
   double get acceptedProgress =>
       quantity <= 0 ? 0 : (accepted / quantity).clamp(0, 1).toDouble();

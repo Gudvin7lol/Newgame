@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../models/cost_entry.dart';
 import '../services/budget_service.dart';
 import 'budget_screen.dart';
+import '../services/estimate_service.dart';
 
 const _gold=Color(0xffebc79e), _sage=Color(0xffadc6aa), _rust=Color(0xffe39972);
 const _colors=[_gold,_sage,_rust];
@@ -112,6 +113,89 @@ class _FinanceState extends State<FinanceScreen> {
     }
     await save();
   }
+  Future<void> autoEstimate({bool laborFirst=true}) async {
+    final p=widget.project;
+    final work=EstimateService.buildWork(p).lines;
+    final materials=EstimateService.buildPurchases(p).lines;
+    final rates={for(final l in work) l.key:l.unitPrice};
+    final prices={for(final l in materials) l.key:l.unitPrice};
+    final suggested=<String>{};
+    for(final l in materials.where((l)=>l.unitPrice<=0)){
+      final name=l.name.toLowerCase();
+      // Indicative source-unit allowances. Never guess a pack size.
+      final size=double.tryParse(l.key.split('|').last.split(' ').first)??1.0;
+      final rate=switch(name){
+        _ when name.contains('ламинат')=>1200,
+        _ when name.contains('подлож')=>110,
+        _ when name.contains('плинтус')=>240,
+        _ when name.contains('клей')=>34,
+        _ when name.contains('затир')=>260,
+        _ when name.contains('плитк')=>1650,
+        _ when name.contains('краск')=>490,
+        _ when name.contains('грунт')=>115,
+        _ when name.contains('штукатур')=>23,
+        _ when name.contains('шпак')=>45,
+        _ when name.contains('профиль')=>170,
+        _ when name.contains('гкл')=>300,
+        _ when name.contains('труба')=>145,
+        _ =>0,
+      };
+      if(rate>0){prices[l.key]=rate*size;suggested.add(l.key);}
+    }
+    var labor=laborFirst;
+    final ok=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,
+      useSafeArea:true,showDragHandle:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
+        final rows=labor?work:materials;
+        final values=labor?rates:prices;
+        final missing=rates.values.where((v)=>v<=0).length;
+        final unknown=prices.values.where((v)=>v<=0).length;
+        double total(List<EstimateLine> list, Map<String,double> map)=>
+          list.fold<double>(0,(n,l)=>n+l.quantity*map[l.key]!);
+        final sum=total(work,rates)+total(materials,prices);
+        return Padding(padding:EdgeInsets.fromLTRB(16,0,16,12+MediaQuery.viewInsetsOf(ctx).bottom),
+          child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text('Автосмета · ${_rub(sum)}',style:Theme.of(ctx).textTheme.titleLarge),
+            Wrap(spacing:8,children:[for(final b in [true,false])
+              ChoiceChip(showCheckmark:false,selected:labor==b,label:Text(b?'Работы · $missing без цен':'Материалы · $unknown без цен'),
+                onSelected:(_)=>update(()=>labor=b))]),
+            Text(labor?'Цена за единицу работы':'≈ Ориентир за единицу покупки. Проверьте цены.',
+              style:const TextStyle(color:_gold,fontSize:12)),
+            Flexible(child:ListView.builder(key:ValueKey(labor),shrinkWrap:true,itemCount:rows.length,itemBuilder:(_,i){
+              final l=rows[i];
+              return Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Row(children:[
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(l.name),Text('${l.quantity.toStringAsFixed(2)} ${l.unit} · ${_rub(l.quantity*values[l.key]!)}',
+                    style:const TextStyle(fontSize:12,color:_gold)),
+                  if(l.priceKey!=null)Text(l.detail,style:const TextStyle(fontSize:11)),
+                ])),
+                const SizedBox(width:8),
+                SizedBox(width:105,child:TextFormField(initialValue:values[l.key]!>0?values[l.key]!.toString():'',
+                  keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                  decoration:InputDecoration(isDense:true,suffixText:'₽',hintText:'Цена',
+                    prefixText:!labor&&suggested.contains(l.key)?'≈ ':null,
+                    errorText:values[l.key]!<=0?'Нет цены':null),
+                  onChanged:(v)=>update((){
+                    final n=double.tryParse(v.replaceAll(',','.'));
+                    values[l.key]=n!=null&&n.isFinite&&n>0&&n<=1e10?n:0;
+                    if(!labor)suggested.remove(l.key);
+                  }))),
+              ]));
+            })),
+            const Text('Заменит сметы помещений. Закупки попадут в «Общие». Расходы сохранятся.',style:TextStyle(fontSize:12)),
+            FilledButton(onPressed:sum<=0||missing+unknown>0?null:()=>Navigator.pop(ctx,true),
+              child:const Text('Применить смету')),
+          ]));
+      }));
+    if(ok!=true||!mounted)return;
+    p.workRates.addAll(rates);
+    p.unitPrices.addAll(prices);
+    final amounts=<String,double>{};
+    EstimateService.buildWork(p,roomCosts:amounts);
+    amounts['']=(amounts['']??0)+EstimateService.buildPurchases(p).pricedTotal;
+    book.limits..clear()..addAll(amounts);
+    await save();
+  }
+
   Future<void> confirm(Map item,bool pay)async{
     final result=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(pay?'Записать в расходы?':'Удалить платёж?'),content:Text('${item["name"]} · ${_rub(item["amount"])}'),
@@ -192,6 +276,13 @@ class _FinanceState extends State<FinanceScreen> {
             ],
             if(tab==1)...[
               panel([const Text('Смета по помещениям'),number(planned),line('Оплачено',_rub(paid)),line('Остаток по смете',_rub(planned-paid)),
+                FilledButton.icon(onPressed:estimate.plannedPositions==0?null:()=>autoEstimate(),
+                  icon:const Icon(Icons.auto_awesome_outlined),label:const Text('Автосмета по объёмам')),
+                if(estimate.unpricedLabor>0) TextButton.icon(onPressed:()=>autoEstimate(),
+                  icon:const Icon(Icons.warning_amber,color:_rust),
+                  label:Text('Нет цен на работы (${estimate.unpricedLabor}) · Заполнить')),
+                line('Работы',_rub(estimate.plannedLabor)),
+                InkWell(onTap:()=>autoEstimate(laborFirst:false),child:line('Материалы · цены ›',_rub(estimate.plannedMaterials),color:_gold)),
                 OutlinedButton(onPressed:details,child:Text('Расчёт по объёмам · ${_rub(estimate.plannedTotal)}')),
                 if(!estimate.completeEstimate)const Text('Расчёт по объёмам неполный. Проверьте цены в деталях.')]),
               panel([const Text('По помещениям  ·  факт / смета'),for(final e in names.entries)

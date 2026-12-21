@@ -33,7 +33,7 @@ class WorkOperationCatalog {
     WorkOperation('electrical_rough', 'Электромонтаж: черновой этап', 'Инженерия', WorkQuantityBasis.package, 12, ['partitions'], optional: true),
     WorkOperation('plumbing_rough', 'Сантехника: черновой этап', 'Инженерия', WorkQuantityBasis.package, 12, ['partitions'], optional: true),
     WorkOperation('ventilation', 'Вентиляция и воздуховоды', 'Инженерия', WorkQuantityBasis.package, 10, ['partitions'], optional: true),
-    WorkOperation('floor_base', 'Подготовка основания пола', 'Черновые', WorkQuantityBasis.floorArea, .4, ['demolition']),
+    WorkOperation('floor_base', 'Подготовка основания пола', 'Черновые', WorkQuantityBasis.floorArea, .4, ['demolition', 'partitions', 'electrical_rough', 'plumbing_rough', 'ventilation']),
     WorkOperation('floor_waterproof', 'Гидроизоляция пола', 'Черновые', WorkQuantityBasis.floorArea, .5, ['floor_base'], optional: true),
     WorkOperation('wall_primer', 'Грунтовка стен', 'Стены', WorkQuantityBasis.wallArea, .17, ['demolition', 'electrical_rough', 'plumbing_rough']),
     WorkOperation('wall_plaster', 'Штукатурка стен', 'Стены', WorkQuantityBasis.wallArea, 1.15, ['wall_primer']),
@@ -43,13 +43,13 @@ class WorkOperationCatalog {
     WorkOperation('wall_paint', 'Окраска стен', 'Стены', WorkQuantityBasis.wallArea, .55, ['wall_prime_finish']),
     WorkOperation('wall_wallpaper', 'Поклейка обоев', 'Стены', WorkQuantityBasis.wallArea, .5, ['wall_prime_finish'], optional: true),
     WorkOperation('wall_tile', 'Укладка плитки стен', 'Стены', WorkQuantityBasis.wallArea, 1.3, ['wall_plaster', 'wall_waterproof']),
-    WorkOperation('warm_floor', 'Монтаж тёплого пола', 'Пол', WorkQuantityBasis.floorArea, .65, ['floor_waterproof'], optional: true),
-    WorkOperation('screed', 'Устройство стяжки пола', 'Пол', WorkQuantityBasis.floorArea, .85, ['floor_base', 'warm_floor'], optional: true),
+    WorkOperation('warm_floor', 'Монтаж тёплого пола', 'Пол', WorkQuantityBasis.floorArea, .65, ['floor_base', 'floor_waterproof'], optional: true),
+    WorkOperation('screed', 'Устройство стяжки пола', 'Пол', WorkQuantityBasis.floorArea, .85, ['floor_base', 'floor_waterproof', 'warm_floor'], optional: true),
     WorkOperation('qc_screed', 'Контроль стяжки и влажности', 'Контроль и сдача', WorkQuantityBasis.floorArea, .12, ['screed'], optional: true, catalogOnly: true),
     WorkOperation('floor_underlay', 'Укладка подложки', 'Пол', WorkQuantityBasis.floorArea, .18, ['floor_base', 'screed', 'qc_screed']),
     WorkOperation('floor_laminate', 'Укладка ламината', 'Пол', WorkQuantityBasis.floorArea, .7, ['floor_underlay']),
     WorkOperation('floor_tile', 'Укладка плитки пола', 'Пол', WorkQuantityBasis.floorArea, 1.15, ['floor_base', 'floor_waterproof', 'screed', 'qc_screed']),
-    WorkOperation('ceiling_base', 'Подготовка основания потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .4, ['electrical_rough']),
+    WorkOperation('ceiling_base', 'Подготовка основания потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .4, ['demolition', 'partitions', 'electrical_rough', 'plumbing_rough', 'ventilation']),
     WorkOperation('ceiling_gkl', 'Монтаж потолка ГКЛ', 'Потолок', WorkQuantityBasis.ceilingArea, 1.2, ['ceiling_base']),
     WorkOperation('ceiling_stretch', 'Монтаж натяжного потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .75, ['ceiling_base']),
     WorkOperation('ceiling_prime', 'Грунтовка потолка', 'Потолок', WorkQuantityBasis.ceilingArea, .2, ['ceiling_base']),
@@ -485,8 +485,53 @@ class WorkGenerationService {
         }
       }
     }
+    // All rooms of one floor share the dusty phase. Recalculate in
+    // topological order, keeping the dates of existing tasks intact.
+    const dusty = {'demolition','partitions','electrical_rough','plumbing_rough',
+      'ventilation','floor_base','floor_waterproof','wall_plaster','wall_waterproof',
+      'wall_putty','wall_tile','warm_floor','screed','floor_tile','ceiling_base','ceiling_gkl'};
+    const stages = [
+      {'ceiling_prime','ceiling_stretch'}, {'ceiling_paint'},
+      {'wall_prime_finish'}, {'wall_paint','wall_wallpaper'},
+      {'floor_underlay'}, {'floor_laminate'},
+      {'doors','electrical_finish','plumbing_finish','fixtures'},
+      {'skirting'}, {'cleaning'}, {'acceptance'},
+    ];
+    final all = [...board.tasks, ...drafts];
+    final byId = {for (final t in all) t.id:t};
+    for (final stage in stages) {
+      for (final task in drafts.where((t) => stage.contains(t.operationCode))) {
+        final code = task.operationCode;
+        for (final other in all) {
+          if (other.floorId != task.floorId || other == task) continue;
+          final p = other.operationCode;
+          final same = other.roomId == task.roomId;
+          final gate = switch (code) {
+            'ceiling_prime' || 'ceiling_stretch' || 'wall_prime_finish' =>
+              dusty.contains(p) || (code == 'wall_prime_finish' && same && p == 'ceiling_paint'),
+            'floor_underlay' || 'doors' || 'skirting' || 'electrical_finish' ||
+            'fixtures' || 'plumbing_finish' => same && const {'wall_paint','wall_wallpaper',
+              'ceiling_paint','ceiling_stretch','ceiling_gkl','wall_tile','floor_tile'}.contains(p),
+            _ => false,
+          };
+          if (gate && !task.requiredPredecessorIds.contains(other.id)) {
+            task.requiredPredecessorIds.add(other.id);
+          }
+        }
+        for (final id in task.requiredPredecessorIds) {
+          final prior = byId[id];
+          if (prior == null) continue;
+          final start = board.calendar.firstDayAfter(prior.finish, task.lagDays);
+          if (!start.isAfter(task.start)) continue;
+          task.predecessorId = id;
+          task.start = start;
+          task.finish = board.calendar.finishForDuration(start, math.max(1,(task.hours/8).ceil()));
+        }
+      }
+    }
     return WorkGenerationPlan(
-      List.unmodifiable(drafts), duplicates, roomsSkipped, roomsProcessed);
+      List.unmodifiable(drafts.map((t) => WorkTask.fromJson(t.toJson()
+        ..remove('baselineStart')..remove('baselineFinish')))), duplicates, roomsSkipped, roomsProcessed);
   }
 
   /// Checks the entire proposed batch before committing anything.

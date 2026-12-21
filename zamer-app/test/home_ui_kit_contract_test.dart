@@ -11,8 +11,8 @@ void main() {
     final data = await rootBundle.load(HomeConceptAssets.currentProjectCover);
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     final frame = await codec.getNextFrame();
-    expect(frame.image.width, 512);
-    expect(frame.image.height, 384);
+    expect(frame.image.width, 1440);
+    expect(frame.image.height, 1080);
     frame.image.dispose();
     codec.dispose();
   });
