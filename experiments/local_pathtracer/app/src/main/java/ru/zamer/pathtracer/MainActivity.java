@@ -795,6 +795,7 @@ public final class MainActivity extends Activity {
             if(walk.move(yaw,walkVelocityForward,walkVelocitySide,dt))cameraTranslated();
         }
         String gpu="";
+        int softwarePlanProgram;
         long start;
         // Pure configuration: safe to apply before the GL context exists.
         void configureTestPreset(TestPreset p){
@@ -853,6 +854,12 @@ public final class MainActivity extends Activity {
                     convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
                 }
                 previewProgram=program(asset("preview.vert"),asset("preview.frag"));
+                String driver=String.valueOf(gpu).toLowerCase(java.util.Locale.ROOT);
+                softwarePlanProgram=0;
+                if(projectMode && (driver.contains("swiftshader")||driver.contains("llvmpipe")||driver.contains("softpipe")
+                        ||"ranchu".equals(android.os.Build.HARDWARE)||"goldfish".equals(android.os.Build.HARDWARE))){
+                    softwarePlanProgram=program(asset("preview.vert"),asset("preview.frag").replace("#version 300 es\n","#version 300 es\n#define PLAN_EDITOR 1\n"));
+                }
                 try{ssrProgram=program(vertex,asset("ssr.frag"));}
                 catch(Exception e){ssrUnavailable=true;android.util.Log.w("ZAMER_PT","SSR shader fallback",e);}
                 try{
@@ -2410,7 +2417,34 @@ public final class MainActivity extends Activity {
                 +RenderMemory.sharedDepthSaving(aaW,aaH,taaPreviousDepth!=0,taaDepth!=0);
             return String.format(java.util.Locale.US," · BUF ~%.1f MiB · P52 avoided ~%.1f MiB",bytes/1048576.0,saved/1048576.0)+String.format(java.util.Locale.US," · P85 depth blit avoided ~%.1f MiB/frame",RenderMemory.depthCopyAvoided(aaW,aaH,taaActive)/1048576.0);
         }
+        // CPU GLES drivers can stall on the full-resolution multi-pass stack.
+        // Keep the shared scene, editor material shader and orbit projection.
+        private void drawSoftwarePlan(int p){
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
+            GLES30.glViewport(0,0,screenW,screenH);
+            GLES30.glDisable(GLES30.GL_CULL_FACE);
+            GLES30.glDisable(GLES30.GL_BLEND);
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST);
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL);
+            GLES30.glDepthMask(true);
+            GLES30.glClearColor(.18f,.15f,.14f,1f);
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUseProgram(p);eyeUniform(p);
+            GLES30.glUniform1f(loc(p,"yaw"),yaw);
+            GLES30.glUniform1f(loc(p,"pitch"),pitch);
+            GLES30.glUniform1f(loc(p,"aspect"),(float)screenW/screenH);
+            bindReferenceMap(p,"referenceBase",refBase,8);
+            bindReferenceMap(p,"referenceNormal",refNormal,9);
+            bindReferenceMap(p,"referenceOrm",refOrm,10);
+            drawGameGeometry();
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        }
         private void drawPreview(){
+            if(softwarePlanProgram!=0 && planView()){
+                drawSoftwarePlan(softwarePlanProgram);
+                return;
+            }
             stageProfiler.phase(0);
             prepareCombinedReflection();
             int shadowKey=(meshMode?1:0)+(gameMaterials>=2?2:0)+(useHd()?4:0)+(useReference()?8:0);
