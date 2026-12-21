@@ -201,6 +201,16 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       widget.planBackdrop && widget.topPlanViewport != null;
   // A single retained image for tab handoff. Each viewport owns a clone.
   static ({FloorPlan floor,int key,P91PlanFrame frame,ui.Image image})? _lastPlan;
+  // Composite the existing floor and object atlas. Never capture the
+  // operating system surface or re-rasterize the virtual CAD canvas.
+  static Widget transitionFrame(FloorPlan floor,PlanViewportSnapshot? camera){
+    final saved=_lastPlan;
+    if(saved==null || camera==null || !identical(saved.floor,floor) ||
+        saved.key!=ZamerSceneFingerprint.planGeometry(floor))return const SizedBox.shrink();
+    return ColoredBox(color:const Color(0xff191512),child:CustomPaint(
+      painter:P91PlanPainter(saved.frame,saved.image,camera,floor)));
+  }
+
   P91PlanFrame? _frame;
   ui.Image? _image;
   Timer? _redraw;

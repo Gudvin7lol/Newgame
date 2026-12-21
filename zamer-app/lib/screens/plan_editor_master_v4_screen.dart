@@ -763,8 +763,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     }
     final left = widget.nativeKitV2 ? 26.0 : 70.0;
     final right = widget.nativeKitV2 ? 26.0 : 70.0;
-    final top = widget.nativeKitV2 ? 44.0 : 18.0;
-    final bottom = widget.nativeKitV2 ? 56.0 : 18.0;
+    final top = widget.nativeKitV2 ? math.min(102.0,_viewport.height*.2) : 18.0;
+    final bottom = widget.nativeKitV2 ? math.min(92.0,_viewport.height*.18) : 18.0;
     final usableW = math.max(120.0, _viewport.width - left - right);
     final usableH = math.max(160.0, _viewport.height - top - bottom);
     final minX = floor.nodes.map((e) => e.xMm).reduce(math.min);

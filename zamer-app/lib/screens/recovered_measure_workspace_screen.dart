@@ -1,5 +1,4 @@
-import 'dart:ui' as ui;
-import 'package:flutter/rendering.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
 import 'package:flutter/material.dart';
 
 import '../application/workspace_action_registry.dart';
@@ -149,7 +148,6 @@ class _RecoveredMeasureWorkspaceScreenState
   void dispose() {
     _objectFanCommands.dispose();
     _floorFanCommands.dispose();
-    _previous?.dispose();
     _sharedViewport.dispose();
     _session.dispose();
     super.dispose();
@@ -193,25 +191,15 @@ class _RecoveredMeasureWorkspaceScreenState
     }
   }
 
-  final _drawingKey = GlobalKey();
-  ui.Image? _previous;
-  void _snapshot() {
-    final box = _drawingKey.currentContext?.findRenderObject();
-    if (box is! RenderRepaintBoundary || !box.hasSize || box.size.isEmpty) return;
-    try {
-      final image = box.toImageSync(pixelRatio: MediaQuery.devicePixelRatioOf(context).clamp(1.0,2.0).toDouble());
-      _previous?.dispose();
-      _previous = image;
-    } catch (_) {
-      // A switch before first paint has no previous frame.
-    }
-  }
+  int _switchSerial = 0;
+  bool _blending = false;
 
   void _selectLayer(int value) {
     // Re-selecting the active domain must preserve the current task and
     // any partially drawn geometry, as required by UI Kit 1.2.
     if (value == _layer) return;
-    if (_layer < 4 && value < 4) _snapshot();
+    _switchSerial++;
+    _blending = _layer < 3 && value < 4 && _livePlan && _sharedViewport.value != null;
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
@@ -772,7 +760,7 @@ class _RecoveredMeasureWorkspaceScreenState
         children: [
           _kitDomains(),
           Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
-          Positioned.fill(child: RepaintBoundary(key:_drawingKey, child: PlanDrawingArea(
+          Positioned.fill(child: PlanDrawingArea(
             height: space.maxHeight-46, child: Column(children:[
           if (_layer < 3)
             _kitTasks()
@@ -830,20 +818,16 @@ class _RecoveredMeasureWorkspaceScreenState
                 ),
             ],
           )),
-          ])))),
-          if (_previous case final previous?)
-            Positioned.fill(child: IgnorePointer(child: TweenAnimationBuilder<double>(
-              key:ObjectKey(previous), tween:Tween(begin:1.0,end:0.0),
-              duration:const Duration(milliseconds:290),curve:Curves.easeInOutCubic,
-              builder:(_,v,child)=>Opacity(opacity:v,child:child),
-              onEnd:(){
-                if(mounted && identical(_previous,previous)){
-                  setState(()=>_previous=null);
-                  previous.dispose();
-                }
-              },
-              child:RawImage(image:previous,fit:BoxFit.fill),
-            ))),
+          ]))),
+          if (_blending && space.maxHeight>46)
+            Positioned(top:46,left:0,right:0,bottom:0,child:IgnorePointer(
+              child:TweenAnimationBuilder<double>(
+                key:ValueKey(_switchSerial),tween:Tween(begin:1.0,end:0.0),
+                duration:const Duration(milliseconds:260),curve:Curves.easeOutCubic,
+                builder:(_,v,child)=>Opacity(opacity:v,child:child),
+                onEnd:(){if(mounted)setState(()=>_blending=false);},
+                child:ZamerGpuViewportState.transitionFrame(widget.floor,_sharedViewport.value),
+              ))),
           ]))),
           ZRecoveredWorkspacePrimaryNav(
             selectedIndex: 0,

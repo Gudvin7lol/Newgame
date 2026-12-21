@@ -1211,10 +1211,10 @@ class CadPlanPainterV2 extends CustomPainter {
     // occupy constant screen space as zoom changes.
     final invZoom = 1.0 / math.max(0.28, zoom);
     final linePaint = Paint()
-      ..color = const Color(0xFF52757A).withValues(alpha: .22)
+      ..color = const Color(0xFFC9AE88).withValues(alpha: .48)
       ..strokeWidth = .48 * invZoom;
     final capPaint = Paint()
-      ..color = const Color(0xFF52757A).withValues(alpha: .30)
+      ..color = const Color(0xFFC9AE88).withValues(alpha: .60)
       ..strokeWidth = .52 * invZoom;
     for (final dimension in RoomInteriorDimensionsService.forFloor(
       floor, faces: faces,
@@ -1256,9 +1256,9 @@ class CadPlanPainterV2 extends CustomPainter {
         text: TextSpan(
           text: '${dimension.lengthMm.round()}',
           style: TextStyle(
-            color: const Color(0xFF73888C),
-            fontSize: 9.0 * invZoom,
-            fontWeight: FontWeight.w500,
+            color: const Color(0xFFF9DEB9),
+            fontSize: 10.0 * invZoom,
+            fontWeight: FontWeight.w600,
           ),
         ),
         maxLines: 1,
@@ -1273,7 +1273,7 @@ class CadPlanPainterV2 extends CustomPainter {
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(bg, Radius.circular(2 * invZoom)),
-        Paint()..color = const Color(0xFFF3F0E8).withValues(alpha: .38),
+        Paint()..color = const Color(0xFF312C27).withValues(alpha: .94),
       );
       text.paint(
         canvas,

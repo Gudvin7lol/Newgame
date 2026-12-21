@@ -312,7 +312,7 @@ class _MeasureFloorPlanLayerScreenState
     final width = math.max(1.0, (maxX - minX) * _mmToPx);
     final height = math.max(1.0, (maxY - minY) * _mmToPx);
     final usableW = math.max(160.0, _viewport.width - 48);
-    final usableH = math.max(180.0, _viewport.height - 48);
+    final usableH = math.max(180.0, _viewport.height - (widget.sharedViewport==null?48:200));
     final scale = math.min(
       3.2,
       math.max(.28, math.min(usableW / width, usableH / height) * .92),
