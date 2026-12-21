@@ -177,6 +177,27 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     adb("shell", "am", "force-stop", PKG)
     tap(list(reversed(home())), "3D")
     native = screen("elevation-3d", "Вид и слои")
+    # Android 34 screencap returns a 16-byte header followed by RGBA pixels.
+    # Sample the centre, excluding the native menu, header and tool rail.
+    import struct
+    for attempt in range(10):
+        assert not any("Ошибка GPU" in label for label, _ in native), native
+        raw = adb("exec-out", "screencap", timeout=100)
+        width, height, fmt = struct.unpack_from("<III", raw)
+        assert fmt in (1, 2) and len(raw) >= width*height*4, (width, height, fmt)
+        offset = len(raw) - width*height*4
+        samples = [sum(raw[i:i+3])//3
+                   for y in range(height//3, 2*height//3, 5)
+                   for x in range(width//4, 3*width//4, 5)
+                   for i in [offset + 4*(y*width+x)]]
+        if sum(v > 80 for v in samples) > len(samples)//10 and max(samples)-min(samples)>35:
+            capture("elevation-3d")
+            break
+        time.sleep(2)
+        native, _ = dump()
+    else:
+        capture("missing-scene")
+        raise AssertionError("Native scene did not render inside viewport")
     tap(native, "Вид и слои")
     screen("view-options", "Вписать квартиру")
     print("P91 editor projection and shared tabs exercised")

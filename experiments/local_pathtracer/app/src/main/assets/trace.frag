@@ -669,7 +669,10 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
     float previousPdf=0.;vec3 previousNormal=vec3(0,1,0);
     for(int i=0;i<5;i++){
         if(i>=bounceLimit)break;
-        Hit h=(i==0&&cached)?firstHit:scene(o,d,100.,false);
+        // GLSL ES 3.00 forbids selecting a struct with the conditional operator.
+        Hit h;
+        if(i==0 && cached) h=firstHit;
+        else h=scene(o,d,100.,false);
         if(h.id==0){
             if(projectMode==1){
                 // Measured windows are the defined exterior light openings.
