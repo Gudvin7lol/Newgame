@@ -229,6 +229,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   Future<void> _renderPlan() async {
     if (!mounted || _busy) return;
     final key = _requested;
+    if(key==null)return;
     _busy = true;
     try {
       final geometry = ZamerSceneGeometry.fromFloor(widget.floor);

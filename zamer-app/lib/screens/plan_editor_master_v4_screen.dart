@@ -3855,14 +3855,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                     if (blueprint)
                       ActionChip(label:const Text('CAD · мм'),onPressed:_cadLayers),
                     if (widget.nativeKitV2 && (canProject || blueprint)) ...[
-                      ZMeasureCanvasAction(
+                      Semantics(button:true,label:_liveProjection?'Перейти в CAD':'Показать вид сверху',
+                        child:ZMeasureCanvasAction(
                         key: const ValueKey('cashmere-live-plan-toggle'),
                         compact: true, subtleActive: true,
                         icon: _liveProjection ? Icons.architecture : Icons.view_in_ar_outlined,
                         tooltip: _liveProjection ? 'Перейти в CAD' : 'Показать вид сверху',
                         active: _liveProjection,
                         onPressed: _toggleProjection,
-                      ),
+                      )),
                       if (live)
                         ZMeasureCanvasAction(
                           key: const ValueKey('plan-clean-view'),

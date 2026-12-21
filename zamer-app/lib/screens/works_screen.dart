@@ -32,9 +32,10 @@ String _date(DateTime value) =>
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 IconData _phaseIcon(String phase) => switch (phase) {
   'Подготовка' => Icons.straighten, 'Демонтаж' => Icons.handyman_outlined,
+  'Электрика' => Icons.bolt_outlined, 'Двери и окна' => Icons.window_outlined,
   'Инженерия' => Icons.plumbing_rounded, 'Конструктив' => Icons.foundation,
   'Пол' => Icons.grid_on, 'Стены' => Icons.format_paint_outlined,
-  'Потолок' => Icons.vertical_align_top, 'Финиш' => Icons.door_front_door_outlined,
+  'Потолок' => Icons.vertical_align_top, 'Финиш' || 'Оборудование и финиш' => Icons.door_front_door_outlined,
   'Черновые' => Icons.layers_outlined, _ => Icons.fact_check_outlined,
 };
 
@@ -484,6 +485,10 @@ class _WorksScreenState extends State<WorksScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                   child: Row(children: [
+                    Container(padding:const EdgeInsets.all(7),
+                      decoration:BoxDecoration(color:_peach.withValues(alpha:.09),borderRadius:BorderRadius.circular(11)),
+                      child:Icon(_phaseIcon(group),size:18,color:_peach)),
+                    const SizedBox(width:5),
                     Icon(_openedGroup == group
                       ? Icons.keyboard_arrow_down : Icons.chevron_right,
                       size: 19, color: _peach),
@@ -1111,6 +1116,7 @@ class _WorksScreenState extends State<WorksScreen> {
     var includeOptional = false;
     var query = '';
     var selectedRoom = _roomId;
+    WorkGenerationPlan? preview;
     final result = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: _panel,
@@ -1118,7 +1124,7 @@ class _WorksScreenState extends State<WorksScreen> {
       showDragHandle: true,
       builder: (sheet) => StatefulBuilder(
         builder: (sheet, redraw) {
-          final plan = WorkGenerationService.preview(
+          final plan = preview ??= WorkGenerationService.preview(
             widget.project,
             begin: _selected,
             includeOptional: includeOptional,
@@ -1127,12 +1133,13 @@ class _WorksScreenState extends State<WorksScreen> {
           final groups = <String,List<WorkTask>>{};
           for (final task in plan.tasks) {
             if ('${task.category} ${task.title} ${task.roomName}'.toLowerCase().contains(query)) {
-              (groups[task.category] ??= []).add(task);
+              (groups[_stageFor(task)] ??= []).add(task);
             }
           }
-          return SafeArea(top: false, child: SizedBox(
-            height: MediaQuery.sizeOf(sheet).height * .84,
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+          return SafeArea(top: false, child: Padding(padding:EdgeInsets.only(bottom:MediaQuery.viewInsetsOf(sheet).bottom),child: SizedBox(
+            height: (MediaQuery.sizeOf(sheet).height - MediaQuery.viewInsetsOf(sheet).bottom) * .84,
+            child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Expanded(child:ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
               children: [
                 const Text('Формирование графика',
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
@@ -1156,7 +1163,7 @@ class _WorksScreenState extends State<WorksScreen> {
                             overflow: TextOverflow.ellipsis),
                         ),
                   ],
-                  onChanged: (value) => redraw(() => selectedRoom = value),
+                  onChanged: (value) => redraw(() {selectedRoom = value;preview=null;}),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile.adaptive(
@@ -1166,7 +1173,7 @@ class _WorksScreenState extends State<WorksScreen> {
                     'Их объёмы нужно проверить вручную.',
                     style: TextStyle(color: _muted, fontSize: 11)),
                   value: includeOptional,
-                  onChanged: (value) => redraw(() => includeOptional = value),
+                  onChanged: (value) => redraw(() {includeOptional = value;preview=null;}),
                 ),
                 const SizedBox(height: 10),
                 Row(children: [
@@ -1200,8 +1207,8 @@ class _WorksScreenState extends State<WorksScreen> {
                         trailing:Text('${_number(task.quantity)} ${task.unit}',
                           style:TextStyle(color:task.needsQuantityReview ? _amber : _peach))),
                     ])),
-                const SizedBox(height: 14),
-                FilledButton(
+              ])),
+                Padding(padding:const EdgeInsets.fromLTRB(16,6,16,12),child:FilledButton(
                   onPressed: plan.tasks.isEmpty ? null : () {
                     final error = WorkGenerationService.apply(board, plan);
                     if (error != null) {
@@ -1212,10 +1219,9 @@ class _WorksScreenState extends State<WorksScreen> {
                     Navigator.pop(sheet, true);
                   },
                   child: const Text('Добавить задачи в график'),
-                ),
-              ],
-            ),
-          ));
+                )),
+              ]),
+          )));
         },
       ),
     );

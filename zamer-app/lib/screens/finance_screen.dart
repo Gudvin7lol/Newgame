@@ -119,12 +119,16 @@ class _FinanceState extends State<FinanceScreen> {
     final materials=EstimateService.buildPurchases(p).lines;
     final rates={for(final l in work) l.key:l.unitPrice};
     final prices={for(final l in materials) l.key:l.unitPrice};
-    final suggested=<String>{};
+    final savedHints=Map<String,dynamic>.from(book.data['suggestedPrices'] as Map? ?? {});
+    final suggested=<String>{for(final l in materials) if(savedHints[l.key]==l.unitPrice)l.key};
     for(final l in materials.where((l)=>l.unitPrice<=0)){
       final name=l.name.toLowerCase();
       // Indicative source-unit allowances. Never guess a pack size.
       final size=double.tryParse(l.key.split('|').last.split(' ').first)??1.0;
       final rate=switch(name){
+        _ when name.contains('натяжной потолок')=>640,
+        _ when name.contains('багет')=>105,
+        _ when name.contains('контур коллектора')=>1050,
         _ when name.contains('ламинат')=>1200,
         _ when name.contains('подлож')=>110,
         _ when name.contains('плинтус')=>240,
@@ -189,6 +193,7 @@ class _FinanceState extends State<FinanceScreen> {
     if(ok!=true||!mounted)return;
     p.workRates.addAll(rates);
     p.unitPrices.addAll(prices);
+    book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
     final amounts=<String,double>{};
     EstimateService.buildWork(p,roomCosts:amounts);
     amounts['']=(amounts['']??0)+EstimateService.buildPurchases(p).pricedTotal;
@@ -284,7 +289,9 @@ class _FinanceState extends State<FinanceScreen> {
                 line('Работы',_rub(estimate.plannedLabor)),
                 InkWell(onTap:()=>autoEstimate(laborFirst:false),child:line('Материалы · цены ›',_rub(estimate.plannedMaterials),color:_gold)),
                 OutlinedButton(onPressed:details,child:Text('Расчёт по объёмам · ${_rub(estimate.plannedTotal)}')),
-                if(!estimate.completeEstimate)const Text('Расчёт по объёмам неполный. Проверьте цены в деталях.')]),
+                if(estimate.unpricedMaterials>0)const Text('Есть материалы без цены. Откройте «Материалы · цены» для расчёта.'),
+                if((book.data['suggestedPrices'] as Map?)?.isNotEmpty==true)
+                  const Text('В расчёте есть ориентировочные цены.',style:TextStyle(color:_gold))]),
               panel([const Text('По помещениям  ·  факт / смета'),for(final e in names.entries)
                 InkWell(onTap:()=>edit('room',room:e.key),child:Padding(padding:const EdgeInsets.symmetric(vertical:9),child:Column(children:[
                   line(e.value,'${_rub(byRoom[e.key]??0)} / ${_rub(book.limits[e.key]??0)} ›'),

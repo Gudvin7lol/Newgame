@@ -979,11 +979,17 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                               height: 36,
                             ),
                             onSelected: (value) {
+                              if(value.startsWith('stage:')){
+                                setState(()=>project.stage=ProjectStage.values.byName(value.substring(6)));
+                                _save();
+                              }
                               if (value == 'export') _export(project);
                               if (value == 'delete') _delete(project);
                             },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
+                            itemBuilder: (_) => [
+                              for(final stage in ProjectStage.values)
+                                CheckedPopupMenuItem(value:'stage:${stage.name}',checked:project.stage==stage,child:Text(stage.label)),
+                              const PopupMenuItem(
                                 value: 'export',
                                 child: Text('Полная копия с фото (ZIP)'),
                               ),
@@ -996,9 +1002,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         ],
                       ),
                       Text(
-                        project.address.trim().isEmpty
-                            ? _dateLabel(project.createdAt)
-                            : project.address.trim(),
+                        '${project.stage.label} · ${project.address.trim().isEmpty ? _dateLabel(project.createdAt) : project.address.trim()}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

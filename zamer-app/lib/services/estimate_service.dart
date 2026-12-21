@@ -42,10 +42,31 @@ class _PurchaseGroup {
 }
 
 class EstimateService {
+  static const _operations = {
+    'floor_tile':'Укладка плитки пола','floor_laminate':'Укладка ламината',
+    'floor_underlay':'Укладка подложки','wall_plaster':'Штукатурка стен',
+    'wall_putty':'Шпаклёвка стен','wall_paint':'Покраска стен',
+    'wall_tile':'Укладка плитки стен','ceiling_stretch':'Монтаж натяжного потолка',
+    'ceiling_gkl':'Монтаж потолка ГКЛ','ceiling_paint':'Покраска потолка',
+    'warm_floor':'Монтаж водяного тёплого пола',
+  };
+
+  static Map<String,double> _volumes(MeasureProject p,FloorPlan floor,RoomMeta meta){
+    final result=<String,double>{};
+    for(final task in p.workBoard.tasks){
+      final code=task.operationCode;
+      if(task.floorId!=floor.id || task.roomId!=meta.id || code==null ||
+          task.needsQuantityReview || task.unit!='м²' || task.quantity<=0 || !task.quantity.isFinite)continue;
+      result[code]=(result[code]??0)+task.quantity;
+    }
+    return result;
+  }
   static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor, Map<String,double>? roomCosts}) {
     final amounts = <String, double>{};
     var room = '';
+    var overrides=<String,double>{};
     void add(String name, String unit, double quantity) {
+      if(unit=='м²')quantity=overrides[name]??quantity;
       if (!quantity.isFinite || quantity <= 0) return;
       final key = '$name|$unit';
       amounts[key] = (amounts[key] ?? 0) + quantity;
@@ -58,6 +79,9 @@ class EstimateService {
         final meta = floor.roomMetaByKey(face.key);
         if (meta == null) continue;
         room = '${floor.id}/${meta.id}';
+        final volumes=_volumes(project,floor,meta);
+        overrides={for(final entry in volumes.entries)
+          if(_operations.containsKey(entry.key))_operations[entry.key]!:entry.value};
         final s = meta.materials;
         final area = face.areaM2;
         final walls = GeometryService.roomNetWallAreaM2(floor, face);
@@ -94,6 +118,7 @@ class EstimateService {
         add('Монтаж водяного тёплого пола', 'м²', heating.areaM2);
       }
       room = '';
+      overrides.clear();
       final partitions = MaterialService.partitionTakeoff(floor);
       add('Монтаж перегородок', 'м²', partitions.boardAreaM2 / 2);
       for (final wall in floor.walls) {
@@ -126,6 +151,15 @@ class EstimateService {
         add('Монтаж трубы: ${run.key.label}', 'м', run.value);
       }
     }
+    // Include manually planned jobs without charging a measured operation twice.
+    for(final task in project.workBoard.tasks){
+      if(onlyFloor!=null && task.floorId!=onlyFloor.id)continue;
+      if(task.needsQuantityReview || (task.unit=='м²' && task.roomId!=null &&
+          task.floorId!=null && _operations.containsKey(task.operationCode)))continue;
+      if(task.generatedKey!=null && const {'doors','partitions'}.contains(task.operationCode))continue;
+      room=task.floorId==null||task.roomId==null?'':'${task.floorId}/${task.roomId}';
+      add(task.title,task.unit,task.quantity);
+    }
     final lines = amounts.entries.map((entry) {
       final pivot = entry.key.lastIndexOf('|');
       return EstimateLine(
@@ -151,8 +185,9 @@ class EstimateService {
         project.workBoard, floor, face, 'wall_tile');
     final assigned = WorkSurfaceService.hasAssignments(
         project.workBoard, floor, meta);
+    final volumes=_volumes(project,floor,meta);
     return MaterialService.roomEstimates(
-      floor, face, meta,
+      floor, face, meta, workVolumes:volumes,
       laminateAreaM2: floorParts.laminateM2,
       tileFloorAreaM2: floorParts.tileM2,
       paintWallAreaM2: (meta.materials.wallPaint || assigned)

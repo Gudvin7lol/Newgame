@@ -26,6 +26,7 @@ class MaterialService {
     FloorPlan floor,
     RoomFace face,
     RoomMeta meta, {
+    Map<String,double> workVolumes=const {},
     double? laminateAreaM2,
     double? tileFloorAreaM2,
     double? paintWallAreaM2,
@@ -38,10 +39,10 @@ class MaterialService {
     final skirting = GeometryService.roomSkirtingM(floor, face);
     // Explicit finish zones are computed by the same geometry services as
     // WorkGenerationService. Defaults preserve direct legacy callers.
-    final laminateArea = laminateAreaM2 ??
+    final laminateArea = workVolumes['floor_laminate'] ?? laminateAreaM2 ??
         ((s.floorMode == 'tile' || s.floorTile || s.floorMode == 'none')
             ? 0.0 : floorArea);
-    final tileFloorArea = tileFloorAreaM2 ??
+    final tileFloorArea = workVolumes['floor_tile'] ?? tileFloorAreaM2 ??
         ((s.floorMode == 'tile' || s.floorTile) ? floorArea : 0.0);
     final paintWallArea = paintWallAreaM2 ?? (s.wallPaint ? wallArea : 0.0);
     final tileWallArea = tileWallAreaM2 ?? (s.wallTile ? wallArea : 0.0);
@@ -87,7 +88,7 @@ class MaterialService {
           note: 'Запас ${s.floorWastePct.toStringAsFixed(0)}%',
         ),
       );
-      result.add(underlay(s, laminateArea));
+      result.add(underlay(s, workVolumes['floor_underlay']??laminateArea));
       result.add(
         MaterialEstimate(
           name: 'Плинтус',
@@ -129,7 +130,7 @@ class MaterialService {
     }
 
     if (s.wallPlaster) {
-      final kg = wallArea * s.plasterThicknessMm * s.plasterKgM2Mm;
+      final kg = (workVolumes['wall_plaster']??wallArea) * s.plasterThicknessMm * s.plasterKgM2Mm;
       result.add(
         MaterialEstimate(
           name: 'Штукатурка',
@@ -144,7 +145,7 @@ class MaterialService {
     }
 
     if (s.wallPutty && paintWallArea > 0.0001) {
-      final kg = paintWallArea * s.puttyCoats * s.puttyKgM2Coat;
+      final kg = (workVolumes['wall_putty']??paintWallArea) * s.puttyCoats * s.puttyKgM2Coat;
       result.add(
         MaterialEstimate(
           name: 'Шпаклёвка',
@@ -161,7 +162,7 @@ class MaterialService {
     if (paintWallArea > 0.0001) {
       final liters = s.paintCoverageM2L <= 0
           ? 0.0
-          : paintWallArea * s.paintCoats / s.paintCoverageM2L;
+          : (workVolumes['wall_paint']??paintWallArea) * s.paintCoats / s.paintCoverageM2L;
       result.add(
         MaterialEstimate(
           name: 'Краска для стен',
@@ -176,7 +177,7 @@ class MaterialService {
     }
 
     if (tileWallArea > 0.0001) {
-      final need = tileWallArea * (1 + s.wallTileWastePct / 100);
+      final need = (workVolumes['wall_tile']??tileWallArea) * (1 + s.wallTileWastePct / 100);
       result.add(
         MaterialEstimate(
           name: 'Плитка на стены',
@@ -190,7 +191,7 @@ class MaterialService {
           note: 'Запас ${s.wallTileWastePct.toStringAsFixed(0)}%',
         ),
       );
-      final glueKg = tileWallArea * s.tileGlueKgM2;
+      final glueKg = (workVolumes['wall_tile']??tileWallArea) * s.tileGlueKgM2;
       result.add(
         MaterialEstimate(
           name: 'Плиточный клей (стены)',
@@ -210,7 +211,7 @@ class MaterialService {
       result.add(
         MaterialEstimate(
           name: 'Натяжной потолок',
-          quantity: floorArea * 1.05,
+          quantity: (workVolumes['ceiling_stretch']??floorArea) * 1.05,
           unit: 'м²',
           note: 'Запас 5%',
         ),
@@ -227,7 +228,7 @@ class MaterialService {
       result.add(
         MaterialEstimate(
           name: 'ГКЛ потолка',
-          quantity: floorArea * 1.10,
+          quantity: (workVolumes['ceiling_gkl']??floorArea) * 1.10,
           unit: 'м²',
           note: 'Запас 10%',
         ),
@@ -243,7 +244,7 @@ class MaterialService {
       result.add(
         MaterialEstimate(
           name: 'Краска потолка',
-          quantity: floorArea * 2 / 10,
+          quantity: (workVolumes['ceiling_paint']??floorArea) * 2 / 10,
           unit: 'л',
           note: '2 слоя, 10 м²/л',
         ),
