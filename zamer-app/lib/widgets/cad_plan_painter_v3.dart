@@ -26,8 +26,10 @@ class CadPlanPainterV3 extends CustomPainter {
     Set<PlanDisplayLayer>? visibleCategories,
     Set<PlanCollisionKind>? collisionKinds,
   }) : visibleLayers = visibleLayers ?? ProjectLayer.values.toSet(),
-       visibleCategories = visibleCategories ?? (PlanDisplayLayer.values.toSet()
-         ..remove(PlanDisplayLayer.axisDimensions)),
+       visibleCategories = (visibleCategories ?? (PlanDisplayLayer.values.toSet()
+         ..remove(PlanDisplayLayer.axisDimensions))).difference({
+           if(blueprint) PlanDisplayLayer.floorFinishes,
+         }),
        collisionKinds = collisionKinds ?? <PlanCollisionKind>{},
        super(repaint: ImportedTopViewAssets.instance) {
     unawaited(ImportedTopViewAssets.instance.ensureLoaded());
@@ -62,7 +64,7 @@ class CadPlanPainterV3 extends CustomPainter {
       showDepth: showDepth && !blueprint,
       projectionOverlay: projectionOverlay,
       visibleLayers: visibleLayers,
-      visibleCategories: blueprint?({...visibleCategories}..remove(PlanDisplayLayer.floorFinishes)):visibleCategories,
+      visibleCategories: visibleCategories,
       collisionKinds: collisionKinds,
       drawTopView: _drawImportedObject,
     ).paint(canvas, size);

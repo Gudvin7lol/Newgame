@@ -59,10 +59,10 @@ final class CashmereProjectChrome {
         if(currentMode==0){
             String[] labels={topActive?"Вернуть объёмный вид":"Вид сверху",
                 walls.isSelected()?"Вернуть стены":"Скрыть стены",
-                topActive?"Объёмный вид":roofVisible?"Открыть потолок":"Показать потолок","Вписать квартиру"};
+                topActive?"Вписать квартиру":roofVisible?"Открыть потолок":"Показать потолок",topActive?"Полный экран":"Вписать квартиру"};
             showQualitySheet("Вид и слои","Меняется только отображение проекта",labels,
-                new String[]{"Камера","Стены и проёмы","Обзор помещений","Сброс камеры"},-1,
-                i->{if(i==0)actions.top();else if(i==1)actions.walls();else if(i==2){if(topActive)actions.top();else actions.roof();}else actions.center();});
+                new String[]{"Камера","Стены и проёмы",topActive?"Сброс камеры":"Обзор помещений",topActive?"Скрыть панели":"Сброс камеры"},-1,
+                i->{if(i==0)actions.top();else if(i==1)actions.walls();else if(i==2){if(topActive)actions.center();else actions.roof();}else if(topActive)actions.fullscreen();else actions.center();});
         }else if(currentMode==1){
             showQualitySheet("Прогулка","Камера и освещение",
               new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",

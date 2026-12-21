@@ -175,7 +175,7 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(restored, "Слои и правка")
     screen("height-restored", "2760 мм")
     adb("shell", "am", "force-stop", PKG)
-    tap(home(), "3D")
+    tap(list(reversed(home())), "3D")
     native = screen("elevation-3d", "Вид и слои")
     tap(native, "Вид и слои")
     screen("view-options", "Вписать квартиру")
