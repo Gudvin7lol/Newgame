@@ -199,6 +199,8 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     with WidgetsBindingObserver {
   bool get _nativePlan => const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') &&
       widget.planBackdrop && widget.topPlanViewport != null;
+  // A single retained image for tab handoff. Each viewport owns a clone.
+  static ({FloorPlan floor,int key,P91PlanFrame frame,ui.Image image})? _lastPlan;
   P91PlanFrame? _frame;
   ui.Image? _image;
   Timer? _redraw;
@@ -213,6 +215,14 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     _failed = false;
     _redraw?.cancel();
     if (key == _renderedFingerprint || _busy) return;
+    final saved = _lastPlan;
+    if (saved != null && identical(saved.floor, widget.floor) && saved.key == key) {
+      _image?.dispose();
+      _image = saved.image.clone();
+      _frame = saved.frame;
+      _renderedFingerprint = key;
+      return;
+    }
     _redraw = Timer(const Duration(milliseconds: 85), _renderPlan);
   }
 
@@ -230,6 +240,8 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
       }
       setState(() {
         _image?.dispose();
+        _lastPlan?.image.dispose();
+        _lastPlan = (floor: widget.floor,key:key,frame:frame,image:image.clone());
         _image = image;
         _frame = frame;
         _renderedFingerprint = key;

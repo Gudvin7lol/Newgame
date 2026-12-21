@@ -28,6 +28,15 @@ public final class MainActivity extends Activity {
     private android.view.ScaleGestureDetector projectScale;
     private boolean walkUi=false,projectMode=false,elevationMode=false;
     private CashmereProjectChrome projectChrome;
+    private volatile TextView openingCover;
+    private void revealProject(){
+        final TextView cover=openingCover;
+        if(cover==null)return;
+        openingCover=null;
+        cover.postOnAnimation(()->cover.postOnAnimation(()->cover.animate()
+            .alpha(0f).setDuration(380).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+            .withEndAction(()->viewport.removeView(cover)).start()));
+    }
     private int projectUiMode=0,projectQuality=TestPreset.DEFAULT,projectPhotoQuality=1;
     private android.widget.FrameLayout viewport;
     private WalkControls walkPad;
@@ -470,6 +479,13 @@ public final class MainActivity extends Activity {
                 public void select(int mode){if(!elevationMode)selectProjectMode(mode);}
             });
             if(elevationMode)projectChrome.elevationOnly();
+            TextView cover=new TextView(this);
+            cover.setGravity(Gravity.CENTER);cover.setTextSize(15);
+            cover.setTextColor(CashmereProjectChrome.ACCENT);
+            cover.setBackgroundColor(CashmereProjectChrome.BACKGROUND);
+            cover.setText("Подготовка сцены…");
+            viewport.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            openingCover=cover;
         }
         setContentView(root);
     }
@@ -1556,7 +1572,7 @@ public final class MainActivity extends Activity {
             surface.requestRender();
         }
         void fail(Exception e){
-            failed=true;report("Ошибка GPU: "+e.getMessage());android.util.Log.e("ZAMER_PT","Renderer failed",e);
+            failed=true;revealProject();report("Ошибка GPU: "+e.getMessage());android.util.Log.e("ZAMER_PT","Renderer failed",e);
         }
         // Select the same mesh for preview, guides, primary rays and secondary rays.
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
@@ -2636,6 +2652,7 @@ public final class MainActivity extends Activity {
                     boolean stageSample=mode==1&&stageProfiler.beginFrame();
                     if(!stageSample)gpuTimer.begin();
                     try{drawPreview();}finally{stageProfiler.endFrame();gpuTimer.end();}
+                    if(projectMode && openingCover!=null) revealProject();
                     long now=System.nanoTime();
                     if(lastPreviewReport==0||now-lastPreviewReport>2000000000L){lastPreviewReport=now;previewFrames=0;}
                     previewFrames++;

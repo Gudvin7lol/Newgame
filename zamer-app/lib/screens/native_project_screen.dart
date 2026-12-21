@@ -62,6 +62,7 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor:const Color(0xff181512),
     appBar: AppBar(
       title: Text(widget.title),
       leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack),
@@ -76,9 +77,9 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('3D-проект', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Подготовка сцены…', style: TextStyle(color: Color(0xffe3c5a2),fontSize:15)),
             const SizedBox(height: 12),
-            if (_opening) const CircularProgressIndicator()
+            if (_opening) const SizedBox(height:2,width:96,child:LinearProgressIndicator(color:Color(0xffe3c5a2)))
             else ...[
               Text(_error ?? (_opened ? '3D закрыт' : 'Открытие проекта'),
                 textAlign: TextAlign.center),

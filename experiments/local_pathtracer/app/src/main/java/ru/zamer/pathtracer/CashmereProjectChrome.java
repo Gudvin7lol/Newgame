@@ -61,27 +61,30 @@ final class CashmereProjectChrome {
 
         // Controls are placed above the SurfaceView, never on a second viewport.
         tools=new LinearLayout(c);tools.setOrientation(LinearLayout.VERTICAL);
+        tools.setBackground(shape(0xe623201d,0x80695442,24));
+        tools.setPadding(dp(4),dp(4),dp(4),dp(4));
+        tools.setElevation(dp(6));
         center=iconButton("Вернуть камеру в исходное положение",Glyph.CENTER,a::center);
-        center.setBackground(ripple(0xe628231f,0xff77695b,14,false));
+        center.setBackground(ripple(Color.TRANSPARENT,Color.TRANSPARENT,20,false));
         tools.addView(center,new LinearLayout.LayoutParams(dp(48),dp(48)));
         pause=iconButton("Приостановить фоторендер",Glyph.PAUSE,a::pause);
-        pause.setBackground(ripple(0xe628231f,0xff77695b,14,false));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.topMargin=dp(8);
+        pause.setBackground(ripple(Color.TRANSPARENT,Color.TRANSPARENT,20,false));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.topMargin=dp(3);
         tools.addView(pause,p);pause.setVisibility(View.GONE);
         FrameLayout.LayoutParams dock=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
         dock.setMargins(dp(10),dp(14),dp(12),0);viewport.addView(tools,dock);
 
         roof=iconButton("Показать или скрыть потолок",Glyph.CUBE,a::roof);
-        roof.setBackground(ripple(0xe628231f,0xff77695b,14,false));
-        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(48),dp(48));rp.topMargin=dp(8);tools.addView(roof,rp);
+        roof.setBackground(ripple(Color.TRANSPARENT,Color.TRANSPARENT,20,false));
+        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(48),dp(48));rp.topMargin=dp(3);tools.addView(roof,rp);
         fullscreen=iconButton("Полноэкранный вид",Glyph.EXPAND,a::fullscreen);
-        fullscreen.setBackground(ripple(0xe628231f,0xff77695b,14,false));
-        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.topMargin=dp(8);tools.addView(fullscreen,fp);
+        fullscreen.setBackground(ripple(Color.TRANSPARENT,Color.TRANSPARENT,20,false));
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(48),dp(48));fp.topMargin=dp(3);tools.addView(fullscreen,fp);
         top=iconButton("Вид сверху",Glyph.TOP,a::top);
         walls=iconButton("Скрыть стены",Glyph.WALL,a::walls);
         freeWalk=iconButton("Проходить сквозь объекты",Glyph.GHOST,a::freeWalk);
         lights=iconButton("Включить светильники",Glyph.LIGHT,a::lights);
-        for(TextView control:new TextView[]{top,walls,freeWalk,lights}){LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(48),dp(48));cp.topMargin=dp(8);tools.addView(control,cp);}
+        for(TextView control:new TextView[]{top,walls,freeWalk,lights}){LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(48),dp(48));cp.topMargin=dp(3);tools.addView(control,cp);}
         grid=new View(c){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(Canvas canvas){p.setColor(0x66ffffff);p.setStrokeWidth(dp(1));for(int i=1;i<=2;i++){float x=getWidth()*i/3f,y=getHeight()*i/3f;canvas.drawLine(x,0,x,getHeight(),p);canvas.drawLine(0,y,getWidth(),y,p);}}};
         viewport.addView(grid,0,new FrameLayout.LayoutParams(-1,-1));
         // SurfaceView is below the window layer; keep the noninteractive grid above it.
@@ -89,7 +92,7 @@ final class CashmereProjectChrome {
         footer=new LinearLayout(c);footer.setOrientation(LinearLayout.VERTICAL);
         footer.setPadding(dp(12),dp(10),dp(12),dp(12));footer.setBackgroundColor(BACKGROUND);
         LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
-        group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(SURFACE,OUTLINE,16));
+        group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(HIGH,0xff55483b,24));group.setElevation(dp(5));
         String[] names={"3D-план","Прогулка","Фоторендер"};int[] glyphs={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<3;i++){
             final int mode=i;TextView v=label(names[i],12,MUTED,true);
@@ -128,10 +131,10 @@ final class CashmereProjectChrome {
         roofVisible=visible;
         roof.setSelected(visible);
         roof.setContentDescription(visible?"Скрыть потолок":"Показать потолок");
-        roof.setBackground(ripple(visible?ACCENT:0xe628231f,0xff77695b,14,visible));
+        roof.setBackground(ripple(visible?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,20,visible));
         setIcon(roof,Glyph.ROOF,visible?INK:ACCENT,false);
     }
-    private void toolState(TextView button,int glyph,boolean active,String description){button.setSelected(active);button.setContentDescription(description);button.setBackground(ripple(active?ACCENT:0xe628231f,0xff77695b,14,active));setIcon(button,glyph,active?INK:ACCENT,false);}
+    private void toolState(TextView button,int glyph,boolean active,String description){button.setSelected(active);button.setContentDescription(description);button.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,20,active));setIcon(button,glyph,active?INK:ACCENT,false);}
     private boolean topActive=false;
     void topState(boolean active){topActive=active;toolState(top,Glyph.TOP,active,active?"Объёмный вид":"Вид сверху");roof.setVisibility(currentMode==0&&!active?View.VISIBLE:View.GONE);if(active)roofState(false);}
     void wallState(boolean show){toolState(walls,Glyph.WALL,!show,show?"Скрыть стены":"Показать стены");}
@@ -152,6 +155,10 @@ final class CashmereProjectChrome {
         pause.setVisibility(View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);
     }
     void update(int mode,boolean paused){
+        if(currentMode!=mode){
+            tools.animate().cancel();tools.setTranslationX(dp(10));tools.setAlpha(.55f);
+            tools.animate().translationX(0).alpha(1).setDuration(240).start();
+        }
         currentMode=mode;
         if(mode!=1&&expanded)toggleFullscreen();
         roof.setVisibility(mode==0&&!topActive?View.VISIBLE:View.GONE);
@@ -166,9 +173,10 @@ final class CashmereProjectChrome {
         int[] icons={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<tabs.length;i++){
             boolean active=mode==i;TextView v=tabs[i];
+            if(active&&!v.isSelected()){v.setAlpha(.5f);v.animate().alpha(1f).setDuration(220).start();}
             v.setSelected(active);v.setTextColor(active?INK:MUTED);
             setIcon(v,icons[i],active?INK:MUTED,true);
-            v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,12,active));
+            v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,19,active));
         }
         pause.setVisibility(View.GONE);
         if(mode==2&&rendering&&!photoComplete)photoButton.setText(paused?"Продолжить":"Пауза");

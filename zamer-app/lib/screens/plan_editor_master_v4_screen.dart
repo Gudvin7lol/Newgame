@@ -169,6 +169,26 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool _materialPickMode = true;
   bool _grid = true;
   // Keep the user's choice while a drawing tool or layer filter requires CAD.
+  bool _cadFurniture=true, _cadLabels=true, _cadDimensions=true;
+  Future<void> _cadLayers() async {
+    await showModalBottomSheet<void>(context:context,showDragHandle:true,
+      backgroundColor:ZamerColors.surface,builder:(ctx)=>SafeArea(child:StatefulBuilder(
+        builder:(ctx,refresh){
+          Widget option(String name, bool enabled, ValueChanged<bool> change)=>
+            SwitchListTile.adaptive(title:Text(name),value:enabled,onChanged:(value){
+              setState(()=>change(value)); refresh((){});
+            });
+          return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const ListTile(leading:Icon(Icons.architecture),title:Text('Слои чертежа · мм')),
+            option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
+            option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
+            option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
+            option('Сетка',_grid,(v)=>_grid=v),
+            FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово')),
+          ]));
+        })));
+  }
+
   bool _localLivePlan = true;
   bool get _liveProjection => widget.livePlan ?? _localLivePlan;
   bool get _draggingScene {
@@ -284,7 +304,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     }
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _adoptViewport());
+      _adoptViewport();
     }
     if (oldWidget.planTool != widget.planTool) {
       // Switching tools must not continue an unfinished wall/arc, dimension,
@@ -3470,6 +3490,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                widget.planTool == MeasurePlanTool.select) &&
               _layersSupportProjection;
           final live = _liveProjection && canProject;
+          final blueprint = widget.nativeKitV2 && !_liveProjection;
           return Stack(
             children: [
               if (live)
@@ -3563,13 +3584,19 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                             origin: _origin,
                             selectedWallId: _selectedWallId,
                             showGrid: _grid,
+                            blueprint: blueprint,
                             projectionOverlay: live && _projectionReady == true &&
                                 (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') || !_draggingScene),
                             zoom: _scale,
                             visibleLayers: _visibleLayers,
                             visibleCategories: <PlanDisplayLayer>{
                               for (final layer in _visibleCategories)
-                                if (!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) layer,
+                                if ((!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) &&
+                                  (!blueprint || (layer != PlanDisplayLayer.floorFinishes &&
+                                    (layer != PlanDisplayLayer.roomLabels || _cadLabels) &&
+                                    (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
+                                    (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,
+                              if (blueprint && _cadDimensions) PlanDisplayLayer.dimensions,
                               if (widget.planTool == MeasurePlanTool.dimensions)
                                 PlanDisplayLayer.dimensions,
                             },
@@ -3825,11 +3852,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                       ),
                       const SizedBox(width: 5),
                     ],
-                    if (widget.nativeKitV2 && canProject) ...[
+                    if (blueprint)
+                      ActionChip(label:const Text('CAD · мм'),onPressed:_cadLayers),
+                    if (widget.nativeKitV2 && (canProject || blueprint)) ...[
                       ZMeasureCanvasAction(
                         key: const ValueKey('cashmere-live-plan-toggle'),
                         compact: true, subtleActive: true,
-                        icon: _liveProjection ? Icons.view_in_ar : Icons.view_in_ar_outlined,
+                        icon: _liveProjection ? Icons.architecture : Icons.view_in_ar_outlined,
                         tooltip: _liveProjection ? 'Перейти в CAD' : 'Показать вид сверху',
                         active: _liveProjection,
                         onPressed: _toggleProjection,

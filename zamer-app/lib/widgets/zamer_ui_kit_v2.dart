@@ -68,118 +68,13 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   // Keep construction canvas accessible until the dial is explicitly opened.
   bool _expanded = false;
   bool _leftHanded = false;
-  int _ringOffset = 0;
-  double _dragAmount = 0;
-  bool _ringWasDragged = false;
-  bool _draggingOuter = false;
-  double? _lastOuterAngle;
-
-  static const _select = ZamerKitCommand(
-    'select', 'Выбрать', Icons.near_me_outlined);
-  static const _size = 244.0;
-  static const _center = Offset(188, 188);
-
+  double _scroll=0;
+  static const _select = ZamerKitCommand('select','Выбрать',Icons.near_me_outlined);
   @override
   void didUpdateWidget(covariant ZamerKitFan oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.contextId != widget.contextId) _ringOffset = 0;
+    if (widget.contextId!=oldWidget.contextId) { _scroll=0; _expanded=false; }
   }
-
-  Offset _point(double radius, double angle) {
-    final rad = angle * math.pi / 180;
-    final x = _center.dx + radius * math.cos(rad);
-    return Offset(_leftHanded ? _size - x : x,
-        _center.dy + radius * math.sin(rad));
-  }
-
-  Widget _label(ZamerKitCommand command, Offset pos, {
-    required bool outer,
-  }) {
-    final active = command.id == widget.selectedCommand;
-    final foreground = !command.enabled
-        ? ZamerKitColors.muted.withValues(alpha: .48)
-        : active ? ZamerKitColors.peach : ZamerKitColors.text;
-    final w = outer ? 64.0 : 50.0;
-    return Positioned(
-      left: pos.dx - w / 2,
-      top: pos.dy - 30,
-      child: IgnorePointer(
-        child: SizedBox(
-          width: w,
-          height: 60,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(command.icon, size: outer ? 18 : 17, color: foreground),
-              const SizedBox(height: 2),
-              Text(command.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: outer ? 9.5 : 8.5,
-                  height: 1.08,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  double _angleFor(Offset local) {
-    final p = _leftHanded
-        ? Offset(_size - local.dx, local.dy) : local;
-    final v = p - _center;
-    return math.atan2(v.dy, v.dx) * 180 / math.pi;
-  }
-
-  List<ZamerKitCommand> get _visibleRingCommands =>
-      widget.outer.where((command) => command.enabled).toList(growable: false);
-
-  int get _lastRingStart => math.max(0, _visibleRingCommands.length - 3);
-
-  void _stepRing(int direction) {
-    if (_visibleRingCommands.length <= 3) return;
-    setState(() {
-      _ringOffset = (_ringOffset + direction).clamp(0, _lastRingStart);
-    });
-  }
-
-  void _tap(TapUpDetails e) {
-    final raw = e.localPosition;
-    final p = _leftHanded ? Offset(_size - raw.dx, raw.dy) : raw;
-    final v = p - _center;
-    final r = v.distance;
-
-    if (r <= 31) {
-      setState(() => _expanded = !_expanded);
-      return;
-    }
-    if (_ringWasDragged) {
-      _ringWasDragged = false;
-      return;
-    }
-    if (!_expanded) return;
-    final primary = <ZamerKitCommand>[_select, widget.first, widget.second];
-    for (var i = 0; i < primary.length; i++) {
-      if ((raw - _point(76, [180.0, 225.0, 270.0][i])).distance <= 27 &&
-          primary[i].enabled) {
-        widget.onCommand(primary[i].id);
-        return;
-      }
-    }
-    for (var i = 0; i < 3 && _ringOffset + i < _visibleRingCommands.length; i++) {
-      if ((raw - _point(146, [180.0, 220.0, 260.0][i])).distance <= 34) {
-        widget.onCommand(_visibleRingCommands[_ringOffset + i].id);
-        return;
-      }
-    }
-  }
-
   void _showAll() {
     showModalBottomSheet<void>(
       context: context,
@@ -232,289 +127,85 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
-    final collapsedCenter = _leftHanded
-        ? Offset(_size - _center.dx, _center.dy) : _center;
-    final items = <ZamerKitCommand>[];
-    for (var i = _ringOffset;
-        i < math.min(_ringOffset + 3, _visibleRingCommands.length); i++) {
-      items.add(_visibleRingCommands[i]);
-    }
-    if (!_expanded) {
-      // Fixed 208x208 coordinate space for both states. The peach centre
-      // never jumps when opened; only the two actual child hit rectangles
-      // receive gestures, leaving the rest of this area to the CAD canvas.
-      return SizedBox(
-        width: _size, height: _size,
-        child: Stack(children: [
-          Positioned(
-            left: _leftHanded ? collapsedCenter.dx + 32 : collapsedCenter.dx - 128,
-            top: collapsedCenter.dy - 25,
-            child: Material(
-              color: ZamerKitColors.panel,
-              elevation: 4,
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                key: const ValueKey('fan-quick-select'),
-                onTap: () => widget.onCommand('select'),
-                borderRadius: BorderRadius.circular(14),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.near_me_outlined, size: 17,
-                      color: ZamerKitColors.peach),
-                    SizedBox(width: 5),
-                    Text('Выбрать', style: TextStyle(
-                      color: ZamerKitColors.text, fontSize: 11,
-                      fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: collapsedCenter.dx - 28, top: collapsedCenter.dy - 28,
-            child: InkWell(
-              key: const ValueKey('fan-expand'),
-              onTap: () => setState(() => _expanded = true),
-              onLongPress: _showAll,
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 56, height: 56,
-                decoration: BoxDecoration(
-                  color: ZamerKitColors.peach,
-                  shape: BoxShape.circle,
-                  boxShadow: [BoxShadow(
-                    color: ZamerKitColors.peach.withValues(alpha: .22),
-                    blurRadius: 18)],
-                ),
-                child: const Icon(Icons.tune_rounded,
-                  color: ZamerKitColors.ink, size: 24),
-              ),
-            ),
-          ),
-        ]),
-      );
-    }
-
-    return SizedBox(
-      width: _size, height: _size,
-      child: GestureDetector(
-        behavior: HitTestBehavior.deferToChild,
-        onTapUp: _tap,
-        onLongPress: _showAll,
-        onPanStart: (details) {
-          final local = details.localPosition;
-          final p = _leftHanded
-              ? Offset(_size - local.dx, local.dy) : local;
-          final distance = (p - _center).distance;
-          _draggingOuter = _expanded &&
-              distance >= 112 && distance <= 180;
-          _lastOuterAngle = _draggingOuter
-              ? _angleFor(local) : null;
-          _dragAmount = 0;
-          _ringWasDragged = false;
-        },
-        onPanUpdate: (d) {
-          if (!_draggingOuter || _lastOuterAngle == null) return;
-          final angle = _angleFor(d.localPosition);
-          var delta = angle - _lastOuterAngle!;
-          if (delta > 180) delta -= 360;
-          if (delta < -180) delta += 360;
-          _dragAmount += delta;
-          _lastOuterAngle = angle;
-          if (_dragAmount.abs() >= 18) {
-            _ringWasDragged = true;
-            _stepRing(_dragAmount < 0 ? 1 : -1);
-            _dragAmount = 0;
-          }
-        },
-        onPanEnd: (_) {
-          // Flutter's pan recognizer has already defeated the tap recognizer.
-          // Clear the gesture guard so the *next* genuine tap still works.
-          _draggingOuter = false;
-          _lastOuterAngle = null;
-          _ringWasDragged = false;
-        },
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            AnimatedSwitcher(
-              duration: Duration(milliseconds: _expanded ? 380 : 240),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: CustomPaint(
-                key: ValueKey(_expanded),
-                size: const Size(_size, _size),
-                painter: _FanShellPainter(
-                  leftHanded: _leftHanded,
-                  showMain: _expanded,
-                  showOuter: _expanded ? items.length : 0,
-                  selected: widget.selectedCommand,
-                  firstId: widget.first.id,
-                  secondId: widget.second.id,
-                ),
-              ),
-            ),
-            if (_expanded) ...[
-              _label(_select, _point(76, 180), outer: false),
-              _label(widget.first, _point(76, 225), outer: false),
-              _label(widget.second, _point(76, 270), outer: false),
-              for (var i = 0; i < items.length; i++)
-                _label(items[i],
-                  _point(146, [180.0, 220.0, 260.0][i]), outer: true),
-            ] else
-              _label(_select, _point(76, 180), outer: false),
-            Positioned(
-              left: _point(0, 0).dx - 28,
-              top: 160,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 360),
-                curve: Curves.easeOutCubic,
-                width: 56, height: 56,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    colors: [Color(0xFFF7D8B0), Color(0xFFE3C5A2),
-                      Color(0xFFD9B48C)],
-                  ),
-                  border: Border.all(color: const Color(0xFFFBE4CA)),
-                  boxShadow: [
-                    BoxShadow(color: ZamerKitColors.peach.withValues(alpha:.36),
-                      blurRadius: 24, spreadRadius: 1),
-                    const BoxShadow(color: Colors.black45,
-                      blurRadius: 14, offset: Offset(0, 6)),
-                  ],
-                ),
-                child: Icon(_expanded ? Icons.close_rounded
-                    : Icons.tune_rounded,
-                  color: ZamerKitColors.ink, size: 27),
-              ),
-            ),
-            Positioned(
-              top: 1,
-              left: _leftHanded ? 165 : 8,
-              child: _expanded && _visibleRingCommands.length > 3
-                ? GestureDetector(
-                  onTap: _showAll,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: ZamerKitColors.panel,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: ZamerKitColors.line)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7, vertical: 3),
-                      child: Text(
-                        '${_ringOffset + 1}–${math.min(_ringOffset + 3,
-                          _visibleRingCommands.length)}/${_visibleRingCommands.length}',
-                        style: const TextStyle(color: ZamerKitColors.muted,
-                          fontSize: 10),
-                      ),
-                    ),
-                  ),
-                ) : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
+    final extra=widget.outer.where((cmd)=>cmd.enabled).toList();
+    return TweenAnimationBuilder<double>(
+      tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
+      duration:Duration(milliseconds:_expanded?260:200),curve:Curves.easeInOutCubic,
+      builder:(context,reveal,_){
+        final side=148+60*reveal, center=Offset(_leftHanded?27:side-27,side-27);
+        Widget item(ZamerKitCommand cmd,double radius,double step,{bool outer=false}){
+          final angle=math.pi+step*math.pi/8;
+          final pos=center+Offset((_leftHanded?-1:1)*math.cos(angle),math.sin(angle))*radius;
+          final active=widget.selectedCommand==cmd.id;
+          return Positioned(left:pos.dx-24,top:pos.dy-24,
+            child:Opacity(opacity:cmd.enabled?(outer?reveal:1.0):.35,
+              child:GestureDetector(
+                key:ValueKey(cmd.id=='select'?'fan-quick-select':'fan-item-${cmd.id}'),
+                behavior:HitTestBehavior.opaque,
+                onTap:!cmd.enabled?null:(){
+                  setState(()=>_expanded=false);
+                  widget.onCommand(cmd.id);
+                },
+                child:AnimatedContainer(width:48,height:48,duration:const Duration(milliseconds:150),
+                  decoration:BoxDecoration(shape:BoxShape.circle,
+                    color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
+                  child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                    Icon(cmd.icon,size:23,color:cmd.id=='delete'?const Color(0xffff967c):
+                      cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
+                    FittedBox(fit:BoxFit.scaleDown,child:Text(cmd.label,maxLines:1,
+                      style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
+                  ])))));
+        }
+        return SizedBox(width:side,height:side,child:Stack(children:[
+          Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
+          if(reveal>.001) Positioned.fill(child:IgnorePointer(ignoring:!_expanded,child:GestureDetector(
+            onPanUpdate:(d){
+              final v=d.localPosition-center;
+              if(v.distance<1 || extra.length<=5)return;
+              final delta=(-v.dy*d.delta.dx+v.dx*d.delta.dy)/v.distance;
+              setState(()=>_scroll=(_scroll-delta/58).clamp(0,extra.length-5).toDouble());
+            },
+            onPanEnd:(_)=>setState(()=>_scroll=_scroll.roundToDouble()),
+            child:Stack(children:[
+              for(int i=0;i<extra.length;i++)
+                if(i-_scroll>=0 && i-_scroll<=4)
+                  item(extra[i],108+40*reveal,i-_scroll,outer:true)
+            ])))),
+          item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
+          Positioned(left:center.dx-22,top:center.dy-22,child:Material(
+            color:ZamerColors.accent,shape:const CircleBorder(),
+            child:InkWell(key:const ValueKey('fan-expand'),customBorder:const CircleBorder(),
+              onLongPress:_showAll,onTap:(){
+                if(extra.isEmpty){_showAll();return;}
+                setState(()=>_expanded=!_expanded);
+              },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .125 : 0,
+                duration:const Duration(milliseconds:220),
+                child:const Icon(Icons.tune_rounded,color:ZamerKitColors.ink,size:23)))))),
+        ]));
+      });
   }
 }
-
-class _FanShellPainter extends CustomPainter {
-  const _FanShellPainter({
-    required this.leftHanded,
-    required this.showMain,
-    required this.showOuter,
-    required this.selected,
-    required this.firstId,
-    required this.secondId,
-  });
-  final bool leftHanded, showMain;
-  final int showOuter;
-  final String selected, firstId, secondId;
-
-  Offset _polar(double radius, double degrees) {
-    final a = degrees * math.pi / 180;
-    final x = 188 + radius * math.cos(a);
-    return Offset(leftHanded ? 244 - x : x,
-      188 + radius * math.sin(a));
-  }
-
-  void _disk(Canvas canvas, Offset center, double radius, bool hot) {
-    final path = Path()..addOval(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawShadow(path, Colors.black54, 4, false);
-    canvas.drawPath(path, Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft, end: Alignment.bottomRight,
-        colors: hot
-          ? const [Color(0xFF65513C), Color(0xFF362C23)]
-          : const [Color(0xFF44392F), Color(0xFF28231F)],
-      ).createShader(path.getBounds()));
-    canvas.drawPath(path, Paint()
-      ..color = hot ? ZamerKitColors.peach : ZamerKitColors.line
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = hot ? 1.4 : .7);
-  }
-
-  void _arc(Canvas canvas, double radius, double start, double end) {
-    final path = Path();
-    for (var a = start; a <= end; a += 2) {
-      final p = _polar(radius, a);
-      if (a == start) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
-    }
-    canvas.drawPath(path, Paint()
-      ..color = ZamerKitColors.peach.withValues(alpha: .24)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .9);
-  }
-
+class CashmereFanArcPainter extends CustomPainter {
+  const CashmereFanArcPainter(this.center,this.reveal);
+  final Offset center;
+  final double reveal;
   @override
-  void paint(Canvas canvas, Size size) {
-    if (showMain) {
-      _arc(canvas, 76, 180, 270);
-      if (showOuter > 1) _arc(canvas, 146, 180, 180 + 40.0 * (showOuter - 1));
+  void paint(Canvas canvas,Size size){
+    void band(double r,double alpha){
+      final rect=Rect.fromCircle(center:center,radius:r);
+      final path=Path()..addArc(rect,math.pi-.04,math.pi/2+.08);
+      canvas.drawPath(path,Paint()..color=const Color(0x99403D39).withValues(alpha:.6*alpha)
+        ..style=PaintingStyle.stroke..strokeWidth=53..strokeCap=StrokeCap.round);
+      canvas.drawPath(path,Paint()..color=const Color(0xE62B2D31).withValues(alpha:.9*alpha)
+        ..style=PaintingStyle.stroke..strokeWidth=50..strokeCap=StrokeCap.round);
     }
-    _disk(canvas, _polar(76, 180), 27, selected == 'select');
-    if (showMain) {
-      _disk(canvas, _polar(76, 225), 27, selected == firstId);
-      _disk(canvas, _polar(76, 270), 27, selected == secondId);
-    }
-    for (var i = 0; i < showOuter; i++) {
-      _disk(canvas, _polar(146, 180 + i * 40.0), 34, false);
-    }
+    if(reveal>.001)band(108+40*reveal,reveal);
+    band(73,1);
   }
-
   @override
-  bool? hitTest(Offset position) {
-    if ((position - _polar(0, 0)).distance <= 31) return true;
-    if ((position - _polar(76, 180)).distance <= 27) return true;
-    if (!showMain) return false;
-    for (final angle in [225.0, 270.0]) {
-      if ((position - _polar(76, angle)).distance <= 27) return true;
-    }
-    for (var i = 0; i < showOuter; i++) {
-      if ((position - _polar(146, 180 + i * 40.0)).distance <= 34) return true;
-    }
-    return false;
-  }
-
-  @override
-  bool shouldRepaint(covariant _FanShellPainter old) =>
-    leftHanded != old.leftHanded ||
-    showMain != old.showMain ||
-    showOuter != old.showOuter ||
-    selected != old.selected ||
-    firstId != old.firstId ||
-    secondId != old.secondId;
+  bool shouldRepaint(covariant CashmereFanArcPainter old)=>old.center!=center||old.reveal!=reveal;
 }
 
 /// The warm Cashmere surface system. Native

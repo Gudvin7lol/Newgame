@@ -114,7 +114,7 @@ class _MeasureFloorPlanLayerScreenState
     if (!widget.viewportActive) _placingLayoutStart = false;
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _adoptViewport());
+      _adoptViewport();
     }
   }
 
@@ -650,7 +650,7 @@ class _MeasureFloorPlanLayerScreenState
           ),
           const SizedBox(height: 4),
           Expanded(
-            child: LayoutBuilder(
+            child: PlanDrawingArea.align(context, LayoutBuilder(
               builder: (context, constraints) {
                 _viewport = constraints.biggest;
                 if (!_centered && widget.floor.nodes.isNotEmpty) {
@@ -733,7 +733,7 @@ class _MeasureFloorPlanLayerScreenState
                   },
                 ));
               },
-            ),
+            )),
           ),
 
         ],

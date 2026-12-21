@@ -2,6 +2,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// Keep the same screen-space origin below different tool strips. Clip
+/// pointer targets and painting to the visible portion of the work area.
+class PlanDrawingArea extends InheritedWidget {
+  const PlanDrawingArea({super.key, required this.height, required super.child});
+  final double height;
+  @override
+  bool updateShouldNotify(PlanDrawingArea oldWidget) => height != oldWidget.height;
+  static Widget align(BuildContext context, Widget canvas) {
+    final area=context.dependOnInheritedWidgetOfExactType<PlanDrawingArea>();
+    if(area==null || area.height<=0) return canvas;
+    return ClipRect(child:OverflowBox(alignment:Alignment.bottomCenter,
+      minHeight:area.height,maxHeight:area.height,child:canvas));
+  }
+}
+
 /// One world-space viewport for Plan / Floor / Furniture.
 ///
 /// Values are in saved floor-plan millimetres and logical screen pixels.

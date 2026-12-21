@@ -53,6 +53,7 @@ import '../widgets/electrical_plan_painter.dart';
 import '../widgets/electrical_icon_assets.dart';
 import '../design_system/zamer_electric_glass.dart';
 import '../design_system/zamer_tokens.dart';
+import '../widgets/zamer_ui_kit_v2.dart' show CashmereFanArcPainter;
 import '../widgets/electrical_cable_journal_sheet.dart';
 import '../widgets/electrical_crossing_sheet.dart';
 import '../widgets/electrical_wall_elevation_screen.dart';
@@ -3944,7 +3945,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             )));
         }
         return SizedBox(key:_fanGeometryKey,width:side,height:side,child:Stack(children:[
-          Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_LabFanArcPainter(center,reveal)))),
+          Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:CashmereFanArcPainter(center,reveal)))),
           if(reveal>.001) Positioned.fill(child:IgnorePointer(ignoring:!expanded||reveal<.95,
             child:GestureDetector(
               behavior:HitTestBehavior.deferToChild,
@@ -5317,7 +5318,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             ])),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes)
         Expanded(
-          child: LayoutBuilder(
+          child: PlanDrawingArea.align(context, LayoutBuilder(
             builder: (context, c) {
               final size = Size(c.maxWidth, c.maxHeight);
               _viewportSize = size;
@@ -5502,7 +5503,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               ),
             ]));
             },
-          ),
+          )),
         ),
         if(_generation!=null) GenerationBar(data:_generation!,refresh:()=>setState((){}),save:_applyGeneration),
         if(_bend!=null) BendBar(_bend!,change:(fn){if(!_busyPlan)setState(fn);},busy:_busyPlan,
@@ -5640,23 +5641,4 @@ class _ElectricalFanSectorPainter extends CustomPainter {
     center != old.center || inner != old.inner || outer != old.outer || slot != old.slot || active != old.active;
 }
 
-class _LabFanArcPainter extends CustomPainter {
-  const _LabFanArcPainter(this.center,this.reveal);
-  final Offset center;
-  final double reveal;
-  @override
-  void paint(Canvas canvas,Size size){
-    void band(double r,double alpha){
-      final rect=Rect.fromCircle(center:center,radius:r);
-      final path=Path()..addArc(rect,math.pi-.04,math.pi/2+.08);
-      canvas.drawPath(path,Paint()..color=const Color(0x99403D39).withValues(alpha:.6*alpha)
-        ..style=PaintingStyle.stroke..strokeWidth=53..strokeCap=StrokeCap.round);
-      canvas.drawPath(path,Paint()..color=const Color(0xE62B2D31).withValues(alpha:.9*alpha)
-        ..style=PaintingStyle.stroke..strokeWidth=50..strokeCap=StrokeCap.round);
-    }
-    if(reveal>.001)band(108+40*reveal,reveal);
-    band(73,1);
-  }
-  @override
-  bool shouldRepaint(covariant _LabFanArcPainter old)=>old.center!=center||old.reveal!=reveal;
-}
+

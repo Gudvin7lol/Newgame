@@ -15,6 +15,7 @@ class CadPlanPainter extends CadPlanPainterV3 {
     required super.origin,
     super.selectedWallId,
     super.showGrid = true,
+    super.blueprint = false,
     super.showDimensions = true,
     super.zoom = 1.0,
     super.showOpeningDimensions = false,

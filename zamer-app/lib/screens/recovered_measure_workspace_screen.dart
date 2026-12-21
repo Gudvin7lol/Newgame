@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 
 import '../application/workspace_action_registry.dart';
@@ -146,6 +148,7 @@ class _RecoveredMeasureWorkspaceScreenState
   void dispose() {
     _objectFanCommands.dispose();
     _floorFanCommands.dispose();
+    _previous?.dispose();
     _sharedViewport.dispose();
     _session.dispose();
     super.dispose();
@@ -189,10 +192,25 @@ class _RecoveredMeasureWorkspaceScreenState
     }
   }
 
+  final _drawingKey = GlobalKey();
+  ui.Image? _previous;
+  void _snapshot() {
+    final box = _drawingKey.currentContext?.findRenderObject();
+    if (box is! RenderRepaintBoundary || !box.hasSize || box.size.isEmpty) return;
+    try {
+      final image = box.toImageSync(pixelRatio: MediaQuery.devicePixelRatioOf(context).clamp(1.0,2.0).toDouble());
+      _previous?.dispose();
+      _previous = image;
+    } catch (_) {
+      // A switch before first paint has no previous frame.
+    }
+  }
+
   void _selectLayer(int value) {
     // Re-selecting the active domain must preserve the current task and
     // any partially drawn geometry, as required by UI Kit 1.2.
     if (value == _layer) return;
+    if (_layer < 4 && value < 4) _snapshot();
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
@@ -289,6 +307,19 @@ class _RecoveredMeasureWorkspaceScreenState
   }
 
   void _fanCommand(String id) {
+    if (_layer==0 && const {'wall','opening','demolition'}.contains(id)){
+      _selectTask(id=='wall'?0:id=='opening'?2:3);
+      return;
+    }
+    if (_layer==1 && const {'cover','underlay','plinth'}.contains(id)){
+      _selectTask(id=='cover'?0:id=='underlay'?1:2);
+      return;
+    }
+    if (_layer==2 && id=='catalog'){_openCatalogSheet();return;}
+    if (_layer==2 && id=='delete' && _selectionKind=='object'){
+      _objectFanCommands.value='${++_objectCommandSerial}:delete';
+      return;
+    }
     if (!_availableFanActions.contains(id)) return;
     if (_layer == 0) {
       final planTool = switch (id) {
@@ -739,6 +770,9 @@ class _RecoveredMeasureWorkspaceScreenState
       body: Column(
         children: [
           _kitDomains(),
+          Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
+          Positioned.fill(child: RepaintBoundary(key:_drawingKey, child: PlanDrawingArea(
+            height: space.maxHeight-46, child: Column(children:[
           if (_layer < 3)
             _kitTasks()
           // The electrical editor already provides its own mode switcher.
@@ -765,9 +799,9 @@ class _RecoveredMeasureWorkspaceScreenState
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
-                  right: 4, bottom: 8 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
+                  left: null, right: 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
                   child: Transform.scale(
-                    scale: .78,
+                    scale: 1,
                     alignment: Alignment.bottomRight,
                     child: ZamerKitFan(
                     key: const ValueKey('zamer-native-v2-fan'),
@@ -775,13 +809,44 @@ class _RecoveredMeasureWorkspaceScreenState
                     selectedCommand: _activeFanCommand,
                     first: fan.first,
                     second: fan.second,
-                    outer: fan.outer,
+                    outer: [
+                      ...fan.outer,
+                      if(_layer==0)...const [
+                        ZamerKitCommand('wall','Стена',Icons.straighten),
+                        ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
+                        ZamerKitCommand('demolition','Демонтаж',Icons.handyman_outlined),
+                      ],
+                      if(_layer==1)...const [
+                        ZamerKitCommand('cover','Покрытие',Icons.grid_on),
+                        ZamerKitCommand('underlay','Подложка',Icons.layers_outlined),
+                        ZamerKitCommand('plinth','Плинтус',Icons.border_bottom),
+                      ],
+                      if(_layer==2)...[
+                        const ZamerKitCommand('catalog','Каталог',Icons.chair_outlined),
+                        if(_selectionKind=='object')const ZamerKitCommand('delete','Удалить',Icons.delete_outline),
+                      ],
+                    ],
                     onCommand: _fanCommand,
                     ),
                   ),
                 ),
             ],
           )),
+          ])))),
+          if (_previous case final previous?)
+            Positioned.fill(child: IgnorePointer(child: TweenAnimationBuilder<double>(
+              key:ObjectKey(previous), tween:Tween(begin:1.0,end:0.0),
+              duration:const Duration(milliseconds:290),curve:Curves.easeInOutCubic,
+              builder:(_,v,child)=>Opacity(opacity:v,child:child),
+              onEnd:(){
+                if(mounted && identical(_previous,previous)){
+                  setState(()=>_previous=null);
+                  previous.dispose();
+                }
+              },
+              child:RawImage(image:previous,fit:BoxFit.fill),
+            ))),
+          ]))),
           ZRecoveredWorkspacePrimaryNav(
             selectedIndex: 0,
             onSelected: widget.onPrimaryMode,

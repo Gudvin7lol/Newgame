@@ -18,6 +18,42 @@ final class ProjectPreviewMesh {
     private boolean wallUV;
     private float modelU,modelV;
     private double wallStart,wallMirror=1;
+    // Signed displacement of the two ends per metre of transverse offset.
+    private double joinStart,joinEnd;
+    private static final class End {
+        final double x,z,half,length;
+        final int index;
+        End(double x,double z,double half,double length,int index){
+            this.x=x;this.z=z;this.half=half;this.length=length;this.index=index;
+        }
+    }
+    private static double[] miters(JSONArray walls) throws Exception {
+        double[] shifts=new double[2*walls.length()];
+        Map<String,List<End>> joints=new HashMap<>();
+        for(int i=0;i<walls.length();i++){
+            JSONObject wall=walls.getJSONObject(i);
+            JSONArray c=wall.getJSONArray("center");
+            double a=wall.getDouble("angleRad"),len=wall.getDouble("length"),half=wall.getDouble("thickness")*.5;
+            if(half<=0||len<=0)continue;
+            for(int end=0;end<2;end++){
+                double dx=Math.cos(a)*(1-2*end),dz=Math.sin(a)*(1-2*end);
+                String k=Math.round(c.getDouble(0)-dx*len*.5)+":"+Math.round(c.getDouble(1)-dz*len*.5)
+                    +":"+Math.round(wall.getDouble("bottom"))+":"+Math.round(wall.getDouble("height"));
+                joints.computeIfAbsent(k,key->new ArrayList<>()).add(new End(dx,dz,half,len,2*i+end));
+            }
+        }
+        for(List<End> pair:joints.values()){
+            if(pair.size()!=2)continue;
+            End a=pair.get(0),b=pair.get(1);
+            double cross=a.x*b.z-a.z*b.x,dot=a.x*b.x+a.z*b.z;
+            if(Math.abs(cross)<.1)continue;
+            double da=(dot*a.half+b.half)/cross,db=-(dot*b.half+a.half)/cross;
+            if(Math.abs(da)>.48*a.length||Math.abs(db)>.48*b.length||
+               Math.max(Math.abs(da),Math.abs(db))>4*Math.max(a.half,b.half))continue;
+            shifts[a.index]=da/a.half;shifts[b.index]=db/b.half;
+        }
+        return shifts;
+    }
     int count(){return used/STRIDE;}
     FloatBuffer buffer(){
         FloatBuffer f=ByteBuffer.allocateDirect(used*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -63,6 +99,7 @@ final class ProjectPreviewMesh {
         float[][] v=new float[8][];
         for(int i=0;i<8;i++){
             float u=(i&1)==0?-width/2:width/2,w=(i&4)==0?-depth/2:depth/2;
+            if(wall!=null)u+=(float)(w*((i&1)==0?joinStart:joinEnd));
             v[i]=p(x+ca*u-sa*w,bottom+((i&2)==0?0:height),z+sa*u+ca*w);
         }
         int[][] faces={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3}};
@@ -93,6 +130,7 @@ final class ProjectPreviewMesh {
                     }
                 }
             }
+            if(wall!=null && i==5){finish=0;faceColor=rgb(0xff393c40);}
             int[] f=faces[i];tri(v[f[0]],v[f[1]],v[f[2]],r,faceColor);tri(v[f[0]],v[f[2]],v[f[3]],r,faceColor);
             if(wall!=null){wallUV=false;finish=0;}
         }
@@ -298,9 +336,11 @@ final class ProjectPreviewMesh {
         }
         int floorEnd=body.count();
         JSONArray walls=root.getJSONArray("walls");
+        double[] shifts=miters(walls);
         for(int i=0;i<walls.length();i++){
             JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
             float bottom=m(w.getDouble("bottom")),h=m(w.getDouble("height"));height=Math.max(height,bottom+h);
+            body.joinStart=shifts[2*i];body.joinEnd=shifts[2*i+1];
             body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(w.getDouble("length")),h,
                 m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb(finishColor(w,"color",0xffd5c9b8)),w);
         }

@@ -20,6 +20,7 @@ class CadPlanPainterV3 extends CustomPainter {
     this.zoom = 1.0,
     this.showOpeningDimensions = false,
     this.showDepth = true,
+    this.blueprint = false,
     this.projectionOverlay = false,
     Set<ProjectLayer>? visibleLayers,
     Set<PlanDisplayLayer>? visibleCategories,
@@ -41,6 +42,7 @@ class CadPlanPainterV3 extends CustomPainter {
   final double zoom;
   final bool showOpeningDimensions;
   final bool showDepth;
+  final bool blueprint;
   final bool projectionOverlay;
   final Set<ProjectLayer> visibleLayers;
   final Set<PlanDisplayLayer> visibleCategories;
@@ -57,7 +59,7 @@ class CadPlanPainterV3 extends CustomPainter {
       showDimensions: showDimensions,
       zoom: zoom,
       showOpeningDimensions: showOpeningDimensions,
-      showDepth: showDepth,
+      showDepth: showDepth && !blueprint,
       projectionOverlay: projectionOverlay,
       visibleLayers: visibleLayers,
       visibleCategories: visibleCategories,
@@ -75,6 +77,21 @@ class CadPlanPainterV3 extends CustomPainter {
     Offset center,
     double mmToPx,
   ) {
+    if (blueprint) {
+      final w=object.widthMm*mmToPx, h=object.depthMm*mmToPx;
+      final bounds=Rect.fromCenter(center:Offset.zero,width:w,height:h);
+      final stroke=Paint()..color=const Color(0xffcbbba9)
+        ..style=PaintingStyle.stroke..strokeWidth=1/zoom.clamp(.35,6.0);
+      canvas.save();
+      canvas.translate(center.dx,center.dy);
+      canvas.rotate(object.rotationDeg*3.141592653589793/180);
+      final path=RRect.fromRectAndRadius(bounds,const Radius.circular(2));
+      canvas.drawRRect(path,Paint()..color=const Color(0x302a2623));
+      canvas.drawRRect(path,stroke);
+      canvas.drawLine(Offset(-w*.4,h*.36),Offset(w*.4,h*.36),stroke);
+      canvas.restore();
+      return true;
+    }
     final assets = ImportedTopViewAssets.instance;
     final raster = assets.planRasterForCatalog(object.catalogId);
     if (raster == null) return false;

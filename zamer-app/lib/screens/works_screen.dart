@@ -389,7 +389,7 @@ class _WorksScreenState extends State<WorksScreen> {
           TextButton(
             key: ValueKey('work-details-' + task.id),
             onPressed: () => _taskDetail(task, actionsOnly: true),
-            child: const Text('Действия',
+            child: const Text('Подробнее',
               style: TextStyle(fontSize: 12)),
           ),
         ]),
