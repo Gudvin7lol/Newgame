@@ -42,6 +42,20 @@ class _PurchaseGroup {
 }
 
 class EstimateService {
+  // Editable planning assumptions. Keep purchase units separate from
+  // consumption units and only round after aggregation across the floor.
+  static const allowances=<String,(String,String,double,double)>{
+    'primer':('Грунтовка','л/м²',.12,10),
+    'grout':('Затирка','кг/м²',.35,2),
+    'waterproof':('Гидроизоляция','кг/м²',1.5,15),
+    'screed':('Сухая смесь для стяжки','кг/м²',80,25),
+    'screws':('Саморезы ГКЛ','шт/м²',20,500),
+  };
+  static Map<String,double> consumption(MeasureProject p){
+    final saved=p.finance['consumption'];
+    return {for(final e in allowances.entries)
+      e.key:saved is Map && saved[e.key] is num ? (saved[e.key] as num).toDouble() : e.value.$3};
+  }
   static const _operations = {
     'floor_tile':'Укладка плитки пола','floor_laminate':'Укладка ламината',
     'floor_underlay':'Укладка подложки','wall_plaster':'Штукатурка стен',
@@ -200,14 +214,47 @@ class EstimateService {
 
   /// The only material takeoff source for both consumption and purchasing.
   /// Package rounding is deliberately performed AFTER aggregating demands.
-  static List<MaterialEstimate> _materialTakeoff(MeasureProject project, {FloorPlan? onlyFloor}) {
+  static List<MaterialEstimate> _materialTakeoff(MeasureProject project, {FloorPlan? onlyFloor,
+      Map<MaterialEstimate,String>? sources,Map<String,double>? norms}) {
+    final rules=norms??(project.finance['consumption'] is Map?consumption(project):null);
     final lines = <MaterialEstimate>[];
     for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
       GeometryService.syncRoomMetadata(floor);
       for (final face in GeometryService.roomFaces(floor)) {
         final meta = floor.roomMetaByKey(face.key);
         if (meta == null) continue;
-        lines.addAll(roomMaterials(project, floor, face, meta));
+        final local=roomMaterials(project, floor, face, meta);
+        if(rules!=null){
+          final section=project.workBoard.tasks.where((t)=>t.floorId==floor.id && t.roomId==meta.id && t.unit=='м²');
+          double scheduled(String code,double fallback){
+            final jobs=section.where((t)=>t.operationCode==code&&!t.needsQuantityReview);
+            return jobs.isEmpty?fallback:jobs.fold<double>(0,(n,t)=>n+t.quantity);
+          }
+          void include(String code,double basis){
+            final rule=allowances[code]!;
+            final qty=basis*(rules[code]??0);
+            if(!qty.isFinite||qty<=0)return;
+            local.add(MaterialEstimate(name:rule.$1,unit:rule.$2.split('/').first,
+              quantity:qty,packageSize:rule.$4,packageLabel:code=='primer'?'кан.':code=='screws'?'уп.':'меш.'));
+          }
+          final parts=WorkFloorSurfaceService.areas(project.workBoard,floor,face);
+          final wall=WorkSurfaceService.areaForCode(project.workBoard,floor,face,'wall_tile');
+          final paint=WorkSurfaceService.areaForCode(project.workBoard,floor,face,'wall_paint');
+          final assigned=WorkSurfaceService.hasAssignments(project.workBoard,floor,meta);
+          final overrides=_volumes(project,floor,meta);
+          final tileWall=overrides['wall_tile']??(meta.materials.wallTile||assigned?wall:0.0);
+          final paintWall=overrides['wall_paint']??(meta.materials.wallPaint||assigned?paint:0.0);
+          include('primer',scheduled('wall_primer',meta.materials.wallPlaster?GeometryService.roomNetWallAreaM2(floor,face):0.0)
+            +scheduled('wall_prime_finish',paintWall)+scheduled('ceiling_prime',meta.ceiling.finish=='paint'?face.areaM2:0.0));
+          include('grout',tileWall+(overrides['floor_tile']??parts.tileM2));
+          include('waterproof',scheduled('wall_waterproof',0)+scheduled('floor_waterproof',0));
+          include('screed',scheduled('screed',0));
+          include('screws',meta.ceiling.finish=='drywall'?(overrides['ceiling_gkl']??face.areaM2):0.0);
+        }
+        for(final item in local){
+          sources?[item]='${floor.id}/${meta.id}';
+          lines.add(item);
+        }
       }
       final partitions = MaterialService.partitionTakeoff(floor);
       lines.add(MaterialEstimate(
@@ -254,9 +301,11 @@ class EstimateService {
   ///
   /// Package prices are stored under name|pack-unit|size+source-unit.
   /// Source-unit prices are used as explicitly labelled estimates only.
-  static ProjectEstimate buildPurchases(MeasureProject project) {
+  static ProjectEstimate buildPurchases(MeasureProject project,{Map<String,double>? roomCosts,Map<String,double>? norms}) {
+    final origin=Map<MaterialEstimate,String>.identity();
+    final consumptionByRoom=<String,Map<String,double>>{};
     final groups = <String, _PurchaseGroup>{};
-    for (final item in _materialTakeoff(project)) {
+    for (final item in _materialTakeoff(project,sources:origin,norms:norms)) {
       final size = item.packageSize;
       final packUnit = item.packageLabel;
       final packaged = size != null && size.isFinite && size > 0 &&
@@ -270,6 +319,12 @@ class EstimateService {
         packaged ? size : null,
       ));
       group.add(item.quantity);
+      if(roomCosts!=null){
+        final key=packaged?'${item.name}|$packUnit|${size!.toStringAsFixed(6)} ${item.unit}':'${item.name}|${item.unit}';
+        final weights=consumptionByRoom[key]??=<String,double>{};
+        final room=origin[item]??'';
+        weights[room]=(weights[room]??0)+item.quantity;
+      }
     }
     final result = <EstimateLine>[];
     for (final group in groups.values) {
@@ -300,6 +355,18 @@ class EstimateService {
             '${group.sourceUnit} / $packUnit',
         derivedPrice: derived,
       ));
+    }
+    if(roomCosts!=null){
+      for(final line in result){
+        final weights=consumptionByRoom[line.key]!;
+        final total=weights.values.reduce((a,b)=>a+b);
+        var left=line.total;
+        for(final room in weights.keys){
+          final amount=room==weights.keys.last?left:line.total*weights[room]!/total;
+          roomCosts[room]=(roomCosts[room]??0)+amount;
+          left-=amount;
+        }
+      }
     }
     result.sort((a, b) {
       final name = a.name.compareTo(b.name);

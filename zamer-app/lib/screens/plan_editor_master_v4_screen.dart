@@ -169,9 +169,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   bool _materialPickMode = true;
   bool _grid = true;
   // Keep the user's choice while a drawing tool or layer filter requires CAD.
+  double _cadStep=10;
+  double _referenceOpacity=0;
+  bool _cadAxes=false;
   bool _cadFurniture=true, _cadLabels=true, _cadDimensions=true;
   Future<void> _cadLayers() async {
-    await showModalBottomSheet<void>(context:context,showDragHandle:true,
+    await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
       backgroundColor:ZamerColors.surface,builder:(ctx)=>SafeArea(child:StatefulBuilder(
         builder:(ctx,refresh){
           Widget option(String name, bool enabled, ValueChanged<bool> change)=>
@@ -179,12 +182,27 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
               setState(()=>change(value)); refresh((){});
             });
           return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-            const ListTile(leading:Icon(Icons.architecture),title:Text('Слои чертежа · мм')),
+            ListTile(leading:const Icon(Icons.architecture),title:const Text('Слои чертежа · мм'),trailing:TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово'))),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
             option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
             option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
+            option('Размеры по осям',_cadAxes,(v)=>_cadAxes=v),
             option('Сетка',_grid,(v)=>_grid=v),
-            FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово')),
+            option('Привязки',_snapping,(v)=>_snapping=v),
+            if(_snapping) ...[
+              const Text('Шаг сдвига стены и мебели · мм'),
+              Wrap(spacing:6,children:[for(final n in [1,5,10,50,100])
+                ChoiceChip(label:Text('$n'),selected:_cadStep==n,showCheckmark:false,
+                  onSelected:(_){setState(()=>_cadStep=n.toDouble());refresh((){});})]),
+              Wrap(spacing:6,children:[for(final n in [0,15,45,90])
+                ChoiceChip(label:Text(n==0?'Свободно':'$n°'),selected:_angleSnapDegrees==n,
+                  showCheckmark:false,onSelected:(_){setState(()=>_angleSnapDegrees=n);refresh((){});})]),
+            ],
+            ListTile(leading:const Icon(Icons.layers_outlined),title:const Text('Подложка из 3D'),
+              trailing:Text('${(_referenceOpacity*100).round()} %')),
+            Slider(value:_referenceOpacity,max:.6,divisions:12,
+              onChanged:(v){setState(()=>_referenceOpacity=v);refresh((){});}),
+            const SizedBox(height:8),
           ]));
         })));
   }
@@ -531,7 +549,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
       // Global screen delta divided by zoom follows the user's finger.
       dxMm: deltaMm.dx,
       dyMm: deltaMm.dy,
-      snapMm: _snapping ? 10 : 0,
+      snapMm: _snapping ? (_liveProjection?10.0:_cadStep) : 0,
     );
     // Retain sub-grid movement so slow drags at high zoom still advance.
     _dragRemainderMm = deltaMm - Offset(object.xMm - oldX, object.yMm - oldY);
@@ -576,6 +594,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   Iterable<Widget> _objectDragRegions() sync* {
     for (final object in floor.planObjects) {
       if (!_visibleLayers.contains(object.layer) ||
+          (!_liveProjection && !_cadFurniture && object.type==PlanObjectType.furniture) ||
           !_visibleCategories.contains(switch (object.type) {
             PlanObjectType.furniture => PlanDisplayLayer.furniture,
             PlanObjectType.sanitary || PlanObjectType.waterPoint ||
@@ -804,7 +823,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   // translates both endpoints together. An empty-space gesture still pans
   // the viewport; a two-finger gesture always remains a normal zoom.
   void _wallDragStart(ScaleStartDetails details) {
-    if (widget.planTool != MeasurePlanTool.select ||
+    if ((widget.planTool != MeasurePlanTool.select &&
+        (_liveProjection || widget.planTool!=MeasurePlanTool.overview)) ||
         details.pointerCount != 1) return;
     final point = _transform.toScene(details.localFocalPoint);
     final wall = _wallNear(point);
@@ -860,7 +880,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     // remain constrained by OrthogonalWallEditService.
     final rawOffset = vertical
         ? touch.x - originMm.x : touch.y - originMm.y;
-    final step = _snapping ? 10.0 : 1.0;
+    final step = _snapping ? (_liveProjection?10.0:_cadStep) : 1.0;
     final wanted = (rawOffset / step).round() * step;
     final change = wanted - _dragWallOffsetMm;
     if (change.abs() < .01) {
@@ -962,6 +982,28 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     // A tap in the deliberate navigation mode must never create a wall.
     if (_moveCameraInsteadOfDrawing) return;
     final p = details.localPosition;
+    if(widget.nativeKitV2 && !_liveProjection &&
+        (widget.planTool==MeasurePlanTool.select || widget.planTool==MeasurePlanTool.overview)){
+      final opening=_visibleCategories.contains(PlanDisplayLayer.openings)?_openingNear(p):null;
+      final wall=opening==null?_wallNear(p):null;
+      final face=wall==null && opening==null?_roomAt(p):null;
+      final again=opening!=null && opening.opening.id==_selectedOpeningId;
+      final sameWall=wall!=null && wall.id==_selectedWallId;
+      setState((){
+        _selectedOpeningWallId=opening?.wall.id;
+        _selectedOpeningId=opening?.opening.id;
+        _selectedWallId=wall?.id;
+        _selectedRoomFaceKey=face?.key;
+        _selectedNodeId=null;
+        _roomSummaryHidden=false;
+      });
+      widget.onSelectionChanged?.call(opening!=null?
+        (opening.opening.type==OpeningType.door?'door':'window'):
+        wall!=null?'wall':face==null?null:'room');
+      if(again && opening!=null)await _editOpening(opening.wall,opening.opening);
+      if(sameWall)await _resizeSelectedWall();
+      return;
+    }
     // Direct interaction on the same production CAD viewport. A tool change
     // never navigates to an alternate floor-plan canvas.
     if (widget.planTool != MeasurePlanTool.overview) {
@@ -3597,6 +3639,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                                     (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
                                     (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,
                               if (blueprint && _cadDimensions) PlanDisplayLayer.dimensions,
+                              if(blueprint && _cadAxes) PlanDisplayLayer.axisDimensions,
                               if (widget.planTool == MeasurePlanTool.dimensions)
                                 PlanDisplayLayer.dimensions,
                             },
@@ -3789,13 +3832,25 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                     ),
                   ),
                 ),
+              if(blueprint && _referenceOpacity>0 && widget.viewportActive && floor.walls.isNotEmpty)
+                Positioned.fill(child:IgnorePointer(child:AnimatedBuilder(animation:_transform,
+                  builder:(context,_){
+                    final camera=PlanViewportSnapshot.capture(viewport:_viewport, origin:_origin,
+                      mmToPx:_mmToPx,transform:_transform.value);
+                    if(camera==null)return const SizedBox.shrink();
+                    return Opacity(opacity:_referenceOpacity,child:ZamerGpuViewport(
+                      key:const ValueKey('cad-scene-reference'),floor:floor,rotation:0,tilt:1.42,
+                      zoom:1,cutaway:false,pan:Offset.zero,walkMode:false,walkX:0,walkY:0,
+                      performanceMode:true,topPlanViewport:camera,topPlanHeightPx:_viewport.height,
+                      deferPlanUpdates:_draggingScene,planBackdrop:true));
+                  }))),
               if (_selectedWall != null &&
                   !_drawingWall &&
                   _dragWallId == null &&
                   (widget.planTool == MeasurePlanTool.select ||
                    widget.planTool == MeasurePlanTool.overview))
                 _wallContextInspector(),
-              if (widget.planTool == MeasurePlanTool.openings &&
+              if ((widget.planTool == MeasurePlanTool.openings || blueprint) &&
                   _selectedOpening != null && _dragOpeningId == null)
                 _openingContextInspector(),
               // A single compact control opens the full material picker.
@@ -3873,7 +3928,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                           active: _cleanPlan,
                           onPressed: () => setState(() => _cleanPlan = !_cleanPlan),
                         ),
-                      if (NativeProjectScreen.enabled && floor.walls.isNotEmpty)
+                      if (!blueprint && NativeProjectScreen.enabled && floor.walls.isNotEmpty)
                         ZMeasureCanvasAction(
                           key: const ValueKey('native-orthographic-plan-preview'),
                           compact: true, subtleActive: true,

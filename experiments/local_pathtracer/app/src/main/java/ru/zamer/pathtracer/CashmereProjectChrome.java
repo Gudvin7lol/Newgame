@@ -34,6 +34,43 @@ final class CashmereProjectChrome {
     private final View grid,line;
     private boolean expanded=false,rendering=false;
     private int currentMode;
+    private final TextView viewChip;
+    private final FrameLayout modeDock;
+    private final View indicator;
+    private boolean elevation=false;
+    void ready(){
+        if(elevation)return;
+        for(View entry:new View[]{tools,viewChip,footer}){
+            entry.setTranslationY(dp(8));
+            entry.animate().alpha(1).translationY(0).setDuration(320).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+    }
+    private void selectTab(int index,boolean animate){
+        final TextView tab=tabs[index];
+        if(tab.getWidth()==0)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)indicator.getLayoutParams();
+        if(lp.width!=tab.getWidth()){lp.width=tab.getWidth();indicator.setLayoutParams(lp);}
+        indicator.animate().cancel();
+        if(animate)indicator.animate().translationX(tab.getLeft()).setDuration(250)
+            .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+        else indicator.setTranslationX(tab.getLeft());
+    }
+    private void cameraSheet(){
+        if(currentMode==0){
+            String[] labels={topActive?"Вернуть объёмный вид":"Вид сверху",
+                walls.isSelected()?"Вернуть стены":"Скрыть стены",
+                topActive?"Объёмный вид":roofVisible?"Открыть потолок":"Показать потолок","Вписать квартиру"};
+            showQualitySheet("Вид и слои","Меняется только отображение проекта",labels,
+                new String[]{"Камера","Стены и проёмы","Обзор помещений","Сброс камеры"},-1,
+                i->{if(i==0)actions.top();else if(i==1)actions.walls();else if(i==2){if(topActive)actions.top();else actions.roof();}else actions.center();});
+        }else if(currentMode==1){
+            showQualitySheet("Прогулка","Камера и освещение",
+              new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",
+                lights.isSelected()?"Выключить свет":"Включить свет","Вернуться к старту"},
+              new String[]{"Перемещение","Светильники квартиры","Исходная точка"},-1,
+              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else actions.center();});
+        }else actions.quality();
+    }
     CashmereProjectChrome(Context c,LinearLayout root,FrameLayout viewport,TextView status,Actions a){
         context=c;actions=a;
         root.setBackgroundColor(BACKGROUND);
@@ -44,7 +81,8 @@ final class CashmereProjectChrome {
         header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout headings=new LinearLayout(c);headings.setOrientation(LinearLayout.VERTICAL);
         headings.setPadding(dp(12),0,dp(8),0);
-        title=label("3D-проект",20,TEXT,true);
+        title=label("3D-проект",19,TEXT,true);
+        status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         headings.addView(title,new LinearLayout.LayoutParams(-1,-2));
         if(status.getParent() instanceof LinearLayout)((LinearLayout)status.getParent()).removeView(status);
@@ -59,6 +97,12 @@ final class CashmereProjectChrome {
         line=new View(c);line.setBackgroundColor(OUTLINE);
         root.addView(line,1,new LinearLayout.LayoutParams(-1,dp(1)));
 
+        viewChip=label("Вид и слои  ⌄",13,ACCENT,true);
+        viewChip.setGravity(Gravity.CENTER);viewChip.setPadding(dp(13),0,dp(13),0);
+        viewChip.setBackground(ripple(0xf02a2521,0x80695442,20,false));
+        viewChip.setOnClickListener(v->cameraSheet());
+        FrameLayout.LayoutParams chip=new FrameLayout.LayoutParams(-2,dp(42),Gravity.TOP|Gravity.LEFT);
+        chip.setMargins(dp(12),dp(14),0,0);viewport.addView(viewChip,chip);
         // Controls are placed above the SurfaceView, never on a second viewport.
         tools=new LinearLayout(c);tools.setOrientation(LinearLayout.VERTICAL);
         tools.setBackground(shape(0xe623201d,0x80695442,24));
@@ -92,14 +136,21 @@ final class CashmereProjectChrome {
         footer=new LinearLayout(c);footer.setOrientation(LinearLayout.VERTICAL);
         footer.setPadding(dp(12),dp(10),dp(12),dp(12));footer.setBackgroundColor(BACKGROUND);
         LinearLayout group=new LinearLayout(c);group.setGravity(Gravity.CENTER_VERTICAL);
-        group.setPadding(dp(4),dp(4),dp(4),dp(4));group.setBackground(shape(HIGH,0xff55483b,24));group.setElevation(dp(5));
+        modeDock=new FrameLayout(c);modeDock.setBackground(shape(SURFACE,0xff55483b,26));
+        modeDock.setElevation(dp(5));
+        indicator=new View(c);indicator.setBackground(shape(ACCENT,0xfff0d7b8,21));
+        FrameLayout.LayoutParams highlight=new FrameLayout.LayoutParams(dp(1),dp(54));
+        highlight.topMargin=dp(5);modeDock.addView(indicator,highlight);
+        group.setPadding(dp(5),dp(5),dp(5),dp(5));
+        modeDock.addView(group,new FrameLayout.LayoutParams(-1,dp(64)));
+        group.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)selectTab(currentMode,false);});
         String[] names={"3D-план","Прогулка","Фоторендер"};int[] glyphs={Glyph.CUBE,Glyph.WALK,Glyph.CAMERA};
         for(int i=0;i<3;i++){
             final int mode=i;TextView v=label(names[i],12,MUTED,true);
             v.setGravity(Gravity.CENTER);v.setSingleLine(true);v.setClickable(true);v.setFocusable(true);
             v.setContentDescription(names[i]);v.setOnClickListener(x->actions.select(mode));
             tabs[i]=v;
-            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(0,dp(52),1);
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(0,dp(54),1);
             if(i>0)item.leftMargin=dp(3);group.addView(v,item);
             setIcon(v,glyphs[i],MUTED,true);
         }
@@ -116,13 +167,16 @@ final class CashmereProjectChrome {
         LinearLayout.LayoutParams primary=new LinearLayout.LayoutParams(0,dp(48),1.2f);primary.leftMargin=dp(8);
         photoActions.addView(photoButton,primary);
         LinearLayout.LayoutParams renderParams=new LinearLayout.LayoutParams(-1,dp(48));renderParams.bottomMargin=dp(10);footer.addView(photoActions,renderParams);
-        footer.addView(group,new LinearLayout.LayoutParams(-1,-2));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        footer.addView(modeDock,new LinearLayout.LayoutParams(-1,dp(64)));root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        tools.setAlpha(0f);viewChip.setAlpha(0f);footer.setAlpha(0f);
         update(0,false);roofState(false);wallState(true);walkState(false);lightState(true);topState(false);
     }
-    void elevationOnly(){title.setText("Развёртка · 3D");footer.setVisibility(View.GONE);quality.setVisibility(View.GONE);for(TextView v:new TextView[]{roof,fullscreen,top,walls,freeWalk,lights,pause})v.setVisibility(View.GONE);}
+    void elevationOnly(){elevation=true;tools.setAlpha(1);viewChip.setVisibility(View.GONE);title.setText("Развёртка · 3D");footer.setVisibility(View.GONE);quality.setVisibility(View.GONE);for(TextView v:new TextView[]{roof,fullscreen,top,walls,freeWalk,lights,pause})v.setVisibility(View.GONE);}
     boolean isExpanded(){return expanded;}
     void toggleFullscreen(){
         expanded=!expanded;
+        viewChip.setVisibility(expanded?View.GONE:View.VISIBLE);
+        if(!expanded)modeDock.post(()->selectTab(currentMode,false));
         header.setVisibility(expanded?View.GONE:View.VISIBLE);footer.setVisibility(expanded?View.GONE:View.VISIBLE);line.setVisibility(expanded?View.GONE:View.VISIBLE);
         setIcon(fullscreen,expanded?Glyph.COLLAPSE:Glyph.EXPAND,ACCENT,false);
         fullscreen.setContentDescription(expanded?"Выйти из полноэкранного вида":"Полноэкранный вид");
@@ -155,18 +209,23 @@ final class CashmereProjectChrome {
         pause.setVisibility(View.GONE);center.setVisibility(currentMode==2&&active?View.GONE:View.VISIBLE);
     }
     void update(int mode,boolean paused){
+        selectTab(mode,currentMode!=mode);
+        if(!elevation){
+            viewChip.setText(mode==0?"Вид и слои  ⌄":mode==1?"Движение и свет  ⌄":"Качество фото  ⌄");
+            title.setText(mode==0?"3D-проект":mode==1?"Прогулка":"Фоторендер");
+        }
         if(currentMode!=mode){
             tools.animate().cancel();tools.setTranslationX(dp(10));tools.setAlpha(.55f);
             tools.animate().translationX(0).alpha(1).setDuration(240).start();
         }
         currentMode=mode;
-        if(mode!=1&&expanded)toggleFullscreen();
+        if(mode==2&&expanded)toggleFullscreen();
         roof.setVisibility(mode==0&&!topActive?View.VISIBLE:View.GONE);
         top.setVisibility(mode==0?View.VISIBLE:View.GONE);
         walls.setVisibility(mode==0?View.VISIBLE:View.GONE);
         freeWalk.setVisibility(mode==1?View.VISIBLE:View.GONE);
         lights.setVisibility(mode!=0&&!(mode==2&&rendering)?View.VISIBLE:View.GONE);
-        fullscreen.setVisibility(mode==1?View.VISIBLE:View.GONE);
+        fullscreen.setVisibility(mode!=2?View.VISIBLE:View.GONE);
         center.setVisibility(mode==2&&rendering?View.GONE:View.VISIBLE);
         photoActions.setVisibility(mode==2?View.VISIBLE:View.GONE);
         grid.setVisibility(mode==2&&!rendering?View.VISIBLE:View.GONE);
@@ -176,7 +235,7 @@ final class CashmereProjectChrome {
             if(active&&!v.isSelected()){v.setAlpha(.5f);v.animate().alpha(1f).setDuration(220).start();}
             v.setSelected(active);v.setTextColor(active?INK:MUTED);
             setIcon(v,icons[i],active?INK:MUTED,true);
-            v.setBackground(ripple(active?ACCENT:Color.TRANSPARENT,Color.TRANSPARENT,19,active));
+            v.setBackground(ripple(Color.TRANSPARENT,Color.TRANSPARENT,19,active));
         }
         pause.setVisibility(View.GONE);
         if(mode==2&&rendering&&!photoComplete)photoButton.setText(paused?"Продолжить":"Пауза");
@@ -206,7 +265,8 @@ final class CashmereProjectChrome {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);sheet.addView(row,lp);
         }
         TextView cancel=label("Закрыть",14,ACCENT,true);cancel.setGravity(Gravity.CENTER);cancel.setBackground(ripple(SURFACE,OUTLINE,12,false));cancel.setOnClickListener(v->dialog.dismiss());sheet.addView(cancel,new LinearLayout.LayoutParams(-1,dp(44)));
-        dialog.setContentView(sheet);dialog.setCanceledOnTouchOutside(true);dialog.show();
+        android.widget.ScrollView scroll=new android.widget.ScrollView(context);
+        scroll.addView(sheet);dialog.setContentView(scroll);dialog.setCanceledOnTouchOutside(true);dialog.show();
         android.view.Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.setLayout(-1,-2);window.setGravity(Gravity.BOTTOM);window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.58f);window.setNavigationBarColor(BACKGROUND);}
     }
     private int dp(float x){return Math.round(x*context.getResources().getDisplayMetrics().density);}
@@ -220,10 +280,14 @@ final class CashmereProjectChrome {
         v.setClickable(true);v.setFocusable(true);v.setContentDescription(description);
         v.setBackground(ripple(SURFACE,OUTLINE,12,false));v.setOnClickListener(x->callback.run());
         // A single centered icon using a top compound drawable and no text.
-        setIcon(v,glyph,ACCENT,false);return v;
+        setIcon(v,glyph,ACCENT,false);
+        v.setPadding(0,dp(11),0,0);
+        if(android.os.Build.VERSION.SDK_INT>=26)v.setTooltipText(description);
+        return v;
     }
     private void setIcon(TextView v,int kind,int tint,boolean withText){
         Glyph icon=new Glyph(kind,tint,dp(withText?21:24));
+        if(withText)v.setPadding(0,dp(7),0,0);
         v.setCompoundDrawablePadding(withText?dp(3):0);
         v.setCompoundDrawablesWithIntrinsicBounds(null,icon,null,null);
     }

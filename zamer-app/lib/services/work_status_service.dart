@@ -56,10 +56,22 @@ class WorkStatusService {
         .where((id) => !ids.contains(id)).toList();
   }
 
-  static bool canStart(WorkBoard board, WorkTask task) =>
+  static DateTime? holdUntil(WorkBoard board,WorkTask task,{DateTime? at}){
+    if(task.lagDays<=0||task.done>0)return null;
+    final ids=WorkCoStageService.expandedPredecessors(board,task).toSet();
+    DateTime? latest;
+    for(final prior in board.tasks){
+      if(!ids.contains(prior.id)||!prior.fullyAccepted||prior.acceptedAt==null)continue;
+      final release=board.calendar.firstDayAfter(prior.acceptedAt!,task.lagDays);
+      if(latest==null||release.isAfter(latest))latest=release;
+    }
+    return latest!=null && latest.isAfter(at??DateTime.now())?latest:null;
+  }
+
+  static bool canStart(WorkBoard board, WorkTask task,{DateTime? at}) =>
       !task.needsQuantityReview &&
       missingPrerequisiteIds(board, task).isEmpty &&
-      outstanding(board, task).isEmpty;
+      outstanding(board, task).isEmpty && holdUntil(board,task,at:at)==null;
 
   static bool canAccept(WorkBoard board, WorkTask task) =>
       !task.needsQuantityReview &&
@@ -79,7 +91,7 @@ class WorkStatusService {
     // Otherwise delayed work disappears from the compact Control view.
     if (task.progress > 0 && task.isDelayed(now)) return WorkState.overdue;
     if (task.progress > 0) return WorkState.inProgress;
-    if (!canStart(board, task)) return WorkState.blocked;
+    if (!canStart(board, task,at:now)) return WorkState.blocked;
     if (task.isDelayed(now)) return WorkState.overdue;
     final today = DateTime(now.year, now.month, now.day);
     final starts = DateTime(task.start.year, task.start.month, task.start.day);
@@ -92,8 +104,12 @@ class WorkStatusService {
     if (missing.isNotEmpty) return 'Не найдены обязательные этапы: ${missing.join(', ')}.';
     final pending = outstanding(board, task);
     if (pending.isNotEmpty) {
-      return 'Сначала примите связанные этапы: ${pending.map((e) => e.title).join(', ')}.';
+      final names=pending.map((t)=>t.title).toSet();
+      final more=names.length>2?' и ещё ${names.length-2}':'';
+      return 'Сначала примите связанные этапы: ${names.take(2).join(', ')}$more.';
     }
+    final release=holdUntil(board,task);
+    if(release!=null)return 'Технологическая пауза до ${release.day}.${release.month.toString().padLeft(2,'0')}.${release.year}';
     return null;
   }
 }

@@ -199,7 +199,7 @@ class _RecoveredMeasureWorkspaceScreenState
     // any partially drawn geometry, as required by UI Kit 1.2.
     if (value == _layer) return;
     _switchSerial++;
-    _blending = _layer < 3 && value < 4 && _livePlan && _sharedViewport.value != null;
+    _blending = _layer < 4 && value < 4 && _livePlan && _sharedViewport.value != null;
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
@@ -296,6 +296,11 @@ class _RecoveredMeasureWorkspaceScreenState
   }
 
   void _fanCommand(String id) {
+    if(_layer==0 && id=='partition'){_selectTask(1);return;}
+    if(_layer==0 && id=='dimensions'){_selectTask(4);return;}
+    if(_layer==1 && const {'shift','exact'}.contains(id)){
+      _floorFanCommands.value='${++_floorCommandSerial}:$id';return;
+    }
     if (_layer==0 && const {'wall','opening','demolition'}.contains(id)){
       _selectTask(id=='wall'?0:id=='opening'?2:3);
       return;
@@ -723,6 +728,7 @@ class _RecoveredMeasureWorkspaceScreenState
         onChanged: _commitChanged,
         sharedViewport: _sharedViewport,
         viewportActive: _layer == 3,
+        livePlan:_livePlan,
         requestedMode: _electricalMode,
         requestedType: _electricalType,
         initialWorkspaceView: widget.bookmark?.electricalView ?? ElectricalWorkspaceView.pointsRoutes,
@@ -795,22 +801,25 @@ class _RecoveredMeasureWorkspaceScreenState
                     contextId: '${_fanContext}:${_categoryIndex}',
                     selectedCommand: _activeFanCommand,
                     first: fan.first,
-                    second: fan.second,
+                    second: _layer==2 && _selectionKind=='object'?const ZamerKitCommand('delete','Удалить',Icons.delete_outline):fan.second,
                     outer: [
                       ...fan.outer,
                       if(_layer==0)...const [
                         ZamerKitCommand('wall','Стена',Icons.straighten),
+                        ZamerKitCommand('partition','Перегор.',Icons.view_column_outlined),
                         ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
                         ZamerKitCommand('demolition','Демонтаж',Icons.handyman_outlined),
                       ],
                       if(_layer==1)...const [
                         ZamerKitCommand('cover','Покрытие',Icons.grid_on),
+                        ZamerKitCommand('shift','Сдвиг',Icons.open_with),
+                        ZamerKitCommand('exact','Точно',Icons.tune),
                         ZamerKitCommand('underlay','Подложка',Icons.layers_outlined),
                         ZamerKitCommand('plinth','Плинтус',Icons.border_bottom),
                       ],
                       if(_layer==2)...[
                         const ZamerKitCommand('catalog','Каталог',Icons.chair_outlined),
-                        if(_selectionKind=='object')const ZamerKitCommand('delete','Удалить',Icons.delete_outline),
+                        if(_selectionKind=='object')fan.second,
                       ],
                     ],
                     onCommand: _fanCommand,
@@ -823,7 +832,7 @@ class _RecoveredMeasureWorkspaceScreenState
             Positioned(top:46,left:0,right:0,bottom:0,child:IgnorePointer(
               child:TweenAnimationBuilder<double>(
                 key:ValueKey(_switchSerial),tween:Tween(begin:1.0,end:0.0),
-                duration:const Duration(milliseconds:260),curve:Curves.easeOutCubic,
+                duration:const Duration(milliseconds:260),curve:Curves.easeInOutCubic,
                 builder:(_,v,child)=>Opacity(opacity:v,child:child),
                 onEnd:(){if(mounted)setState(()=>_blending=false);},
                 child:ZamerGpuViewportState.transitionFrame(widget.floor,_sharedViewport.value),

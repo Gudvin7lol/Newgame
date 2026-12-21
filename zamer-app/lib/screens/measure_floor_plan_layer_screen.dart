@@ -201,6 +201,8 @@ class _MeasureFloorPlanLayerScreenState
       case 'start':
         _setStartMode(!_placingLayoutStart);
         break;
+      case 'shift':_toggleShift();break;
+      case 'exact':await _openAdvanced();break;
       case 'cover':
         _setStartMode(false);
         await _showFinishes();
@@ -697,6 +699,7 @@ class _MeasureFloorPlanLayerScreenState
                                 origin: _origin, showGrid: true,
                                 showDimensions: false,
                                 projectionOverlay: projected,
+                                blueprint:!_livePlan,
                               ),
                             ),
                           ),

@@ -1589,6 +1589,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   snapAngleDeg: _gestureSnapAngleDeg,
                   collisionIssues: spaceIssues,
                   projectionOverlay: projected,
+                  blueprint:widget.embedded&&!_livePlan,
                 ),
                 child: const SizedBox.expand(),
               );
@@ -1833,6 +1834,7 @@ class _PlanningPainter extends CustomPainter {
     this.snapAngleDeg,
     this.darkPreview = false,
     this.projectionOverlay = false,
+    this.blueprint=false,
     this.collisionIssues = const <SpaceIssue>[],
   }) : super(repaint: ImportedTopViewAssets.instance);
 
@@ -1843,6 +1845,7 @@ class _PlanningPainter extends CustomPainter {
   final double? snapAngleDeg;
   final bool darkPreview;
   final bool projectionOverlay;
+  final bool blueprint;
   final List<SpaceIssue> collisionIssues;
 
   Path _objectFootprint(PlanObject object) {
@@ -2001,6 +2004,7 @@ class _PlanningPainter extends CustomPainter {
       mmToPx: scale,
       origin: origin,
       showGrid: !darkPreview,
+      blueprint:blueprint,
       projectionOverlay: projectionOverlay,
       // Furniture editing should not re-enable exterior dimension chains.
       showDimensions: false,

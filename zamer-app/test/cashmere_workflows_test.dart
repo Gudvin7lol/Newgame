@@ -6,7 +6,39 @@ import 'package:zamer_app/services/demo_project_factory.dart';
 import 'package:zamer_app/services/work_generation_service.dart';
 import 'package:zamer_app/services/estimate_service.dart';
 
+import 'package:zamer_app/services/work_status_service.dart';
 void main() {
+  test('Inspections and serial finishing keep predecessors ordered',(){
+    final p=DemoProjectFactory.create();
+    for(final r in p.floors.first.roomMetas){r.ceiling.finish='paint';}
+    final plan=WorkGenerationService.preview(p,inspections:true,includeOptional:true,plasterDays:4,serialRooms:true);
+    final tasks={for(final t in plan.tasks)t.id:t};
+    expect(tasks.values.any((t)=>t.operationCode=='qc_plaster'),isTrue);
+    for(final t in plan.tasks){
+      for(final id in t.requiredPredecessorIds){
+        expect(t.start.isAfter(tasks[id]!.finish),isTrue,reason:'${t.title} after ${tasks[id]!.title}');
+      }
+    }
+  });
+  test('Curing starts at actual acceptance',(){
+    final board=DemoProjectFactory.create().workBoard;
+    final d=DateTime(2026,12,21);
+    final a=WorkTask(id:'a',title:'A',quantity:1,unit:'м²',hours:2,start:d,finish:d,done:1,accepted:1,acceptedAt:d);
+    final b=WorkTask(id:'b',title:'B',quantity:1,unit:'м²',hours:2,start:d,finish:d,lagDays:2,requiredPredecessorIds:['a']);
+    board.tasks.addAll([a,b]);
+    expect(WorkStatusService.canStart(board,b,at:d),isFalse);
+    expect(WorkStatusService.canStart(board,b,at:board.calendar.firstDayAfter(d,2)),isTrue);
+  });
+  test('Shared packs are charged once across rooms',(){
+    final p=DemoProjectFactory.create();
+    final norms=EstimateService.consumption(p);
+    for(final l in EstimateService.buildPurchases(p,norms:norms).lines){p.unitPrices[l.key]=100;}
+    final costs=<String,double>{};
+    final estimate=EstimateService.buildPurchases(p,norms:norms,roomCosts:costs);
+    expect(costs.length,greaterThan(1));
+    expect(costs.values.reduce((a,b)=>a+b),closeTo(estimate.pricedTotal,.001));
+  });
+
   test('Ceiling finishes wait for dusty work across rooms and propagate to handover',(){
     final p=DemoProjectFactory.create();
     for(final room in p.floors.first.roomMetas){room.ceiling.finish='paint';}

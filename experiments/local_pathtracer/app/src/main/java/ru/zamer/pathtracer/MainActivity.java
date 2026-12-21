@@ -33,9 +33,9 @@ public final class MainActivity extends Activity {
         final TextView cover=openingCover;
         if(cover==null)return;
         openingCover=null;
-        cover.postOnAnimation(()->cover.postOnAnimation(()->cover.animate()
+        cover.postOnAnimation(()->cover.postOnAnimation(()->{projectChrome.ready();cover.animate()
             .alpha(0f).setDuration(380).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
-            .withEndAction(()->viewport.removeView(cover)).start()));
+            .withEndAction(()->viewport.removeView(cover)).start();}));
     }
     private int projectUiMode=0,projectQuality=TestPreset.DEFAULT,projectPhotoQuality=1;
     private android.widget.FrameLayout viewport;
@@ -484,6 +484,8 @@ public final class MainActivity extends Activity {
             cover.setTextColor(CashmereProjectChrome.ACCENT);
             cover.setBackgroundColor(CashmereProjectChrome.BACKGROUND);
             cover.setText("Подготовка сцены…");
+            cover.setClickable(true);
+            cover.setElevation(dp(10));
             viewport.addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
             openingCover=cover;
         }
@@ -493,9 +495,12 @@ public final class MainActivity extends Activity {
         if(selected==projectUiMode)return;
         uiHandler.removeCallbacks(settle);renderer.touchActive=false;pinching=false;
         projectUiMode=selected;viewMode=1;paused=false;photoStarted=false;
-        setWalkUi(selected==1);
+        walkPad.cancelInput();
+        walkUi=selected==1;
+        walkPad.setVisibility(walkUi?android.view.View.VISIBLE:android.view.View.GONE);
         final int nativeMode=viewMode;
         submit(()->{
+            renderer.walkEnabled=selected==1;renderer.stopWalk();
             renderer.setProjectView(selected);
             renderer.mode=nativeMode;renderer.paused=false;renderer.moving=false;
             renderer.lastGameFrame=0;renderer.frameStats.reset();

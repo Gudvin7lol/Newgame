@@ -307,6 +307,12 @@ class WorkGenerationService {
   static WorkGenerationPlan preview(MeasureProject project, {
     DateTime? begin,
     bool includeOptional = false,
+    bool inspections=false,
+    bool serialRooms=false,
+    int plasterDays=0,
+    int waterproofDays=0,
+    int screedDays=28,
+    int primerDays=0,
     Set<String>? roomIds,
   }) {
     final board = project.workBoard;
@@ -382,8 +388,22 @@ class WorkGenerationService {
           desired.add('qc_screed');
         }
 
+        if(inspections){
+          if(desired.contains('wall_plaster'))desired.add('qc_plaster');
+          if(desired.contains('electrical_rough'))desired.add('qc_wiring');
+          if(desired.contains('plumbing_rough'))desired.add('qc_plumbing');
+        }
         final inRoom = <String, WorkTask>{};
-        for (final op in WorkOperationCatalog.all) {
+        final operations=<WorkOperation>[];
+        for(final op in WorkOperationCatalog.all){
+          if(!desired.contains(op.code)||const {'qc_plaster','qc_wiring','qc_plumbing'}.contains(op.code))continue;
+          operations.add(op);
+          if(inspections){
+            final check=const {'wall_plaster':'qc_plaster','electrical_rough':'qc_wiring','plumbing_rough':'qc_plumbing'}[op.code];
+            if(check!=null)operations.add(WorkOperationCatalog.byCode[check]!);
+          }
+        }
+        for (final op in operations) {
           if (!desired.contains(op.code)) continue;
           final key = 'generated:${floor.id}:${room.id}:${op.code}';
           if (existing[key] case final WorkTask saved) {
@@ -410,8 +430,13 @@ class WorkGenerationService {
             WorkQuantityBasis.package => 1.0,
           };
           if (!quantity.isFinite || quantity <= 0) continue;
+          final checks=<String>{
+            if(const {'wall_primer','floor_base','ceiling_base'}.contains(op.code))
+              ...['qc_wiring','qc_plumbing','ventilation'],
+            if(const {'wall_waterproof','wall_putty','wall_tile'}.contains(op.code))'qc_plaster',
+          };
           final prior = <WorkTask>[
-            for (final code in op.requiredCodes)
+            for (final code in {...op.requiredCodes,...checks})
               if (inRoom[code] != null) inRoom[code]!
               else if (existing['generated:${floor.id}:${room.id}:$code'] case final WorkTask saved)
                 saved,
@@ -437,7 +462,15 @@ class WorkGenerationService {
           // Provisional planning allowance, NOT a moisture certification.
           // The separate QC task must be accepted before floor finishes.
           // Adjust the lag for the actual screed specification and site.
-          final lag = op.code == 'qc_screed' ? 28 : 0;
+          final lag = (switch(op.code){
+            'qc_screed'=>screedDays,
+            'qc_plaster'=>plasterDays,
+            'wall_putty'||'wall_waterproof'=>inRoom.containsKey('qc_plaster')?0:plasterDays,
+            'wall_tile'=>inRoom.containsKey('wall_waterproof')?waterproofDays:inRoom.containsKey('qc_plaster')?0:plasterDays,
+            'warm_floor'||'floor_tile'||'screed'=>prior.any((t)=>t.operationCode=='floor_waterproof')?waterproofDays:0,
+            'ceiling_paint'||'wall_paint'||'wall_wallpaper'=>primerDays,
+            _=>0,
+          }).clamp(0,365).toInt();
           final taskStart = latest == null
               ? started
               : board.calendar.firstDayAfter(latest.finish, lag);
@@ -491,24 +524,32 @@ class WorkGenerationService {
       'ventilation','floor_base','floor_waterproof','wall_plaster','wall_waterproof',
       'wall_putty','wall_tile','warm_floor','screed','floor_tile','ceiling_base','ceiling_gkl'};
     const stages = [
-      {'ceiling_prime','ceiling_stretch'}, {'ceiling_paint'},
+      {'ceiling_prime'}, {'ceiling_paint'},
       {'wall_prime_finish'}, {'wall_paint','wall_wallpaper'},
-      {'floor_underlay'}, {'floor_laminate'},
+      {'ceiling_stretch'}, {'floor_underlay'}, {'floor_laminate'},
       {'doors','electrical_finish','plumbing_finish','fixtures'},
       {'skirting'}, {'cleaning'}, {'acceptance'},
     ];
     final all = [...board.tasks, ...drafts];
     final byId = {for (final t in all) t.id:t};
     for (final stage in stages) {
+      final lastByTrade=<String,WorkTask>{};
       for (final task in drafts.where((t) => stage.contains(t.operationCode))) {
         final code = task.operationCode;
+        if(serialRooms && code!=null && code!='acceptance'){
+          final last=lastByTrade[code];
+          if(last!=null && !task.requiredPredecessorIds.contains(last.id))task.requiredPredecessorIds.add(last.id);
+          lastByTrade[code]=task;
+        }
         for (final other in all) {
           if (other.floorId != task.floorId || other == task) continue;
           final p = other.operationCode;
           final same = other.roomId == task.roomId;
           final gate = switch (code) {
             'ceiling_prime' || 'ceiling_stretch' || 'wall_prime_finish' =>
-              dusty.contains(p) || (code == 'wall_prime_finish' && same && p == 'ceiling_paint'),
+              dusty.contains(p) || const {'qc_plaster','qc_wiring','qc_plumbing','elec_grooving','elec_socket_drilling','demo_screed'}.contains(p) ||
+              (code=='ceiling_stretch' && same && const {'wall_paint','wall_wallpaper'}.contains(p)) ||
+              (code == 'wall_prime_finish' && same && p == 'ceiling_paint'),
             'floor_underlay' || 'doors' || 'skirting' || 'electrical_finish' ||
             'fixtures' || 'plumbing_finish' => same && const {'wall_paint','wall_wallpaper',
               'ceiling_paint','ceiling_stretch','ceiling_gkl','wall_tile','floor_tile'}.contains(p),
@@ -525,7 +566,7 @@ class WorkGenerationService {
           if (!start.isAfter(task.start)) continue;
           task.predecessorId = id;
           task.start = start;
-          task.finish = board.calendar.finishForDuration(start, math.max(1,(task.hours/8).ceil()));
+          task.finish = board.calendar.finishForDuration(start, math.max(1,(task.hours/8-1e-8).ceil()));
         }
       }
     }

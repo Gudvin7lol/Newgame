@@ -471,7 +471,13 @@ class _WorksScreenState extends State<WorksScreen> {
     for (final group in groups.keys.toList()) {
       groups[group] = WorkStagePresentationService.order(groups[group]!);
     }
+    final holds=tasks.where((t)=>!t.complete && WorkStatusService.holdUntil(board,t)!=null).toList();
     return Column(children: [
+      if(holds.isNotEmpty)_card(child:ExpansionTile(
+        leading:const Icon(Icons.hourglass_bottom,color:_peach),title:Text('Технологические паузы · ${holds.length}'),
+        tilePadding:EdgeInsets.zero,children:[for(final t in holds)ListTile(
+          title:Text(t.title),subtitle:Text('${t.roomName} · до ${_date(WorkStatusService.holdUntil(board,t)!)}'),
+          onTap:()=>_taskDetail(t))])),
       for (final group in _workStageOrder)
         if (groups.containsKey(group))
           _card(padding: EdgeInsets.zero,
@@ -1114,6 +1120,9 @@ class _WorksScreenState extends State<WorksScreen> {
 
   Future<void> _generateTasks() async {
     var includeOptional = false;
+    var serialRooms=false;
+    var inspections=true;
+    final waits=<String,int>{'Штукатурка':3,'Гидроизоляция':1,'Грунт перед окраской':0,'Стяжка':28};
     var query = '';
     var selectedRoom = _roomId;
     WorkGenerationPlan? preview;
@@ -1128,11 +1137,16 @@ class _WorksScreenState extends State<WorksScreen> {
             widget.project,
             begin: _selected,
             includeOptional: includeOptional,
+            serialRooms:serialRooms,inspections:inspections,
+            plasterDays:waits['Штукатурка']!,waterproofDays:waits['Гидроизоляция']!,
+            primerDays:waits['Грунт перед окраской']!,screedDays:waits['Стяжка']!,
             roomIds: selectedRoom == null ? null : {selectedRoom!},
           );
+          final chronological=plan.tasks.toList()..sort((a,b)=>a.start.compareTo(b.start));
+          final finish=chronological.isEmpty?null:chronological.map((t)=>t.finish).reduce((a,b)=>a.isAfter(b)?a:b);
           final groups = <String,List<WorkTask>>{};
-          for (final task in plan.tasks) {
-            if ('${task.category} ${task.title} ${task.roomName}'.toLowerCase().contains(query)) {
+          for (final task in chronological) {
+            if ('${_stageFor(task)} ${task.category} ${task.title} ${task.roomName}'.toLowerCase().contains(query)) {
               (groups[_stageFor(task)] ??= []).add(task);
             }
           }
@@ -1144,10 +1158,21 @@ class _WorksScreenState extends State<WorksScreen> {
                 const Text('Формирование графика',
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                const Text('В основе реальные площади комнат и отделка '
-                  'из модели. Уже созданные работы не перезаписываются.',
-                  style: TextStyle(color: _muted, fontSize: 12)),
-                const SizedBox(height: 14),
+                if(finish!=null) Container(
+                  padding:const EdgeInsets.all(14),margin:const EdgeInsets.only(bottom:12),
+                  decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff46382d),Color(0xff29231e)]),
+                    borderRadius:BorderRadius.circular(18)),
+                  child:Row(children:[
+                    const Icon(Icons.calendar_month_outlined,color:_peach),const SizedBox(width:12),
+                    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      Text('${_date(chronological.first.start)}   →   ${_date(finish)}',
+                        style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
+                      Text('${finish.difference(chronological.first.start).inDays+1} кал. дн. · ${plan.totalEstimatedHours.ceil()} чел·ч',
+                        style:const TextStyle(color:_peach,fontSize:12)),
+                    ])),
+                  ])),
+                const Text('По объёмам проекта. Существующие задачи сохранятся.',style:TextStyle(color:_muted,fontSize:12)),
+                const SizedBox(height:10),
                 DropdownButtonFormField<String?>(
                   initialValue: selectedRoom,
                   decoration: const InputDecoration(labelText: 'Зона генерации'),
@@ -1175,6 +1200,24 @@ class _WorksScreenState extends State<WorksScreen> {
                   value: includeOptional,
                   onChanged: (value) => redraw(() {includeOptional = value;preview=null;}),
                 ),
+                ExpansionTile(tilePadding:EdgeInsets.zero,leading:const Icon(Icons.tune,color:_peach),
+                  title:const Text('Порядок и паузы'),subtitle:Text(serialRooms?'Отделка по очереди':'Параллельная отделка'),
+                  children:[
+                    SwitchListTile.adaptive(title:const Text('Один вид отделки по очереди'),
+                      subtitle:const Text('Следующая комната после приёмки предыдущей по той же операции.'),
+                      value:serialRooms,onChanged:(v)=>redraw((){serialRooms=v;preview=null;})),
+                    SwitchListTile.adaptive(title:const Text('Промежуточная приёмка'),
+                      subtitle:const Text('Штукатурка и скрытые сети'),value:inspections,
+                      onChanged:(v)=>redraw((){inspections=v;preview=null;})),
+                    const Text('Плановые паузы в календарных днях после приёмки. Сверьте с инструкцией к смеси. Готовность основания проверяйте на месте.',
+                      style:TextStyle(fontSize:12,color:_peach)),
+                    for(final entry in waits.entries)
+                      if(includeOptional || (entry.key!='Гидроизоляция' && entry.key!='Стяжка'))
+                      ListTile(title:Text(entry.key),trailing:DropdownButton<int>(value:entry.value,
+                        items:[for(final n in [0,1,2,3,5,7,10,14,21,28,35,42,56])
+                          DropdownMenuItem(value:n,child:Text('$n дн.'))],
+                        onChanged:(n)=>redraw((){if(n!=null)waits[entry.key]=n;preview=null;}))),
+                  ]),
                 const SizedBox(height: 10),
                 Row(children: [
                   _stat('Новых', '${plan.tasks.length}'),
@@ -1199,11 +1242,12 @@ class _WorksScreenState extends State<WorksScreen> {
                     key: ValueKey((query.isEmpty ? 'all' : 'find') + group.key),
                     initiallyExpanded: query.isNotEmpty,
                     leading: Icon(_phaseIcon(group.key), color: _peach),
-                    title: Text(group.key), trailing: Text('${group.value.length}  ⌄',
+                    title: Text(group.key),subtitle:Text('${_date(group.value.first.start)} – ${_date(group.value.map((t)=>t.finish).reduce((a,b)=>a.isAfter(b)?a:b))}',
+                      style:const TextStyle(fontSize:11,color:_muted)), trailing: Text('${group.value.length}  ⌄',
                       style: const TextStyle(color:_peach)),
                     children: [for (final task in group.value)
                       ListTile(dense:true, title:Text(task.title),
-                        subtitle:Text('${task.roomName} · ${_date(task.start)}–${_date(task.finish)}'),
+                        subtitle:Text('${task.roomName} · ${_date(task.start)}–${_date(task.finish)}${task.lagDays>0?' · пауза ${task.lagDays} дн.':''}'),
                         trailing:Text('${_number(task.quantity)} ${task.unit}',
                           style:TextStyle(color:task.needsQuantityReview ? _amber : _peach))),
                     ])),
@@ -3801,7 +3845,7 @@ class _WorksScreenState extends State<WorksScreen> {
                       isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Технологическая пауза (календарных дней)'),
-                      items: [0, 1, 2, 3, 5, 7, 14]
+                      items: <int>{0,1,2,3,5,7,10,14,21,28,35,42,56,lagDays}
                           .map((d) => DropdownMenuItem(
                             value: d, child: Text('$d дн.')))
                           .toList(),
@@ -4066,7 +4110,7 @@ class _WorksScreenState extends State<WorksScreen> {
             child:const Text('Принять')),
         ]));
     if (confirmation != true) return;
-    setState(()=>t.accepted=t.done);
+    setState((){t.accepted=t.done;t.acceptedAt=DateTime.now();});
     board.log('Принято ' + _number(t.accepted) + ' ' + t.unit + ': ' + t.title,
       taskId:t.id);
     await _save();

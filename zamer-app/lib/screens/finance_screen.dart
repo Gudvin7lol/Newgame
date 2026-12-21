@@ -116,12 +116,18 @@ class _FinanceState extends State<FinanceScreen> {
   Future<void> autoEstimate({bool laborFirst=true}) async {
     final p=widget.project;
     final work=EstimateService.buildWork(p).lines;
-    final materials=EstimateService.buildPurchases(p).lines;
+    final norms=EstimateService.consumption(p);
+    var materials=EstimateService.buildPurchases(p,norms:norms).lines;
     final rates={for(final l in work) l.key:l.unitPrice};
     final prices={for(final l in materials) l.key:l.unitPrice};
     final savedHints=Map<String,dynamic>.from(book.data['suggestedPrices'] as Map? ?? {});
     final suggested=<String>{for(final l in materials) if(savedHints[l.key]==l.unitPrice)l.key};
-    for(final l in materials.where((l)=>l.unitPrice<=0)){
+    void fillPrices(){
+    for(final l in materials){
+      if(prices.containsKey(l.key)&&l.unitPrice>0)continue;
+      if(l.unitPrice>0){prices[l.key]=l.unitPrice;continue;}
+      if((prices[l.key]??0)>0)continue;
+      prices[l.key]=0;
       final name=l.name.toLowerCase();
       // Indicative source-unit allowances. Never guess a pack size.
       final size=double.tryParse(l.key.split('|').last.split(' ').first)??1.0;
@@ -129,6 +135,9 @@ class _FinanceState extends State<FinanceScreen> {
         _ when name.contains('натяжной потолок')=>640,
         _ when name.contains('багет')=>105,
         _ when name.contains('контур коллектора')=>1050,
+        _ when name.contains('гидроизоляц')=>180,
+        _ when name.contains('стяжки')=>14,
+        _ when name.contains('саморез')=>1,
         _ when name.contains('ламинат')=>1200,
         _ when name.contains('подлож')=>110,
         _ when name.contains('плинтус')=>240,
@@ -146,13 +155,42 @@ class _FinanceState extends State<FinanceScreen> {
       };
       if(rate>0){prices[l.key]=rate*size;suggested.add(l.key);}
     }
+    }
+    fillPrices();
     var labor=laborFirst;
+    var onlyMissing=false;
+    var filterKeys=<String>{};
+    Future<bool> editNorms(BuildContext sheet) async {
+      final draft={...norms};
+      final ok=await showModalBottomSheet<bool>(context:sheet,isScrollControlled:true,useSafeArea:true,
+        showDragHandle:true,builder:(c)=>StatefulBuilder(builder:(c,redraw)=>SingleChildScrollView(
+        padding:EdgeInsets.fromLTRB(18,0,18,16+MediaQuery.viewInsetsOf(c).bottom),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('Расход на 1 м²',style:Theme.of(c).textTheme.titleLarge),
+          const Text('Ориентиры для расчёта. Уточните по упаковке и толщине слоя. Ноль исключает материал. Стяжка и гидроизоляция учитываются по подтверждённым объёмам.'),
+          for(final e in EstimateService.allowances.entries)
+            Padding(padding:const EdgeInsets.only(top:12),child:TextFormField(initialValue:norms[e.key].toString(),
+              decoration:InputDecoration(labelText:e.value.$1,suffixText:e.value.$2,errorText:draft[e.key]!<0?'Проверьте расход':null),
+              keyboardType:const TextInputType.numberWithOptions(decimal:true),
+              onChanged:(s)=>redraw((){
+                final n=double.tryParse(s.replaceAll(',','.'));
+                draft[e.key]=n!=null&&n.isFinite&&n>=0&&n<=10000?n:-1;
+              }))),
+          FilledButton(onPressed:draft.values.any((n)=>n<0)?null:()=>Navigator.pop(c,true),child:const Text('Пересчитать закупки'))
+        ]))));
+      if(ok!=true)return false;
+      norms.addAll(draft);
+      materials=EstimateService.buildPurchases(p,norms:norms).lines;
+      fillPrices();
+      return true;
+    }
     final ok=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,
       useSafeArea:true,showDragHandle:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,update){
-        final rows=labor?work:materials;
+        final source=labor?work:materials;
+        final rows=onlyMissing?source.where((l)=>filterKeys.contains(l.key)).toList():source;
         final values=labor?rates:prices;
         final missing=rates.values.where((v)=>v<=0).length;
-        final unknown=prices.values.where((v)=>v<=0).length;
+        final unknown=materials.where((l)=>prices[l.key]!<=0).length;
         double total(List<EstimateLine> list, Map<String,double> map)=>
           list.fold<double>(0,(n,l)=>n+l.quantity*map[l.key]!);
         final sum=total(work,rates)+total(materials,prices);
@@ -161,12 +199,24 @@ class _FinanceState extends State<FinanceScreen> {
             Text('Автосмета · ${_rub(sum)}',style:Theme.of(ctx).textTheme.titleLarge),
             Wrap(spacing:8,children:[for(final b in [true,false])
               ChoiceChip(showCheckmark:false,selected:labor==b,label:Text(b?'Работы · $missing без цен':'Материалы · $unknown без цен'),
-                onSelected:(_)=>update(()=>labor=b))]),
+                onSelected:(_)=>update((){labor=b;onlyMissing=false;}))]),
             Text(labor?'Цена за единицу работы':'≈ Ориентир за единицу покупки. Проверьте цены.',
               style:const TextStyle(color:_gold,fontSize:12)),
-            Flexible(child:ListView.builder(key:ValueKey(labor),shrinkWrap:true,itemCount:rows.length,itemBuilder:(_,i){
+            if(MediaQuery.viewInsetsOf(ctx).bottom==0)
+            Row(children:[
+              if(!labor)TextButton.icon(onPressed:()async{
+                if(await editNorms(ctx)&&ctx.mounted)update(()=>onlyMissing=false);
+              },icon:const Icon(Icons.tune,size:17),label:const Text('Расход на м²')),
+              const Spacer(),
+              if(onlyMissing||source.any((l)=>values[l.key]!<=0))
+                TextButton(onPressed:()=>update((){
+                  onlyMissing=!onlyMissing;
+                  filterKeys=source.where((l)=>values[l.key]!<=0).map((l)=>l.key).toSet();
+                }),child:Text(onlyMissing?'Все позиции':'Без цены')),
+            ]),
+            Flexible(child:ListView.builder(key:ValueKey((labor,onlyMissing)),shrinkWrap:true,itemCount:rows.length,itemBuilder:(_,i){
               final l=rows[i];
-              return Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Row(children:[
+              return Padding(key:ValueKey(l.key),padding:const EdgeInsets.symmetric(vertical:8),child:Row(children:[
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text(l.name),Text('${l.quantity.toStringAsFixed(2)} ${l.unit} · ${_rub(l.quantity*values[l.key]!)}',
                     style:const TextStyle(fontSize:12,color:_gold)),
@@ -185,7 +235,7 @@ class _FinanceState extends State<FinanceScreen> {
                   }))),
               ]));
             })),
-            const Text('Заменит сметы помещений. Закупки попадут в «Общие». Расходы сохранятся.',style:TextStyle(fontSize:12)),
+            if(MediaQuery.viewInsetsOf(ctx).bottom==0)const Text('Заменит сметы комнат. Общие упаковки делятся по расходу. Фактические платежи сохранятся.',style:TextStyle(fontSize:12)),
             if(missing+unknown>0)
               TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Сохранить цены без пересчёта')),
             FilledButton(onPressed:sum<=0||missing+unknown>0?null:()=>Navigator.pop(ctx,true),
@@ -195,11 +245,12 @@ class _FinanceState extends State<FinanceScreen> {
     if(ok==null||!mounted)return;
     p.workRates.addEntries(rates.entries.where((e)=>e.value>0));
     p.unitPrices.addEntries(prices.entries.where((e)=>e.value>0));
+    book.data['consumption']=norms;
     book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
     if(!ok){await save();return;}
     final amounts=<String,double>{};
     EstimateService.buildWork(p,roomCosts:amounts);
-    amounts['']=(amounts['']??0)+EstimateService.buildPurchases(p).pricedTotal;
+    EstimateService.buildPurchases(p,roomCosts:amounts);
     book.limits..clear()..addAll(amounts);
     await save();
   }

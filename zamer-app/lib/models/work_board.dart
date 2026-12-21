@@ -225,6 +225,7 @@ class WorkTask {
     this.operationCode,
     this.generatedKey,
     this.quantityOverride = false,
+    this.acceptedAt,
     List<String>? requiredPredecessorIds,
     List<String>? surfaceWallIds,
     List<String>? coStageTaskIds,
@@ -245,6 +246,7 @@ class WorkTask {
   int lagDays;
   String? operationCode, generatedKey;
   bool quantityOverride;
+  DateTime? acceptedAt;
   /// All required gates. Legacy tasks retain the single predecessorId.
   final List<String> requiredPredecessorIds;
   /// Peers in one parallel phase. These tasks can start independently, but
@@ -298,6 +300,7 @@ class WorkTask {
         'operationCode': operationCode,
         'generatedKey': generatedKey,
         if(quantityOverride) 'quantityOverride':true,
+        if(acceptedAt!=null)'acceptedAt':acceptedAt!.toIso8601String(),
         'requiredPredecessorIds': requiredPredecessorIds,
         'coStageTaskIds': coStageTaskIds,
         'surfaceWallIds': surfaceWallIds,
@@ -327,6 +330,7 @@ class WorkTask {
         operationCode: json['operationCode']?.toString(),
         generatedKey: json['generatedKey']?.toString(),
         quantityOverride: json['quantityOverride']==true,
+        acceptedAt:DateTime.tryParse(json['acceptedAt']?.toString()??''),
         requiredPredecessorIds: ((json['requiredPredecessorIds'] as List?) ?? const [])
             .map((value) => value.toString()).toList(),
         coStageTaskIds: ((json['coStageTaskIds'] as List?) ?? const [])

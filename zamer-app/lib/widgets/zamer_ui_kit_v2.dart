@@ -75,7 +75,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   @override
   void didUpdateWidget(covariant ZamerKitFan oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.contextId!=oldWidget.contextId) { _scroll=0; }
+    if (widget.contextId!=oldWidget.contextId || widget.outer.length!=oldWidget.outer.length) { _scroll=0; }
   }
   void _showAll() {
     showModalBottomSheet<void>(
@@ -155,12 +155,12 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 child:AnimatedContainer(width:48,height:48,duration:const Duration(milliseconds:150),
                   decoration:BoxDecoration(shape:BoxShape.circle,
                     color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
-                  child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  child:AnimatedScale(scale:active?1.07:1,duration:const Duration(milliseconds:150),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                     Icon(cmd.icon,size:23,color:cmd.id=='delete'?const Color(0xffff967c):
                       cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
                     FittedBox(fit:BoxFit.scaleDown,child:Text(cmd.label,maxLines:1,
                       style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
-                  ])))));
+                  ]))))));
         }
         return SizedBox(width:side,height:side,child:Stack(children:[
           Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
@@ -168,7 +168,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             onPanUpdate:(d){
               final v=d.localPosition-center;
               if(v.distance<1 || extra.length<=5)return;
-              final delta=(-v.dy*d.delta.dx+v.dx*d.delta.dy)/v.distance;
+              final delta=(-v.dy*d.delta.dx+v.dx*d.delta.dy)/v.distance*(_leftHanded?-1:1);
               setState(()=>_scroll=(_scroll-delta/58).clamp(0,extra.length-5).toDouble());
             },
             onPanEnd:(_)=>setState(()=>_scroll=_scroll.roundToDouble()),
@@ -186,7 +186,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 setState(()=>_expanded=!_expanded);
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .125 : 0,
                 duration:const Duration(milliseconds:220),
-                child:const Icon(Icons.tune_rounded,color:ZamerKitColors.ink,size:23)))))),
+                child:Icon(_expanded?Icons.close:Icons.apps_rounded,color:ZamerKitColors.ink,size:23)))))),
         ]));
       });
   }

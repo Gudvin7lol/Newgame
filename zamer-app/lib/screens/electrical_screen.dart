@@ -69,6 +69,7 @@ import '../services/electrical_wall_face_service.dart';
 import '../widgets/cad_plan_painter.dart';
 import '../services/plan_visibility_service.dart';
 import '../services/plan_viewport_link.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/electrical_board_draft_service.dart';
 
 enum ElectricalMode { add, wire, select }
@@ -90,6 +91,7 @@ class ElectricalScreen extends StatefulWidget {
     this.embedded = false,
     this.labCompactUi = false,
     this.sharedViewport,
+    this.livePlan=false,
     this.viewportActive = true,
   });
   final FloorPlan floor;
@@ -102,6 +104,7 @@ class ElectricalScreen extends StatefulWidget {
   final bool labCompactUi;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
+  final bool livePlan;
 
   @override
   State<ElectricalScreen> createState() => _ElectricalScreenState();
@@ -5324,14 +5327,26 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               _viewportSize = size;
               final t = _tx(size);
               return ClipRect(child: Stack(key: _planCanvasKey, children: [
+              if(widget.labCompactUi && widget.livePlan && widget.viewportActive && _showLabFurniture &&
+                 widget.floor.walls.isNotEmpty && t.scale>0 && const bool.fromEnvironment('ZAMER_NATIVE_PROJECT'))
+                Positioned.fill(child:IgnorePointer(child:ZamerGpuViewport(
+                  key:const ValueKey('electrical-p91-background'),floor:widget.floor,
+                  rotation:0,tilt:1.42,zoom:1,pan:Offset.zero,walkMode:false,walkX:0,walkY:0,
+                  cutaway:false,performanceMode:true,planBackdrop:true,topPlanHeightPx:size.height,
+                  topPlanViewport:PlanViewportSnapshot(centerXMm:(size.width/2-t.origin.dx)/t.scale,
+                    centerYMm:(size.height/2-t.origin.dy)/t.scale,pixelsPerMm:t.scale),
+                  planForeground:(ready)=>ready?const SizedBox.expand():CustomPaint(
+                    painter:CadPlanPainter(floor:widget.floor,mmToPx:t.scale,origin:t.origin,showDimensions:false),
+                    child:const SizedBox.expand()))))
+              else
               if (widget.labCompactUi)
                 Positioned.fill(child: IgnorePointer(child: CustomPaint(
                   key: const ValueKey('electrical-lab-cad-background'),
                   painter: CadPlanPainter(
                     floor: widget.floor, mmToPx: t.scale, origin: t.origin,
-                    showGrid: true, showDimensions: false,
+                    showGrid: true, showDimensions: false,blueprint:widget.embedded&&!widget.livePlan,
                     visibleCategories: <PlanDisplayLayer>{
-                      PlanDisplayLayer.floorFinishes,
+                      if(!widget.embedded || widget.livePlan)PlanDisplayLayer.floorFinishes,
                       PlanDisplayLayer.walls,
                       PlanDisplayLayer.openings,
                       PlanDisplayLayer.structures,
