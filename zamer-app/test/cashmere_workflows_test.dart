@@ -13,7 +13,74 @@ import 'package:zamer_app/services/plan_viewport_link.dart';
 import 'dart:math' as math;
 import 'package:zamer_app/services/precision_plan.dart';
 import 'package:zamer_app/services/wall_drawing_service.dart';
+import 'package:zamer_app/widgets/room_survey.dart';
+import 'package:zamer_app/widgets/plan_annotations.dart';
+import 'package:zamer_app/services/floor_history.dart';
+import 'package:zamer_app/services/geometry_service.dart';
+import 'package:zamer_app/services/project_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+
 void main() {
+  test('P1C interior survey and revisions survive serialization',(){
+    for(final a in [0.0,12.0,30.0,45.0,90.0]){
+      final f=PrecisionPlan.preview(FloorPlan(id:'f',name:'A'),PlanEdit.room,[0,0,4100,3100,100,a]);
+      final face=GeometryService.roomFaces(f).single;
+      expect(face.areaM2,closeTo(12,.01));
+      final lines=SurveyLine.lines(face);
+      expect(lines.length,6);
+      expect(lines.last.mm,closeTo(5000,1));
+      lines.last.record(f,4990,DimensionSource.manual);
+      lines.last.record(f,5005,DimensionSource.rangefinder);
+      final saved=FloorPlan.fromJson(f.toJson());
+      expect(saved.dimensionRecords[lines.last.key]!.history.single.valueMm,4990);
+      expect(saved.dimensionRecords[lines.last.key]!.valueMm,5005);
+    }
+    for(final k in DoorConstruction.values){
+      final o=WallOpening(id:'id',type:OpeningType.door,widthMm:900,heightMm:2000,offsetFromStartMm:100,construction:k,panes:3);
+      final saved=WallOpening.fromJson(o.toJson());
+      expect(saved.construction,k);
+      expect(saved.sashCount,3);
+    }
+  });
+  test('P1D independent annotation layer, transforms, lock and undo',(){
+    final f=FloorPlan(id:'f',name:'A'),ops=DraftOps()..tool='Линия';
+    ops.tap(f.drafts,const DraftPoint(0,0),1);
+    ops.tap(f.drafts,const DraftPoint(100,50),1);
+    ops.selected.add(f.drafts.single);
+    final old=FloorPlan.fromJson(f.toJson());
+    ops.transform(f.drafts,'Массив',100,50,5);
+    expect(f.drafts.last.points.first,const DraftPoint(500,250));
+    expect(f.drafts.length,6);
+    ops.locked=true;
+    ops.transform(f.drafts,'Удалить',0,0,0);
+    expect(f.drafts.length,6);
+    f.restoreFrom(old);
+    expect(f.drafts.single.tool,'Линия');
+    expect(f.walls,isEmpty);
+  });
+  test('P1E 500 edits with 100 undo, 100 redo and branch',(){
+    final history=FloorHistory();
+    for(int i=0;i<=500;i++)history.record('$i');
+    expect(history.length,101);
+    for(int i=499;i>=400;i--)expect(history.travel(-1),'$i');
+    expect(history.travel(-1),isNull);
+    for(int i=401;i<=500;i++)expect(history.travel(1),'$i');
+    history.travel(-1);history.record('new');expect(history.travel(1),isNull);
+    final p=DemoProjectFactory.create(),f=p.floors.first;
+    for(int i=0;i<6;i++)FloorHistory.checkpoint(p,f,jsonEncode(f.toJson()),'test',automatic:true);
+    expect(p.revisions.where((v)=>v.label.startsWith('Авто · ')).length,3);
+  });
+  test('P1E recover after primary and backup corruption',()async{
+    SharedPreferences.setMockInitialValues({});
+    final store=ProjectStore(),p=DemoProjectFactory.create();
+    for(int i=0;i<3;i++){p.floors.first.notes='v$i';await store.save([p]);}
+    final prefs=await SharedPreferences.getInstance();
+    for(final key in ['zamer_projects_v3','zamer_projects_v3_backup'])await prefs.setString(key,'!');
+    final result=await store.loadWithStatus();
+    expect(result.recovered,isTrue);
+    expect(result.projects.single.floors.first.notes,'v0');
+  });
   test('P1B inside, outside and centre references produce identical room axes',(){
     final empty=FloorPlan(id:'test',name:'A');
     for(final ref in [-1,0,1]){
