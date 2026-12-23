@@ -60,7 +60,10 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
-        versionCode = flutter.versionCode
+        // CI builds increase monotonically for each new workflow run.
+        val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = if (runNumber != null && (cashmerePreview || stableSigning))
+            1000000 + runNumber else flutter.versionCode
         versionName = flutter.versionName
     }
 

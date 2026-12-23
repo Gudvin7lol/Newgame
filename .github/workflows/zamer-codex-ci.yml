@@ -278,12 +278,16 @@ jobs:
         working-directory: zamer-app
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Verify native wall joins
+        if: github.ref == 'refs/heads/codex/zamer-orthographic-plan'
+        run: python3 zamer-app/tool/test_plan_joins.py
+
       - name: Test app and compatible 3D renderer
         working-directory: zamer-app
         run: flutter test
 
       - name: Download verified P91 renderer assets
-        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' && inputs.stable_release)
         uses: actions/download-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1
@@ -291,7 +295,7 @@ jobs:
           run-id: 49857561253
           path: ${{ runner.temp }}/zamer-p91
       - name: Integrate only shared P91 renderer assets
-        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' && inputs.stable_release)
         run: |
           python3 - <<'PY'
           import os, zipfile
@@ -427,7 +431,11 @@ jobs:
           ZAMER_RELEASE_KEY_ALIAS: ${{ secrets.ZAMER_RELEASE_KEY_ALIAS }}
           ZAMER_RELEASE_KEY_PASSWORD: ${{ secrets.ZAMER_RELEASE_KEY_PASSWORD }}
         run: |
-          flutter build apk --release
+          args=(apk --release)
+          if [[ "$GITHUB_REF" == refs/heads/codex/zamer-orthographic-plan ]]; then
+            args+=(--dart-define=ZAMER_NATIVE_PROJECT=true --target-platform android-arm64)
+          fi
+          flutter build "${args[@]}"
           echo "mode=stable-release; identical keystore required for updates" > build/app/outputs/flutter-apk/signature-mode.txt
 
       - name: Verify APK certificate, checksum and signing mode

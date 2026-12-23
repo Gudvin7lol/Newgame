@@ -93,6 +93,9 @@ class _RecoveredMeasureWorkspaceScreenState
   bool _leftFan = false;
 
   void _changePlanMode(bool value) {
+    if(_livePlan==value)return;
+    _switchSerial++;
+    _blending=_livePlan && _sharedViewport.value!=null;
     setState(() => _livePlan = value);
     widget.bookmark?.livePlan = value;
   }
@@ -105,6 +108,18 @@ class _RecoveredMeasureWorkspaceScreenState
     _sharedViewport = ValueNotifier<PlanViewportSnapshot?>(
       widget.bookmark?.viewport,
     )..addListener(_rememberViewport);
+  }
+
+  @override
+  void didUpdateWidget(covariant RecoveredMeasureWorkspaceScreen oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(widget.floor.id!=oldWidget.floor.id || widget.project.id!=oldWidget.project.id){
+      _blending=false;
+      _selectionKind=null;
+      _planTool=MeasurePlanTool.select;
+      _livePlan=widget.bookmark?.livePlan??true;
+      _sharedViewport.value=identical(widget.bookmark,oldWidget.bookmark)?null:widget.bookmark?.viewport;
+    }
   }
 
   void _rememberViewport() {
@@ -199,7 +214,7 @@ class _RecoveredMeasureWorkspaceScreenState
     // any partially drawn geometry, as required by UI Kit 1.2.
     if (value == _layer) return;
     _switchSerial++;
-    _blending = _layer < 4 && value < 4 && _livePlan && _sharedViewport.value != null;
+    _blending = _layer <= 4 && value <= 4 && _livePlan && _sharedViewport.value != null;
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
@@ -734,7 +749,8 @@ class _RecoveredMeasureWorkspaceScreenState
         initialWorkspaceView: widget.bookmark?.electricalView ?? ElectricalWorkspaceView.pointsRoutes,
         onWorkspaceViewChanged: (view) { widget.bookmark?.electricalView = view; },
       ),
-      EngineeringScreen(floor: widget.floor, onChanged: _commitChanged),
+      EngineeringScreen(floor: widget.floor, onChanged: _commitChanged,
+        sharedViewport:_sharedViewport,active:_layer==4,livePlan:_livePlan),
       MaterialsScreen(
         floor: widget.floor,
         project: widget.project,
@@ -771,7 +787,7 @@ class _RecoveredMeasureWorkspaceScreenState
           if (_layer < 3)
             _kitTasks()
           // The electrical editor already provides its own mode switcher.
-          else if (_layer == 4 || _layer == 5)
+          else if (_layer == 5)
             Container(
               height: 56,
               alignment: Alignment.centerLeft,
@@ -789,7 +805,7 @@ class _RecoveredMeasureWorkspaceScreenState
           Expanded(child: Stack(
             children: [
               Positioned.fill(
-                child: IndexedStack(index: _layer, children: pages),
+                child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages),
               ),
               if (_layer < 3)
                 Positioned(
@@ -832,7 +848,7 @@ class _RecoveredMeasureWorkspaceScreenState
             Positioned(top:46,left:0,right:0,bottom:0,child:IgnorePointer(
               child:TweenAnimationBuilder<double>(
                 key:ValueKey(_switchSerial),tween:Tween(begin:1.0,end:0.0),
-                duration:const Duration(milliseconds:260),curve:Curves.easeInOutCubic,
+                duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:(_livePlan?260:320)),curve:Curves.easeInOutCubic,
                 builder:(_,v,child)=>Opacity(opacity:v,child:child),
                 onEnd:(){if(mounted)setState(()=>_blending=false);},
                 child:ZamerGpuViewportState.transitionFrame(widget.floor,_sharedViewport.value),

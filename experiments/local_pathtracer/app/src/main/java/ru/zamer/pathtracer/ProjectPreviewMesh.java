@@ -21,38 +21,77 @@ final class ProjectPreviewMesh {
     // Signed displacement of the two ends per metre of transverse offset.
     private double joinStart,joinEnd;
     private static final class End {
-        final double x,z,half,length;
+        final double x,z,half,length,low,high;
         final int index;
-        End(double x,double z,double half,double length,int index){
+        End(double x,double z,double half,double length,double low,double high,int index){
             this.x=x;this.z=z;this.half=half;this.length=length;this.index=index;
+            this.low=low;this.high=high;
         }
     }
-    private static double[] miters(JSONArray walls) throws Exception {
-        double[] shifts=new double[2*walls.length()];
+    // Return the slope for a mitre at a given elevation. Never extend the
+    // branch of a T or X across a continuous host wall.
+    private static double slope(End a,List<End> joint,double y) {
+        End b=null;
+        for(End e:joint){
+            if(e==a || y<e.low || y>=e.high)continue;
+            if(b!=null)return 0;
+            b=e;
+        }
+        if(b==null)return 0;
+        double cross=a.x*b.z-a.z*b.x,dot=a.x*b.x+a.z*b.z;
+        if(Math.abs(cross)<.15)return 0;
+        double da=(dot*a.half+b.half)/cross;
+        double reach=Math.hypot(da,a.half);
+        if(!Double.isFinite(reach)||reach>8*Math.max(a.half,b.half))return 0;
+        return da/a.half;
+    }
+    // A short pier beside a doorway may be narrower than the inside cut.
+    // Limit only the inward displacement so its outer corner stays closed.
+    private static double shift(double transverse,double slope,double width,boolean start){
+        double delta=transverse*slope;
+        return start?Math.min(delta,.48*width):Math.max(delta,-.48*width);
+    }
+    private static void cuts(TreeSet<Double> levels,List<End> joint,End a){
+        for(End e:joint){
+            if(e.low>a.low+.01 && e.low<a.high-.01)levels.add(e.low);
+            if(e.high>a.low+.01 && e.high<a.high-.01)levels.add(e.high);
+        }
+    }
+    private static void walls(ProjectPreviewMesh body,JSONArray walls,double ox,double oz)throws Exception{
+        List<List<End>> links=new ArrayList<>();
         Map<String,List<End>> joints=new HashMap<>();
+        End[] ends=new End[walls.length()*2];
         for(int i=0;i<walls.length();i++){
             JSONObject wall=walls.getJSONObject(i);
             JSONArray c=wall.getJSONArray("center");
             double a=wall.getDouble("angleRad"),len=wall.getDouble("length"),half=wall.getDouble("thickness")*.5;
-            if(half<=0||len<=0)continue;
+            double low=wall.getDouble("bottom"),high=low+wall.getDouble("height");
             for(int end=0;end<2;end++){
                 double dx=Math.cos(a)*(1-2*end),dz=Math.sin(a)*(1-2*end);
-                String k=Math.round(c.getDouble(0)-dx*len*.5)+":"+Math.round(c.getDouble(1)-dz*len*.5)
-                    +":"+Math.round(wall.getDouble("bottom"))+":"+Math.round(wall.getDouble("height"));
-                joints.computeIfAbsent(k,key->new ArrayList<>()).add(new End(dx,dz,half,len,2*i+end));
+                String k=Math.round(c.getDouble(0)-dx*len*.5)+":"+Math.round(c.getDouble(1)-dz*len*.5);
+                List<End> joint=joints.computeIfAbsent(k,key->new ArrayList<>());
+                int index=2*i+end;
+                ends[index]=new End(dx,dz,half,len,low,high,index);
+                joint.add(ends[index]);links.add(joint);
             }
         }
-        for(List<End> pair:joints.values()){
-            if(pair.size()!=2)continue;
-            End a=pair.get(0),b=pair.get(1);
-            double cross=a.x*b.z-a.z*b.x,dot=a.x*b.x+a.z*b.z;
-            if(Math.abs(cross)<.1)continue;
-            double da=(dot*a.half+b.half)/cross,db=-(dot*b.half+a.half)/cross;
-            if(Math.abs(da)>.48*a.length||Math.abs(db)>.48*b.length||
-               Math.max(Math.abs(da),Math.abs(db))>4*Math.max(a.half,b.half))continue;
-            shifts[a.index]=da/a.half;shifts[b.index]=db/b.half;
+        for(int i=0;i<walls.length();i++){
+            End a=ends[2*i],b=ends[2*i+1];
+            if(a.half<=0||a.length<=0||a.high<=a.low)continue;
+            JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
+            TreeSet<Double> levels=new TreeSet<>();
+            levels.add(a.high);
+            cuts(levels,links.get(a.index),a);cuts(levels,links.get(b.index),b);
+            double low=a.low;
+            for(double high:levels){
+                double mid=(low+high)*.5;
+                body.joinStart=slope(a,links.get(a.index),mid);
+                body.joinEnd=slope(b,links.get(b.index),mid);
+                body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),m(low),m(a.length),m(high-low),
+                    m(a.half*2),(float)w.getDouble("angleRad"),rgb(finishColor(w,"color",0xffd5c9b8)),w);
+                low=high;
+            }
         }
-        return shifts;
     }
     int count(){return used/STRIDE;}
     FloatBuffer buffer(){
@@ -99,7 +138,7 @@ final class ProjectPreviewMesh {
         float[][] v=new float[8][];
         for(int i=0;i<8;i++){
             float u=(i&1)==0?-width/2:width/2,w=(i&4)==0?-depth/2:depth/2;
-            if(wall!=null)u+=(float)(w*((i&1)==0?joinStart:joinEnd));
+            if(wall!=null)u+=(float)shift(w,(i&1)==0?joinStart:joinEnd,width,(i&1)==0);
             v[i]=p(x+ca*u-sa*w,bottom+((i&2)==0?0:height),z+sa*u+ca*w);
         }
         int[][] faces={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3}};
@@ -336,13 +375,10 @@ final class ProjectPreviewMesh {
         }
         int floorEnd=body.count();
         JSONArray walls=root.getJSONArray("walls");
-        double[] shifts=miters(walls);
+        walls(body,walls,ox,oz);
         for(int i=0;i<walls.length();i++){
-            JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
-            float bottom=m(w.getDouble("bottom")),h=m(w.getDouble("height"));height=Math.max(height,bottom+h);
-            body.joinStart=shifts[2*i];body.joinEnd=shifts[2*i+1];
-            body.box(m(c.getDouble(0)-ox),m(c.getDouble(1)-oz),bottom,m(w.getDouble("length")),h,
-                m(w.getDouble("thickness")),(float)w.getDouble("angleRad"),rgb(finishColor(w,"color",0xffd5c9b8)),w);
+            JSONObject w=walls.getJSONObject(i);
+            height=Math.max(height,m(w.getDouble("bottom")+w.getDouble("height")));
         }
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)

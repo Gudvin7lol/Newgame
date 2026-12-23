@@ -130,6 +130,28 @@ class PlanViewportSnapshot {
     screenToWorld(Offset(viewport.width, viewport.height), viewport),
   );
 
+  /// Preserve the world point at the centre when an inspector, keyboard or
+  /// system inset changes the drawable area. Scale is in logical pixels/mm.
+  static Matrix4? resizeCanvas({
+    required Size before, required Size after, required Offset origin,
+    required double mmToPx, required Matrix4 transform,
+  }) {
+    if (before == after || before.isEmpty || after.isEmpty) return null;
+    return capture(viewport:before, origin:origin, mmToPx:mmToPx,
+      transform:transform)?.toCanvasTransform(viewport:after,
+      origin:origin,mmToPx:mmToPx);
+  }
+
+  /// A logarithmic scale keeps zoom speed uniform across large apartments.
+  PlanViewportSnapshot towards(PlanViewportSnapshot target,double t) {
+    if(t<=0 || !target.valid)return this;
+    if(t>=1 || !valid)return target;
+    return PlanViewportSnapshot(
+      centerXMm:centerXMm+(target.centerXMm-centerXMm)*t,
+      centerYMm:centerYMm+(target.centerYMm-centerYMm)*t,
+      pixelsPerMm:pixelsPerMm*math.pow(target.pixelsPerMm/pixelsPerMm,t).toDouble());
+  }
+
   bool nearlyEquals(PlanViewportSnapshot other) =>
       (centerXMm - other.centerXMm).abs() < 1 &&
       (centerYMm - other.centerYMm).abs() < 1 &&

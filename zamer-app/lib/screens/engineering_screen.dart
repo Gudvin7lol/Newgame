@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../services/plan_viewport_link.dart';
+import '../renderer3d/zamer_gpu_viewport.dart';
+import '../widgets/cad_plan_painter.dart';
 import '../widgets/zamer_ui_kit_v2.dart';
 import '../services/engineering_service.dart';
 import '../services/geometry_service.dart';
@@ -15,7 +18,10 @@ class EngineeringScreen extends StatefulWidget {
     super.key,
     required this.floor,
     required this.onChanged,
+    this.sharedViewport,this.active=true,this.livePlan=true,
   });
+  final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
+  final bool active,livePlan;
   final FloorPlan floor;
   final Future<void> Function() onChanged;
 
@@ -81,6 +87,169 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
         }
       });
   }
+  bool _settings=false,_hand=true;
+  Offset? _anchor;
+  PlanViewportSnapshot? _gesture;
+  Widget _zoneGestures(RoomMeta meta,_PlanTransform tx,Widget child){
+    final spec=meta.ceiling;
+    return GestureDetector(behavior:HitTestBehavior.opaque,
+                onPanStart: (d) {
+                  final p = tx.toModel(d.localPosition);
+                  _dragZoneId = null;
+                  for (final zone in spec.zones.reversed) {
+                    if ((p.x - zone.xMm).abs() <= zone.widthMm / 2 + 100 &&
+                        (p.y - zone.yMm).abs() <= zone.depthMm / 2 + 100) {
+                      _dragZoneId = zone.id;
+                      break;
+                    }
+                  }
+                  _dragDirty = false;
+                },
+                onPanUpdate: (d) {
+                  if (_dragZoneId == null) return;
+                  final zone = spec.zones.firstWhere(
+                    (z) => z.id == _dragZoneId,
+                  );
+                  zone.xMm += d.delta.dx / tx.scale;
+                  zone.yMm += d.delta.dy / tx.scale;
+                  _dragDirty = true;
+                  setState(() {});
+                },
+                onPanEnd: (_) {
+                  if (_dragDirty) widget.onChanged();
+                  _dragZoneId = null;
+                },
+      child:child);
+  }
+  Widget _routeGestures(_PlanTransform tx,Widget child)=>GestureDetector(
+    behavior:HitTestBehavior.opaque,
+              onTapUp: (d) {
+                final p = tx.toModel(d.localPosition);
+                final snapped = EngineeringService.snapRoutePoint(
+                  widget.floor,
+                  p,
+                );
+                final target = math.Point<double>(
+                  snapped?.x ?? (p.x / 50).round() * 50.0,
+                  snapped?.y ?? (p.y / 50).round() * 50.0,
+                );
+                setState(() {
+                  if (_orthogonalRoutes && _draft.isNotEmpty) {
+                    _draft.addAll(
+                      EngineeringService.orthogonalStep(_draft.last, target),
+                    );
+                  } else {
+                    _draft.add(ServiceVertex(target.x, target.y));
+                  }
+                });
+              },
+              onPanStart: (d) {
+                final p = tx.toModel(d.localPosition);
+                _dragRunId = null;
+                _dragVertex = null;
+                for (final run in widget.floor.serviceRuns.reversed) {
+                  if (!_showAllRoutes && run.type != _routeType) continue;
+                  for (var i = 0; i < run.points.length; i++) {
+                    final v = run.points[i];
+                    if (math.sqrt(
+                          math.pow(p.x - v.xMm, 2) + math.pow(p.y - v.yMm, 2),
+                        ) <
+                        140) {
+                      _dragRunId = run.id;
+                      _dragVertex = i;
+                      break;
+                    }
+                  }
+                  if (_dragRunId != null) break;
+                }
+                _dragDirty = false;
+              },
+              onPanUpdate: (d) {
+                if (_dragRunId == null || _dragVertex == null) return;
+                final run = widget.floor.serviceRuns.firstWhere(
+                  (r) => r.id == _dragRunId,
+                );
+                final point = run.points[_dragVertex!];
+                point.xMm += d.delta.dx / tx.scale;
+                point.yMm += d.delta.dy / tx.scale;
+                _dragDirty = true;
+                setState(() {});
+              },
+              onPanEnd: (_) {
+                if (_dragDirty) widget.onChanged();
+                _dragRunId = null;
+              },
+    child:child);
+
+  Widget _map(RoomFace face,RoomMeta meta,Size size){
+    final link=widget.sharedViewport!;
+    final fitted=_PlanTransform.fromFloor(widget.floor,size);
+    final center=fitted.toModel(size.center(Offset.zero));
+    final camera=link.value??PlanViewportSnapshot(centerXMm:center.x,
+      centerYMm:center.y,pixelsPerMm:PlanViewportSnapshot.limitScale(fitted.scale));
+    final tx=_PlanTransform(camera.pixelsPerMm,camera.worldToScreen(Offset.zero,size));
+    Widget guides(bool projected)=>CustomPaint(
+      painter:projected?null:CadPlanPainter(floor:widget.floor,mmToPx:tx.scale,
+        origin:tx.origin,showGrid:true,showDimensions:false,blueprint:true),
+      foregroundPainter:_EngineeringPainter(overlay:true,floor:widget.floor,face:face,meta:meta,
+        tab:_tab,tx:tx,draft:_draft,routeType:_routeType,showAllRoutes:_showAllRoutes),
+      child:const SizedBox.expand());
+    final content=widget.livePlan?ZamerGpuViewport(
+      floor:widget.floor,rotation:0,tilt:1.42,zoom:1,cutaway:false,pan:Offset.zero,
+      walkMode:false,walkX:0,walkY:0,performanceMode:true,topPlanViewport:camera,
+      topPlanHeightPx:size.height,planBackdrop:true,planForeground:guides):guides(false);
+    if(!_hand && _tab==_EngineeringTab.routes)return _routeGestures(tx,content);
+    if(!_hand && _tab==_EngineeringTab.ceiling)return _zoneGestures(meta,tx,content);
+    return GestureDetector(behavior:HitTestBehavior.opaque,
+      onScaleStart:(d){_gesture=camera;_anchor=d.localFocalPoint-size.center(Offset.zero);},
+      onScaleUpdate:(d){
+        if(!widget.active||_gesture==null||_anchor==null)return;
+        setState(()=>link.value=_gesture!.transformGesture(focalBefore:_anchor!,
+          focalAfter:d.localFocalPoint-size.center(Offset.zero),scaleFactor:d.scale));
+      },child:content);
+  }
+
+  Widget _workspace(RoomFace face,RoomMeta meta,List<RoomFace> faces,String name){
+    if(!widget.active)return const SizedBox.expand();
+    return Column(children:[
+      SizedBox(height:46,child:Row(children:[
+        Expanded(child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+          padding:const EdgeInsets.symmetric(horizontal:10),isExpanded:true,value:face.key,
+          items:[for(final f in faces)DropdownMenuItem(value:f.key,
+            child:Text(widget.floor.roomMetaByKey(f.key)?.name??name,overflow:TextOverflow.ellipsis))],
+          onChanged:(key)=>setState(()=>_faceKey=key)))),
+        if(_tab!=_EngineeringTab.warmFloor)
+          IconButton(tooltip:_hand?'Редактировать на плане':'Двигать план',
+            onPressed:()=>setState((){_settings=false;_hand=!_hand;}),
+            icon:Icon(_hand?Icons.pan_tool_outlined:Icons.edit_outlined,color:ZamerKitColors.peach)),
+        TextButton.icon(icon:Icon(_settings?Icons.close:Icons.tune,size:18),
+          onPressed:()=>setState(()=>_settings=!_settings),
+          label:Text(_settings?'К плану':'Параметры')),
+      ])),
+      Expanded(child:Stack(fit:StackFit.expand,children:[
+        ClipRect(child:LayoutBuilder(builder:(_,c)=>_map(face,meta,c.biggest))),
+        Positioned(top:8,left:8,right:8,child:Row(children:[
+          for(final t in _EngineeringTab.values)Expanded(child:Padding(
+            padding:const EdgeInsets.symmetric(horizontal:2),
+            child:Material(color:_tab==t?ZamerKitColors.peach:ZamerKitColors.panel,
+              borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
+              child:InkWell(onTap:()=>setState((){_tab=t;_hand=true;}),
+                child:Padding(padding:const EdgeInsets.symmetric(vertical:11),
+                  child:Text(['Потолок','Тёплый пол','Трассы'][t.index],textAlign:TextAlign.center,
+                    style:TextStyle(fontSize:12,color:_tab==t?ZamerKitColors.ink:ZamerKitColors.text))))))),
+        ])),
+        if(_tab==_EngineeringTab.routes)Positioned(left:10,bottom:12,child:ActionChip(
+          label:Text('${_routeType.label} · ${_draft.length}'),onPressed:()=>setState(()=>_settings=true))),
+        if(!_settings)Positioned(left:_leftFan?12:null,right:_leftFan?null:12,bottom:12,child:_fan(face,meta,faces)),
+        if(_settings)Positioned.fill(top:54,child:Material(color:ZamerKitColors.bg,child:switch(_tab){
+          _EngineeringTab.ceiling=>_ceiling(face,meta),
+          _EngineeringTab.warmFloor=>_warmFloor(face,meta),
+          _EngineeringTab.routes=>_routes(face,meta),
+        })),
+      ])),
+    ]);
+  }
+
   String? _faceKey;
   String? _dragZoneId;
   String? _dragRunId;
@@ -215,41 +384,13 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        SizedBox(
+        if(widget.sharedViewport==null) SizedBox(
           height: 260,
           child: LayoutBuilder(
             builder: (context, c) {
               final size = Size(c.maxWidth, c.maxHeight);
               final tx = _PlanTransform.fromFloor(widget.floor, size);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (d) {
-                  final p = tx.toModel(d.localPosition);
-                  _dragZoneId = null;
-                  for (final zone in spec.zones.reversed) {
-                    if ((p.x - zone.xMm).abs() <= zone.widthMm / 2 + 100 &&
-                        (p.y - zone.yMm).abs() <= zone.depthMm / 2 + 100) {
-                      _dragZoneId = zone.id;
-                      break;
-                    }
-                  }
-                  _dragDirty = false;
-                },
-                onPanUpdate: (d) {
-                  if (_dragZoneId == null) return;
-                  final zone = spec.zones.firstWhere(
-                    (z) => z.id == _dragZoneId,
-                  );
-                  zone.xMm += d.delta.dx / tx.scale;
-                  zone.yMm += d.delta.dy / tx.scale;
-                  _dragDirty = true;
-                  setState(() {});
-                },
-                onPanEnd: (_) {
-                  if (_dragDirty) widget.onChanged();
-                  _dragZoneId = null;
-                },
-                child: CustomPaint(
+              return _zoneGestures(meta,tx,CustomPaint(
                   painter: _EngineeringPainter(
                     floor: widget.floor,
                     face: face,
@@ -258,8 +399,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
                     tx: tx,
                   ),
                   child: const SizedBox.expand(),
-                ),
-              );
+              ));
             },
           ),
         ),
@@ -373,7 +513,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
             ),
           ),
         ),
-        SizedBox(
+        if(widget.sharedViewport==null) SizedBox(
           height: 310,
           child: LayoutBuilder(
             builder: (context, c) => CustomPaint(
@@ -533,71 +673,13 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
         label: Text('Сохранить трассу (${_draft.length} точек)'),
       ),
       const SizedBox(height: 6),
-      SizedBox(
+      if(widget.sharedViewport==null) SizedBox(
         height: 300,
         child: LayoutBuilder(
           builder: (context, c) {
             final size = Size(c.maxWidth, c.maxHeight);
             final tx = _PlanTransform.fromFloor(widget.floor, size);
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) {
-                final p = tx.toModel(d.localPosition);
-                final snapped = EngineeringService.snapRoutePoint(
-                  widget.floor,
-                  p,
-                );
-                final target = math.Point<double>(
-                  snapped?.x ?? (p.x / 50).round() * 50.0,
-                  snapped?.y ?? (p.y / 50).round() * 50.0,
-                );
-                setState(() {
-                  if (_orthogonalRoutes && _draft.isNotEmpty) {
-                    _draft.addAll(
-                      EngineeringService.orthogonalStep(_draft.last, target),
-                    );
-                  } else {
-                    _draft.add(ServiceVertex(target.x, target.y));
-                  }
-                });
-              },
-              onPanStart: (d) {
-                final p = tx.toModel(d.localPosition);
-                _dragRunId = null;
-                _dragVertex = null;
-                for (final run in widget.floor.serviceRuns.reversed) {
-                  if (!_showAllRoutes && run.type != _routeType) continue;
-                  for (var i = 0; i < run.points.length; i++) {
-                    final v = run.points[i];
-                    if (math.sqrt(
-                          math.pow(p.x - v.xMm, 2) + math.pow(p.y - v.yMm, 2),
-                        ) <
-                        140) {
-                      _dragRunId = run.id;
-                      _dragVertex = i;
-                      break;
-                    }
-                  }
-                  if (_dragRunId != null) break;
-                }
-                _dragDirty = false;
-              },
-              onPanUpdate: (d) {
-                if (_dragRunId == null || _dragVertex == null) return;
-                final run = widget.floor.serviceRuns.firstWhere(
-                  (r) => r.id == _dragRunId,
-                );
-                final point = run.points[_dragVertex!];
-                point.xMm += d.delta.dx / tx.scale;
-                point.yMm += d.delta.dy / tx.scale;
-                _dragDirty = true;
-                setState(() {});
-              },
-              onPanEnd: (_) {
-                if (_dragDirty) widget.onChanged();
-                _dragRunId = null;
-              },
-              child: CustomPaint(
+            return _routeGestures(tx,CustomPaint(
                 painter: _EngineeringPainter(
                   floor: widget.floor,
                   face: face,
@@ -609,8 +691,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
                   showAllRoutes: _showAllRoutes,
                 ),
                 child: const SizedBox.expand(),
-              ),
-            );
+            ));
           },
         ),
       ),
@@ -684,6 +765,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
     );
     final meta = widget.floor.roomMetaByKey(face.key)!;
     final roomName = widget.floor.roomMetaByKey(face.key)?.name ?? 'Помещение';
+    if(widget.sharedViewport!=null)return _workspace(face,meta,faces,roomName);
     return Column(
       children: [
         Padding(
@@ -835,6 +917,7 @@ class _EngineeringPainter extends CustomPainter {
     required this.meta,
     required this.tab,
     required this.tx,
+    this.overlay=false,
     this.draft = const [],
     this.routeType = ServiceRunType.coldWater,
     this.showAllRoutes = false,
@@ -844,12 +927,14 @@ class _EngineeringPainter extends CustomPainter {
   final RoomMeta meta;
   final _EngineeringTab tab;
   final _PlanTransform tx;
+  final bool overlay;
   final List<ServiceVertex> draft;
   final ServiceRunType routeType;
   final bool showAllRoutes;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if(!overlay){
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = const Color(0xFF0B1115),
@@ -864,6 +949,7 @@ class _EngineeringPainter extends CustomPainter {
     for (var y = 0.0; y <= size.height; y += gridStep) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
+    }
     final polygon = LayoutService.finishPolygon(face);
     if (polygon.isEmpty) return;
     final path = Path()
@@ -876,7 +962,7 @@ class _EngineeringPainter extends CustomPainter {
       path.lineTo(q.dx, q.dy);
     }
     path.close();
-    canvas.drawPath(path, Paint()..color = const Color(0xFF111A1F));
+    canvas.drawPath(path, Paint()..color = overlay?const Color(0x39e5c5a3):const Color(0xFF111A1F));
     canvas.save();
     canvas.clipPath(path);
     if (tab == _EngineeringTab.ceiling) {

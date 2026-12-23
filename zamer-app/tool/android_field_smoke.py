@@ -118,13 +118,39 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     drawing = screen("cad-return", "CAD · мм")
     tap(drawing, "Показать вид сверху")
     plan = screen("plan-return", "Перейти в CAD")
+    # Move off centre before changing tools. Compare the same physical
+    # pixels on return, outside the floating controls and headers.
+    adb("shell", "input", "swipe", "370", "779", "424", "740", "620")
+    plan = screen("plan-offset", "Перейти в CAD")
+    def sample_viewport():
+        import struct
+        raw = adb("exec-out", "screencap", timeout=100)
+        width, height, fmt = struct.unpack_from("<III", raw)
+        assert fmt in (1, 2)
+        start = len(raw)-width*height*4
+        return [raw[start+4*(width*y+x)+1]
+                for y in range(height*3//8, height*7//10, 4)
+                for x in range(width//5, width*4//5, 4)]
+    before = sample_viewport()
     tap(plan, "Пол")
     floor = screen("floor", "Подложка", "Плинтус", "Раскладка")
     tap(floor, "Объекты")
     objects = screen("objects", "Коллизии", "Каталог", "Мебель")
     tap(objects, "Электрика")
     electrical = screen("electrical-integrated", "Тест света")
-    tap(electrical, "Работы")
+    tap(electrical, "Инжен.")
+    engineering = screen("engineering-shared", "Тёплый пол")
+    tap(engineering, "Параметры")
+    settings = screen("engineering-settings", "К плану")
+    tap(settings, "К плану")
+    engineering = screen("engineering-return", "Параметры")
+    tap(engineering, "План")
+    returned = screen("plan-after-layers", "Перейти в CAD")
+    after = sample_viewport()
+    difference = sum(abs(a-b) for a,b in zip(before,after))/len(before)
+    print("Plan round-trip average pixel difference", difference, flush=True)
+    assert difference < 5, "Plan shifted across workspaces"
+    tap(returned, "Работы")
     works = screen("work-overview", "Сформировать работы")
     tap(works, "Сформировать работы")
     preview = screen("work-preview", "Добавить задачи в график")

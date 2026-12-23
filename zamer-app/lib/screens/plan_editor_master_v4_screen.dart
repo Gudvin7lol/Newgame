@@ -88,7 +88,29 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
   State<PlanEditorMasterV4Screen> createState() => _PlanEditorMasterV4ScreenState();
 }
 
-class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
+class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> with SingleTickerProviderStateMixin {
+  late final AnimationController _flight=AnimationController(vsync:this)
+    ..addListener(_flightTick);
+  PlanViewportSnapshot? _fromCamera,_toCamera;
+  void _flightTick(){
+    if(!mounted||!widget.viewportActive||_fromCamera==null||_toCamera==null)return;
+    final camera=_fromCamera!.towards(_toCamera!,Curves.easeInOutCubic.transform(_flight.value));
+    final matrix=camera.toCanvasTransform(viewport:_viewport,origin:_origin,mmToPx:_mmToPx);
+    if(matrix!=null)_transform.value=matrix;
+  }
+
+  void _goTo(Matrix4 matrix,int milliseconds){
+    final from=PlanViewportSnapshot.capture(viewport:_viewport,origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
+    final to=PlanViewportSnapshot.capture(viewport:_viewport,origin:_origin,mmToPx:_mmToPx,transform:matrix);
+    _flight.stop();
+    if(from==null||to==null||milliseconds==0||MediaQuery.disableAnimationsOf(context)){
+      _transform.value=matrix;
+      return;
+    }
+    _fromCamera=from;_toCamera=to;
+    _flight.duration=Duration(milliseconds:milliseconds);
+    _flight.forward(from:0);
+  }
   // Extended virtual CAD plane: no more short viewport edges cutting off
   // a 30–100 m run. Grid rendering is clipped to the visible camera region.
   static const _canvasSize = Size(32000, 32000);
@@ -300,6 +322,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   @override
   void initState() {
     super.initState();
+    // Includes inertial motion after InteractiveViewer.onInteractionEnd.
+    _transform.addListener(_publishViewport);
     GeometryService.syncRoomMetadata(floor);
     _topologyGaps = WallTopologyDiagnostics.findGaps(floor);
     _materialPickMode = widget.planTool == MeasurePlanTool.overview;
@@ -308,6 +332,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   @override
   void didUpdateWidget(covariant PlanEditorMasterV4Screen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(!widget.viewportActive || oldWidget.planTool!=widget.planTool)_flight.stop();
     final wasProjectionTool = oldWidget.planTool == MeasurePlanTool.overview ||
         oldWidget.planTool == MeasurePlanTool.select;
     final isProjectionTool = widget.planTool == MeasurePlanTool.overview ||
@@ -371,6 +396,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   @override
   void dispose() {
     _stopEdgePan();
+    _flight.dispose();
+    _transform.removeListener(_publishViewport);
     _transform.dispose();
     super.dispose();
   }
@@ -769,7 +796,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     setState(() => _centered = true);
   }
 
-  void _fit() {
+  void _fit({bool animate=false}) {
     if (_viewport.isEmpty) return;
     if (floor.nodes.isEmpty) {
       final center = Offset(_viewport.width / 2, _viewport.height / 2);
@@ -794,14 +821,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     final heightPx = math.max(1.0, (maxY - minY) * _mmToPx);
     final scale = math.min(
       2.8,
-      math.max(.35, math.min(usableW / widthPx, usableH / heightPx) * .96),
+      math.max(PlanViewportSnapshot.minCanvasScale, math.min(usableW / widthPx, usableH / heightPx) * .96),
     );
     final center = _origin +
         Offset((minX + maxX) * .5 * _mmToPx, (minY + maxY) * .5 * _mmToPx);
     final target = Offset(left + usableW / 2, top + usableH / 2);
-    _transform.value = Matrix4.identity()
+    _goTo(Matrix4.identity()
       ..translate(target.dx - center.dx * scale, target.dy - center.dy * scale)
-      ..scale(scale);
+      ..scale(scale),animate?400:0);
     if (mounted) setState(() {});
     _publishViewport();
   }
@@ -812,9 +839,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
     if (_viewport.isEmpty) return;
     final center = Offset(_viewport.width / 2, _viewport.height / 2);
     final scene = _transform.toScene(center);
-    _transform.value = Matrix4.identity()
+    _goTo(Matrix4.identity()
       ..translate(center.dx - scene.dx * next, center.dy - scene.dy * next)
-      ..scale(next);
+      ..scale(next),180);
     setState(() {});
     _publishViewport();
   }
@@ -823,6 +850,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
   // translates both endpoints together. An empty-space gesture still pans
   // the viewport; a two-finger gesture always remains a normal zoom.
   void _wallDragStart(ScaleStartDetails details) {
+    _flight.stop();
     if ((widget.planTool != MeasurePlanTool.select &&
         (_liveProjection || widget.planTool!=MeasurePlanTool.overview)) ||
         details.pointerCount != 1) return;
@@ -3509,7 +3537,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
 
   Widget _canvas() => LayoutBuilder(
         builder: (context, constraints) {
-          _viewport = Size(constraints.maxWidth, constraints.maxHeight);
+          final nextViewport = Size(constraints.maxWidth, constraints.maxHeight);
+                final resized=PlanViewportSnapshot.resizeCanvas(before:_viewport,
+                  after:nextViewport,origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
+                _viewport=nextViewport;
+                if(resized!=null && _centered && widget.viewportActive)_transform.value=resized;
           if (!_centered) {
             _centered = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3560,6 +3592,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   child: Opacity(
                     opacity: live && _projectionReady == null ? 0 : 1,
                     child: InteractiveViewer(
+                          key: ValueKey(widget.viewportActive),
                   transformationController: _transform,
                   minScale: PlanViewportSnapshot.minCanvasScale,
                   maxScale: PlanViewportSnapshot.maxCanvasScale,
@@ -3581,6 +3614,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                   constrained: false,
                   child: Listener(
                     onPointerDown: (event) {
+                      _flight.stop();
                       _planTouches.add(event.pointer);
                       if (_planTouches.length > 1) _cancelObjectDrag();
                     },
@@ -4117,7 +4151,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> {
                     !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
                 child: _CanvasControls(
                   floor: floor,
-                  onFit: _fit,
+                  onFit: () => _fit(animate:true),
                   onZoomIn: () => _zoom(1.18),
                   onZoomOut: () => _zoom(.84),
                 ),

@@ -7,7 +7,31 @@ import 'package:zamer_app/services/work_generation_service.dart';
 import 'package:zamer_app/services/estimate_service.dart';
 
 import 'package:zamer_app/services/work_status_service.dart';
+import 'package:flutter/material.dart';
+import 'package:zamer_app/services/plan_viewport_link.dart';
+
 void main() {
+  test('100 viewport transfers retain the exact plan centre after an inset change',(){
+    const a=Size(384,534),b=Size(384,290),origin=Offset(3200,3200);
+    const ref=PlanViewportSnapshot(centerXMm:-7200.75,centerYMm:16912.25,pixelsPerMm:.019);
+    var matrix=ref.toCanvasTransform(viewport:a,origin:origin,mmToPx:.1)!;
+    for(var i=0;i<100;i++){
+      final next=i.isEven?b:a;
+      matrix=PlanViewportSnapshot.resizeCanvas(before:i.isEven?a:b,after:next,origin:origin,
+        mmToPx:.1,transform:matrix)!;
+      final camera=PlanViewportSnapshot.capture(viewport:next,origin:origin,mmToPx:.1,transform:matrix)!;
+      expect(camera.centerXMm,closeTo(ref.centerXMm,1e-6));
+      expect(camera.centerYMm,closeTo(ref.centerYMm,1e-6));
+      expect(camera.pixelsPerMm,closeTo(ref.pixelsPerMm,1e-9));
+    }
+  });
+  test('Recentring preserves a positive scale and hits exact endpoints',(){
+    const a=PlanViewportSnapshot(centerXMm:-400,centerYMm:500,pixelsPerMm:.01);
+    const b=PlanViewportSnapshot(centerXMm:800,centerYMm:100,pixelsPerMm:.25);
+    expect(a.towards(b,0),same(a));
+    expect(a.towards(b,.5).pixelsPerMm,closeTo(.05,1e-9));
+    expect(a.towards(b,1),same(b));
+  });
   test('Inspections and serial finishing keep predecessors ordered',(){
     final p=DemoProjectFactory.create();
     for(final r in p.floors.first.roomMetas){r.ceiling.finish='paint';}

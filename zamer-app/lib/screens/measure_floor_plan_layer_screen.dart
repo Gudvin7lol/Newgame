@@ -91,6 +91,8 @@ class _MeasureFloorPlanLayerScreenState
   @override
   void initState() {
     super.initState();
+    // Includes inertial motion after InteractiveViewer.onInteractionEnd.
+    _transform.addListener(_publishViewport);
     widget.fanCommand?.addListener(_handleFanCommand);
     GeometryService.syncRoomMetadata(widget.floor);
     if (_faces.isNotEmpty) _selectedFaceKey = _faces.first.key;
@@ -121,6 +123,7 @@ class _MeasureFloorPlanLayerScreenState
   @override
   void dispose() {
     widget.fanCommand?.removeListener(_handleFanCommand);
+    _transform.removeListener(_publishViewport);
     _transform.dispose();
     super.dispose();
   }
@@ -654,7 +657,11 @@ class _MeasureFloorPlanLayerScreenState
           Expanded(
             child: PlanDrawingArea.align(context, LayoutBuilder(
               builder: (context, constraints) {
-                _viewport = constraints.biggest;
+                final nextViewport = constraints.biggest;
+                final resized=PlanViewportSnapshot.resizeCanvas(before:_viewport,
+                  after:nextViewport,origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
+                _viewport=nextViewport;
+                if(resized!=null && _centered && widget.viewportActive)_transform.value=resized;
                 if (!_centered && widget.floor.nodes.isNotEmpty) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (!mounted) return;
@@ -677,6 +684,7 @@ class _MeasureFloorPlanLayerScreenState
                       fit: StackFit.expand,
                       children: [
                         InteractiveViewer(
+                          key:ValueKey(widget.viewportActive),
                           transformationController: _transform,
                           panEnabled: !_shiftLayout,
                           scaleEnabled: !_shiftLayout,
