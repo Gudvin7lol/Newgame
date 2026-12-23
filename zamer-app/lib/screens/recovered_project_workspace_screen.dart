@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../services/floor_history.dart';
 
 import 'package:flutter/material.dart';
 
@@ -64,8 +65,9 @@ class _RecoveredProjectWorkspaceScreenState
   bool _saveFailed = false;
   int _mode = 0;
   bool _wallFocus = false;
-  final _history = <String>[];
-  int _historyIndex = 0;
+  final _history=FloorHistory();
+  int get _historyIndex=>_history.index;
+  int _lastWalls=0;
 
   @override
   void initState() {
@@ -80,16 +82,17 @@ class _RecoveredProjectWorkspaceScreenState
     );
     unawaited(resume?.remember(id, _measureBookmark.domain));
     _mode = widget.initialMode.clamp(0, 2).toInt();
-    _history.add(jsonEncode(widget.floor.toJson()));
+    _history.record(jsonEncode(widget.floor.toJson()));
+    _lastWalls=widget.floor.walls.length;
   }
 
   void _recordHistory() {
     final snapshot = jsonEncode(widget.floor.toJson());
-    if (_history[_historyIndex] == snapshot) return;
-    _history.removeRange(_historyIndex + 1, _history.length);
-    _history.add(snapshot);
-    if (_history.length > 51) _history.removeAt(0);
-    _historyIndex = _history.length - 1;
+    if((_lastWalls-widget.floor.walls.length).abs()>=2){
+      FloorHistory.checkpoint(widget.project,widget.floor,_history.current,'До изменения стен',automatic:true);
+    }
+    _lastWalls=widget.floor.walls.length;
+    _history.record(snapshot);
   }
 
   Future<void> _persist() async {
@@ -124,15 +127,45 @@ class _RecoveredProjectWorkspaceScreenState
   }
 
   Future<void> _travel(int delta) async {
-    final next = _historyIndex + delta;
-    if (next < 0 || next >= _history.length) return;
-    _historyIndex = next;
-    widget.floor.restoreFrom(
-      FloorPlan.fromJson(
-        Map<String, dynamic>.from(jsonDecode(_history[next]) as Map),
-      ),
-    );
+    final data=_history.travel(delta);
+    if(data==null)return;
+    widget.floor.restoreFrom(FloorPlan.fromJson(jsonDecode(data) as Map<String,dynamic>));
+    _lastWalls=widget.floor.walls.length;
     await _persist();
+  }
+
+  Future<void> _versions()async{
+    final floor=widget.floor;
+    await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
+      backgroundColor:ZamerColors.surface,builder:(ctx)=>SafeArea(child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.65,
+        child:ListView(children:[
+          ListTile(title:const Text('Версии этажа'),subtitle:Text('${floor.name} · остальные этажи и цены сохранятся')),
+          ListTile(leading:const Icon(Icons.bookmark_add_outlined),title:const Text('Сохранить версию'),onTap:()async{
+            var input='';
+            final name=await showDialog<String>(context:ctx,builder:(c)=>AlertDialog(title:const Text('Новая версия'),
+              content:TextField(maxLength:60,onChanged:(v)=>input=v,decoration:const InputDecoration(hintText:'Название версии')),
+              actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
+                FilledButton(onPressed:()=>Navigator.pop(c,input.trim()),child:const Text('Сохранить'))]));
+            if(name==null||!ctx.mounted)return;
+            FloorHistory.checkpoint(widget.project,floor,jsonEncode(floor.toJson()),name.isEmpty?'Ручная версия':name);
+            Navigator.pop(ctx);await _persist();
+          }),
+          for(final version in widget.project.revisions)
+            for(final old in version.floors.where((v)=>v.id==floor.id))
+              ListTile(leading:const Icon(Icons.history),title:Text(version.label),
+                subtitle:Text('${version.createdAt.toLocal().toString().substring(0,16)} · ${old.walls.length} стен · CAD ${old.drafts.length}'),
+                onTap:()async{
+                  final ok=await showDialog<bool>(context:ctx,builder:(c)=>AlertDialog(title:Text(version.label),
+                    content:const Text('Восстановить этот этаж? Текущее состояние сохранится в автоверсии.'),
+                    actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),
+                      FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Восстановить'))]));
+                  if(ok!=true||!ctx.mounted)return;
+                  FloorHistory.checkpoint(widget.project,floor,jsonEncode(floor.toJson()),'До восстановления',automatic:true);
+                  floor.restoreFrom(FloorPlan.fromJson(old.toJson()));
+                  _lastWalls=floor.walls.length;
+                  Navigator.pop(ctx);await _changed();
+                }),
+        ]))));
   }
 
   void _selectPrimaryMode(int mode) {
@@ -349,6 +382,8 @@ class _RecoveredProjectWorkspaceScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(leading:const Icon(Icons.history),title:const Text('Версии этажа'),
+              onTap:(){Navigator.pop(sheetContext);_versions();}),
             Row(
               children: [
                 for (final (label, icon, page) in [

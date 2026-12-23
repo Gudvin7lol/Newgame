@@ -5,6 +5,7 @@ import '../models/models.dart';
 class ProjectStore {
   static const _key = 'zamer_projects_v3';
   static const _backupKey = 'zamer_projects_v3_backup';
+  static const _reserve='zamer_projects_v3_reserve';
   static Future<void>? _pendingSave;
 
   Future<ProjectLoadResult> loadWithStatus() async {
@@ -15,7 +16,9 @@ class ProjectStore {
     if (primary != null) return ProjectLoadResult(primary);
     final backup = _parse(prefs.getString(_backupKey));
     if (backup != null) return ProjectLoadResult(backup, recovered: true);
-    if (raw == null || raw.isEmpty) return const ProjectLoadResult([]);
+    final reserve=_parse(prefs.getString(_reserve));
+    if(reserve!=null)return ProjectLoadResult(reserve,recovered:true);
+    if ((raw == null || raw.isEmpty)&&!prefs.containsKey(_backupKey)&&!prefs.containsKey(_reserve)) return const ProjectLoadResult([]);
     return const ProjectLoadResult([], unreadable: true);
   }
 
@@ -52,6 +55,10 @@ class ProjectStore {
     final old = prefs.getString(_key);
     if (old == snapshot) return;
     try {
+      final backup=prefs.getString(_backupKey);
+      if(_parse(old)!=null&&_parse(backup)!=null&&!await prefs.setString(_reserve,backup!)){
+        throw StateError('Ошибка сохранения второй резервной копии');
+      }
       if (_parse(old) != null && !await prefs.setString(_backupKey, old!)) {
         throw StateError('Не удалось создать резервную копию проектов');
       }

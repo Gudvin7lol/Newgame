@@ -106,6 +106,9 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       _unreadable = result.unreadable;
       _loading = false;
     });
+    if(result.recovered)WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Проекты загружены из резервной копии. Проверьте последние правки.')));
+    });
   }
 
   Future<void> _save() => _store.save(_projects);
