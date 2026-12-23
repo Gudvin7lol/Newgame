@@ -10,7 +10,39 @@ import 'package:zamer_app/services/work_status_service.dart';
 import 'package:flutter/material.dart';
 import 'package:zamer_app/services/plan_viewport_link.dart';
 
+import 'dart:math' as math;
+import 'package:zamer_app/services/precision_plan.dart';
+import 'package:zamer_app/services/wall_drawing_service.dart';
 void main() {
+  test('P1B inside, outside and centre references produce identical room axes',(){
+    final empty=FloorPlan(id:'test',name:'A');
+    for(final ref in [-1,0,1]){
+      final f=PrecisionPlan.preview(empty,PlanEdit.room,[0,0,4100.0-ref*100,3100.0-ref*100,100,30],reference:ref);
+      expect(f.nodes.length,4);
+      expect(f.walls.length,4);
+      expect(f.wallLengthMm(f.walls.first),closeTo(4100,.01));
+      final split=PrecisionPlan.preview(f,PlanEdit.divide,[2100],wallId:f.walls.first.id);
+      expect(split.walls.length,5);
+      expect(f.walls.length,4);
+      expect(()=>PrecisionPlan.preview(f,PlanEdit.divide,[40],wallId:f.walls.first.id),throwsStateError);
+    }
+    expect(empty.nodes,isEmpty);
+  });
+  test('P1B centred resize and parallel wall preserve original geometry',(){
+    final f=PrecisionPlan.preview(FloorPlan(id:'test',name:'A'),PlanEdit.room,[0,0,4000,3000,100,0]);
+    final id=f.walls.first.id;
+    final changed=PrecisionPlan.preview(f,PlanEdit.centre,[4300],wallId:id);
+    expect(changed.wallLengthMm(changed.wallById(id)!),closeTo(4300,.1));
+    expect(changed.nodeById(f.walls.first.startNodeId)!.xMm,closeTo(-100,.1));
+    expect(PrecisionPlan.preview(f,PlanEdit.parallel,[-500],wallId:id).walls.length,5);
+    expect(f.walls.length,4);
+  });
+  test('P1B grid respects the locked ray',(){
+    final f=FloorPlan(id:'test',name:'A',nodes:[PlanNode(id:'n',xMm:0,yMm:0)]);
+    final raw=WallDrawingService.lengthEndpoint(start:const math.Point<double>(0,0),lengthMm:997,angleDegrees:31);
+    final target=WallDrawingService.snap(f,startNodeId:'n',raw:raw,angleStepDegrees:30,gridMm:25);
+    expect(target.point.y,closeTo(500,.01));
+  });
   test('100 viewport transfers retain the exact plan centre after an inset change',(){
     const a=Size(384,534),b=Size(384,290),origin=Offset(3200,3200);
     const ref=PlanViewportSnapshot(centerXMm:-7200.75,centerYMm:16912.25,pixelsPerMm:.019);

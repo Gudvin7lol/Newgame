@@ -13,6 +13,7 @@ class WallDrawingTarget {
     this.targetNodeId,
     this.targetWallId,
     this.facePoint,
+    this.guide,
   });
 
   final math.Point<double> point;
@@ -24,9 +25,10 @@ class WallDrawingTarget {
   /// preview can show this conversion instead of silently creating a gap.
   final math.Point<double>? facePoint;
 
-  String get label => facePoint == null
+  final String? guide;
+  String get label => guide ?? (facePoint == null
       ? kind.label
-      : 'Грань → общая ось';
+      : 'Грань → общая ось');
 }
 
 class WallDrawingService {
@@ -113,6 +115,8 @@ class WallDrawingService {
     double nodeCaptureMm = 100,
     double wallCaptureMm = 70,
     bool allowWallFaces = true,
+    double gridMm=0,
+    bool constructionGuides=false,
     WallDrawingTarget? previousSnap,
     String? priorityNodeId,
   }) {
@@ -300,6 +304,48 @@ class WallDrawingService {
       );
     }
 
+    if(constructionGuides){
+      // A reference direction can never override a picked vertex, wall or angle lock.
+      double best=math.min(wallCaptureMm*.58,distanceRaw*.09);
+      WallDrawingTarget? guide;
+      void consider(math.Point<double> q,String label){
+        final d=distance(candidate,q);
+        if(d>=best || !onLockedRay(q) || distance(source,q)<minimumLengthMm)return;
+        best=d;
+        guide=WallDrawingTarget(point:q,kind:NodeSnapKind.none,guide:label);
+      }
+      final nodes={for(final n in floor.nodes)n.id:n};
+      for(final n in floor.nodes){
+        if(n.id==start.id)continue;
+        if((n.xMm-source.x).abs()>1)consider(math.Point(n.xMm,candidate.y),'По вертикали');
+        if((n.yMm-source.y).abs()>1)consider(math.Point(candidate.x,n.yMm),'По горизонтали');
+      }
+      if(angleStepDegrees==0){
+        for(final w in floor.walls){
+          if(w.isCurved||w.demolition)continue;
+          final a=nodes[w.startNodeId],b=nodes[w.endNodeId];
+          if(a==null||b==null)continue;
+          final dx=b.xMm-a.xMm,dy=b.yMm-a.yMm,len2=dx*dx+dy*dy;
+          if(len2<1)continue;
+          void project(double x,double y,String label){
+            final t=(vx*x+vy*y)/len2;
+            consider(math.Point(source.x+t*x,source.y+t*y),label);
+          }
+          project(dx,dy,'Параллельно');
+          project(-dy,dx,'Перпендикуляр');
+        }
+      }
+      if(guide!=null)return guide!;
+    }
+    if(gridMm.isFinite && gridMm>0){
+      if(angleStepDegrees!=0){
+        final len=(distance(source,candidate)/gridMm).round()*gridMm;
+        candidate=math.Point<double>(source.x+ux*len,source.y+uy*len);
+      }else{
+        candidate=math.Point<double>((candidate.x/gridMm).round()*gridMm,
+          (candidate.y/gridMm).round()*gridMm);
+      }
+    }
     return WallDrawingTarget(
       point: candidate,
       kind: angleStepDegrees == 45

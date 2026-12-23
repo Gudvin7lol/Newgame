@@ -11,6 +11,7 @@ import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/geometry_service.dart';
+import '../services/precision_plan.dart';
 import '../services/wall_drawing_service.dart';
 import '../services/wall_length_edit_service.dart';
 import '../services/room_interior_dimensions_service.dart';
@@ -193,7 +194,65 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   // Keep the user's choice while a drawing tool or layer filter requires CAD.
   double _cadStep=10;
   double _referenceOpacity=0;
+  bool _smartDirections=true;
   bool _cadAxes=false;
+  Future<void> _precise(PlanEdit edit) async {
+    final wall=edit==PlanEdit.room?null:_selectedWall;
+    final start=floor.nodeById(_wallStartNodeId??'');
+    final camera=PlanViewportSnapshot.capture(viewport:_viewport, origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
+    final names=edit==PlanEdit.room?['Начало оси X','Начало оси Y','Ширина','Глубина','Толщина','Угол, °']:
+      [switch(edit){PlanEdit.centre=>'Новая длина по оси',PlanEdit.divide=>'От начала стены',_=>'Смещение оси ±'}];
+    final length=wall==null?0.0:floor.wallLengthMm(wall);
+    final values=edit==PlanEdit.room?[
+      (start?.xMm??(camera?.centerXMm??2000)-2000).round().toString(),
+      (start?.yMm??(camera?.centerYMm??1500)-1500).round().toString(),
+      '4000','3000','100','0']:[(edit==PlanEdit.divide?length/2:edit==PlanEdit.centre?length:1000).round().toString()];
+    int ref=1;
+    final title=switch(edit){PlanEdit.room=>'Прямоугольная комната',PlanEdit.divide=>'Разделить стену',
+      PlanEdit.parallel=>'Параллельная стена',PlanEdit.centre=>'Длина от центра'};
+    final result=await showModalBottomSheet<FloorPlan>(context:context,isScrollControlled:true,useSafeArea:true,
+      showDragHandle:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+        FloorPlan? preview;
+        String? error;
+        final nums=values.map((v)=>double.tryParse(v.replaceAll(',','.'))??double.nan).toList();
+        try{
+          preview=PrecisionPlan.preview(floor,edit,nums,wallId:wall?.id,reference:ref,layer:_drawingLayer);
+        }on StateError catch(e){error=e.message;}
+        final data=preview;
+        return SingleChildScrollView(padding:EdgeInsets.fromLTRB(16,0,16,14+MediaQuery.viewInsetsOf(ctx).bottom),
+          child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(title,style:Theme.of(ctx).textTheme.titleLarge),
+            if(edit==PlanEdit.room)Wrap(spacing:6,children:[for(final v in [1,0,-1])
+              ChoiceChip(label:Text(v==1?'Внутри':v==0?'По осям':'Снаружи'),selected:ref==v,
+                showCheckmark:false,onSelected:(_)=>refresh(()=>ref=v))]),
+            if(data!=null && MediaQuery.viewInsetsOf(ctx).bottom==0)
+              SizedBox(height:144,child:CustomPaint(painter:_PlanEditPreview(data,floor))),
+            if(edit==PlanEdit.parallel)const Text('Без проёмов. Измените знак для другой стороны.'),
+            if(edit==PlanEdit.room && data!=null)Text('Внутри ${(nums[2]+(ref-1)*nums[4]).toStringAsFixed(1)} × ${(nums[3]+(ref-1)*nums[4]).toStringAsFixed(1)} мм'),
+            if(wall!=null)Text('Исходная длина ${length.toStringAsFixed(1)} мм'),
+            for(var i=0;i<names.length;i+=2)
+              Padding(padding:const EdgeInsets.only(top:10),child:Row(children:[
+                for(final j in [i,if(i+1<names.length)i+1])
+                  Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),
+                    child:TextFormField(initialValue:values[j],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
+                      decoration:InputDecoration(labelText:names[j],suffixText:j==5?'°':'мм',isDense:true),
+                      onChanged:(v)=>refresh(()=>values[j]=v)))),
+              ])),
+            if(error!=null)Text(error,style:const TextStyle(color:Colors.orange)),
+            const SizedBox(height:12),
+            FilledButton(onPressed:data==null?null:()=>Navigator.pop(ctx,data),child:const Text('Применить построение')),
+          ]));
+      }));
+    if(result==null||!mounted)return;
+    setState((){
+      floor.restoreFrom(result);
+      _wallStartNodeId=null;_wallChainFirstNodeId=null;_wallChainSegments=0;_liveWallSnap=null;
+      _selectedWallId=edit==PlanEdit.centre?wall?.id:null;
+    });
+    await _changed();
+    if(mounted && edit==PlanEdit.room)_fit(animate:true);
+  }
+
   bool _cadFurniture=true, _cadLabels=true, _cadDimensions=true;
   Future<void> _cadLayers() async {
     await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
@@ -205,18 +264,21 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             });
           return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
             ListTile(leading:const Icon(Icons.architecture),title:const Text('Слои чертежа · мм'),trailing:TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово'))),
+            ListTile(leading:const Icon(Icons.crop_square),title:const Text('Прямоугольная комната'),
+              onTap:(){Navigator.pop(ctx);_precise(PlanEdit.room);}),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
             option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
             option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
             option('Размеры по осям',_cadAxes,(v)=>_cadAxes=v),
             option('Сетка',_grid,(v)=>_grid=v),
             option('Привязки',_snapping,(v)=>_snapping=v),
+            if(_snapping)option('Направляющие',_smartDirections,(v)=>_smartDirections=v),
             if(_snapping) ...[
               const Text('Шаг сдвига стены и мебели · мм'),
-              Wrap(spacing:6,children:[for(final n in [1,5,10,50,100])
+              Wrap(spacing:6,children:[for(final n in [1,5,10,25,50,100])
                 ChoiceChip(label:Text('$n'),selected:_cadStep==n,showCheckmark:false,
                   onSelected:(_){setState(()=>_cadStep=n.toDouble());refresh((){});})]),
-              Wrap(spacing:6,children:[for(final n in [0,15,45,90])
+              Wrap(spacing:6,children:[for(final n in [0,1,5,15,30,45,90])
                 ChoiceChip(label:Text(n==0?'Свободно':'$n°'),selected:_angleSnapDegrees==n,
                   showCheckmark:false,onSelected:(_){setState(()=>_angleSnapDegrees=n);refresh((){});})]),
             ],
@@ -1146,6 +1208,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     nodeCaptureMm: 14 / (_mmToPx * _scale),
     wallCaptureMm: 12 / (_mmToPx * _scale),
     allowWallFaces: _captureWallFace,
+    constructionGuides:_smartDirections,
+    gridMm:_cadStep,
     previousSnap: _liveWallSnap,
     priorityNodeId: _wallChainSegments >= 2
         ? _wallChainFirstNodeId : null,
@@ -1306,7 +1370,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     final raw = _toMm(canvasPosition);
     final snap = _snapDrawTarget(start, raw);
     final previous = _liveWallSnap;
+    if((snap.targetNodeId!=null||snap.targetWallId!=null||snap.guide!=null) &&
+        (previous?.targetNodeId!=snap.targetNodeId||previous?.targetWallId!=snap.targetWallId||
+        previous?.guide!=snap.guide))unawaited(HapticFeedback.selectionClick());
     if (previous != null &&
+        previous.guide==snap.guide &&
         previous.kind == snap.kind &&
         previous.targetNodeId == snap.targetNodeId &&
         previous.targetWallId == snap.targetWallId &&
@@ -1407,7 +1475,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           floor,
           _toMm(p),
           captureMm: _snapping ? 13 / (_mmToPx * _scale) : 0,
-          newNodeRoundingMm: _snapping ? 5 : 0,
+          newNodeRoundingMm: _snapping ? _cadStep : 0,
         );
       } on StateError catch (error) {
         floor.restoreFrom(snapshot);
@@ -2977,6 +3045,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       const Text('Режим перемещения · нажмите руку снова',
                         style: TextStyle(fontSize: 11,
                           color: ZamerColors.textSecondary)),
+                    if(!_moveCameraInsteadOfDrawing && !hasStart)
+                      TextButton.icon(icon:const Icon(Icons.crop_square,size:17),label:const Text('Комната'),
+                        onPressed:()=>_precise(PlanEdit.room)),
                     if (!_moveCameraInsteadOfDrawing && !hasStart)
                       const Text('Нажмите начало стены',
                         style: TextStyle(fontSize: 11,
@@ -2994,9 +3065,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                     PopupMenuButton<int>(
                       tooltip: 'Угловая привязка',
                       onSelected: (value) => setState(() => _angleSnapDegrees = value),
-                      itemBuilder: (_) => const [
+                      itemBuilder: (_) => [
                         PopupMenuItem(value: 90, child: Text('90°')),
-                        PopupMenuItem(value: 45, child: Text('45°')),
+                        for(final n in [45,30,15,5,1])PopupMenuItem(value:n,child:Text('$n°')),
                         PopupMenuItem(value: 0, child: Text('Свободно')),
                       ],
                       child: Padding(
@@ -3224,6 +3295,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       case 'edit': _editWall();
                       case 'resize': _resizeSelectedWall();
                       case 'shift': _shiftSelectedWall();
+                      case 'centre':_precise(PlanEdit.centre);
+                      case 'parallel':_precise(PlanEdit.parallel);
+                      case 'divide':_precise(PlanEdit.divide);
                       case 'delete': _deleteWall();
                     }
                   },
@@ -3232,6 +3306,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         child: Text('Толщина и высота')),
                     PopupMenuItem(value: 'resize',
                         child: Text('Изменить длину')),
+                    PopupMenuItem(value:'centre',child:Text('Длина от центра')),
+                    PopupMenuItem(value:'parallel',child:Text('Параллельная стена')),
+                    PopupMenuItem(value:'divide',child:Text('Разделить стену')),
                     PopupMenuItem(value: 'shift',
                         child: Text('Сдвинуть стену')),
                     PopupMenuItem(value: 'delete',
@@ -4897,4 +4974,30 @@ class _MaterialCard extends StatelessWidget {
           ),
         ),
       );
+}
+
+class _PlanEditPreview extends CustomPainter {
+  _PlanEditPreview(this.floor,this.original);
+  final FloorPlan floor,original;
+  @override
+  void paint(Canvas canvas,Size size){
+    if(floor.nodes.isEmpty)return;
+    final nodes={for(final n in floor.nodes)n.id:Offset(n.xMm,n.yMm)};
+    final old={for(final n in original.nodes)n.id:Offset(n.xMm,n.yMm)};
+    final ids=original.walls.map((w)=>w.id).toSet();
+    var box=Rect.fromPoints(nodes.values.first,nodes.values.first);
+    for(final p in nodes.values){box=box.expandToInclude(Rect.fromPoints(p,p));}
+    final scale=math.min((size.width-22)/math.max(1.0,box.width),(size.height-22)/math.max(1.0,box.height));
+    Offset map(Offset p)=>size.center(Offset.zero)+(p-box.center)*scale;
+    for(final w in floor.walls){
+      final a=nodes[w.startNodeId],b=nodes[w.endNodeId];
+      if(a==null||b==null)continue;
+      final changed=!ids.contains(w.id)||old[w.startNodeId]!=a||old[w.endNodeId]!=b;
+      canvas.drawLine(map(a),map(b),Paint()..color=changed?ZamerColors.accent:Colors.grey..strokeWidth=(scale*w.thicknessMm).clamp(1.5,10.0).toDouble());
+    }
+    for(final n in nodes.entries){
+      if(!old.containsKey(n.key))canvas.drawCircle(map(n.value),3,Paint()..color=Colors.white);
+    }
+  }
+  @override bool shouldRepaint(_PlanEditPreview old)=>old.floor!=floor;
 }

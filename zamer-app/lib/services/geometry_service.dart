@@ -610,6 +610,17 @@ class GeometryService {
     return node;
   }
 
+  static PlanNode divideWall(FloorPlan floor,PlanWall wall,double mm) {
+    final length=floor.wallLengthMm(wall);
+    if(wall.isCurved||!mm.isFinite||mm<120||length-mm<120){
+      throw StateError('Для разделения оставьте с каждой стороны минимум 120 мм прямой стены.');
+    }
+    final a=floor.nodeById(wall.startNodeId)!,b=floor.nodeById(wall.endNodeId)!;
+    final t=mm/length;
+    return _splitWallAt(floor,wall,t,math.Point<double>(
+      a.xMm+(b.xMm-a.xMm)*t,a.yMm+(b.yMm-a.yMm)*t));
+  }
+
   static PlanNode _splitWallAt(
     FloorPlan floor,
     PlanWall wall,
