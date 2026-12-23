@@ -1,0 +1,111 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import '../models/models.dart';
+import '../services/room_interior_dimensions_service.dart';
+
+class SurveyLine {
+  SurveyLine(this.key,this.name,this.mm,this.i,this.j);
+  final String key,name;
+  final int i,j;
+  final double mm;
+
+  static List<SurveyLine> lines(RoomFace face){
+    final corners=RoomInteriorDimensionsService.forFace(face).toList();
+    SurveyLine line(int i,int j,bool diagonal){
+      final a=corners[i],b=corners[j];
+      final ids=[face.nodeIds[a.startEdgeIndex],face.nodeIds[b.startEdgeIndex]]..sort();
+      return SurveyLine('survey/${face.key}/${ids.join("/")}',
+        '${diagonal?"Диагональ":"Стена"} ${i+1}–${j+1}',a.start.distanceTo(b.start),i,j);
+    }
+    final n=corners.length;
+    return [
+      if(n>=3)for(int i=0;i<n;i++)line(i,(i+1)%n,false),
+      for(int i=2;i<n-1;i++)line(0,i,true),
+      if(n==4)line(1,3,true),
+    ];
+  }
+  void record(FloorPlan floor,double value,DimensionSource source){
+    if(!value.isFinite || value<=0)throw ArgumentError.value(value);
+    final old=floor.dimensionRecords[key];
+    if(old!=null){old.revise(value,source,'Обмер');return;}
+    floor.dimensionRecords[key]=DimensionRecord(valueMm:value,source:source,author:'Обмер',recordedAt:DateTime.now());
+  }
+}
+class RoomSurvey extends StatefulWidget {
+  const RoomSurvey(this.floor,this.faces,this.save,{super.key});
+  final FloorPlan floor;
+  final List<RoomFace> faces;
+  final Future<void> Function() save;
+  @override State<RoomSurvey> createState()=>_SurveyState();
+}
+class _SurveyState extends State<RoomSurvey>{
+  int room=0;
+  SurveyLine? selected;
+  Future<void> edit(SurveyLine l)async{
+    setState(()=>selected=l);
+    final old=widget.floor.dimensionRecords[l.key];
+    var source=old?.source??DimensionSource.manual;
+    var input=old?.valueMm.toString()??'';
+    String? error;
+    final value=await showDialog<double>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>
+      AlertDialog(title:Text(l.name),scrollable:true,content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('На плане ${l.mm.round()} мм'),
+        TextFormField(autofocus:true,initialValue:input,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+          decoration:InputDecoration(labelText:'Факт, мм',errorText:error),onChanged:(v)=>input=v),
+        DropdownButton<DimensionSource>(value:source,isExpanded:true,items:[
+          for(final s in DimensionSource.values)if(s!=DimensionSource.calculated)DropdownMenuItem(value:s,child:Text(s.label))],
+          onChanged:(s)=>refresh(()=>source=s!)),
+        if(old!=null)for(final h in old.history.reversed)Text('${h.valueMm} мм · ${h.source.label}'),
+      ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')),
+        FilledButton(onPressed:(){
+          final n=double.tryParse(input.replaceAll(',','.'));
+          if(n==null||!n.isFinite||n<=0){refresh(()=>error='Введите длину больше нуля');return;}
+          Navigator.pop(ctx,n);
+        },child:const Text('Записать'))])));
+    if(value==null||!mounted)return;
+    setState(()=>l.record(widget.floor,value,source));
+    await widget.save();
+  }
+  @override Widget build(BuildContext context){
+    if(widget.faces.isEmpty)return const Padding(padding:EdgeInsets.all(32),child:Text('Сначала замкните контур комнаты с прямыми стенами'));
+    final f=widget.faces[room],lines=SurveyLine.lines(f);
+    final records=widget.floor.dimensionRecords;
+    final points=RoomInteriorDimensionsService.forFace(f).map((e)=>Offset(e.start.x,e.start.y)).toList();
+    return SizedBox(height:MediaQuery.sizeOf(context).height*.78,child:Column(children:[
+      ListTile(title:const Text('Контрольный обмер'),subtitle:Text('${lines.where((l)=>records.containsKey(l.key)).length} из ${lines.length} · допуск до 5 мм'),
+        trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(context))),
+      SizedBox(height:48,child:ListView(scrollDirection:Axis.horizontal,children:[
+        for(int i=0;i<widget.faces.length;i++)Padding(padding:const EdgeInsets.only(left:10),child:ChoiceChip(
+          label:Text(widget.floor.roomMetaByKey(widget.faces[i].key)?.name??'Комната ${i+1}'),selected:i==room,
+          onSelected:(_)=>setState((){room=i;selected=null;})))])),
+      if(points.length>=3)Flexible(flex:2,child:CustomPaint(size:Size.infinite,painter:_Outline(points,selected))),
+      Expanded(flex:4,child:ListView(key:ValueKey(room),children:[for(final l in lines)Builder(builder:(_){
+        final m=records[l.key],delta=(m?.valueMm??l.mm)-l.mm;
+        return ListTile(onTap:()=>edit(l),selected:selected?.key==l.key,title:Text(l.name),
+          subtitle:Text('План ${l.mm.round()} мм${m==null?"":" · ${m.source.label}"}'),
+          trailing:m==null?const Icon(Icons.add):Text('${m.valueMm} мм\nΔ ${delta.toStringAsFixed(1)} мм',textAlign:TextAlign.end,
+            style:TextStyle(color:delta.abs()>=5?Colors.orange:Colors.tealAccent)));
+      })])),
+    ]));
+  }
+}
+class _Outline extends CustomPainter {
+  _Outline(this.points,this.line);
+  final List<Offset> points;
+  final SurveyLine? line;
+  @override void paint(Canvas c,Size s){
+    final bounds=(Path()..addPolygon(points,true)).getBounds();
+    if(bounds.isEmpty||s.shortestSide<52)return;
+    final scale=math.min((s.width-48)/bounds.width,(s.height-48)/bounds.height);
+    final p=points.map((a)=>s.center(Offset.zero)+(a-bounds.center)*scale).toList();
+    final stroke=Paint()..color=const Color(0xff988b80)..strokeWidth=2..style=PaintingStyle.stroke;
+    c.drawPath(Path()..addPolygon(p,true),stroke);
+    if(line!=null)c.drawLine(p[line!.i],p[line!.j],stroke..color=Colors.orange..strokeWidth=4);
+    for(int i=0;i<p.length;i++){
+      c.drawCircle(p[i],11,Paint()..color=const Color(0xffedd0aa));
+      final t=TextPainter(text:TextSpan(text:'${i+1}',style:const TextStyle(color:Colors.black,fontSize:12)),textDirection:TextDirection.ltr)..layout();
+      t.paint(c,p[i]-t.size.center(Offset.zero));
+    }
+  }
+  @override bool shouldRepaint(_Outline old)=>true;
+}

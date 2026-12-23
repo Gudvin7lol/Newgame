@@ -10,6 +10,7 @@ import 'native_project_screen.dart';
 import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../widgets/room_survey.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
 import '../services/wall_drawing_service.dart';
@@ -266,6 +267,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             ListTile(leading:const Icon(Icons.architecture),title:const Text('Слои чертежа · мм'),trailing:TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово'))),
             ListTile(leading:const Icon(Icons.crop_square),title:const Text('Прямоугольная комната'),
               onTap:(){Navigator.pop(ctx);_precise(PlanEdit.room);}),
+            ListTile(leading:const Icon(Icons.straighten),title:const Text('Контрольный обмер'),onTap:(){
+              Navigator.pop(ctx);
+              showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
+                builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
+            }),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
             option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
             option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
