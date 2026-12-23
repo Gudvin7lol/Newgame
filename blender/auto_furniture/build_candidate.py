@@ -617,6 +617,34 @@ sewing_snap_residual = max(
 )
 assert sewing_snap_residual < 1e-8, "Sewn seam did not close before shell welding"
 
+# Refit decorative seams to the actual evaluated cloth, not the pre-simulation
+# analytic height field. Otherwise the cord and stitches can sink or float.
+from mathutils.bvhtree import BVHTree
+surface = BVHTree.FromPolygons(
+    [v.co.copy() for v in top.data.vertices],
+    [tuple(p.vertices) for p in top.data.polygons])
+for k, point in enumerate(upper.data.splines[0].points):
+    co = top.data.vertices[top_boundary_ids[k]].co.copy()
+    point.co = (*co, 1)
+for k, point in enumerate(lower.data.splines[0].points):
+    co = gusset.data.vertices[(22 * count) + k].co.copy()
+    point.co = (*co, 1)
+max_stitch_offset = 0.0
+for spline in stcurve.splines:
+    for point in spline.points:
+        old = Vector(point.co[:3])
+        hit, normal, _, distance = surface.find_nearest(old)
+        assert hit is not None, "Stitch projection missed cloth"
+        if normal.z < 0:
+            normal = -normal
+        co = hit + normal * 0.00035
+        point.co = (*co, 1)
+        max_stitch_offset = max(max_stitch_offset, (co-hit).length)
+assert max_stitch_offset < 0.00036
+assert max((Vector(p.co[:3])-top.data.vertices[top_boundary_ids[k]].co).length
+           for k,p in enumerate(upper.data.splines[0].points)) < 1e-6
+print("SEAM_REFIT_OK", "stitch_offset_m", max_stitch_offset)
+
 bpy.data.meshes.remove(sewn_result)
 bpy.data.objects.remove(sewn_obj, do_unlink=True)
 bpy.data.meshes.remove(sewn_mesh)
@@ -681,6 +709,8 @@ import json as _json
 geometry_report={
     "model_version":"v17",
     "sewing_stitch_segments_expected":len(stcurve.splines),
+    "seam_curves_refit_after_simulation":True,
+    "stitch_max_surface_offset_m":max_stitch_offset,
     "outer_shell_vertices_after_weld":len(bm.verts),
     "outer_shell_faces":len(bm.faces),
     "joined_shell_components":["top_panel","side_gusset","underside_panel"],
