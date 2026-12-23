@@ -24,7 +24,7 @@ import 'dart:convert';
 void main() {
   test('P1C interior survey and revisions survive serialization',(){
     for(final a in [0.0,12.0,30.0,45.0,90.0]){
-      final f=PrecisionPlan.preview(FloorPlan(id:'f',name:'A'),PlanEdit.room,[0,0,4100,3100,100,a]);
+      final f=PrecisionPlan.preview(FloorPlan(id:'f',name:'A'),PlanEdit.room,[0,0,4000,3000,100,a],reference:1);
       final face=GeometryService.roomFaces(f).single;
       expect(face.areaM2,closeTo(12,.01));
       final lines=SurveyLine.lines(face);
