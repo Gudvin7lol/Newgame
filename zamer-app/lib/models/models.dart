@@ -478,6 +478,7 @@ enum WallMaterial { concrete, brick, gasBlock, drywall, wood, other }
 
 enum OpeningType { window, door }
 
+enum DoorConstruction { single, pair, sliding, pocket, concealed, passage }
 enum DoorSwing { leftIn, rightIn, leftOut, rightOut }
 
 extension WallTypeLabel on WallType {
@@ -631,6 +632,7 @@ class WallOpening {
     required this.offsetFromStartMm,
     this.sillHeightMm = 0,
     this.doorSwing = DoorSwing.leftIn,
+    this.construction = DoorConstruction.single, this.panes=0,
     this.electricalRevealLeft,
     this.electricalRevealRight,
   });
@@ -642,6 +644,9 @@ class WallOpening {
   double offsetFromStartMm;
   double sillHeightMm;
   DoorSwing doorSwing;
+  DoorConstruction construction;
+  int panes;
+  int get sashCount=>(panes==0?(widthMm/900).ceil():panes).clamp(1,4).toInt();
   /// Per-face finished horizontal stations, not rough opening dimensions.
   ElectricalFinishedReveal? electricalRevealLeft, electricalRevealRight;
 
@@ -652,7 +657,7 @@ class WallOpening {
     'heightMm': heightMm,
     'offsetFromStartMm': offsetFromStartMm,
     'sillHeightMm': sillHeightMm,
-    'doorSwing': doorSwing.name,
+    'doorSwing': doorSwing.name,'construction':construction.name,'panes':panes,
     if (electricalRevealLeft != null)
       'electricalRevealLeft': electricalRevealLeft!.toJson(),
     if (electricalRevealRight != null)
@@ -669,6 +674,8 @@ class WallOpening {
     heightMm: (json['heightMm'] as num).toDouble(),
     offsetFromStartMm: (json['offsetFromStartMm'] as num).toDouble(),
     sillHeightMm: (json['sillHeightMm'] as num?)?.toDouble() ?? 0,
+    construction:DoorConstruction.values.firstWhere((v)=>v.name==json['construction'],orElse:()=>DoorConstruction.single),
+    panes:(json['panes'] as num?)?.toInt().clamp(0,4).toInt()??0,
     doorSwing: DoorSwing.values.firstWhere(
       (e) => e.name == json['doorSwing'],
       orElse: () => DoorSwing.leftIn,

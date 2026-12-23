@@ -270,6 +270,8 @@ final class ProjectPreviewMesh {
         if(!Float.isFinite(w)||!Float.isFinite(h)||!Float.isFinite(wall)||w<.08f||h<.08f||wall<=0)return;
         // Match the existing Flutter opening metrics without expanding small
         // measured openings. A door leaf rotates about its actual hinge.
+        String kind=o.optString("construction","single");
+        if(!window&&kind.equals("passage"))return;
         float bar=Math.min(clamp(Math.min(w,h)*.055f,.035f,.055f),Math.min(w,h)*.25f);
         float depth=window?Math.min(wall,Math.max(.025f,wall-.012f)):Math.max(.080f,wall+.018f);
         float[] frame=rgb(window?0xffeceff2:0xff907050);
@@ -287,7 +289,8 @@ final class ProjectPreviewMesh {
         }
         if(window){
             localBox(x,z,a,0,0,bottom,w-2*bar,bar,depth,frame);
-            localBox(x,z,a,0,0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
+            int panes=Math.max(1,Math.min(4,o.optInt("panes",(int)Math.ceil(w/.9f))));
+            for(int i=1;i<panes;i++)localBox(x,z,a,w*((float)i/panes-.5f),0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
                 h-2*bar,Math.min(depth,Math.max(.035f,depth*.62f)),frame);
             localBox(x,z,a,0,0,bottom,w+.10f,Math.min(.028f,bar),Math.min(wall,Math.max(.025f,wall-.008f)),frame);
             // Do not fill the aperture with opaque geometry: the current
@@ -295,20 +298,28 @@ final class ProjectPreviewMesh {
             return;
         }
         String swing=o.optString("doorSwing","leftIn");
-        float hingeSign=swing.startsWith("right")?1:-1;
+        float sign=swing.startsWith("right")?1:-1;
+        if(kind.equals("sliding")||kind.equals("pocket")){
+            float offset=kind.equals("pocket")?0:(wall*.5f+.045f)*(swing.endsWith("Out")?-1:1);
+            localBox(x,z,a,sign*w*.55f,offset,bottom+.008f,w,h-bar-.008f,.042f,rgb(0xffa66e42));
+            return;
+        }
+        int leaves=kind.equals("pair")?2:1;
+        for(int index=0;index<leaves;index++){
+        float hingeSign=index==0?sign:-sign;
         boolean opensIn=!swing.endsWith("Out");
         float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
         float hinge=hingeSign*(w*.5f-bar);
         float hx=x+ca*hinge,hz=z+sa*hinge;
         float leafAngle=a-(opensIn?1:-1)*hingeSign*(float)Math.toRadians(42);
-        float leafW=w-2*bar,leafH=h-bar-.008f,leafD=.042f;
+        float leafW=(w-2*bar)/leaves,leafH=h-bar-.008f,leafD=.042f;
         if(leafW<=.01f||leafH<=.01f)return;
         float u=-hingeSign*leafW*.5f;
         float[] leaf=rgb(0xffa66e42),trim=rgb(0xff80512e),metal=rgb(0xffa0a4a4);
         localBox(hx,hz,leafAngle,u,0,bottom+.008f,leafW,leafH,leafD,leaf);
         for(int side:new int[]{-1,1}){
             float face=side*(leafD*.5f+.004f);
-            if(leafW>.20f&&leafH>.30f){
+            if(!kind.equals("concealed")&&leafW>.20f&&leafH>.30f){
                 localBox(hx,hz,leafAngle,u,face,bottom+.008f+leafH*.48f,leafW*.72f,leafH*.38f,.008f,trim);
                 localBox(hx,hz,leafAngle,u,face,bottom+.008f+leafH*.10f,leafW*.72f,leafH*.30f,.008f,trim);
             }
@@ -317,6 +328,7 @@ final class ProjectPreviewMesh {
             localBox(hx,hz,leafAngle,latch,side*.038f,handleY,.025f,.025f,.040f,metal);
             localBox(hx,hz,leafAngle,latch+hingeSign*Math.min(.04f,leafW*.10f),side*.058f,
                 handleY,Math.min(.105f,leafW*.25f),.018f,.018f,metal);
+        }
         }
     }
     private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){

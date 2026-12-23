@@ -59,7 +59,7 @@ class ZamerSceneFingerprint {
           opening.heightMm,
           opening.offsetFromStartMm,
           opening.sillHeightMm,
-          opening.doorSwing,
+          opening.doorSwing,opening.construction,opening.panes,
         ]);
       }
     }

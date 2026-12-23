@@ -1812,6 +1812,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     var heightText = opening.heightMm.round().toString();
     var sillText = opening.sillHeightMm.round().toString();
     var swing = opening.doorSwing;
+    var kind=opening.construction;
+    var panes=opening.panes;
 
     void alignTo(String target, BuildContext sheetContext) {
       final width = double.tryParse(widthText.replaceAll(',', '.'));
@@ -1905,7 +1907,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         labelText: 'Высота подоконника, мм'),
                       onChanged: (v) => sillText = v,
                     ),
-                  if (opening.type == OpeningType.door)
+                  if(opening.type==OpeningType.window)
+                    DropdownButtonFormField<int>(initialValue:panes,decoration:const InputDecoration(labelText:'Створки'),
+                      items:[for(int n=0;n<=4;n++)DropdownMenuItem(value:n,child:Text(n==0?'По ширине':'$n'))],
+                      onChanged:(v)=>update(()=>panes=v!))
+                  else
+                    DropdownButtonFormField<DoorConstruction>(initialValue:kind,decoration:const InputDecoration(labelText:'Конструкция'),
+                      items:[for(final k in DoorConstruction.values)DropdownMenuItem(value:k,child:Text(const ['Распашная','Двустворчатая','Раздвижная','Пенал','Скрытая','Без двери'][k.index]))],
+                      onChanged:(v)=>update(()=>kind=v!)),
+                  if (opening.type == OpeningType.door && kind!=DoorConstruction.passage)
                     DropdownButtonFormField<DoorSwing>(
                       initialValue: swing,
                       decoration: const InputDecoration(
@@ -1947,7 +1957,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         final sill = double.tryParse(
                           sillText.replaceAll(',', '.'));
                         if (position == null || width == null || height == null ||
-                            sill == null || height < 300 || height > 5000 ||
+                            sill == null || ![height,width,position,sill].every((v)=>v.isFinite) ||
+                            height+(opening.type==OpeningType.window?sill:0)>(wall.heightOverrideMm??floor.defaultHeightMm) || height < 300 || height > 5000 ||
                             sill < 0 || sill > 3000 ||
                             !_openingValid(wall, opening, position, width)) {
                           ScaffoldMessenger.of(sheetContext).showSnackBar(
@@ -1961,6 +1972,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         opening.heightMm = height;
                         opening.sillHeightMm = sill;
                         opening.doorSwing = swing;
+                        opening.construction=kind;
+                        opening.panes=panes;
                         Navigator.pop(sheetContext);
                         await _changed();
                       },

@@ -877,7 +877,7 @@ class CadPlanPainterV2 extends CustomPainter {
         // A fixed centre mullion on every opening made even narrow 500-mm
         // windows look like two tiny panes. Match the sash layout to real
         // opening width: single up to 900 mm, multiple on wider openings.
-        final sashCount = (opening.widthMm / 900).ceil().clamp(1, 4);
+        final sashCount = opening.sashCount;
         for (var i = 0; i <= sashCount; i++) {
           final t = i / sashCount;
           final at = Offset.lerp(p1, p2, t)!;
@@ -937,6 +937,7 @@ class CadPlanPainterV2 extends CustomPainter {
         );
       }
 
+      if(opening.construction==DoorConstruction.passage)continue;
       final isRight = opening.doorSwing == DoorSwing.rightIn ||
           opening.doorSwing == DoorSwing.rightOut;
       final hinge = isRight ? p2 : p1;
@@ -945,6 +946,22 @@ class CadPlanPainterV2 extends CustomPainter {
         opening.doorSwing,
       ) ? 1.0 : -1.0;
       final widthPx = (p2 - p1).distance;
+      final kind=opening.construction;
+      if(kind==DoorConstruction.sliding||kind==DoorConstruction.pocket||kind==DoorConstruction.pair){
+        final ink=Paint()..color=const Color(0xffaf7949)..strokeWidth=math.max(1.2,38*mmToPx);
+        if(kind==DoorConstruction.pair){
+          for(final edge in [p1,p2]){
+            final end=edge+normal*(widthPx*.5*side);
+            canvas.drawLine(edge,end,ink);
+            canvas.drawPath(Path()..moveTo(end.dx,end.dy)..arcToPoint((p1+p2)*.5,radius:Radius.circular(widthPx*.5),
+              clockwise:(edge==p2)==(side>0)),Paint()..color=ink.color..style=PaintingStyle.stroke..strokeWidth=.8);
+          }
+        }else{
+          final shift=unit*(widthPx*(isRight ? .55:-.55))+normal*(kind==DoorConstruction.pocket?0.0:side*(half+ink.strokeWidth));
+          canvas.drawLine(p1+shift,p2+shift,ink);
+        }
+        continue;
+      }
       final leaf = hinge + normal * widthPx * side;
       // Door casing and leaf have physical thickness, independent of the
       // swing arc. Previously a single white line disappeared on pale floors.

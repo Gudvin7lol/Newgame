@@ -445,7 +445,7 @@ class ZamerSceneGeometry {
               : 0,
           wallThicknessMm: wall.thicknessMm,
           rotationRad: angle,
-          doorSwing: opening.doorSwing,
+          doorSwing: opening.doorSwing, construction:opening.construction,panes:opening.sashCount,
         ),
       );
 
@@ -620,7 +620,7 @@ class ZamerOpeningPlacement {
     required this.sillHeightMm,
     required this.wallThicknessMm,
     required this.rotationRad,
-    required this.doorSwing,
+    required this.doorSwing,this.construction=DoorConstruction.single,this.panes=2,
   });
 
   final String id, wallId;
@@ -628,6 +628,8 @@ class ZamerOpeningPlacement {
   final double xMm, yMm, widthMm, heightMm, sillHeightMm;
   final double wallThicknessMm, rotationRad;
   final DoorSwing doorSwing;
+  final DoorConstruction construction;
+  final int panes;
 }
 
 class ZamerElectricalPlacement {
