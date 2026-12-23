@@ -205,6 +205,19 @@ class ElectricalLightGroup {
     additionalControllers:((json['additionalControllers'] as List?)??const []).map((r)=>ElectricalLightControlRef.fromJson(Map<String,dynamic>.from(r as Map))));
 }
 
+class DraftEntity {
+  DraftEntity(this.tool,this.points,{this.note='',this.group='',this.color=0xffedc697,this.weight=1.6});
+  final String tool;
+  final List<math.Point<double>> points;
+  String note,group;
+  int color;
+  double weight;
+  Map<String,dynamic> toJson()=>{'tool':tool,'points':[for(final p in points)[p.x,p.y]],'note':note,'group':group,'color':color,'weight':weight};
+  factory DraftEntity.fromJson(Map<String,dynamic> m)=>DraftEntity(m['tool'] as String,
+    [for(final p in m['points'] as List)math.Point<double>((p[0] as num).toDouble(),(p[1] as num).toDouble())],
+    note:m['note']??'',group:m['group']??'',color:m['color']??0xffedc697,weight:(m['weight'] as num?)?.toDouble()??1.6);
+}
+
 class FloorPlan {
   FloorPlan({
     required this.id,
@@ -214,6 +227,7 @@ class FloorPlan {
     List<PlanNode>? nodes,
     List<PlanWall>? walls,
     List<ControlMeasure>? measures,
+    List<DraftEntity>? drafts,
     List<RoomMeta>? roomMetas,
     List<ElectricalPoint>? electricalPoints,
     List<ElectricalRun>? electricalRuns,
@@ -231,7 +245,7 @@ class FloorPlan {
     this.defaultWallLightHeightMm = 1800,
   }) : nodes = nodes ?? [],
        walls = walls ?? [],
-       measures = measures ?? [],
+       measures = measures ?? [],drafts=drafts??[],
        roomMetas = roomMetas ?? [],
        electricalPoints = electricalPoints ?? [],
        electricalRuns = electricalRuns ?? [],
@@ -250,6 +264,7 @@ class FloorPlan {
   final List<PlanNode> nodes;
   final List<PlanWall> walls;
   final List<ControlMeasure> measures;
+  final List<DraftEntity> drafts;
   final List<RoomMeta> roomMetas;
   final List<ElectricalPoint> electricalPoints;
   final List<ElectricalRun> electricalRuns;
@@ -341,6 +356,7 @@ class FloorPlan {
     planObjects
       ..clear()
       ..addAll(other.planObjects.map((e) => PlanObject.fromJson(e.toJson())));
+    drafts..clear()..addAll(other.drafts.map((d)=>DraftEntity.fromJson(d.toJson())));
     dimensionRecords
       ..clear()
       ..addAll(
@@ -377,6 +393,7 @@ class FloorPlan {
     if(lightGroups.isNotEmpty) 'lightGroups':lightGroups.map((g)=>g.toJson()).toList(),
     'serviceRuns': serviceRuns.map((e) => e.toJson()).toList(),
     'planObjects': planObjects.map((e) => e.toJson()).toList(),
+    'drafts':drafts.map((d)=>d.toJson()).toList(),
     'dimensionRecords': dimensionRecords.map((k, v) => MapEntry(k, v.toJson())),
     'carpetRoomIds': carpetRoomIds.toList(),
     'carpetAnchorX': carpetAnchorX,
@@ -427,6 +444,7 @@ class FloorPlan {
     planObjects: ((json['planObjects'] as List?) ?? const [])
         .map((e) => PlanObject.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),
+    drafts:[for(final d in (json['drafts'] as List? ?? const []))DraftEntity.fromJson(Map<String,dynamic>.from(d as Map))],
     dimensionRecords: ((json['dimensionRecords'] as Map?) ?? const {}).map(
       (key, value) => MapEntry(
         key.toString(),

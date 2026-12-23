@@ -11,6 +11,7 @@ import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../widgets/room_survey.dart';
+import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
 import '../services/wall_drawing_service.dart';
@@ -254,6 +255,59 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if(mounted && edit==PlanEdit.room)_fit(animate:true);
   }
 
+  final _draft=DraftOps();
+  String _dx='100',_dy='0',_copies='3';
+  bool get _canDraft=>widget.planTool==MeasurePlanTool.select||widget.planTool==MeasurePlanTool.overview;
+  bool get _drafting=>_canDraft&&!_liveProjection&&_draft.tool.isNotEmpty;
+
+  Widget _draftMenu(BuildContext ctx,StateSetter refresh){
+    final d=_draft;
+    d.selected.removeWhere((e)=>!floor.drafts.contains(e));
+    void change(VoidCallback f){setState(f);refresh((){});}
+    Widget field(String name,String value,ValueChanged<String> set)=>Expanded(child:TextFormField(initialValue:value,
+      keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
+      decoration:InputDecoration(labelText:name),onChanged:set));
+    return ExpansionTile(leading:const Icon(Icons.draw_outlined),title:const Text('Черчение'),
+      subtitle:Text('Графика · ${floor.drafts.length}   Выбрано · ${d.selected.length}'),
+      initiallyExpanded:d.tool.isNotEmpty,childrenPadding:const EdgeInsets.symmetric(horizontal:14),children:[
+        if(!d.locked&&d.visible)...[
+          Wrap(spacing:6,children:[for(final name in DraftOps.tools)ActionChip(label:Text(name),onPressed:()async{
+            String note='';
+            if(name=='Выноска'||name=='Текст'){
+              final input=await showDialog<String>(context:ctx,builder:(c)=>AlertDialog(title:Text(name),
+                content:TextField(maxLength:80,autofocus:true,onChanged:(v)=>note=v),
+                actions:[FilledButton(onPressed:()=>Navigator.pop(c,note.trim()),child:const Text('Готово'))]));
+              if(input==null||input.isEmpty||!ctx.mounted)return;
+              note=input;
+            }
+            setState((){d.tool=name;d.pending.clear();d.note=note;if(name!='Выбор')d.selected.clear();});
+            Navigator.pop(ctx);
+          })]),
+          if(d.selected.isNotEmpty)...[
+            Row(children:[field('X, мм',_dx,(v)=>_dx=v),field('Y, мм',_dy,(v)=>_dy=v),field('Копий',_copies,(v)=>_copies=v)]),
+            Wrap(spacing:5,children:[for(final a in ['Сдвиг','Копия','Массив','90°','Зеркало','Стиль','Группа','Разгруппировать','Удалить'])
+              ActionChip(label:Text(a),onPressed:()async{
+                final x=double.tryParse(_dx.replaceAll(',','.')),y=double.tryParse(_dy.replaceAll(',','.')),n=int.tryParse(_copies);
+                if(['Сдвиг','Копия','Массив'].contains(a)&&
+                  (x==null||y==null||!x.isFinite||!y.isFinite||x.abs()>100000||y.abs()>100000||
+                  a=='Массив'&&(n==null||n<1||n>50))){
+                  await showDialog<void>(context:ctx,builder:(_)=>const AlertDialog(content:Text('Укажите сдвиг до 100 000 мм и от 1 до 50 копий')));return;
+                }
+                setState(()=>d.transform(floor.drafts,a,x??0,y??0,n??1));
+                Navigator.pop(ctx);await _changed();
+              })]),
+          ],
+          Wrap(children:[for(final c in [0xffedc697,0xff85c9dc,0xffef927c,0xffffffff])
+            IconButton(onPressed:()=>change(()=>d.color=c),icon:Icon((d.color&0xffffff)==(c&0xffffff)?Icons.check_circle:Icons.circle,color:Color(c))),
+            for(final w in [1.0,1.6,3.0])ChoiceChip(label:Text('$w'),selected:d.weight==w,onSelected:(_)=>change(()=>d.weight=w))]),
+          Row(children:[const Text('Непрозрачность'),Expanded(child:Slider(min:32,max:255,value:(d.color>>24).toDouble(),
+            onChanged:(v)=>change(()=>d.color=(v.round()<<24)|(d.color&0xffffff))))]),
+        ],
+        SwitchListTile(title:const Text('Показать графику'),value:d.visible,onChanged:(v)=>change((){d.visible=v;d.finish();})),
+        SwitchListTile(title:const Text('Заблокировать'),value:d.locked,onChanged:(v)=>change((){d.locked=v;d.finish();})),
+      ]);
+  }
+
   bool _cadFurniture=true, _cadLabels=true, _cadDimensions=true;
   Future<void> _cadLayers() async {
     await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
@@ -272,6 +326,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
                 builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
             }),
+            if(_canDraft)_draftMenu(ctx,refresh),
+            Wrap(spacing:6,children:[for(final mode in ['Обмер','Мебель','Все слои'])ActionChip(label:Text(mode),onPressed:(){
+              setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=true;_cadAxes=mode=='Все слои';});
+              refresh((){});
+            })]),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
             option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
             option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
@@ -346,6 +405,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   void _toggleProjection() {
     setState(() {
+      _draft.finish();
       _localLivePlan = !_liveProjection;
       _projectionReady = null;
     });
@@ -3781,6 +3841,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         ),
                       ),
                       ),
+                      if(blueprint)Positioned.fill(child:IgnorePointer(child:CustomPaint(
+                        painter:AnnotationPainter(floor.drafts,_draft,_origin,_mmToPx,_scale)))),
                       // Overlay only diagnostics, never infer or auto-create
                       // junctions. The markers remain in the CAD world and
                       // follow the same zoom/translation as actual wall cuts.
@@ -3867,11 +3929,22 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         if (_layoutDragRegion() case final region?) region,
                       if (widget.planTool == MeasurePlanTool.overview)
                         ..._objectDragRegions(),
+                      if(_drafting)Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,
+                        onTapUp:(event) async{
+                          final p=_toMm(event.localPosition);
+                          double snap(double x)=>_snapping?(x/_cadStep).round()*_cadStep:x;
+                          final dirty=_draft.tap(floor.drafts,DraftPoint(snap(p.x),snap(p.y)),16/(_scale*_mmToPx));
+                          setState((){});
+                          if(dirty)await _changed();
+                        })) ,
                     ],
                   )),
                 ))),
               ),
 
+              if(_drafting)Positioned(left:12,top:66,child:InputChip(
+                label:Text('${_draft.tool} · ${_draft.tool=="Выбор"?_draft.selected.length:_draft.pending.length+1}'),
+                onPressed:_cadLayers,onDeleted:()=>setState(_draft.finish))),
               if (_topologyGaps.isNotEmpty &&
                   _dragWallId == null &&
                   (widget.planTool == MeasurePlanTool.select ||
