@@ -390,6 +390,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             change((){for(final v in floor.drafts.where((v)=>v.layer==d.layer))v.frozen=false;});await _changed();
           },child:const Text('Разблокировать элементы слоя')),
           if(d.selected.isNotEmpty)...[
+            if(d.selected.every((e)=>DraftOps.offsettable.contains(e.tool)))TextButton.icon(
+              onPressed:()async{
+                try{
+                  d.offset(floor.drafts,double.tryParse(_dx.replaceAll(',','.'))??0);
+                  setState(d.finish);Navigator.pop(ctx);await _changed();
+                }on StateError catch(e){
+                  if(ctx.mounted)await showDialog<void>(context:ctx,builder:(c)=>AlertDialog(content:Text(e.message),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Понятно'))]));
+                }
+              },icon:const Icon(Icons.layers_outlined),label:const Text('Сместить контур на X мм')),
+
             if(d.selected.length==2)...[
               const Text('Первый отрезок режется по второму. X — радиус или отступ фаски.'),
               Wrap(spacing:6,children:[for(final name in ['Обрезать','Удлинить','Фаска','Скруглить'])ActionChip(label:Text(name),onPressed:()async{
@@ -4135,7 +4145,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 ))),
               ),
 
-              if(_drafting)Positioned(left:12,top:66,child:InputChip(
+              if(_drafting)Positioned(left:64,top:58,child:InputChip(
                 label:Text('${_draft.tool} · ${_draft.tool=="Выбор"?_draft.selected.length:_draft.pending.length+1}'),
                 onPressed:_cadLayers,onDeleted:()=>setState(_draft.finish))),
               if (_topologyGaps.isNotEmpty &&
@@ -4187,7 +4197,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 Positioned(
                   key: const ValueKey('wall-drag-status'),
                   top: 64,
-                  left: 9,
+                  left: 62,
                   width: math.min(236.0, math.max(1.0, _viewport.width - 18)),
                   child: IgnorePointer(
                     child: DecoratedBox(

@@ -59,6 +59,36 @@ class DraftOps {
     return true;
   }
 
+  static const offsettable={'Линия','Прямоугольник','Штриховка','Окружность','Дуга'};
+  void offset(List<DraftEntity> all,double distance){
+    if(locked||!distance.isFinite||distance.abs()<.01||distance.abs()>100000)throw StateError('Введите в поле X ненулевой отступ до 100 м');
+    final copies=<DraftEntity>[];
+    for(final d in selected){
+      if(!all.contains(d)||!editable(d)||!offsettable.contains(d.tool))throw StateError('Выберите линии, прямоугольники, дуги или окружности');
+      final copy=DraftEntity.fromJson(d.toJson())..group='';
+      final p=copy.points,a=p.first,b=p.last;
+      if(d.tool=='Прямоугольник'||d.tool=='Штриховка'){
+        final rect=bounds(p).inflate(distance);
+        if(rect.isEmpty)throw StateError('Слишком большой внутренний отступ');
+        p[0]=DraftPoint(rect.left,rect.top);p[1]=DraftPoint(rect.right,rect.bottom);
+      }else if(d.tool=='Линия'){
+        final v=b-a;
+        if(v.magnitude<.01)throw StateError('Отрезок нулевой длины');
+        final n=DraftPoint(-v.y,v.x)*(distance/v.magnitude);
+        p[0]=a+n;p[1]=b+n;
+      }else{
+        final arc=d.tool=='Дуга';
+        final center=arc?p[1]:a;
+        final r=center.distanceTo(arc?a:b);
+        if(r<.01||r+distance<.01||center.distanceTo(b)<.01)throw StateError('Отступ больше радиуса');
+        if(arc)p[0]=center+(a-center)*((r+distance)/r);
+        p[p.length-1]=center+(b-center)*((r+distance)/center.distanceTo(b));
+      }
+      copies.add(copy);
+    }
+    all.addAll(copies);
+  }
+
   void join(List<DraftEntity> all,String action,double radius){
     selected.removeWhere((d)=>!all.contains(d)||!editable(d));
     if(locked||selected.length!=2||selected.any((d)=>!['Линия','Полилиния'].contains(d.tool)))throw StateError('Выберите два отрезка');

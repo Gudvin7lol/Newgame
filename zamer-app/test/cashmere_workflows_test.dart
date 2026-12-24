@@ -99,6 +99,17 @@ void main() {
     expect(clone.planObjects.last.xMm,1120);
     expect(p.planObjects.length,1);
   });
+  test('P2E nested offsets are atomic and preserve source geometry',(){
+    final all=[DraftEntity('Прямоугольник',[const DraftPoint(0,0),const DraftPoint(100,50)]),
+      DraftEntity('Окружность',[const DraftPoint(0,0),const DraftPoint(10,0)])];
+    final ops=DraftOps();ops.selected.addAll(all);
+    expect(()=>ops.offset(all,-15),throwsStateError);
+    expect(all.length,2);
+    ops.offset(all,10);
+    expect(all[2].points.first,const DraftPoint(-10,-10));
+    expect(all[3].points.last,const DraftPoint(20,0));
+    expect(all.first.points.first,const DraftPoint(0,0));
+  });
   test('P2C equal length snap with free bearing',(){
     final f=rectangle();
     final snap=WallDrawingService.snap(f,startNodeId:f.nodes.first.id,raw:const math.Point<double>(2461,3281),
