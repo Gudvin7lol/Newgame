@@ -276,7 +276,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       final items=PlanDxf.read(utf8.decode(bytes,allowMalformed:true));
       final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Импорт DXF'),content:Text('Добавить ${items.length} элементов как графику CAD? Блоки и 3D пропускаются. Полилинии переносятся прямыми отрезками.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Добавить'))]));
-      if(ok==true&&mounted){setState(()=>floor.drafts.addAll(items));await _changed();}
+      if(ok==true&&mounted){setState(()=>floor.drafts.addAll(items));await _changed();if(mounted)_fit(animate:true);}
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e is FormatException?e.message:'Не удалось обработать DXF')));}
   }
 
@@ -1046,7 +1046,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   void _fit({bool animate=false}) {
     if (_viewport.isEmpty) return;
-    if (floor.nodes.isEmpty) {
+    final extent=<Offset>[for(final n in floor.nodes)Offset(n.xMm,n.yMm),
+      if(!_liveProjection)for(final d in floor.drafts)if(!_draft.hidden.contains(d.layer))for(final p in d.points)Offset(p.x,p.y)];
+    if (extent.isEmpty) {
       final center = Offset(_viewport.width / 2, _viewport.height / 2);
       _transform.value = Matrix4.identity()
         ..translate(center.dx - _origin.dx,
@@ -1061,10 +1063,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     final bottom = widget.nativeKitV2 ? math.min(92.0,_viewport.height*.18) : 18.0;
     final usableW = math.max(120.0, _viewport.width - left - right);
     final usableH = math.max(160.0, _viewport.height - top - bottom);
-    final minX = floor.nodes.map((e) => e.xMm).reduce(math.min);
-    final maxX = floor.nodes.map((e) => e.xMm).reduce(math.max);
-    final minY = floor.nodes.map((e) => e.yMm).reduce(math.min);
-    final maxY = floor.nodes.map((e) => e.yMm).reduce(math.max);
+    final minX=extent.map((p)=>p.dx).reduce(math.min),maxX=extent.map((p)=>p.dx).reduce(math.max);
+    final minY=extent.map((p)=>p.dy).reduce(math.min),maxY=extent.map((p)=>p.dy).reduce(math.max);
     final widthPx = math.max(1.0, (maxX - minX) * _mmToPx);
     final heightPx = math.max(1.0, (maxY - minY) * _mmToPx);
     final scale = math.min(
@@ -3171,7 +3171,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       if (thickness == null || height == null ||
                           !thickness.isFinite || !height.isFinite ||
                           thickness <= 40 || thickness > 1500 ||
-                          height <= 300 || height > 10000) {
+                          height <= 300 || height > 10000 || wall.openings.any((o)=>o.sillHeightMm+o.heightMm>height)) {
                         ScaffoldMessenger.of(sheet).showSnackBar(
                           const SnackBar(
                             content: Text('Проверьте толщину и высоту стены'),
@@ -3471,6 +3471,43 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   );
 
   // Anchored overlay rather than a permanently reserved bottom panel.
+  Future<void> _wallSidePanel(PlanWall wall)async{
+    final keep=await showGeneralDialog<String>(context:context,barrierDismissible:true,
+      barrierLabel:'Закрыть свойства',barrierColor:Colors.black38,transitionDuration:const Duration(milliseconds:260),
+      transitionBuilder:(_,a,__,child)=>SlideTransition(position:Tween<Offset>(begin:const Offset(1,0),end:Offset.zero)
+        .animate(CurvedAnimation(parent:a,curve:Curves.easeOutCubic)),child:child),
+      pageBuilder:(ctx,_,__)=>Align(alignment:Alignment.centerRight,child:Material(
+        color:ZamerColors.surface,borderRadius:const BorderRadius.horizontal(left:Radius.circular(26)),
+        clipBehavior:Clip.antiAlias,child:SafeArea(child:SizedBox(width:math.min(320.0,MediaQuery.sizeOf(ctx).width*.85),
+          child:ListView(padding:const EdgeInsets.fromLTRB(12,18,12,24),children:[
+            ListTile(title:Text('Стена ${floor.walls.indexOf(wall)+1}',style:Theme.of(ctx).textTheme.titleLarge),
+              trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+            ListTile(title:const Text('Длина по оси'),subtitle:Text('${floor.wallLengthMm(wall).toStringAsFixed(1)} мм'),
+              leading:const Icon(Icons.straighten),onTap:()=>Navigator.pop(ctx,'resize')),
+            ListTile(title:const Text('Толщина и высота'),subtitle:Text('${wall.thicknessMm.round()} × ${(wall.heightOverrideMm??floor.defaultHeightMm).round()} мм'),
+              leading:const Icon(Icons.tune),onTap:()=>Navigator.pop(ctx,'properties')),
+            const Divider(),
+            for(final e in [(wall.lockLength,'Длина','length'),(wall.lockDirection,'Угол','direction')])
+              ListTile(leading:Icon(e.$1?Icons.lock_outline:Icons.lock_open),title:Text(e.$2),
+                subtitle:Text(e.$1?'Снять фиксацию':'Зафиксировать'),onTap:()=>Navigator.pop(ctx,e.$3)),
+            const Divider(),
+            for(final e in [('Ниша или эркер','profile',Icons.crop_square),('Сдвиг','shift',Icons.open_with),
+              ('Разделить','divide',Icons.content_cut),('Параллельная копия','parallel',Icons.copy)])
+              ListTile(leading:Icon(e.$3),title:Text(e.$1),onTap:()=>Navigator.pop(ctx,e.$2)),
+          ]))))));
+    if(!mounted||keep==null||floor.wallById(wall.id)!=wall)return;
+    switch(keep){
+      case 'resize':await _resizeSelectedWall();
+      case 'properties':await _editWall();
+      case 'length':wall.lockLength=!wall.lockLength;await _changed();
+      case 'direction':wall.lockDirection=!wall.lockDirection;await _changed();
+      case 'profile':await _architecture(wall:wall);
+      case 'shift':await _shiftSelectedWall();
+      case 'divide':await _precise(PlanEdit.divide);
+      case 'parallel':await _precise(PlanEdit.parallel);
+    }
+  }
+
   Widget _wallContextInspector() => AnimatedBuilder(
     animation: _transform,
     builder: (context, _) {
@@ -3513,9 +3550,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 const Icon(Icons.architecture_outlined,
                     size: 17, color: ZamerColors.accent),
                 const SizedBox(width: 6),
-                const Expanded(child: Text('Параметры стены',
-                    style: TextStyle(fontSize: 12, color: Colors.white,
-                        fontWeight: FontWeight.w700))),
+                Expanded(child: InkWell(onTap:()=>_wallSidePanel(wall),child:Padding(padding:const EdgeInsets.symmetric(vertical:10),
+                  child:Text(wall.lockLength||wall.lockDirection?'Фиксация  ›':'Параметры стены  ›',
+                    style:const TextStyle(fontSize:12,color:Colors.white,fontWeight:FontWeight.w700))))),
                 PopupMenuButton<String>(
                   tooltip: 'Действия со стеной',
                   icon: const Icon(Icons.more_vert_rounded, size: 18),

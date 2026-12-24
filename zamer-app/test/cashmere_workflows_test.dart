@@ -31,6 +31,25 @@ import 'package:zamer_app/renderer3d/zamer_scene_geometry.dart';
 
 void main() {
   FloorPlan rectangle([double angle=0])=>PrecisionPlan.preview(FloorPlan(id:'A',name:'A'),PlanEdit.room,[0,0,4000,3000,100,angle]);
+  test('P2I long dangling branches and multiple components leave room boundaries intact',(){
+    final f=rectangle();
+    var last=f.nodes.first.id;
+    for(int i=1;i<=2000;i++){
+      final id='spine$i';
+      f.nodes.add(PlanNode(id:id,xMm:-i*150.0,yMm:0));
+      f.walls.add(PlanWall(id:'w$i',startNodeId:last,endNodeId:id));
+      last=id;
+    }
+    expect(GeometryService.roomFaces(f).single.areaM2,closeTo(12,.001));
+    final other=rectangle();
+    for(final n in other.nodes){
+      f.nodes.add(PlanNode(id:'extra-${n.id}',xMm:n.xMm+10000,yMm:n.yMm));
+    }
+    for(final w in other.walls){
+      f.walls.add(w.copyWith(id:'extra-${w.id}',startNodeId:'extra-${w.startNodeId}',endNodeId:'extra-${w.endNodeId}'));
+    }
+    expect(GeometryService.roomFaces(f).length,2);
+  });
   test('P2A measured fan triangulation preserves origin, checks redundant measurement and locks',(){
     for(final a in [0.0,35.0,90.0]){
       final f=rectangle(a),face=GeometryService.roomFaces(f).single;

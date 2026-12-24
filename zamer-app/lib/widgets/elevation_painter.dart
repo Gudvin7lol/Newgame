@@ -98,27 +98,30 @@ class ElevationPainter extends CustomPainter {
         final yBottom = rect.bottom - opening.sillHeightMm * scale;
         final h = opening.heightMm * scale;
         final oRect = Rect.fromLTWH(x, yBottom - h, w, h);
-        canvas.drawRect(
-          oRect,
-          Paint()
-            ..color = opening.type == OpeningType.window
-                ? ZamerColors.info.withValues(alpha: .20)
-                : ZamerColors.accent.withValues(alpha: .18),
-        );
-        canvas.drawRect(
-          oRect,
-          Paint()
-            ..color = opening.type == OpeningType.window
-                ? ZamerColors.info.withValues(alpha: .85)
-                : ZamerColors.accent.withValues(alpha: .82)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4,
-        );
+        final window=opening.type==OpeningType.window;
+        final rise=opening.archRise*scale;
+        final shape=Path();
+        if(rise>0){
+          shape.moveTo(oRect.left,oRect.bottom);
+          shape.lineTo(oRect.left,oRect.top+rise);
+          shape.arcTo(Rect.fromLTWH(x,oRect.top,w,2*rise),math.pi,math.pi,false);
+          shape.lineTo(oRect.right,oRect.bottom);
+          shape.close();
+        }else{shape.addRect(oRect);}
+        final ink=window?ZamerColors.info:ZamerColors.accent;
+        canvas.drawPath(shape,Paint()..color=ink.withValues(alpha:.18));
+        final pen=Paint()..color=ink.withValues(alpha:.84)..style=PaintingStyle.stroke..strokeWidth=1.4;
+        canvas.drawPath(shape,pen);
+        final count=window?opening.sashCount:opening.construction==DoorConstruction.pair?2:1;
+        for(int i=1;i<count;i++){
+          final dx=x+w*i/count;
+          canvas.drawLine(Offset(dx,oRect.top),Offset(dx,oRect.bottom),pen);
+        }
         _label(
           canvas,
           opening.type == OpeningType.window
               ? 'Окно\n${opening.widthMm.round()}×${opening.heightMm.round()}'
-              : 'Дверь\n${opening.widthMm.round()}×${opening.heightMm.round()}',
+              : '${rise>0?"Арка":opening.construction==DoorConstruction.passage?"Проём":"Дверь"}\n${opening.widthMm.round()}×${opening.heightMm.round()}',
           oRect.center,
           11,
         );

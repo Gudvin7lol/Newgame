@@ -328,9 +328,11 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
 
     final letter = String.fromCharCode(65 + _wallIndex);
     final gross = sourceRun.lengthMm * sourceHeight / 1000000;
-    final holes = widget.floor.walls.where((w) => wallIds.contains(w.id))
-        .expand((w) => w.openings).fold<double>(0, (v, o) => v +
-          o.widthMm * math.min(o.heightMm, math.max(0.0, sourceHeight-o.sillHeightMm)) / 1000000);
+    final holes=sourceRun.edges.fold<double>(0,(sum,e){
+      final wall=widget.floor.wallById(e.wallId);
+      if(wall==null)return sum;
+      return sum+wall.openings.fold<double>(0,(v,o)=>v+GeometryService.openingAreaOnFaceM2(widget.floor,sourceFace,e,o));
+    });
     String area(double v) => '${v.toStringAsFixed(2).replaceAll('.', ',')} м²';
     String? baseScene;
     String? packetFor(ElevationRun wall) {

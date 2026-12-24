@@ -1445,35 +1445,54 @@ class GeometryService {
     // A wall with no alternate route between its ends is a bridge, not a
     // boundary of a room. Remove it from the face graph before walking faces;
     // pruning adjacent reverse half-edges later misses longer dangling chains.
-    final connected = <String, List<String>>{};
-    for (final wall in floor.walls) {
-      connected.putIfAbsent(wall.startNodeId, () => []).add(wall.id);
-      connected.putIfAbsent(wall.endNodeId, () => []).add(wall.id);
+    // Iterative low-link traversal. A long dangling chain must not require
+    // a separate reachability scan for every wall or exhaust the call stack.
+    final nodeIndex={for(final n in floor.nodes)n.id:n};
+    final connected=<String,List<(String,String)>>{};
+    for(final w in floor.walls){
+      if(!nodeIndex.containsKey(w.startNodeId)||!nodeIndex.containsKey(w.endNodeId))continue;
+      (connected[w.startNodeId]??=[]).add((w.endNodeId,w.id));
+      (connected[w.endNodeId]??=[]).add((w.startNodeId,w.id));
     }
-    final bridges = <String>{};
-    for (final wall in floor.walls) {
-      final seen = <String>{wall.startNodeId};
-      final queue = <String>[wall.startNodeId];
-      while (queue.isNotEmpty && !seen.contains(wall.endNodeId)) {
-        final node = queue.removeLast();
-        for (final id in connected[node] ?? const <String>[]) {
-          if (id == wall.id) continue;
-          final candidate = floor.wallById(id);
-          if (candidate == null) continue;
-          final next = candidate.startNodeId == node
-              ? candidate.endNodeId
-              : candidate.startNodeId;
-          if (seen.add(next)) queue.add(next);
+    final bridges=<String>{};
+    final visit=<String,int>{},low=<String,int>{},nextEdge=<String,int>{};
+    final parentEdge=<String,String>{};
+    for(final root in connected.keys){
+      if(visit.containsKey(root))continue;
+      final stack=[root];
+      while(stack.isNotEmpty){
+        final id=stack.last;
+        if(!visit.containsKey(id)){
+          low[id]=visit[id]=visit.length;
+          nextEdge[id]=0;
+        }
+        final i=nextEdge[id]!,edges=connected[id]!;
+        if(i==edges.length){
+          stack.removeLast();
+          if(stack.isNotEmpty){
+            final parent=stack.last;
+            if(low[id]!>visit[parent]!)bridges.add(parentEdge[id]!);
+            low[parent]=math.min(low[parent]!,low[id]!);
+          }
+          continue;
+        }
+        nextEdge[id]=i+1;
+        final (target,edge)=edges[i];
+        if(edge==parentEdge[id])continue;
+        if(visit.containsKey(target)){
+          low[id]=math.min(low[id]!,visit[target]!);
+        }else{
+          parentEdge[target]=edge;
+          stack.add(target);
         }
       }
-      if (!seen.contains(wall.endNodeId)) bridges.add(wall.id);
     }
 
     final adjacency = <String, List<_HalfEdge>>{};
     for (final wall in floor.walls) {
       if (bridges.contains(wall.id)) continue;
-      if (floor.nodeById(wall.startNodeId) == null ||
-          floor.nodeById(wall.endNodeId) == null)
+      if (!nodeIndex.containsKey(wall.startNodeId) ||
+          !nodeIndex.containsKey(wall.endNodeId))
         continue;
       adjacency
           .putIfAbsent(wall.startNodeId, () => [])
@@ -1510,8 +1529,8 @@ class GeometryService {
             ),
           );
 
-          final fromNode = floor.nodeById(current.from);
-          final atNode = floor.nodeById(current.to);
+          final fromNode = nodeIndex[current.from];
+          final atNode = nodeIndex[current.to];
           if (fromNode == null || atNode == null) break;
           final options = adjacency[current.to] ?? const [];
           if (options.isEmpty) break;
@@ -1524,7 +1543,7 @@ class GeometryService {
           var bestDelta = -1.0;
           for (final option in options) {
             if (option.to == current.from && options.length > 1) continue;
-            final target = floor.nodeById(option.to);
+            final target = nodeIndex[option.to];
             if (target == null) continue;
             final angle = math.atan2(
               target.yMm - atNode.yMm,
@@ -1681,16 +1700,25 @@ class GeometryService {
     return math.max(0.0, right - left);
   }
 
+  static double openingAreaOnFaceM2(FloorPlan floor,RoomFace face,FaceEdge edge,WallOpening o){
+    final width=openingWidthOnFaceMm(floor,face,edge,o);
+    final bottom=math.max(0.0,o.sillHeightMm);
+    final top=math.min(roomHeightMm(floor,face),bottom+o.heightMm);
+    final rise=o.archRise;
+    if(rise<=0||top>=bottom+o.heightMm)return width*math.max(0.0,top-bottom-rise*(1-math.pi/4))/1000000.0;
+    final straight=o.heightMm-rise;
+    final t=((top-bottom-straight)/rise).clamp(0.0,1.0);
+    final crown=rise*(math.asin(t)+t*math.sqrt(1-t*t))*.5;
+    return width*(math.max(0.0,math.min(straight,top-bottom))+crown)/1000000.0;
+  }
+
   static double roomOpeningsAreaM2(FloorPlan floor, RoomFace face) {
     var area = 0.0;
     for (final edge in face.edges) {
       final wall = floor.wallById(edge.wallId);
       if (wall == null) continue;
       for (final o in wall.openings) {
-        final width = openingWidthOnFaceMm(floor, face, edge, o);
-        final bottom = math.max(0.0, o.sillHeightMm);
-        final top = math.min(roomHeightMm(floor, face), o.sillHeightMm + o.heightMm);
-        area += width * math.max(0.0, top - bottom - o.archRise*(1-math.pi/4)) / 1000000.0;
+        area+=openingAreaOnFaceM2(floor,face,edge,o);
       }
     }
     return area;

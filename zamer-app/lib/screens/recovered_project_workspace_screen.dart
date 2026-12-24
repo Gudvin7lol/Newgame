@@ -69,6 +69,11 @@ class _RecoveredProjectWorkspaceScreenState
   final _history=FloorHistory();
   int get _historyIndex=>_history.index;
   int _lastWalls=0;
+  bool _hasLocks=false;
+  void _trackFloor(){
+    _lastWalls=widget.floor.walls.length;
+    _hasLocks=widget.floor.walls.any((w)=>w.lockLength||w.lockDirection);
+  }
 
   @override
   void initState() {
@@ -84,7 +89,7 @@ class _RecoveredProjectWorkspaceScreenState
     unawaited(resume?.remember(id, _measureBookmark.domain));
     _mode = widget.initialMode.clamp(0, 2).toInt();
     _history.record(jsonEncode(widget.floor.toJson()));
-    _lastWalls=widget.floor.walls.length;
+    _trackFloor();
   }
 
   void _recordHistory() {
@@ -92,7 +97,7 @@ class _RecoveredProjectWorkspaceScreenState
     if((_lastWalls-widget.floor.walls.length).abs()>=2){
       FloorHistory.checkpoint(widget.project,widget.floor,_history.current,'До изменения стен',automatic:true);
     }
-    _lastWalls=widget.floor.walls.length;
+    _trackFloor();
     _history.record(snapshot);
   }
 
@@ -122,7 +127,7 @@ class _RecoveredProjectWorkspaceScreenState
   }
 
   Future<void> _changed({bool restoring=false}) async {
-    if(!restoring&&_history.current.contains('"lock')&&(_history.current.contains('"lockLength":true')||_history.current.contains('"lockDirection":true'))){
+    if(!restoring&&_hasLocks){
       final before=FloorPlan.fromJson(jsonDecode(_history.current) as Map<String,dynamic>);
       final error=SurveyGeometry.lockConflict(before,widget.floor);
       if(error!=null){
@@ -140,7 +145,7 @@ class _RecoveredProjectWorkspaceScreenState
     final data=_history.travel(delta);
     if(data==null)return;
     widget.floor.restoreFrom(FloorPlan.fromJson(jsonDecode(data) as Map<String,dynamic>));
-    _lastWalls=widget.floor.walls.length;
+    _trackFloor();
     await _persist();
   }
 

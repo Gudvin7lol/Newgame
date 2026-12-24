@@ -219,6 +219,7 @@ class _RecoveredMeasureWorkspaceScreenState
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
+      _focusPlan=false;
       _layer = value.clamp(0, _layers.length - 1).toInt();
       _categoryIndex = 0;
       _taskActivated = false;
@@ -418,6 +419,7 @@ class _RecoveredMeasureWorkspaceScreenState
   );
 
   Widget _kitTasks() {
+    if(_focusPlan)return const SizedBox.shrink();
     final current = _layer < 4 ? _layer : 0;
     final categories = ZamerKitNavigation.categories(current);
     final visibleIndices = _visibleTaskIndices(current);
@@ -786,7 +788,7 @@ class _RecoveredMeasureWorkspaceScreenState
           Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
           Positioned.fill(child: PlanDrawingArea(
             height: space.maxHeight-46, child: Column(children:[
-          if (_layer < 3&&!_focusPlan)
+          if (_layer < 3)
             _kitTasks()
           // The electrical editor already provides its own mode switcher.
           else if (_layer == 5)
