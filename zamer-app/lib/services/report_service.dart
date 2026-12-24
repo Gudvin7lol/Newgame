@@ -179,6 +179,122 @@ class ReportService {
     return _toPng(recorder, size);
   }
 
+  static Future<void> shareDrawingSet(MeasureProject project,FloorPlan floor,bool large,int scale)async{
+    final bytes=await drawingSet(project,floor,large,scale);
+    await Printing.sharePdf(bytes:bytes,filename:'Zamer_${large?"A3":"A4"}_1-$scale.pdf');
+  }
+
+  static Future<Uint8List> drawingSet(MeasureProject project,FloorPlan original,bool large,int scale)async{
+    final floor=FloorPlan.fromJson(original.toJson());
+    GeometryService.syncRoomMetadata(floor);
+    if(floor.walls.isEmpty||![20,50,100].contains(scale))throw StateError('Постройте контур и выберите масштаб');
+    final fmt=(large?PdfPageFormat.a3:PdfPageFormat.a4).landscape;
+    const px=5.0;
+    final size=Size(large?2100:1485,large?1485:1050);
+    final frame=Rect.fromLTRB(65,118,size.width-65,size.height-92);
+    final doc=pw.Document();
+    int page=0;
+    Future<void> sheet(String title,void Function(Canvas) draw)async{
+      final rec=ui.PictureRecorder(),c=Canvas(rec);
+      c.drawRect(Offset.zero&size,Paint()..color=Colors.white);
+      _text(c,title,const Offset(65,42),27,FontWeight.w800);
+      _textRight(c,'${floor.name}  /  ${++page}',Offset(size.width-65,45),20,FontWeight.w700);
+      c.drawLine(Offset(65,95),Offset(size.width-65,95),Paint()..color=Colors.black..strokeWidth=2);
+      draw(c);
+      _text(c,project.name,Offset(65,size.height-60),17,FontWeight.w600);
+      _textRight(c,'ЗАМЕР    /    ${large?"А3":"А4"}    /    мм',Offset(size.width-65,size.height-60),17,FontWeight.w700);
+      final data=await _toPng(rec,size);
+      final image=pw.MemoryImage(data);
+      doc.addPage(pw.Page(pageFormat:fmt,margin:pw.EdgeInsets.zero,build:(_)=>pw.Image(image,width:fmt.width,height:fmt.height,fit:pw.BoxFit.fill)));
+    }
+    final k=px/scale;
+    final nodes={for(final n in floor.nodes)n.id:Offset(n.xMm,n.yMm)};
+    final bounds=(Path()..addPolygon(nodes.values.toList(),false)).getBounds();
+    final pad=floor.walls.map((w)=>w.thicknessMm).reduce(math.max)*k;
+    if(bounds.width*k+pad>frame.width-40||bounds.height*k+pad>frame.height-40)throw StateError('План не помещается. Выберите более крупный лист или меньший масштаб.');
+    Offset map(Offset p)=>frame.center+(p-bounds.center)*k;
+    final faces=GeometryService.roomFaces(floor);
+    for(final phase in ProjectLayer.values){
+      if(phase!=ProjectLayer.existing&&!floor.walls.any((w)=>w.projectLayer==phase||phase==ProjectLayer.demolition&&w.demolition))continue;
+      final title=switch(phase){ProjectLayer.existing=>'Обмерный план',ProjectLayer.demolition=>'Демонтаж',ProjectLayer.proposed=>'Монтаж'};
+      await sheet('$title    /    1:$scale    /    печать 100 %',(c){
+        for(final w in floor.walls){
+          final remove=w.demolition||w.projectLayer==ProjectLayer.demolition;
+          if(phase==ProjectLayer.proposed?remove:w.projectLayer==ProjectLayer.proposed)continue;
+          final a=map(nodes[w.startNodeId]!),b=map(nodes[w.endNodeId]!);
+          if(a==b)continue;
+          final u=(b-a)/(b-a).distance,n=Offset(-u.dy,u.dx);
+          final ink=Paint()..strokeWidth=w.thicknessMm*k..color=phase==ProjectLayer.demolition&&remove?Colors.red:phase==ProjectLayer.proposed&&w.projectLayer==phase?Colors.blue:const Color(0xff3d4347);
+          Offset cursor=a;
+          for(final o in w.openings.toList()..sort((x,y)=>x.offsetFromStartMm.compareTo(y.offsetFromStartMm))){
+            final end=a+u*(o.offsetFromStartMm*k);
+            c.drawLine(cursor,end,ink);cursor=end+u*(o.widthMm*k);
+            if(o.type==OpeningType.window)c.drawLine(end,cursor,Paint()..color=Colors.blueGrey..strokeWidth=2);
+            for(final e in [end,cursor])c.drawLine(e-n*ink.strokeWidth*.5,e+n*ink.strokeWidth*.5,Paint()..color=Colors.black..strokeWidth=1);
+          }
+          c.drawLine(cursor,b,ink);
+        }
+        for(final f in faces){
+          final centre=map(Offset(f.centroid.x,f.centroid.y));
+          _text(c,'${floor.roomMetaByKey(f.key)?.name??""}\n${f.areaM2.toStringAsFixed(2)} м²',centre-const Offset(32,16),13,FontWeight.w700,maxWidth:112);
+          for(final d in RoomInteriorDimensionsService.forFace(f)){
+            final a=map(Offset(d.start.x,d.start.y)),b=map(Offset(d.end.x,d.end.y)),v=b-a;
+            if(v.distance<46)continue;
+            final n=Offset(-v.dy,v.dx)/v.distance;
+            c.drawLine(a+n*13,b+n*13,Paint()..color=Colors.blueGrey..strokeWidth=.7);
+            for(final p in [a,b])c.drawLine(p,p+n*17,Paint()..color=Colors.blueGrey..strokeWidth=.7);
+            final mid=(a+b)*.5+n*22;
+            c.save();c.translate(mid.dx,mid.dy);c.rotate(v.direction+(v.dx<0?math.pi:0));
+            _text(c,'${d.lengthMm.round()}',const Offset(-14,-7),12,FontWeight.w600);c.restore();
+          }
+        }
+        final y=size.height-77;
+        c.drawLine(Offset(65,y),Offset(65+50*px,y),Paint()..color=Colors.black..strokeWidth=3);
+        _text(c,'50 мм на бумаге',Offset(335,y-11),15,FontWeight.w600);
+      });
+    }
+    final rows=<String>[
+      for(final f in faces)'${floor.roomMetaByKey(f.key)?.name}     /     ${f.areaM2.toStringAsFixed(2)} м²     /     стены ${GeometryService.roomNetWallAreaM2(floor,f).toStringAsFixed(2)} м²',
+      for(final w in floor.walls)for(final o in w.openings)
+        'Стена ${floor.walls.indexOf(w)+1}    /    ${o.type==OpeningType.window?"Окно":o.archRise>0?"Арка":"Дверь"}    /    ${o.widthMm.round()} × ${o.heightMm.round()}    /    отступ ${o.offsetFromStartMm.round()}    /    низ ${o.sillHeightMm.round()}',
+    ];
+    for(int i=0;i<rows.length;i+=18){
+      await sheet('Экспликация и ведомость проёмов',(c){
+        int row=0;
+        for(final value in rows.skip(i).take(18)){
+          _text(c,value,Offset(68,130.0+row*44),20,FontWeight.w500,maxWidth:frame.width-10);row++;
+        }
+      });
+    }
+    for(final f in faces){
+      for(int start=0;start<f.edges.length;start+=4){
+        await sheet('Развёртки   /   ${floor.roomMetaByKey(f.key)?.name}   /   схема',(c){
+          for(int i=start;i<math.min(start+4,f.edges.length);i++){
+            final e=f.edges[i],w=floor.wallById(e.wallId)!,length=GeometryService.wallFaceLengthMm(f,e);
+            final h=w.heightOverrideMm??GeometryService.roomHeightMm(floor,f);
+            if(length<1||h<1)continue;
+            final cell=Offset(frame.left+(i-start)%2*frame.width/2,frame.top+(i-start)~/2*frame.height/2);
+            final s=math.min((frame.width/2-65)/length,(frame.height/2-85)/h);
+            final box=Rect.fromLTWH(cell.dx+16,cell.dy+52,length*s,h*s);
+            _text(c,'Стена ${floor.walls.indexOf(w)+1}    /    ${length.round()} × ${h.round()}',cell+const Offset(16,6),18,FontWeight.w700);
+            final pen=Paint()..style=PaintingStyle.stroke..strokeWidth=2..color=Colors.black;
+            c.drawRect(box,pen);
+            for(final o in w.openings){
+              final x=box.left+GeometryService.openingOffsetFromFaceStart(floor,f,e,o)*s;
+              final top=box.bottom-(o.sillHeightMm+o.heightMm)*s;
+              final rise=o.archRise*s,right=x+o.widthMm*s,bottom=box.bottom-o.sillHeightMm*s;
+              final path=Path()..moveTo(x,bottom)..lineTo(x,top+rise);
+              if(rise>0){path.arcTo(Rect.fromLTRB(x,top,right,top+2*rise),math.pi,math.pi,false);}
+              else{path.lineTo(right,top);}
+              c.drawPath(path..lineTo(right,bottom)..close(),pen);
+            }
+          }
+        });
+      }
+    }
+    return doc.save();
+  }
+
   static Future<void> shareFloorPdf(
     MeasureProject project,
     FloorPlan floor,
@@ -1050,12 +1166,14 @@ class ReportService {
     ui.PictureRecorder recorder,
     Size size,
   ) async {
-    final image = await recorder.endRecording().toImage(
-      size.width.round(),
-      size.height.round(),
-    );
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return data!.buffer.asUint8List();
+    final picture=recorder.endRecording();
+    try{
+      final image=await picture.toImage(size.width.round(),size.height.round());
+      try{
+        final data=await image.toByteData(format:ui.ImageByteFormat.png);
+        return data!.buffer.asUint8List();
+      }finally{image.dispose();}
+    }finally{picture.dispose();}
   }
 
   static void _text(

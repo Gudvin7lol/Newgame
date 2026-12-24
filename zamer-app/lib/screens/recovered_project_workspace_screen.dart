@@ -378,6 +378,21 @@ class _RecoveredProjectWorkspaceScreenState
     if (mounted) setState(() {});
   }
 
+  Future<void> _drawingSet()async{
+    bool large=false;int scale=50;
+    final ok=await showModalBottomSheet<bool>(context:context,showDragHandle:true,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,refresh)=>SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('Комплект чертежей',style:Theme.of(ctx).textTheme.titleLarge),
+        const Text('Планы в масштабе, ведомость проёмов и схемы стен. Печатайте в масштабе 100 %.'),
+        Wrap(spacing:8,children:[for(final v in [false,true])ChoiceChip(label:Text(v?'А3':'А4'),selected:large==v,onSelected:(_)=>refresh(()=>large=v))]),
+        Wrap(spacing:8,children:[for(final v in [20,50,100])ChoiceChip(label:Text('1:$v'),selected:scale==v,onSelected:(_)=>refresh(()=>scale=v))]),
+        FilledButton.icon(onPressed:()=>Navigator.pop(ctx,true),icon:const Icon(Icons.picture_as_pdf),label:const Text('Поделиться PDF')),
+      ])))));
+    if(ok!=true||!mounted)return;
+    try{await ReportService.shareDrawingSet(widget.project,widget.floor,large,scale);}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e is StateError?e.message:'Не удалось собрать PDF')));}
+  }
+
   Future<void> _showProjectActions() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -394,6 +409,8 @@ class _RecoveredProjectWorkspaceScreenState
           children: [
             ListTile(leading:const Icon(Icons.history),title:const Text('Версии этажа'),
               onTap:(){Navigator.pop(sheetContext);_versions();}),
+            ListTile(leading:const Icon(Icons.print_outlined),title:const Text('Комплект чертежей'),
+              onTap:(){Navigator.pop(sheetContext);_drawingSet();}),
             Row(
               children: [
                 for (final (label, icon, page) in [

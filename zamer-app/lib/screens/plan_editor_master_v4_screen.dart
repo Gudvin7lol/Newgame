@@ -306,7 +306,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               Navigator.pop(ctx,PlanBatch.preview(floor,picked,v[0],v[1],v[2],copy));
             }on StateError catch(e){refresh(()=>error=e.message);}
           },child:Text('Применить · ${picked.length}')),
-        ]))))));
+        ])))));
     if(!mounted||result==null)return;
     setState(()=>floor.restoreFrom(result));await _changed();
   }

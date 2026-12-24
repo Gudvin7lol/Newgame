@@ -21,7 +21,80 @@ import 'package:zamer_app/services/project_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
+import 'package:zamer_app/services/plan_batch.dart';
+import 'package:zamer_app/services/architectural_edit.dart';
+import 'package:zamer_app/services/survey_geometry.dart' show SurveyGeometry;
+import 'package:zamer_app/services/plan_dxf.dart';
+import 'package:zamer_app/services/report_service.dart';
+import 'package:zamer_app/services/measurement_review_service.dart';
+import 'package:zamer_app/renderer3d/zamer_scene_geometry.dart';
+
 void main() {
+  FloorPlan rectangle([double angle=0])=>PrecisionPlan.preview(FloorPlan(id:'A',name:'A'),PlanEdit.room,[0,0,4000,3000,100,angle]);
+  test('P2A measured fan triangulation preserves origin, checks redundant measurement and locks',(){
+    for(final a in [0.0,35.0,90.0]){
+      final f=rectangle(a),face=GeometryService.roomFaces(f).single;
+      final lines=SurveyLine.lines(face);
+      for(final l in lines){l.record(f,l.mm*1.1,DimensionSource.rangefinder);}
+      final after=SurveyGeometry.preview(f,face);
+      final result=GeometryService.roomFaces(after).single;
+      expect(result.areaM2,closeTo(14.52,.01));
+      expect(result.innerPolygon.first.distanceTo(face.innerPolygon.first),lessThan(.1));
+      expect(face.areaM2,closeTo(12,.01));
+      f.walls.first.lockLength=true;
+      expect(()=>SurveyGeometry.preview(f,face),throwsStateError);
+      f.walls.first.lockLength=false;
+      lines.last.record(f,3000,DimensionSource.manual);
+      expect(()=>SurveyGeometry.preview(f,face),throwsStateError);
+      expect(MeasurementReviewService.review(f).any((v)=>v.deltaMm!=null),isTrue);
+    }
+  });
+  test('P2B/F polygon, circular column and arch agree with takeoff and scene',(){
+    final f=rectangle();
+    final shaped=ArchitecturalEdit.profile(f,f.walls.first.id,[800,1800,-500,300,150]);
+    expect(GeometryService.roomFaces(shaped).single.areaM2,greaterThan(12));
+    expect(f.walls.length,4);
+    final col=ArchitecturalEdit.insert(f,1,[800,900,450,900,2700,0]);
+    final opening=WallOpening(id:'arch',type:OpeningType.door,widthMm:1000,heightMm:2100,offsetFromStartMm:500,construction:DoorConstruction.arch);
+    col.walls.first.openings.add(opening);
+    final face=GeometryService.roomFaces(col).single;
+    expect(GeometryService.roomOpeningsAreaM2(col,face),closeTo(2.1-.5*(1-math.pi/4),.001));
+    final scene=ZamerSceneGeometry.fromFloor(col);
+    expect(scene.objects.single.depthMm,450);
+    expect(scene.walls.length,greaterThan(16));
+  });
+  test('P2E CAD geometry, layer and DXF roundtrip',(){
+    final f=rectangle();
+    final a=DraftEntity('Линия',[const DraftPoint(0,0),const DraftPoint(100,0)],layer:'test');
+    final b=DraftEntity('Линия',[const DraftPoint(0,0),const DraftPoint(0,100)]);
+    f.drafts.addAll([a,b]);
+    final d=DraftOps();d.selected.addAll([a,b]);
+    d.join(f.drafts,'Скруглить',20);
+    expect(a.points.first.x,closeTo(20,.001));
+    expect(b.points.first.y,closeTo(20,.001));
+    final data=PlanDxf.read(PlanDxf.write(f));
+    expect(data.any((e)=>e.layer=='test'&&e.tool=='Дуга'),isTrue);
+    expect(()=>PlanDxf.read('broken'),throwsFormatException);
+    final p=ArchitecturalEdit.insert(f,0,[1000,900,200,200,2600,0]);
+    final clone=PlanBatch.preview(p,{'p/${p.planObjects.single.id}'},120,200,0,true);
+    expect(clone.planObjects.last.xMm,1120);
+    expect(p.planObjects.length,1);
+  });
+  test('P2C equal length snap with free bearing',(){
+    final f=rectangle();
+    final snap=WallDrawingService.snap(f,startNodeId:f.nodes.first.id,raw:const math.Point<double>(2461,3281),
+      enabled:true,angleStepDegrees:0,constructionGuides:true,nodeCaptureMm:10,wallCaptureMm:12);
+    expect(snap.guide,'Равная длина');
+  });
+  testWidgets('P2H A4 and A3 printable sets', (tester)async{
+    await tester.runAsync(()async{
+      for(final large in [false,true]){
+        final bytes=await ReportService.drawingSet(DemoProjectFactory.create(),rectangle(),large,50);
+        expect(ascii.decode(bytes.take(4).toList()),'%PDF');
+      }
+    });
+  });
+
   test('P1C interior survey and revisions survive serialization',(){
     for(final a in [0.0,12.0,30.0,45.0,90.0]){
       final f=PrecisionPlan.preview(FloorPlan(id:'f',name:'A'),PlanEdit.room,[0,0,4000,3000,100,a],reference:1);
