@@ -811,7 +811,7 @@ class _RecoveredMeasureWorkspaceScreenState
               Positioned.fill(
                 child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages),
               ),
-              if(_layer==0)Positioned(left:8,top:58,child:Material(
+              Positioned(left:8,top:58,child:_layer!=0?const SizedBox.shrink():Material(
                 color:const Color(0xe628231f),borderRadius:BorderRadius.circular(13),
                 child:IconButton(tooltip:_focusPlan?'Вернуть панели':'План во весь экран',icon:Icon(_focusPlan?Icons.fullscreen_exit:Icons.fullscreen),
                   onPressed:()=>setState(()=>_focusPlan=!_focusPlan)))),
