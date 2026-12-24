@@ -91,6 +91,7 @@ class _RecoveredMeasureWorkspaceScreenState
   late final ValueNotifier<PlanViewportSnapshot?> _sharedViewport;
   late bool _livePlan;
   bool _leftFan = false;
+  bool _focusPlan=false;
 
   void _changePlanMode(bool value) {
     if(_livePlan==value)return;
@@ -767,7 +768,7 @@ class _RecoveredMeasureWorkspaceScreenState
 
     return Scaffold(
       backgroundColor: ZamerColors.background,
-      appBar: ZWorkspaceHeader(
+      appBar: _focusPlan?null:ZWorkspaceHeader(
         projectName: widget.project.name,
         floorName: widget.floor.name,
         modeLabel: _layer == 6 ? 'РАБОТЫ' : 'ЗАМЕР',
@@ -780,11 +781,12 @@ class _RecoveredMeasureWorkspaceScreenState
       ),
       body: Column(
         children: [
-          _kitDomains(),
+          if(_focusPlan)SizedBox(height:MediaQuery.paddingOf(context).top),
+          if(!_focusPlan)_kitDomains(),
           Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
           Positioned.fill(child: PlanDrawingArea(
             height: space.maxHeight-46, child: Column(children:[
-          if (_layer < 3)
+          if (_layer < 3&&!_focusPlan)
             _kitTasks()
           // The electrical editor already provides its own mode switcher.
           else if (_layer == 5)
@@ -807,6 +809,10 @@ class _RecoveredMeasureWorkspaceScreenState
               Positioned.fill(
                 child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages),
               ),
+              if(_layer==0)Positioned(left:8,top:58,child:Material(
+                color:const Color(0xe628231f),borderRadius:BorderRadius.circular(13),
+                child:IconButton(tooltip:_focusPlan?'Вернуть панели':'План во весь экран',icon:Icon(_focusPlan?Icons.fullscreen_exit:Icons.fullscreen),
+                  onPressed:()=>setState(()=>_focusPlan=!_focusPlan)))),
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
@@ -854,7 +860,7 @@ class _RecoveredMeasureWorkspaceScreenState
                 child:ZamerGpuViewportState.transitionFrame(widget.floor,_sharedViewport.value),
               ))),
           ]))),
-          ZRecoveredWorkspacePrimaryNav(
+          if(!_focusPlan)ZRecoveredWorkspacePrimaryNav(
             selectedIndex: 0,
             onSelected: widget.onPrimaryMode,
             onHome: widget.onHome,

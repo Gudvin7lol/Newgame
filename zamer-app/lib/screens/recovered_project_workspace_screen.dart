@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import '../services/floor_history.dart';
+import '../services/survey_geometry.dart';
 
 import 'package:flutter/material.dart';
 
@@ -120,7 +121,16 @@ class _RecoveredProjectWorkspaceScreenState
     }
   }
 
-  Future<void> _changed() async {
+  Future<void> _changed({bool restoring=false}) async {
+    if(!restoring&&_history.current.contains('"lock')&&(_history.current.contains('"lockLength":true')||_history.current.contains('"lockDirection":true'))){
+      final before=FloorPlan.fromJson(jsonDecode(_history.current) as Map<String,dynamic>);
+      final error=SurveyGeometry.lockConflict(before,widget.floor);
+      if(error!=null){
+        setState(()=>widget.floor.restoreFrom(before));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error)));
+        return;
+      }
+    }
     GeometryService.syncRoomMetadata(widget.floor);
     _recordHistory();
     await _persist();
@@ -163,7 +173,7 @@ class _RecoveredProjectWorkspaceScreenState
                   FloorHistory.checkpoint(widget.project,floor,jsonEncode(floor.toJson()),'До восстановления',automatic:true);
                   floor.restoreFrom(FloorPlan.fromJson(old.toJson()));
                   _lastWalls=floor.walls.length;
-                  Navigator.pop(ctx);await _changed();
+                  Navigator.pop(ctx);await _changed(restoring:true);
                 }),
         ]))));
   }

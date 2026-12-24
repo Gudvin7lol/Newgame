@@ -1140,6 +1140,24 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     final p = details.localPosition;
     if(widget.nativeKitV2 && !_liveProjection &&
         (widget.planTool==MeasurePlanTool.select || widget.planTool==MeasurePlanTool.overview)){
+      if(_cadDimensions){
+        for(final face in _faces){
+          for(final d in RoomInteriorDimensionsService.forFace(face)){
+            final a=_origin+Offset(d.start.x,d.start.y)*_mmToPx,b=_origin+Offset(d.end.x,d.end.y)*_mmToPx;
+            final v=b-a;
+            if(v.distance*_scale<70)continue;
+            final center=(a+b)*.5+Offset(-v.dy,v.dx)*(10/(_scale*v.distance));
+            final delta=(p-center)*_scale;
+            if(delta.dx.abs()>17||delta.dy.abs()>8)continue;
+            final edge=face.edges[d.startEdgeIndex];
+            final w=floor.wallById(edge.wallId);
+            if(w==null||w.isCurved||d.endEdgeIndex!=(d.startEdgeIndex+1)%face.edges.length)continue;
+            setState(()=>_selectedWallId=w.id);
+            await _resizeSelectedWall(inner:d.lengthMm,faceKey:face.key);
+            return;
+          }
+        }
+      }
       final opening=_visibleCategories.contains(PlanDisplayLayer.openings)?_openingNear(p):null;
       final wall=opening==null?_wallNear(p):null;
       final face=wall==null && opening==null?_roomAt(p):null;
@@ -2392,11 +2410,15 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     await _changed();
   }
 
-  Future<void> _resizeSelectedWall() async {
+  Future<void> _resizeSelectedWall({double? inner,String? faceKey}) async {
     final wall = _selectedWall;
     if (wall == null) return;
 
-    var lengthText = floor.wallLengthMm(wall).round().toString();
+    if(wall.lockLength){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Снимите фиксацию длины в меню стены')));return;
+    }
+    final original=inner??floor.wallLengthMm(wall);
+    var lengthText = original.round().toString();
     var keepStartFixed = true;
     final target = await showModalBottomSheet<(double, bool)>(
       context: context,
@@ -2417,11 +2439,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               builder: (context, refresh) => Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Изменить длину стены',
+                  Text(inner==null?'Изменить длину стены':'Внутренний размер',
                     style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(
-                    'Текущая длина: ${floor.wallLengthMm(wall).round()} мм',
+                    'Текущая длина: ${original.round()} мм',
                     style: const TextStyle(
                       fontSize: 12, color: ZamerColors.textSecondary,
                     ),
@@ -2509,8 +2531,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     );
     if (target == null || !mounted) return;
 
+    final preview=FloorPlan.fromJson(floor.toJson());
     final result = WallLengthEditService.resize(
-      floor, wallId: wall.id, lengthMm: target.$1,
+      preview, wallId: wall.id, lengthMm: floor.wallLengthMm(wall)+target.$1-original,
       keepStartFixed: target.$2,
     );
     if (!result.isValid) {
@@ -2519,6 +2542,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       );
       return;
     }
+    if(inner!=null){
+      final faces=GeometryService.roomFaces(preview).where((f)=>f.key==faceKey);
+      if(!faces.any((f)=>RoomInteriorDimensionsService.forFace(f).any((d)=>f.edges[d.startEdgeIndex].wallId==wall.id&&(d.lengthMm-target.$1).abs()<1))){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Нельзя точно изменить этот размер. Проверьте угол и соседние стены.')));return;
+      }
+    }
+    floor.restoreFrom(preview);
     await _changed();
   }
 
@@ -3350,7 +3380,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         width: width,
         child: Material(
           elevation: 9,
-          color: const Color(0xF30A1A21),
+          color: const Color(0xF325201C),
           borderRadius: BorderRadius.circular(13),
           child: Container(
             padding: const EdgeInsets.fromLTRB(10, 5, 6, 8),
@@ -3374,14 +3404,18 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       case 'edit': _editWall();
                       case 'resize': _resizeSelectedWall();
                       case 'shift': _shiftSelectedWall();
+                      case 'fixLength': setState(()=>wall.lockLength=!wall.lockLength);unawaited(_changed());
+                      case 'fixAngle': setState(()=>wall.lockDirection=!wall.lockDirection);unawaited(_changed());
                       case 'centre':_precise(PlanEdit.centre);
                       case 'parallel':_precise(PlanEdit.parallel);
                       case 'divide':_precise(PlanEdit.divide);
                       case 'delete': _deleteWall();
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit',
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value:'fixLength',child:Text(wall.lockLength?'Снять фиксацию длины':'Зафиксировать длину')),
+                    PopupMenuItem(value:'fixAngle',child:Text(wall.lockDirection?'Снять фиксацию угла':'Зафиксировать угол')),
+                    const PopupMenuItem(value: 'edit',
                         child: Text('Толщина и высота')),
                     PopupMenuItem(value: 'resize',
                         child: Text('Изменить длину')),
@@ -4180,6 +4214,17 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       left: 8, right: 8, bottom: 8,
                       child: _cashmereRoomSummary(face, meta),
                     ),
+              if(_drawingWall&&_wallPointerDragging&&_liveWallSnap!=null&&!_moveCameraInsteadOfDrawing)
+                Builder(builder:(ctx){
+                  final p=_liveWallSnap!.point;
+                  final tip=MatrixUtils.transformPoint(_transform.value,_origin+Offset(p.x,p.y)*_mmToPx);
+                  final x=(tip.dx-48).clamp(0.0,math.max(0.0,_viewport.width-96)).toDouble();
+                  final y=(tip.dy>155?tip.dy-146:tip.dy+64).clamp(0.0,math.max(0.0,_viewport.height-96)).toDouble();
+                  return Positioned(left:x,top:y,child:IgnorePointer(child:RawMagnifier(
+                    size:const Size(96,96),magnificationScale:2.5,focalPointOffset:tip-Offset(x+48,y+48),
+                    decoration:const MagnifierDecoration(shape:CircleBorder(side:BorderSide(color:ZamerColors.accent,width:2))),
+                    child:const Center(child:Icon(Icons.add,color:ZamerColors.accent,size:17)))));
+                }),
               // Keep snap feedback by the exact intended wall endpoint,
               // not pinned in the header where it hides editing controls.
               if (_drawingWall && _wallStartNodeId != null &&

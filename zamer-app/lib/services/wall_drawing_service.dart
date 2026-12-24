@@ -320,6 +320,20 @@ class WallDrawingService {
         if((n.xMm-source.x).abs()>1)consider(math.Point(n.xMm,candidate.y),'По вертикали');
         if((n.yMm-source.y).abs()>1)consider(math.Point(candidate.x,n.yMm),'По горизонтали');
       }
+      for(final w in floor.walls){
+        if(w.isCurved||w.demolition)continue;
+        final a=nodes[w.startNodeId],b=nodes[w.endNodeId];
+        if(a==null||b==null)continue;
+        final dx=b.xMm-a.xMm,dy=b.yMm-a.yMm,len=math.sqrt(dx*dx+dy*dy);
+        if(len<minimumLengthMm)continue;
+        consider(math.Point(source.x+ux*len,source.y+uy*len),'Равная длина');
+        final den=ux*dy-uy*dx;
+        if(den.abs()>1e-6){
+          final t=((a.xMm-source.x)*dy-(a.yMm-source.y)*dx)/den;
+          final u=((a.xMm-source.x)*uy-(a.yMm-source.y)*ux)/den;
+          if(t>0&&(u<0||u>1))consider(math.Point(source.x+ux*t,source.y+uy*t),'Продолжение стены');
+        }
+      }
       if(angleStepDegrees==0){
         for(final w in floor.walls){
           if(w.isCurved||w.demolition)continue;

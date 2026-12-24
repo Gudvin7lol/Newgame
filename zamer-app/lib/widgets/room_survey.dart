@@ -3,34 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/room_interior_dimensions_service.dart';
 
-class SurveyLine {
-  SurveyLine(this.key,this.name,this.mm,this.i,this.j);
-  final String key,name;
-  final int i,j;
-  final double mm;
-
-  static List<SurveyLine> lines(RoomFace face){
-    final corners=RoomInteriorDimensionsService.forFace(face).toList();
-    SurveyLine line(int i,int j,bool diagonal){
-      final a=corners[i],b=corners[j];
-      final ids=[face.nodeIds[a.startEdgeIndex],face.nodeIds[b.startEdgeIndex]]..sort();
-      return SurveyLine('survey/${face.key}/${ids.join("/")}',
-        '${diagonal?"Диагональ":"Стена"} ${i+1}–${j+1}',a.start.distanceTo(b.start),i,j);
-    }
-    final n=corners.length;
-    return [
-      if(n>=3)for(int i=0;i<n;i++)line(i,(i+1)%n,false),
-      for(int i=2;i<n-1;i++)line(0,i,true),
-      if(n==4)line(1,3,true),
-    ];
-  }
-  void record(FloorPlan floor,double value,DimensionSource source){
-    if(!value.isFinite || value<=0)throw ArgumentError.value(value);
-    final old=floor.dimensionRecords[key];
-    if(old!=null){old.revise(value,source,'Обмер');return;}
-    floor.dimensionRecords[key]=DimensionRecord(valueMm:value,source:source,author:'Обмер',recordedAt:DateTime.now());
-  }
-}
+import '../services/survey_geometry.dart';
+import '../services/geometry_service.dart';
+export '../services/survey_geometry.dart' show SurveyLine;
 class RoomSurvey extends StatefulWidget {
   const RoomSurvey(this.floor,this.faces,this.save,{super.key});
   final FloorPlan floor;
@@ -66,6 +41,24 @@ class _SurveyState extends State<RoomSurvey>{
     setState(()=>l.record(widget.floor,value,source));
     await widget.save();
   }
+  Future<void> reconcile(RoomFace face)async{
+    try{
+      final f=SurveyGeometry.preview(widget.floor,face);
+      final after=GeometryService.roomFaces(f).firstWhere((a)=>a.key==face.key);
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Контур по обмеру'),scrollable:true,
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          SizedBox(width:250,height:190,child:CustomPaint(painter:_Outline(after.innerPolygon.map((p)=>Offset(p.x,p.y)).toList(),null))),
+          Text('${face.areaM2.toStringAsFixed(2)} → ${after.areaM2.toStringAsFixed(2)} м²'),
+          const Text('Сохранятся первый угол и направление первой стены. Мебель и графика останутся на месте.'),
+        ]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Применить'))]));
+      if(ok!=true||!mounted)return;
+      widget.floor.restoreFrom(f);
+      Navigator.pop(context);
+      await widget.save();
+    }on StateError catch(e){
+      if(mounted)await showDialog<void>(context:context,builder:(c)=>AlertDialog(content:Text(e.message),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Понятно'))]));
+    }
+  }
   @override Widget build(BuildContext context){
     if(widget.faces.isEmpty)return const Padding(padding:EdgeInsets.all(32),child:Text('Сначала замкните контур комнаты с прямыми стенами'));
     final f=widget.faces[room],lines=SurveyLine.lines(f);
@@ -78,6 +71,7 @@ class _SurveyState extends State<RoomSurvey>{
         for(int i=0;i<widget.faces.length;i++)Padding(padding:const EdgeInsets.only(left:10),child:ChoiceChip(
           label:Text(widget.floor.roomMetaByKey(widget.faces[i].key)?.name??'Комната ${i+1}'),selected:i==room,
           onSelected:(_)=>setState((){room=i;selected=null;})))])),
+      TextButton.icon(onPressed:()=>reconcile(f),icon:const Icon(Icons.architecture),label:const Text('Пересчитать по обмеру')),
       if(points.length>=3)Flexible(flex:2,child:CustomPaint(size:Size.infinite,painter:_Outline(points,selected))),
       Expanded(flex:4,child:ListView(key:ValueKey(room),children:[for(final l in lines)Builder(builder:(_){
         final m=records[l.key],delta=(m?.valueMm??l.mm)-l.mm;
