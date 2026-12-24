@@ -206,16 +206,18 @@ class ElectricalLightGroup {
 }
 
 class DraftEntity {
-  DraftEntity(this.tool,this.points,{this.note='',this.group='',this.color=0xffedc697,this.weight=1.6});
+  DraftEntity(this.tool,this.points,{this.note='',this.group='',this.layer='0',this.pattern=0,this.frozen=false,this.color=0xffedc697,this.weight=1.6});
   final String tool;
   final List<math.Point<double>> points;
-  String note,group;
+  String note,group,layer;
+  int pattern;
+  bool frozen;
   int color;
   double weight;
-  Map<String,dynamic> toJson()=>{'tool':tool,'points':[for(final p in points)[p.x,p.y]],'note':note,'group':group,'color':color,'weight':weight};
+  Map<String,dynamic> toJson()=>{'tool':tool,'points':[for(final p in points)[p.x,p.y]],'note':note,'group':group,'layer':layer,'pattern':pattern,'frozen':frozen,'color':color,'weight':weight};
   factory DraftEntity.fromJson(Map<String,dynamic> m)=>DraftEntity(m['tool'] as String,
     [for(final p in m['points'] as List)math.Point<double>((p[0] as num).toDouble(),(p[1] as num).toDouble())],
-    note:m['note']??'',group:m['group']??'',color:m['color']??0xffedc697,weight:(m['weight'] as num?)?.toDouble()??1.6);
+    note:m['note']??'',group:m['group']??'',layer:m['layer']??'0',pattern:m['pattern']??0,frozen:m['frozen']==true,color:m['color']??0xffedc697,weight:(m['weight'] as num?)?.toDouble()??1.6);
 }
 
 class FloorPlan {

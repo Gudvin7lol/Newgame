@@ -8,7 +8,20 @@ class DraftOps {
   static const tools=['Выбор','Рамка','Линия','Полилиния','Прямоугольник','Штриховка','Окружность','Дуга','Текст','Выноска','Размер','Радиус','Угол'];
   final pending=<DraftPoint>[];
   final selected=<DraftEntity>{};
-  String tool='',note='';
+  String tool='',note='',layer='0';
+  final hidden=<String>{};
+  int pattern=0;
+  bool editable(DraftEntity d)=>!d.frozen&&!hidden.contains(d.layer);
+  bool hit(DraftEntity d,DraftPoint p,double tolerance){
+    if(!editable(d)||d.points.isEmpty)return false;
+    final a=d.points.first,b=d.points.last,u=b-a;
+    if(d.tool=='Окружность'||d.tool=='Радиус')return (p.distanceTo(a)-u.magnitude).abs()<=tolerance;
+    if(d.points.length==2&&!['Прямоугольник','Штриховка'].contains(d.tool)&&u.magnitude>0){
+      final v=p-a,t=((u.x*v.x+u.y*v.y)/(u.x*u.x+u.y*u.y)).clamp(0.0,1.0).toDouble();
+      return p.distanceTo(a+u*t)<=tolerance;
+    }
+    return bounds(d.points).inflate(tolerance).contains(Offset(p.x,p.y));
+  }
   bool visible=true,locked=false;
   double weight=1.6;
   int color=0xffedc697;
@@ -22,8 +35,8 @@ class DraftOps {
     selected.removeWhere((d)=>!all.contains(d));
     if(tool=='Выбор'){
       for(final d in all.reversed){
-        if(!bounds(d.points).inflate(tolerance).contains(Offset(p.x,p.y)))continue;
-        final group=all.where((v)=>v==d||d.group.isNotEmpty&&v.group==d.group);
+        if(!hit(d,p,tolerance))continue;
+        final group=all.where((v)=>editable(v)&&(v==d||d.group.isNotEmpty&&v.group==d.group));
         if(selected.contains(d)){selected.removeAll(group);}else{selected.addAll(group);}
         return false;
       }
@@ -36,25 +49,56 @@ class DraftOps {
       final r=bounds(pending).inflate(1);
       selected.clear();
       for(final d in all){
-        if(d.points.every((a)=>r.contains(Offset(a.x,a.y))))selected.addAll(all.where((v)=>v==d||d.group.isNotEmpty&&d.group==v.group));
+        if(editable(d)&&d.points.every((a)=>r.contains(Offset(a.x,a.y))))selected.addAll(all.where((v)=>editable(v)&&(v==d||d.group.isNotEmpty&&d.group==v.group)));
       }
       pending.clear();tool='Выбор';return false;
     }
-    all.add(DraftEntity(tool,List.of(pending),note:note,color:color,weight:weight));
+    all.add(DraftEntity(tool,List.of(pending),note:note,color:color,weight:weight,layer:layer,pattern:pattern));
     pending.clear();
     if(tool=='Полилиния')pending.add(p);
     return true;
   }
 
+  void join(List<DraftEntity> all,String action,double radius){
+    selected.removeWhere((d)=>!all.contains(d)||!editable(d));
+    if(locked||selected.length!=2||selected.any((d)=>!['Линия','Полилиния'].contains(d.tool)))throw StateError('Выберите два отрезка');
+    final a=selected.first,b=selected.last;
+    final p=a.points.first,q=b.points.first,u=a.points.last-p,v=b.points.last-q;
+    double cross(DraftPoint x,DraftPoint y)=>x.x*y.y-x.y*y.x;
+    final den=cross(u,v);
+    if(den.abs()<.00001)throw StateError('Отрезки параллельны');
+    final t=cross(q-p,v)/den,s=cross(q-p,u)/den;
+    final c=p+u*t;
+    if(!c.x.isFinite||!c.y.isFinite||c.magnitude>2000000)throw StateError('Пересечение слишком далеко');
+    if(action=='Обрезать'||action=='Удлинить'){
+      if(action=='Обрезать'&&(t<=0||t>=1)||action=='Удлинить'&&t>=0&&t<=1)throw StateError('Поменяйте порядок выбора или операцию');
+      a.points[t<.5?0:1]=c;
+      return;
+    }
+    final i=t<.5?0:1,j=s<.5?0:1;
+    final x=a.points[1-i]-c,y=b.points[1-j]-c;
+    final m=x*(1/x.magnitude),n=y*(1/y.magnitude);
+    final half=math.acos((m.x*n.x+m.y*n.y).clamp(-1.0,1.0))*.5;
+    final round=action=='Скруглить';
+    final cut=round?radius/math.tan(half):radius;
+    if(!cut.isFinite||cut<=0||cut>=math.min(x.magnitude,y.magnitude))throw StateError('Уменьшите размер в поле X');
+    final e=c+m*cut,f=c+n*cut;
+    final mid=c+(m+n)*(radius/(2*math.cos(half)*math.sin(half)));
+    a.points[i]=e;b.points[j]=f;
+    all.add(DraftEntity(round?'Дуга':'Линия',[e,if(round)mid,f],layer:a.layer,color:a.color,weight:a.weight,pattern:a.pattern));
+  }
+
   void transform(List<DraftEntity> all,String action,double dx,double dy,int count){
     selected.removeWhere((d)=>!all.contains(d));
+    selected.removeWhere((d)=>!editable(d));
     if(locked||selected.isEmpty)return;
+    if(action=='Блокировать'){for(final d in selected)d.frozen=true;selected.clear();return;}
     if(action=='Удалить'){all.removeWhere(selected.contains);selected.clear();return;}
     final c=bounds(selected.expand((d)=>d.points)).center;
     final id=DateTime.now().microsecondsSinceEpoch.toString();
     for(final d in selected){
       if(action=='Группа'||action=='Разгруппировать'){d.group=action=='Группа'?id:'';continue;}
-      if(action=='Стиль'){d.weight=weight;d.color=color;continue;}
+      if(action=='Стиль'){d.weight=weight;d.color=color;d.pattern=pattern;d.layer=layer;continue;}
       for(int n=1;n<=(action=='Массив'?count:1);n++){
         final copy=action=='Копия'||action=='Массив';
         final dest=copy?DraftEntity.fromJson(d.toJson()):d;
@@ -86,13 +130,20 @@ class AnnotationPainter extends CustomPainter{
     if(!ops.visible)return;
     final z=zoom.clamp(.15,12);
     for(final d in drafts){
-      if(d.points.isEmpty)continue;
+      if(d.points.isEmpty||ops.hidden.contains(d.layer))continue;
       final p=d.points.map(at).toList(),a=p.first,b=p.last;
       final paint=Paint()..color=ops.selected.contains(d)?Colors.cyanAccent:Color(d.color)..strokeWidth=d.weight/z..style=PaintingStyle.stroke;
       final rect=Rect.fromPoints(a,b);
       String label=d.note;
       Offset anchor=b;
       final r=(b-a).distance;
+      void segment(Offset x,Offset y){
+        if(d.pattern==0){canvas.drawLine(x,y,paint);return;}
+        final len=(y-x).distance;
+        if(len==0)return;
+        final step=math.max(10/z,len/800),u=(y-x)/len;
+        for(double k=0;k<len;k+=step)canvas.drawLine(x+u*k,x+u*math.min(len,k+step*(d.pattern==1 ? .62:.18)),paint);
+      }
       switch(d.tool){
         case 'Прямоугольник':case 'Штриховка':
           canvas.drawRect(rect,paint);
@@ -120,7 +171,7 @@ class AnnotationPainter extends CustomPainter{
           break;
         case 'Текст':break;
         default:
-          canvas.drawLine(a,b,paint);
+          segment(a,b);
           if(d.tool=='Размер'&&r>0){
             final n=Offset(a.dy-b.dy,b.dx-a.dx)*(6/z/r);
             for(final e in [a,b])canvas.drawLine(e-n,e+n,paint);

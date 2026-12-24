@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import '../services/plan_dxf.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -15,6 +20,7 @@ import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
 import '../services/architectural_edit.dart';
+import '../services/plan_batch.dart';
 import '../services/wall_drawing_service.dart';
 import '../services/wall_length_edit_service.dart';
 import '../services/room_interior_dimensions_service.dart';
@@ -256,6 +262,55 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if(mounted && edit==PlanEdit.room)_fit(animate:true);
   }
 
+  Future<void> _dxf(bool export)async{
+    try{
+      if(export){
+        final bytes=Uint8List.fromList(utf8.encode(PlanDxf.write(floor)));
+        await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/dxf',name:'Zamer.dxf')],fileNameOverrides:['Zamer.dxf']);
+        return;
+      }
+      final file=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['dxf'],withData:true);
+      if(file==null||!mounted)return;
+      final bytes=file.files.single.bytes;
+      if(bytes==null||bytes.length>8000000)throw const FormatException('Нужен текстовый DXF до 8 МБ');
+      final items=PlanDxf.read(utf8.decode(bytes,allowMalformed:true));
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Импорт DXF'),content:Text('Добавить ${items.length} элементов как графику CAD? Блоки и 3D пропускаются. Полилинии переносятся прямыми отрезками.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Добавить'))]));
+      if(ok==true&&mounted){setState(()=>floor.drafts.addAll(items));await _changed();}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e is FormatException?e.message:'Не удалось обработать DXF')));}
+  }
+
+  Future<void> _batch()async{
+    final entries=<String,String>{
+      for(final w in floor.walls)'w/${w.id}':'Стена ${floor.walls.indexOf(w)+1} · ${floor.wallLengthMm(w).round()} мм',
+      for(final w in floor.walls)for(final o in w.openings)'o/${o.id}':'${o.type==OpeningType.window?"Окно":"Дверь"} · стена ${floor.walls.indexOf(w)+1} · ${o.widthMm.round()} мм',
+      for(final o in floor.planObjects)'p/${o.id}':'${o.label.isEmpty?o.type.label:o.label} · ${o.xMm.round()}, ${o.yMm.round()}',
+    };
+    final picked=<String>{};
+    final values=['0','0','0'];
+    var copy=false,query='';
+    String? error;
+    final result=await showModalBottomSheet<FloorPlan>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>Padding(padding:EdgeInsets.only(bottom:MediaQuery.viewInsetsOf(ctx).bottom),
+        child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.78,child:Column(children:[
+          TextField(decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'Стены, предметы, проёмы · ${picked.length}'),onChanged:(v)=>refresh(()=>query=v.toLowerCase())),
+          Expanded(child:ListView(children:[for(final e in entries.entries.where((e)=>e.value.toLowerCase().contains(query)))
+            CheckboxListTile(dense:true,title:Text(e.value),value:picked.contains(e.key),onChanged:(b)=>refresh((){if(b==true){picked.add(e.key);}else{picked.remove(e.key);}error=null;}))])),
+          if(MediaQuery.viewInsetsOf(ctx).bottom==0)SwitchListTile(title:const Text('Копировать предметы'),value:copy,onChanged:(v)=>refresh(()=>copy=v)),
+          Row(children:[for(int i=0;i<3;i++)Expanded(child:TextFormField(initialValue:values[i],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
+            decoration:InputDecoration(labelText:const ['X, мм','Y, мм','Проёмы ±'][i]),onChanged:(v)=>values[i]=v))]),
+          if(error!=null)Text(error!,style:const TextStyle(color:Colors.orange)),
+          FilledButton(onPressed:picked.isEmpty?null:(){
+            try{
+              final v=values.map((a)=>double.tryParse(a.replaceAll(',','.'))??double.nan).toList();
+              Navigator.pop(ctx,PlanBatch.preview(floor,picked,v[0],v[1],v[2],copy));
+            }on StateError catch(e){refresh(()=>error=e.message);}
+          },child:Text('Применить · ${picked.length}')),
+        ]))))));
+    if(!mounted||result==null)return;
+    setState(()=>floor.restoreFrom(result));await _changed();
+  }
+
   Future<void> _architecture({PlanWall? wall})async{
     final camera=PlanViewportSnapshot.capture(viewport:_viewport, origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
     final labels=wall==null?['Центр X','Центр Y','Ширина / Ø','Глубина','Высота','Угол, °']:['От начала','Ширина','Вынос ±','Скос с края','Толщина'];
@@ -314,12 +369,40 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               if(input==null||input.isEmpty||!ctx.mounted)return;
               note=input;
             }
-            setState((){d.tool=name;d.pending.clear();d.note=note;if(name!='Выбор')d.selected.clear();});
+            setState((){d.hidden.remove(d.layer);d.tool=name;d.pending.clear();d.note=note;if(name!='Выбор')d.selected.clear();});
             Navigator.pop(ctx);
           })]),
+          Wrap(spacing:6,children:[
+            for(final layer in {'0',d.layer,...floor.drafts.map((v)=>v.layer)})InputChip(label:Text(layer),
+              selected:layer==d.layer,onPressed:()=>change((){d.layer=layer;d.hidden.remove(layer);}),
+              deleteIcon:Icon(d.hidden.contains(layer)?Icons.visibility_off:Icons.visibility),
+              onDeleted:()=>change((){if(!d.hidden.remove(layer))d.hidden.add(layer);d.finish();})),
+            ActionChip(label:const Text('+ Слой'),onPressed:()async{
+              String name='';
+              final result=await showDialog<String>(context:ctx,builder:(c)=>AlertDialog(title:const Text('Имя слоя'),
+                content:TextField(maxLength:30,autofocus:true,onChanged:(v)=>name=v),
+                actions:[FilledButton(onPressed:()=>Navigator.pop(c,name.trim()),child:const Text('Создать'))]));
+              if(ctx.mounted&&result!=null&&result.isNotEmpty)change((){d.layer=result;d.hidden.remove(result);});
+            }),
+          ]),
+          Wrap(spacing:6,children:[for(int i=0;i<3;i++)ChoiceChip(label:Text(const ['Сплошная','Штрих','Точки'][i]),selected:d.pattern==i,onSelected:(_)=>change(()=>d.pattern=i))]),
+          if(floor.drafts.any((v)=>v.layer==d.layer&&v.frozen))TextButton(onPressed:()async{
+            change((){for(final v in floor.drafts.where((v)=>v.layer==d.layer))v.frozen=false;});await _changed();
+          },child:const Text('Разблокировать элементы слоя')),
           if(d.selected.isNotEmpty)...[
+            if(d.selected.length==2)...[
+              const Text('Первый отрезок режется по второму. X — радиус или отступ фаски.'),
+              Wrap(spacing:6,children:[for(final name in ['Обрезать','Удлинить','Фаска','Скруглить'])ActionChip(label:Text(name),onPressed:()async{
+                try{
+                  d.join(floor.drafts,name,double.tryParse(_dx.replaceAll(',','.'))??0);
+                  setState(d.finish);Navigator.pop(ctx);await _changed();
+                }on StateError catch(e){
+                  if(ctx.mounted)await showDialog<void>(context:ctx,builder:(c)=>AlertDialog(content:Text(e.message),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Понятно'))]));
+                }
+              })]),
+            ],
             Row(children:[field('X, мм',_dx,(v)=>_dx=v),field('Y, мм',_dy,(v)=>_dy=v),field('Копий',_copies,(v)=>_copies=v)]),
-            Wrap(spacing:5,children:[for(final a in ['Сдвиг','Копия','Массив','90°','Зеркало','Стиль','Группа','Разгруппировать','Удалить'])
+            Wrap(spacing:5,children:[for(final a in ['Сдвиг','Копия','Массив','90°','Зеркало','Стиль','Группа','Разгруппировать','Блокировать','Удалить'])
               ActionChip(label:Text(a),onPressed:()async{
                 final x=double.tryParse(_dx.replaceAll(',','.')),y=double.tryParse(_dy.replaceAll(',','.')),n=int.tryParse(_copies);
                 if(['Сдвиг','Копия','Массив'].contains(a)&&
@@ -362,6 +445,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             }),
             if(_canDraft)_draftMenu(ctx,refresh),
             ListTile(leading:const Icon(Icons.view_in_ar),title:const Text('Конструкции'),onTap:(){Navigator.pop(ctx);_architecture();}),
+            ListTile(leading:const Icon(Icons.select_all),title:const Text('Групповая правка'),onTap:(){Navigator.pop(ctx);_batch();}),
+            Wrap(spacing:6,children:[for(final save in [false,true])ActionChip(label:Text(save?'Экспорт DXF':'Импорт DXF'),onPressed:(){Navigator.pop(ctx);_dxf(save);})]),
             Wrap(spacing:6,children:[for(final mode in ['Обмер','Мебель','Все слои'])ActionChip(label:Text(mode),onPressed:(){
               setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=true;_cadAxes=mode=='Все слои';});
               refresh((){});

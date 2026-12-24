@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import 'geometry_service.dart';
+import 'survey_geometry.dart';
+import 'room_interior_dimensions_service.dart';
 
 enum MeasurementIssueKind {
   openContour,
@@ -215,6 +217,7 @@ class MeasurementReviewService {
     _addAcuteAngleIssues(floor, issues);
     _addIntersectionIssues(floor, issues);
 
+    final segments=<String>{};
     for (final wall in floor.walls) {
       final a = floor.nodeById(wall.startNodeId);
       final b = floor.nodeById(wall.endNodeId);
@@ -223,6 +226,15 @@ class MeasurementReviewService {
         (a.xMm + b.xMm) / 2,
         (a.yMm + b.yMm) / 2,
       );
+      final ends=['${a.xMm.round()},${a.yMm.round()}','${b.xMm.round()},${b.yMm.round()}']..sort();
+      if(!wall.demolition&&!segments.add(ends.join('/')))issues.add(MeasurementIssue(MeasurementIssueKind.intersection,'Дублирующаяся стена',midpoint));
+      double limit=0;
+      for(final o in wall.openings.toList()..sort((a,b)=>a.offsetFromStartMm.compareTo(b.offsetFromStartMm))){
+        if(o.offsetFromStartMm<limit||o.offsetFromStartMm+o.widthMm>floor.wallLengthMm(wall)||o.heightMm+o.sillHeightMm>(wall.heightOverrideMm??floor.defaultHeightMm)){
+          issues.add(MeasurementIssue(MeasurementIssueKind.intersection,'Конфликт проёма · ${o.widthMm.round()} мм',midpoint));
+        }
+        limit=math.max(limit,o.offsetFromStartMm+o.widthMm);
+      }
       final recorded = floor.dimensionRecords['wall:${wall.id}:length'];
       final difference = recorded == null
           ? 0.0
@@ -359,7 +371,19 @@ class MeasurementReviewService {
           ),
         );
       }
-      if (face.nodeIds.toSet().length >= 4 &&
+      final lines=SurveyLine.lines(face);
+      final measured=lines.where((l)=>floor.dimensionRecords.containsKey(l.key));
+      final missing=lines.where((l)=>l.name.startsWith('Стена')&&!floor.dimensionRecords.containsKey(l.key)).length;
+      if(measured.isNotEmpty&&missing>0)issues.add(MeasurementIssue(MeasurementIssueKind.discrepancy,'${meta?.name??"Комната"} · осталось измерить стен $missing',face.centroid));
+      for(final l in measured){
+        final delta=l.mm-floor.dimensionRecords[l.key]!.valueMm;
+        if(delta.abs()>=5){
+          final dims=RoomInteriorDimensionsService.forFace(face);
+          issues.add(MeasurementIssue(MeasurementIssueKind.discrepancy,'${meta?.name??"Комната"} · ${l.name} · проверьте обмер',
+            (dims[l.i].start+dims[l.j].start)*.5,deltaMm:delta));
+        }
+      }
+      if (face.nodeIds.toSet().length >= 4 && !measured.any((l)=>l.name.startsWith('Диагональ')) &&
           !floor.measures.any((m) {
             final a = floor.nodeById(m.startNodeId);
             final b = floor.nodeById(m.endNodeId);

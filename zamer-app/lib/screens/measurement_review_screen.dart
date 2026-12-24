@@ -70,11 +70,14 @@ class _MeasurementReviewScreenState extends State<MeasurementReviewScreen> {
                 final minY = nodes.map((e) => e.yMm).reduce(math.min);
                 final maxX = nodes.map((e) => e.xMm).reduce(math.max);
                 final maxY = nodes.map((e) => e.yMm).reduce(math.max);
-                final scale = math.min(
+                final baseScale = math.min(
                   (c.maxWidth - 36) / math.max(1, maxX - minX),
                   (c.maxHeight - 36) / math.max(1, maxY - minY),
                 );
-                final origin = Offset(
+                final pick=_selected;
+                final focus=pick!=null&&pick<visible.length?visible[pick].position:null;
+                final scale=focus==null?baseScale:baseScale*2.35;
+                final origin = focus!=null?Offset(c.maxWidth/2-focus.x*scale,c.maxHeight/2-focus.y*scale):Offset(
                   (c.maxWidth - (maxX - minX) * scale) / 2 - minX * scale,
                   (c.maxHeight - (maxY - minY) * scale) / 2 - minY * scale,
                 );
@@ -221,7 +224,7 @@ class _MeasurementReviewScreenState extends State<MeasurementReviewScreen> {
                               borderColor: selected
                                   ? ZamerColors.warning.withValues(alpha: .55)
                                   : ZamerColors.outline,
-                              onTap: () => setState(() => _selected = i),
+                              onTap: () => setState(() => _selected = _selected==i?null:i),
                               child: Padding(
                                 padding: const EdgeInsets.all(ZamerSpace.md),
                                 child: Row(
