@@ -496,7 +496,7 @@ enum WallMaterial { concrete, brick, gasBlock, drywall, wood, other }
 
 enum OpeningType { window, door }
 
-enum DoorConstruction { single, pair, sliding, pocket, concealed, passage }
+enum DoorConstruction { single, pair, sliding, pocket, concealed, passage, arch }
 enum DoorSwing { leftIn, rightIn, leftOut, rightOut }
 
 extension WallTypeLabel on WallType {
@@ -666,6 +666,7 @@ class WallOpening {
   DoorSwing doorSwing;
   DoorConstruction construction;
   int panes;
+  double get archRise=>type==OpeningType.door&&construction==DoorConstruction.arch?math.min(widthMm*.5,heightMm*.5):0.0;
   int get sashCount=>(panes==0?(widthMm/900).ceil():panes).clamp(1,4).toInt();
   /// Per-face finished horizontal stations, not rough opening dimensions.
   ElectricalFinishedReveal? electricalRevealLeft, electricalRevealRight;

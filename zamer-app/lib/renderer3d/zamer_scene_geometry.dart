@@ -456,6 +456,14 @@ class ZamerSceneGeometry {
           .clamp(0.0, wallHeight)
           .toDouble();
       if (sill > 1) addPiece(start, end, 0, sill);
+      if(opening.archRise>0){
+        const steps=32;
+        for(int i=0;i<steps;i++){
+          final t=2*(i+.5)/steps-1;
+          final drop=opening.archRise*(1-math.sqrt(1-t*t));
+          addPiece(start+(end-start)*i/steps,start+(end-start)*(i+1)/steps,openingTop-drop,drop);
+        }
+      }
       if (openingTop < wallHeight - 1) {
         addPiece(start, end, openingTop, wallHeight - openingTop);
       }

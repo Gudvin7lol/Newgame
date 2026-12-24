@@ -14,6 +14,7 @@ import '../widgets/room_survey.dart';
 import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
+import '../services/architectural_edit.dart';
 import '../services/wall_drawing_service.dart';
 import '../services/wall_length_edit_service.dart';
 import '../services/room_interior_dimensions_service.dart';
@@ -255,6 +256,39 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if(mounted && edit==PlanEdit.room)_fit(animate:true);
   }
 
+  Future<void> _architecture({PlanWall? wall})async{
+    final camera=PlanViewportSnapshot.capture(viewport:_viewport, origin:_origin,mmToPx:_mmToPx,transform:_transform.value);
+    final labels=wall==null?['Центр X','Центр Y','Ширина / Ø','Глубина','Высота','Угол, °']:['От начала','Ширина','Вынос ±','Скос с края','Толщина'];
+    int kind=0;
+    final values=wall==null?[(camera?.centerXMm??0).round().toString(),(camera?.centerYMm??0).round().toString(),'400','400',floor.defaultHeightMm.round().toString(),'0']:
+      [(floor.wallLengthMm(wall)*.25).round().toString(),(floor.wallLengthMm(wall)*.5).round().toString(),'300','0',wall.thicknessMm.round().toString()];
+    final f=await showModalBottomSheet<FloorPlan>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+        FloorPlan? preview;
+        String? error;
+        try{
+          final v=values.map((a)=>double.tryParse(a.replaceAll(',','.'))??double.nan).toList();
+          preview=wall==null?ArchitecturalEdit.insert(floor,kind,v):ArchitecturalEdit.profile(floor,wall.id,v);
+        }on StateError catch(e){error=e.message;}
+        final data=preview;
+        return SingleChildScrollView(padding:EdgeInsets.fromLTRB(16,0,16,16+MediaQuery.viewInsetsOf(ctx).bottom),child:Column(mainAxisSize:MainAxisSize.min,children:[
+          if(wall==null)Wrap(spacing:5,children:[for(int i=0;i<ArchitecturalEdit.items.length;i++)ChoiceChip(label:Text(ArchitecturalEdit.items[i]),selected:kind==i,
+            onSelected:(_)=>refresh((){kind=i;values[4]=i==6||i==7?'100':i==5?'300':floor.defaultHeightMm.round().toString();}))])
+          else const Text('Вынос ± для ниши или выступа. Скос для эркера. Нулевой вынос меняет толщину участка.'),
+          if(data!=null)SizedBox(height:124,width:double.infinity,child:CustomPaint(painter:_PlanEditPreview(data,floor))),
+          for(int i=0;i<labels.length;i+=2)Padding(padding:const EdgeInsets.only(top:10),child:Row(children:[
+            for(int j=i;j<math.min(i+2,labels.length);j++)Expanded(child:TextFormField(key:ValueKey('$kind/$j'),
+              enabled:wall!=null||kind!=1||j!=3,initialValue:values[j],keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
+              decoration:InputDecoration(labelText:labels[j],isDense:true),onChanged:(v)=>refresh(()=>values[j]=v))),
+          ])),
+          if(error!=null)Text(error,style:const TextStyle(color:Colors.orange)),
+          FilledButton(onPressed:data==null?null:()=>Navigator.pop(ctx,data),child:const Text('Применить к плану')),
+        ]));
+      }));
+    if(f==null||!mounted)return;
+    setState(()=>floor.restoreFrom(f));await _changed();
+  }
+
   final _draft=DraftOps();
   String _dx='100',_dy='0',_copies='3';
   bool get _canDraft=>widget.planTool==MeasurePlanTool.select||widget.planTool==MeasurePlanTool.overview;
@@ -327,6 +361,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
             }),
             if(_canDraft)_draftMenu(ctx,refresh),
+            ListTile(leading:const Icon(Icons.view_in_ar),title:const Text('Конструкции'),onTap:(){Navigator.pop(ctx);_architecture();}),
             Wrap(spacing:6,children:[for(final mode in ['Обмер','Мебель','Все слои'])ActionChip(label:Text(mode),onPressed:(){
               setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=true;_cadAxes=mode=='Все слои';});
               refresh((){});
@@ -1991,9 +2026,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       onChanged:(v)=>update(()=>panes=v!))
                   else
                     DropdownButtonFormField<DoorConstruction>(initialValue:kind,decoration:const InputDecoration(labelText:'Конструкция'),
-                      items:[for(final k in DoorConstruction.values)DropdownMenuItem(value:k,child:Text(const ['Распашная','Двустворчатая','Раздвижная','Пенал','Скрытая','Без двери'][k.index]))],
+                      items:[for(final k in DoorConstruction.values)DropdownMenuItem(value:k,child:Text(const ['Распашная','Двустворчатая','Раздвижная','Пенал','Скрытая','Без двери','Арочный проём'][k.index]))],
                       onChanged:(v)=>update(()=>kind=v!)),
-                  if (opening.type == OpeningType.door && kind!=DoorConstruction.passage)
+                  if (opening.type == OpeningType.door && kind!=DoorConstruction.passage&&kind!=DoorConstruction.arch)
                     DropdownButtonFormField<DoorSwing>(
                       initialValue: swing,
                       decoration: const InputDecoration(
@@ -3404,6 +3439,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       case 'edit': _editWall();
                       case 'resize': _resizeSelectedWall();
                       case 'shift': _shiftSelectedWall();
+                      case 'profile':_architecture(wall:wall);
                       case 'fixLength': setState(()=>wall.lockLength=!wall.lockLength);unawaited(_changed());
                       case 'fixAngle': setState(()=>wall.lockDirection=!wall.lockDirection);unawaited(_changed());
                       case 'centre':_precise(PlanEdit.centre);
@@ -3413,6 +3449,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                     }
                   },
                   itemBuilder: (_) => [
+                    const PopupMenuItem(value:'profile',child:Text('Ниша, эркер, переменная толщина')),
                     PopupMenuItem(value:'fixLength',child:Text(wall.lockLength?'Снять фиксацию длины':'Зафиксировать длину')),
                     PopupMenuItem(value:'fixAngle',child:Text(wall.lockDirection?'Снять фиксацию угла':'Зафиксировать угол')),
                     const PopupMenuItem(value: 'edit',
@@ -5118,11 +5155,16 @@ class _PlanEditPreview extends CustomPainter {
   final FloorPlan floor,original;
   @override
   void paint(Canvas canvas,Size size){
-    if(floor.nodes.isEmpty)return;
+    if(floor.nodes.isEmpty&&floor.planObjects.isEmpty)return;
     final nodes={for(final n in floor.nodes)n.id:Offset(n.xMm,n.yMm)};
     final old={for(final n in original.nodes)n.id:Offset(n.xMm,n.yMm)};
     final ids=original.walls.map((w)=>w.id).toSet();
-    var box=Rect.fromPoints(nodes.values.first,nodes.values.first);
+    final first=nodes.values.firstOrNull??Offset(floor.planObjects.first.xMm,floor.planObjects.first.yMm);
+    var box=Rect.fromPoints(first,first);
+    for(final o in floor.planObjects){
+      final r=math.sqrt(o.widthMm*o.widthMm+o.depthMm*o.depthMm)*.5;
+      box=box.expandToInclude(Rect.fromCircle(center:Offset(o.xMm,o.yMm),radius:r));
+    }
     for(final p in nodes.values){box=box.expandToInclude(Rect.fromPoints(p,p));}
     final scale=math.min((size.width-22)/math.max(1.0,box.width),(size.height-22)/math.max(1.0,box.height));
     Offset map(Offset p)=>size.center(Offset.zero)+(p-box.center)*scale;
@@ -5131,6 +5173,14 @@ class _PlanEditPreview extends CustomPainter {
       if(a==null||b==null)continue;
       final changed=!ids.contains(w.id)||old[w.startNodeId]!=a||old[w.endNodeId]!=b;
       canvas.drawLine(map(a),map(b),Paint()..color=changed?ZamerColors.accent:Colors.grey..strokeWidth=(scale*w.thicknessMm).clamp(1.5,10.0).toDouble());
+    }
+    for(final o in floor.planObjects.where((o)=>o.catalogId.startsWith('architecture.'))){
+      final p=map(Offset(o.xMm,o.yMm));
+      canvas.save();canvas.translate(p.dx,p.dy);canvas.rotate(o.rotationDeg*math.pi/180);
+      final ink=Paint()..color=ZamerColors.accent;
+      if(o.catalogId=='architecture.1'){canvas.drawCircle(Offset.zero,o.widthMm*scale*.5,ink);}
+      else{canvas.drawRect(Rect.fromCenter(center:Offset.zero,width:o.widthMm*scale,height:o.depthMm*scale),ink);}
+      canvas.restore();
     }
     for(final n in nodes.entries){
       if(!old.containsKey(n.key))canvas.drawCircle(map(n.value),3,Paint()..color=Colors.white);

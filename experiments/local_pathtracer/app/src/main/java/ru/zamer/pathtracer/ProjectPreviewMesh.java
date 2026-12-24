@@ -271,7 +271,7 @@ final class ProjectPreviewMesh {
         // Match the existing Flutter opening metrics without expanding small
         // measured openings. A door leaf rotates about its actual hinge.
         String kind=o.optString("construction","single");
-        if(!window&&kind.equals("passage"))return;
+        if(!window&&(kind.equals("passage")||kind.equals("arch")))return;
         float bar=Math.min(clamp(Math.min(w,h)*.055f,.035f,.055f),Math.min(w,h)*.25f);
         float depth=window?Math.min(wall,Math.max(.025f,wall-.012f)):Math.max(.080f,wall+.018f);
         float[] frame=rgb(window?0xffeceff2:0xff907050);
@@ -407,6 +407,20 @@ final class ProjectPreviewMesh {
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
             float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),w=m(s.getDouble(0)),d=m(s.getDouble(2)),angle=(float)o.getDouble("angleRad");
             String path=o.optString("modelAsset","");
+            if("architecture.1".equals(o.optString("catalogId",""))&&body.count()+384+36L*(objects.length()-i-1)<MAX){
+                float[] color=rgb(0xffb7afa4);
+                for(int j=0;j<32;j++){
+                    double aa=j*Math.PI/16,bb=(j+1)*Math.PI/16;
+                    float[] lo=p(x+w*.5f*(float)Math.cos(aa),bottom,z+w*.5f*(float)Math.sin(aa));
+                    float[] hi=p(x+w*.5f*(float)Math.cos(bb),bottom,z+w*.5f*(float)Math.sin(bb));
+                    float[] t=p(lo[0],bottom+h,lo[2]),u=p(hi[0],bottom+h,hi[2]);
+                    float[] norm=p((float)Math.cos((aa+bb)/2),0,(float)Math.sin((aa+bb)/2));
+                    body.tri(lo,t,hi,norm,color);body.tri(t,u,hi,norm,color);
+                    body.tri(p(x,bottom+h,z),u,t,p(0,1,0),color);
+                    body.tri(p(x,bottom,z),lo,hi,p(0,-1,0),color);
+                }
+                continue;
+            }
             boolean imported=false;
             if(assets!=null&&!path.isEmpty()&&!failedModels.contains(path)){
                 try{

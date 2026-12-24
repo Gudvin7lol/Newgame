@@ -937,6 +937,11 @@ class CadPlanPainterV2 extends CustomPainter {
         );
       }
 
+      if(opening.construction==DoorConstruction.arch){
+        canvas.drawLine(p1,p2,Paint()..color=const Color(0xffcc9966)..strokeWidth=1.5);
+        for(final end in [p1,p2])canvas.drawCircle(end,2,Paint()..color=const Color(0xffcc9966));
+        continue;
+      }
       if(opening.construction==DoorConstruction.passage)continue;
       final isRight = opening.doorSwing == DoorSwing.rightIn ||
           opening.doorSwing == DoorSwing.rightOut;
@@ -1043,10 +1048,15 @@ class CadPlanPainterV2 extends CustomPainter {
         _ => PlanDisplayLayer.structures,
       };
       if (!visibleCategories.contains(category) ||
-          !visibleLayers.contains(object.layer) || object.elevationMm > 2300) {
+          !visibleLayers.contains(object.layer) || object.elevationMm > 2300&&!object.catalogId.startsWith('architecture.')) {
         continue;
       }
       final center = origin + Offset(object.xMm * mmToPx, object.yMm * mmToPx);
+      if(object.catalogId=='architecture.1'){
+        canvas.drawCircle(center,object.widthMm*mmToPx/2,Paint()..color=const Color(0xff665f58));
+        canvas.drawCircle(center,object.widthMm*mmToPx/2,Paint()..color=const Color(0xffeccaa5)..style=PaintingStyle.stroke);
+        continue;
+      }
       // Paint only one representation per object, in the same draw pass.
       // Room names and dimension chains must remain above furniture artwork.
       if (drawTopView?.call(canvas, object, center, mmToPx) == true) {

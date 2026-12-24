@@ -1690,7 +1690,7 @@ class GeometryService {
         final width = openingWidthOnFaceMm(floor, face, edge, o);
         final bottom = math.max(0.0, o.sillHeightMm);
         final top = math.min(roomHeightMm(floor, face), o.sillHeightMm + o.heightMm);
-        area += width * math.max(0.0, top - bottom) / 1000000.0;
+        area += width * math.max(0.0, top - bottom - o.archRise*(1-math.pi/4)) / 1000000.0;
       }
     }
     return area;
