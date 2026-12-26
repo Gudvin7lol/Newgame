@@ -30,7 +30,10 @@ Future<void> floorAction(WidgetTester t, String command) async {
 Future<void> chooseTile(WidgetTester t) async {
   await floorAction(t,'cover');
   await tap(t,find.text('Плитка').first);
-  await tap(t,byKey('floor-finish-tile-light-stone'));
+  final tile = byKey('floor-finish-tile-light-stone');
+  await t.dragUntilVisible(tile,byKey('floor-finishes-true'),const Offset(0,-170));
+  await t.pumpAndSettle();
+  await tap(t,tile);
 }
 
 Future<void> home(WidgetTester t) async {
