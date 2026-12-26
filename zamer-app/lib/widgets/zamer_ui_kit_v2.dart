@@ -133,6 +133,8 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   @override
   Widget build(BuildContext context) {
     final extra=widget.outer.where((cmd)=>cmd.enabled).toList();
+    final inlineMore=extra.isEmpty && widget.onMore!=null;
+    if(inlineMore)extra.add(const ZamerKitCommand('views','Виды',Icons.layers_outlined));
     return TweenAnimationBuilder<double>(
       tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
       duration:Duration(milliseconds:_expanded?245:175),
@@ -151,6 +153,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 behavior:HitTestBehavior.opaque,
                 onTap:!cmd.enabled?null:(){
                   setState(()=>_expanded=false);
+                  if(inlineMore && cmd.id=='views'){widget.onMore!();return;}
                   widget.onCommand(cmd.id);
                 },
                 child:AnimatedContainer(width:48,height:48,duration:const Duration(milliseconds:150),
@@ -163,7 +166,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                       style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
                   ]))))));
         }
-        return SizedBox(width:side,height:side,child:Stack(children:[
+        return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:side,height:side,child:Stack(children:[
           Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
           if(reveal>.001) Positioned.fill(child:IgnorePointer(ignoring:!_expanded,child:GestureDetector(
             onPanUpdate:(d){
@@ -178,7 +181,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 if(i-_scroll>=0 && i-_scroll<=4)
                   item(extra[i],108+40*reveal,i-_scroll,outer:true)
             ])))),
-          if(_expanded && widget.onMore!=null) Positioned(
+          if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
             child:Material(color:ZamerKitColors.panel,shape:const CircleBorder(),
               child:IconButton(tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
@@ -189,15 +192,12 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:_showAll,onTap:(){
-                if(extra.isEmpty){
-                  if(widget.onMore!=null){widget.onMore!();return;}
-                  _showAll();return;
-                }
+                if(extra.isEmpty && widget.onMore==null){_showAll();return;}
                 setState(()=>_expanded=!_expanded);
-              },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .125 : 0,
+              },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .25 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(Icons.add_rounded,color:ZamerKitColors.ink,size:28))))))),
-        ]));
+                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24))))))),
+        ])));
       });
   }
 }

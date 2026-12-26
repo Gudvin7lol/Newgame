@@ -650,7 +650,7 @@ class _RecoveredMeasureWorkspaceScreenState
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
                   left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
-                  child: ZamerKitFan(
+                  child: ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
                     onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
@@ -686,7 +686,7 @@ class _RecoveredMeasureWorkspaceScreenState
                     ],
                     onMore: _showMoreTools,
                     onCommand: _fanCommand,
-                  ),
+                  )),
                 ),
             ],
           )),

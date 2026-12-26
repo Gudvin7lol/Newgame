@@ -16,10 +16,22 @@ import 'package:zamer_app/services/material_catalog.dart';
 import 'package:zamer_app/services/project_store.dart';
 import 'package:zamer_app/services/workspace_resume.dart';
 import 'package:zamer_app/widgets/floor_layout_painter.dart';
+import 'package:zamer_app/widgets/zamer_ui_kit_v2.dart';
 
 import 'floor_estimate_scope_test.dart' show twoFloors;
 import 'workspace_history_test.dart'
     show openWorkspace, tap, byKey, header, nav;
+
+Future<void> floorAction(WidgetTester t, String command) async {
+  await tap(t, byKey('fan-expand'));
+  await tap(t, byKey('fan-item-$command'));
+}
+
+Future<void> chooseTile(WidgetTester t) async {
+  await floorAction(t,'cover');
+  await tap(t,find.text('Плитка').first);
+  await tap(t,byKey('floor-finish-tile-light-stone'));
+}
 
 Future<void> home(WidgetTester t) async {
   t.view.physicalSize = const Size(390, 844);
@@ -131,20 +143,19 @@ void main() {
       final project = await openWorkspace(t, width: 360);
       final floor = project.floors.single;
       await tap(t, byKey('kit-v2-domain-1'));
-      await tap(t, byKey('kit-v2-task-0'));
+      await floorAction(t,'cover');
       final wood = MaterialCatalog.forCategory('Пол').first;
       await tap(t, byKey('floor-finish-${wood.id}'));
       expect(floor.roomMetas.single.materials.floorMaterialId, wood.id);
       await tap(t, header('Отменить'));
-      final plinth = byKey('kit-v2-task-2');
-      await t.ensureVisible(plinth);
+
       for (var i = 0; i < 2; i++) {
-        await tap(t, plinth);
+        await floorAction(t,'plinth');
         expect(find.textContaining('Дверные проёмы'), findsOneWidget);
         expect(find.textContaining('С запасом 5%'), findsOneWidget);
         await tap(t, find.text('Готово'));
       }
-      await tap(t, byKey('kit-v2-task-1'));
+      await floorAction(t,'underlay');
       await tap(t, find.text('Раскладка подложки'));
       final layout = t.widget<LayoutsScreen>(find.byType(LayoutsScreen));
       expect(layout.initialKind, FloorLayoutKind.underlay);
@@ -154,12 +165,12 @@ void main() {
       );
       await t.pageBack();
       await t.pumpAndSettle();
-      await tap(t, find.text('Плитка').first);
+      await chooseTile(t);
       expect(
         floor.roomMetas.single.materials.floorMaterialId,
         'tile-light-stone',
       );
-      await tap(t, byKey('kit-v2-task-1'));
+      await floorAction(t,'underlay');
       expect(
         find.textContaining('Подложка в смету не включена'),
         findsOneWidget,
@@ -184,7 +195,7 @@ void main() {
       );
       final floor = p.floors.first;
       await tap(t, byKey('kit-v2-domain-1'));
-      await tap(t, find.text('Плитка').first);
+      await chooseTile(t);
       expect(find.text('Изменения не сохранены'), findsOneWidget);
       expect(floor.roomMetas.single.materials.floorTile, isTrue);
       await t.binding.handlePopRoute();
@@ -213,7 +224,7 @@ void main() {
       await tap(t, find.text('Этажи'));
       await tap(t, find.text('Верхний этаж').last);
       await tap(t, byKey('kit-v2-domain-1'));
-      await tap(t, find.byTooltip('Указать начало укладки'));
+      await tap(t, byKey('fan-item-start'));
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();
       await home(t);
@@ -221,8 +232,8 @@ void main() {
         find.byType(RecoveredProjectWorkspaceScreen),
       );
       expect(page.floor.id, 'upper');
-      expect(find.byTooltip('Указать начало укладки'), findsOneWidget);
-      expect(find.byTooltip('Отменить выбор начальной точки'), findsNothing);
+      expect(byKey('fan-item-start'), findsOneWidget);
+      expect(t.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand,'select');
     },
   );
 
@@ -263,7 +274,7 @@ void main() {
       t.view.physicalSize = const Size(844, 390);
       await t.pumpAndSettle();
       await tap(t, byKey('kit-v2-domain-1'));
-      await tap(t, find.text('Точно'));
+      await floorAction(t,'exact');
       expect(byKey('drawing-side-controls'), findsOneWidget);
       final drawing = find.byWidgetPredicate(
         (w) => w is CustomPaint && w.painter is FloorLayoutPainter,

@@ -87,7 +87,10 @@ void main() {
     await openWorkspace(tester, width: 360);
     await tap(tester, byKey('fan-expand'));
     for (final layer in [0, 2]) {
-      if (layer == 2) await tap(tester, byKey('kit-v2-domain-2'));
+      if (layer == 2) {
+        await tap(tester, byKey('kit-v2-domain-2'));
+        await tap(tester, byKey('fan-expand'));
+      }
       expect(byKey('fan-expand'), findsNothing);
       for (final icon in [
         Icons.add_rounded,
@@ -134,7 +137,7 @@ void main() {
     await tap(tester, find.byTooltip('Вписать план'));
     await tap(tester, byKey('fan-expand'));
     await tapSector(tester, 'Старт');
-    expect(find.byTooltip('Отменить выбор начальной точки'), findsOneWidget);
+    expect(tester.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand, 'start');
     final viewer = find.descendant(
       of: find.byType(MeasureFloorPlanLayerScreen),
       matching: find.byType(InteractiveViewer),
@@ -151,7 +154,7 @@ void main() {
     await tapSector(tester, 'Старт');
     await tap(tester, byKey('kit-v2-domain-0'));
     await tap(tester, byKey('kit-v2-domain-1'));
-    expect(find.byTooltip('Отменить выбор начальной точки'), findsNothing);
+    expect(tester.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand, 'select');
   });
 
   testWidgets('P18 empty floor never reports a successful rotation', (
@@ -207,7 +210,7 @@ void main() {
     await tap(tester, byKey('kit-v2-domain-2'));
     for (var attempt = 0; attempt < 2; attempt++) {
       expect(byKey('kit-v2-tasks'), findsNothing);
-      await tap(tester, byKey('fan-expand'));
+      expect(byKey('fan-item-catalog').hitTestable(),findsOneWidget);
       await tap(tester, byKey('fan-item-catalog'));
       expect(find.byType(MasterEquipmentScreen), findsOneWidget);
       await tester.tapAt(const Offset(15, 15));

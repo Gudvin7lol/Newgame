@@ -21,7 +21,7 @@ void main() {
     final source = File('lib/screens/plan_editor_master_v4_screen.dart')
         .readAsStringSync();
     expect(source, contains('compact-wall-tools'));
-    expect(source, contains('math.min(282.0'));
+    expect(source, matches(RegExp(r'math\.min\(\s*282\.0')));
     expect(source, contains('wall-build-exact-length'));
     expect(source, contains('wall-build-apply'));
   });

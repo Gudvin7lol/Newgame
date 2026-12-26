@@ -31,7 +31,8 @@ void main() {
     expect(measure.contains('onUndo: widget.onUndo'), isTrue);
     expect(measure.contains('onRedo: widget.onRedo'), isTrue);
     expect(measure.contains('ZMeasureViewTabs('), isTrue);
-    expect(measure.contains('ZWorkspaceSubnav('), isTrue);
+    expect(measure.contains('ZamerKitSegment('), isTrue);
+    expect(measure.contains('ZamerKitFan('), isTrue);
     expect(measure.contains('ZRecoveredWorkspacePrimaryNav('), isTrue);
 
     for (final required in const [

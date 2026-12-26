@@ -25,7 +25,7 @@ void main() {
     expect(home, isNot(contains('FloorWorkspaceScreen(')));
     expect(shell, contains('return RecoveredMeasureWorkspaceScreen('));
     expect(measure, contains('_kitDomains()'));
-    expect(measure, contains('_kitTasks()'));
+    expect(measure, isNot(contains('_kitTasks()')));
     expect(measure, contains('ZamerKitFan('));
     expect(measure, contains('singleFurnitureView: false'));
   });
@@ -82,11 +82,12 @@ void main() {
     expect(find.byKey(const ValueKey('kit-v2-domain-0')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('kit-v2-tasks')),
-        findsOneWidget);
+        findsNothing);
+    expect(find.byKey(const ValueKey('fan-item-opening')), findsOneWidget);
     expect(tester.takeException(), isNull,
         reason: 'No infinite-width task button layout on TECNO');
 
-    await tester.tap(find.byKey(const ValueKey('kit-v2-task-0')));
+    await tester.tap(find.byKey(const ValueKey('fan-item-wall')));
     await tester.pump();
     expect(tester.widget<ZamerKitFan>(
         find.byType(ZamerKitFan)).contextId,

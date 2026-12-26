@@ -28,6 +28,6 @@ void main() {
     expect(src, contains("ValueKey('compact-opening-hint')"));
     expect(src, contains(
         'widget.planTool != MeasurePlanTool.openings)'));
-    expect(src, contains('Коснитесь стены, чтобы добавить проём'));
+    expect(src, contains('Коснись стены'));
   });
 }

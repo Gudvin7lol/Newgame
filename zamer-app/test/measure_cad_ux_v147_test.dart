@@ -110,7 +110,7 @@ void main() {
     expect(tester.widget<PlanEditorProductionScreen>(
       find.byType(PlanEditorProductionScreen)).planTool,
       MeasurePlanTool.select);
-    await tester.tap(find.byKey(const ValueKey('kit-v2-task-0')));
+    await tester.tap(find.byKey(const ValueKey('fan-item-wall')));
     await tester.pump();
     expect(tester.widget<PlanEditorProductionScreen>(
       find.byType(PlanEditorProductionScreen)).planTool,

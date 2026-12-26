@@ -35,9 +35,10 @@ void main() {
     expect(source, contains('MasterEquipmentScreen'));
     expect(source, contains('EquipmentPlacementService.addCatalogItem'));
     expect(source, contains("singleFurnitureView: false"));
-    expect(source, contains('Единый каталог мебели'));
+    expect(source, contains("ZamerKitCommand('catalog','Добавить'"));
     expect(source, contains('embedded: true'));
-    expect(source, contains('Перемещай и вращай его прямо на плане.'));
+    expect(source, contains('PlanningObjectsScreen('));
+    expect(source, contains('EquipmentPlacementService.removeObject'));
   });
 
   test('project shell has only Measure, 3D and Elevations modes', () {
