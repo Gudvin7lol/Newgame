@@ -655,15 +655,23 @@ class _RecoveredMeasureWorkspaceScreenState
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
                     selectedCommand: _activeFanCommand,
-                    first: fan.first,
-                    second: _layer==2 && _selectionKind=='object'?const ZamerKitCommand('delete','Удалить',Icons.delete_outline):fan.second,
+                    first: switch (_layer) {
+                      0 => const ZamerKitCommand('wall','Стена',Icons.straighten),
+                      2 => const ZamerKitCommand('catalog','Добавить',Icons.add),
+                      _ => fan.first,
+                    },
+                    second: switch (_layer) {
+                      0 => const ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
+                      2 => ZamerKitCommand('delete','Удалить',Icons.delete_outline,
+                        enabled: _selectionKind == 'object'),
+                      _ => fan.second,
+                    },
                     outer: [
                       ...fan.outer,
-                      if(_layer==0)...const [
-                        ZamerKitCommand('wall','Стена',Icons.straighten),
-                        ZamerKitCommand('partition','Перегор.',Icons.view_column_outlined),
-                        ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
-                        ZamerKitCommand('demolition','Демонтаж',Icons.handyman_outlined),
+                      if (_layer == 0) ...[
+                        fan.first, fan.second,
+                        const ZamerKitCommand('partition','Перегор.',Icons.view_column_outlined),
+                        const ZamerKitCommand('demolition','Демонтаж',Icons.handyman_outlined),
                       ],
                       if(_layer==1)...const [
                         ZamerKitCommand('cover','Покрытие',Icons.grid_on),
@@ -672,9 +680,8 @@ class _RecoveredMeasureWorkspaceScreenState
                         ZamerKitCommand('underlay','Подложка',Icons.layers_outlined),
                         ZamerKitCommand('plinth','Плинтус',Icons.border_bottom),
                       ],
-                      if(_layer==2)...[
-                        const ZamerKitCommand('catalog','Каталог',Icons.chair_outlined),
-                        if(_selectionKind=='object')fan.second,
+                      if (_layer == 2 && _selectionKind == 'object') ...[
+                        fan.first, fan.second,
                       ],
                     ],
                     onMore: _showMoreTools,

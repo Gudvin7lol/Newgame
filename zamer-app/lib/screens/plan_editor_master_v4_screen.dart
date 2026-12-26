@@ -3298,16 +3298,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 children: [
                   if (_drawingWall) ...[
                     if (_moveCameraInsteadOfDrawing)
-                      const Text('Режим перемещения · нажмите руку снова',
+                      const Text('Перемещение',
                         style: TextStyle(fontSize: 11,
                           color: ZamerColors.textSecondary)),
                     if(!_moveCameraInsteadOfDrawing && !hasStart)
                       TextButton.icon(icon:const Icon(Icons.crop_square,size:17),label:const Text('Комната'),
                         onPressed:()=>_precise(PlanEdit.room)),
-                    if (!_moveCameraInsteadOfDrawing && !hasStart)
-                      const Text('Нажмите начало стены',
-                        style: TextStyle(fontSize: 11,
-                          color: ZamerColors.textPrimary)),
+
                     if (!_moveCameraInsteadOfDrawing && hasStart &&
                         (widget.planTool == MeasurePlanTool.exterior ||
                          widget.planTool == MeasurePlanTool.partition))
@@ -4477,7 +4474,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   _selectedOpening == null && !_moveCameraInsteadOfDrawing)
                 Positioned(
                   key: const ValueKey('compact-opening-hint'),
-                  left: 8,
+                  left: 60,
                   top: widget.nativeKitV2 ? 55 : 8,
                   child: IgnorePointer(
                     child: DecoratedBox(
@@ -4489,7 +4486,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       child: const Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: 9, vertical: 6),
-                        child: Text('Коснитесь стены, чтобы добавить проём',
+                        child: Text('Коснись стены',
                           style: TextStyle(
                             fontSize: 10, color: ZamerColors.textSecondary)),
                       ),
@@ -4500,8 +4497,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   widget.planTool != MeasurePlanTool.openings)
                 Positioned(
                   key: const ValueKey('compact-wall-tools'),
-                  left: 8,
-                  width: math.min(282.0, math.max(1.0, _viewport.width - 16)),
+                  left: widget.nativeKitV2 ? 60 : 8,
+                  width: math.min(282.0, math.max(1.0, _viewport.width - (widget.nativeKitV2 ? 68 : 16))),
                   top: widget.nativeKitV2 ? 65 : null,
                   bottom: widget.nativeKitV2 ? null : 8,
                   child: _compactEditingBar(),

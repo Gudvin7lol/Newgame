@@ -129,7 +129,7 @@ class _MeasureFloorPlanLayerScreenState
   }
 
   void _toggleShift() {
-    if (_selectedMeta == null) return;
+    if (_selectedMeta == null) { _hint('Выбери комнату'); return; }
     _setStartMode(false);
     setState(() => _shiftLayout = !_shiftLayout);
   }
@@ -393,6 +393,19 @@ class _MeasureFloorPlanLayerScreenState
             builder: (ctx, update) {
               final finishes = MaterialCatalog.forCategory(tile ? 'Плитка' : 'Пол');
               return Column(children: [
+                if (widget.fanCommand != null)
+                  Wrap(alignment: WrapAlignment.center,children:[
+                    IconButton(tooltip:'Повернуть влево на 90°',
+                      icon:const Icon(Icons.rotate_left_rounded),
+                      onPressed:()=>Navigator.pop(ctx,'@left')),
+                    if(!tile) ...[
+                      for(final pattern in ['straight','herringbone'])
+                        ChoiceChip(label:Text(pattern=='straight'?'Прямая':'Ёлочка'),
+                          selected:FloorFinish.mode(current)=='laminate' &&
+                            current.laminatePattern==pattern,
+                          onSelected:(_)=>Navigator.pop(ctx,'@$pattern')),
+                    ],
+                  ]),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Text('Покрытие · ${room.name}',
@@ -436,6 +449,10 @@ class _MeasureFloorPlanLayerScreenState
       ),
     );
     if (!mounted || selected == null || !identical(room, _selectedMeta)) return;
+    if(selected=='@left')return _rotate(-90);
+    if(selected=='@straight' || selected=='@herringbone'){
+      return _setPattern(selected.substring(1));
+    }
     await _mutate((s) => FloorFinish.choose(s, selected));
   }
 
@@ -563,7 +580,14 @@ class _MeasureFloorPlanLayerScreenState
                     ),
                   ),
                 ),
-                if(widget.fanCommand==null || _placingLayoutStart)IconButton.filledTonal(
+                if(widget.fanCommand!=null && widget.floor.walls.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('floor-plan-mode'),
+                    tooltip: _livePlan ? 'Перейти в CAD' : 'Показать вид сверху',
+                    onPressed: _togglePlan,
+                    icon: Icon(_livePlan ? Icons.view_in_ar : Icons.view_in_ar_outlined),
+                  ),
+                if(widget.fanCommand==null)IconButton.filledTonal(
                   tooltip: _placingLayoutStart
                       ? 'Отменить выбор начальной точки'
                       : 'Указать начало укладки',
@@ -582,7 +606,7 @@ class _MeasureFloorPlanLayerScreenState
                     size: 19,
                   ),
                 ),
-                if(widget.fanCommand==null || _shiftLayout)IconButton.filledTonal(
+                if(widget.fanCommand==null)IconButton.filledTonal(
                   key: const ValueKey('floor-shift-layout'),
                   tooltip: _shiftLayout ? 'Завершить сдвиг раскладки' : 'Сдвинуть раскладку пальцем',
                   onPressed: meta == null ? null : _toggleShift,
@@ -596,6 +620,7 @@ class _MeasureFloorPlanLayerScreenState
               ],
             ),
           ),
+          if (widget.fanCommand == null) ...[
           SizedBox(
             height: 42,
             child: ListView(
@@ -654,6 +679,7 @@ class _MeasureFloorPlanLayerScreenState
             ),
           ),
           const SizedBox(height: 4),
+          ],
           Expanded(
             child: PlanDrawingArea.align(context, LayoutBuilder(
               builder: (context, constraints) {

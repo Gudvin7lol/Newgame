@@ -1243,22 +1243,40 @@ class _HomeArtworkPainter extends CustomPainter {
       canvas.drawRRect(shape,Paint()..color=const Color(0x99FFF1DC)..style=PaintingStyle.stroke..strokeWidth=1);
     }
     const light=Color(0xFFFFEED7), mid=Color(0xFFBC9C7D), dark=Color(0xFF70503C);
+    if(kind==_HomeArtwork.wallet || kind==_HomeArtwork.network){
+      canvas.drawOval(const Rect.fromLTWH(-23,16,50,12),Paint()
+        ..maskFilter=const MaskFilter.blur(BlurStyle.normal,4)
+        ..color=const Color(0x99000000));
+    }
     if(kind==_HomeArtwork.wallet){
-      canvas.rotate(-.16);
+      canvas.rotate(-.19);
+      canvas.skew(-.11,0);
       panel(const Rect.fromLTWH(-26,-18,49,38),7,mid,dark);
+      panel(const Rect.fromLTWH(-23,-21,38,19),3,mid,dark);
       canvas.save();
       canvas.rotate(-.12);
       panel(const Rect.fromLTWH(-18,-24,36,22),3,light,mid);
       canvas.drawRect(const Rect.fromLTWH(-18,-19,36,4),Paint()..color=dark);
       canvas.restore();
-      panel(const Rect.fromLTWH(-26,-12,50,34),6,light,const Color(0xFFAC886A));
+      for(int i=4;i>0;i--){
+        final edge=RRect.fromRectAndRadius(Rect.fromLTWH(-26+i*.55,-12+i*.8,50,34),
+          const Radius.circular(6));
+        canvas.drawRRect(edge,Paint()..color=Color.lerp(dark,mid,i/5)!);
+      }
+      panel(const Rect.fromLTWH(-26,-12,50,34),6,light,const Color(0xFF99613D));
+      canvas.drawLine(const Offset(-21,-10),const Offset(18,-10),
+        Paint()..color=light..strokeWidth=1.3);
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-20,-5,12,8),
+        const Radius.circular(2)),Paint()..color=const Color(0x44775236));
       final seam=Paint()..color=const Color(0x99755034)..strokeWidth=.9;
       for(double x=-20;x<18;x+=5){
         canvas.drawLine(Offset(x,18),Offset(x+3,18),seam);
       }
       panel(const Rect.fromLTWH(3,-4,25,15),6,const Color(0xFFB88B62),dark);
       canvas.drawCircle(const Offset(11,4),3.7,Paint()..color=dark);
-      canvas.drawCircle(const Offset(11,3),3,Paint()..color=light);
+      canvas.drawCircle(const Offset(11,3),3.3,Paint()..shader=const RadialGradient(
+        center:Alignment(-.4,-.5),radius:.79,colors:[Colors.white,mid,dark])
+        .createShader(const Rect.fromLTWH(7.7,-.3,6.6,6.6)));
       canvas.restore();
       return;
     }
@@ -1274,11 +1292,22 @@ class _HomeArtworkPainter extends CustomPainter {
       canvas.rotate(-.15);
       tube(-28,3,56,14,light,mid);
       for(final x in [-22.0,13.0]){tube(x,0,9,20,light,mid);}
-      tube(-11,-1,22,22,light,mid);
+      for(final x in [-24.0,-16.0,12.0,20.0]){
+        tube(x,-1,3,22,light,mid);
+      }
+      canvas.drawCircle(const Offset(1,12),12,Paint()..color=dark);
+      canvas.drawCircle(const Offset(0,10),12,Paint()..shader=const RadialGradient(
+        center:Alignment(-.43,-.55),radius:.83,
+        colors:[Colors.white,light,mid,dark,mid],stops:[0,.16,.46,.85,1])
+        .createShader(const Rect.fromLTWH(-12,-2,24,24)));
+      tube(-7,-3,14,7,light,mid);
       panel(const Rect.fromLTWH(-4,-13,8,16),2,light,dark);
       tube(-8,-5,16,6,light,mid);
-      for(final dy in [2.0,0.0]){
-        final paint=Paint()..color=dy==0?const Color(0xFFE5AB78):dark..strokeWidth=4..style=PaintingStyle.stroke;
+      for(final dy in [3.0,1.5,0.0]){
+        final paint=Paint()..shader=LinearGradient(
+          colors:dy==0?const [mid,light,Color(0xFFDD8653),light]:const [dark,mid,dark])
+          .createShader(const Rect.fromLTWH(-16,-23,32,14))
+          ..strokeWidth=4..style=PaintingStyle.stroke;
         canvas.drawOval(Rect.fromCenter(center:Offset(0,-16+dy),width:31,height:13),paint);
         canvas.drawLine(Offset(-15,-16+dy),Offset(15,-16+dy),paint);
       }

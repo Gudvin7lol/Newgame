@@ -77,7 +77,10 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   @override
   void didUpdateWidget(covariant ZamerKitFan oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.contextId!=oldWidget.contextId || widget.outer.length!=oldWidget.outer.length) { _scroll=0; }
+    if(widget.contextId!=oldWidget.contextId || widget.outer.length!=oldWidget.outer.length){
+      _scroll=0;
+      _expanded=false;
+    }
   }
   void _showAll() {
     showModalBottomSheet<void>(
@@ -132,7 +135,8 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     final extra=widget.outer.where((cmd)=>cmd.enabled).toList();
     return TweenAnimationBuilder<double>(
       tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
-      duration:Duration(milliseconds:_expanded?260:200),curve:Curves.easeInOutCubic,
+      duration:Duration(milliseconds:_expanded?245:175),
+      curve:_expanded?Curves.easeOutCubic:Curves.easeInCubic,
       builder:(context,reveal,_){
         const side=208.0;
         final center=Offset(_leftHanded?27:side-27,side-27);
@@ -140,7 +144,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           final angle=math.pi+step*math.pi/8;
           final pos=center+Offset((_leftHanded?-1:1)*math.cos(angle),math.sin(angle))*radius;
           final active=widget.selectedCommand==cmd.id;
-          return Positioned(left:pos.dx-24,top:pos.dy-24,
+          return Positioned(key:ValueKey('slot-${cmd.id}'),left:pos.dx-24,top:pos.dy-24,
             child:Opacity(opacity:cmd.enabled?(outer?reveal:1.0):.35,
               child:GestureDetector(
                 key:ValueKey(cmd.id=='select'?'fan-quick-select':'fan-item-${cmd.id}'),
@@ -185,11 +189,14 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:_showAll,onTap:(){
-                if(extra.isEmpty){_showAll();return;}
+                if(extra.isEmpty){
+                  if(widget.onMore!=null){widget.onMore!();return;}
+                  _showAll();return;
+                }
                 setState(()=>_expanded=!_expanded);
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .125 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(_expanded?Icons.close:Icons.apps_rounded,color:ZamerKitColors.ink,size:23))))))),
+                child:Icon(Icons.add_rounded,color:ZamerKitColors.ink,size:28))))))),
         ]));
       });
   }

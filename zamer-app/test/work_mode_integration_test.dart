@@ -10,6 +10,30 @@ import 'package:zamer_app/screens/works_screen.dart';
 import 'package:zamer_app/widgets/zamer_ui_kit_v2.dart';
 
 void main() {
+  testWidgets('fan keeps wall and opening visible and closes after an outer action', (tester) async {
+    final calls = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: ZamerKitFan(
+        contextId: 'plan',
+        first: const ZamerKitCommand('wall','Стена',Icons.straighten),
+        second: const ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
+        outer: const [ZamerKitCommand('nodes','Узлы',Icons.edit)],
+        onCommand: calls.add,
+      ),
+    ))));
+    for (final id in ['wall','opening']) {
+      await tester.tap(find.byKey(ValueKey('fan-item-$id')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Узлы'),findsNothing);
+    await tester.tap(find.byKey(const ValueKey('fan-expand')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fan-item-nodes')));
+    await tester.pumpAndSettle();
+    expect(calls,['wall','opening','nodes']);
+    expect(find.text('Узлы'),findsNothing);
+  });
+
   test('Works is a Measure domain and retains the first six legacy indices', () {
     expect(WorkspaceDomain.values.last, WorkspaceDomain.works);
     expect(WorkspaceDomain.values.indexOf(WorkspaceDomain.plan), 0);
