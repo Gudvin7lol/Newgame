@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/plan_visibility_service.dart';
 import '../services/imported_top_view_assets.dart';
 import 'cad_plan_painter_v2.dart';
+import 'cad_ivory_objects.dart';
 
 /// CAD renderer that paints either imported top-view art or the shared V2
 /// fallback for each object, while keeping room labels and dimensions on top.
@@ -81,39 +82,7 @@ class CadPlanPainterV3 extends CustomPainter {
     double mmToPx,
   ) {
     if (blueprint) {
-      final w=object.widthMm*mmToPx, h=object.depthMm*mmToPx;
-      final bounds=Rect.fromCenter(center:Offset.zero,width:w,height:h);
-      final stroke=Paint()..color=const Color(0xff978c80)
-        ..style=PaintingStyle.stroke..strokeWidth=1/zoom.clamp(.35,6.0);
-      canvas.save();
-      canvas.translate(center.dx,center.dy);
-      canvas.rotate(object.rotationDeg*3.141592653589793/180);
-      final path=RRect.fromRectAndRadius(bounds,const Radius.circular(2));
-      canvas.drawRRect(path.shift(const Offset(1,2)),Paint()..color=const Color(0x235d4831));
-      canvas.drawRRect(path,Paint()..shader=const LinearGradient(
-        begin:Alignment.topLeft,end:Alignment.bottomRight,
-        colors:[Color(0xfffffefa),Color(0xffe6ddd1)]).createShader(bounds));
-      canvas.drawRRect(path,stroke);
-      final label=(object.label+' '+object.catalogId).toLowerCase();
-      void segment(double x,double y,double x2,double y2)=>canvas.drawLine(Offset(w*x,h*y),Offset(w*x2,h*y2),stroke);
-      void box(double x,double y,double width,double height)=>canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center:Offset(w*x,h*y),width:w*width,height:h*height),const Radius.circular(2)),stroke);
-      if(label.contains('кроват')||label.contains('bed')){
-        segment(-.5,-.17,.5,-.17);
-        for(final x in [-.23,.23])box(x,-.34,.4,.21);
-        segment(-.5,-.10,.5,-.10);
-      }else if(label.contains('диван')||label.contains('sofa')){
-        box(0,-.35,.96,.24);
-        for(final x in [-.445,.445])box(x,.12,.1,.7);
-        for(final x in [-.26,0.0,.26])box(x,.12,.25,.68);
-      }else if(label.contains('шкаф')||label.contains('wardrobe')){
-        segment(-.5,-.5,.5,.5);segment(-.5,.5,.5,-.5);
-      }else if(object.type==PlanObjectType.sanitary){
-        canvas.drawOval(bounds.deflate(w*.1),stroke);
-      }else{
-        segment(-.4,.36,.4,.36);
-      }
-      canvas.restore();
+      CadIvoryObjects.draw(canvas,object,center,mmToPx,zoom);
       return true;
     }
     final assets = ImportedTopViewAssets.instance;

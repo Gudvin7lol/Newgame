@@ -471,7 +471,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             if(_canDraft)_draftMenu(ctx,refresh),
             ExpansionTile(leading:const Icon(Icons.layers_outlined),title:const Text('Слои и привязки'),children:[
             Wrap(spacing:6,children:[for(final mode in ['Обмер','Мебель','Все слои'])ActionChip(label:Text(mode),onPressed:(){
-              setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=true;_cadAxes=mode=='Все слои';});
+              setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=mode!='Мебель';_cadAxes=mode=='Все слои';});
               refresh((){});
             })]),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),

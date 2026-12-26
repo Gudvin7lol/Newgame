@@ -83,6 +83,15 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test --timeout 2m test/electrical_ui_kit_v5_test.dart test/electrical_mobile_ui_p17_test.dart test/electrical_frame_fan_p15_test.dart test/electrical_precision_p16_test.dart test/electrical_workspace_stage1_p12_test.dart test/home_measure_ready_contract_test.dart test/work_mode_integration_test.dart
 
+          flutter test test/cad_ivory_objects_test.dart
+
+      - name: Keep CAD object render for visual review
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Ivory-Preview
+          path: zamer-app/build/cad-preview/objects.png
+          retention-days: 7
+
       - name: Upload electrical UI preview
         if: always()
         uses: actions/upload-artifact@v4
