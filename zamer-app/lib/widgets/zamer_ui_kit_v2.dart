@@ -53,8 +53,10 @@ class ZamerKitFan extends StatefulWidget {
     required this.onCommand,
     this.selectedCommand = 'select',
     this.onHandChanged,
+    this.onMore,
   });
 
+  final VoidCallback? onMore;
   final String contextId;
   final ZamerKitCommand first, second;
   final List<ZamerKitCommand> outer;
@@ -91,13 +93,8 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           child: ListView(
             shrinkWrap: true,
             children: [
-              const ListTile(
-                title: Text('Команды веера',
-                  style: TextStyle(color: ZamerKitColors.text,
-                    fontWeight: FontWeight.w700)),
-                subtitle: Text('Недоступные действия пока не подключены',
-                  style: TextStyle(color: ZamerKitColors.muted)),
-              ),
+              if(widget.onMore!=null)ListTile(leading:const Icon(Icons.layers_outlined),
+                title:const Text('Материалы и виды'),onTap:(){Navigator.pop(ctx);widget.onMore!();}),
               for (final cmd in [_select, widget.first, widget.second,
                 ...widget.outer])
                 ListTile(
@@ -180,13 +177,14 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
             color:ZamerColors.accent,shape:const CircleBorder(),
+            child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:_showAll,onTap:(){
                 if(extra.isEmpty){_showAll();return;}
                 setState(()=>_expanded=!_expanded);
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .125 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(_expanded?Icons.close:Icons.apps_rounded,color:ZamerKitColors.ink,size:23)))))),
+                child:Icon(_expanded?Icons.close:Icons.apps_rounded,color:ZamerKitColors.ink,size:23))))))),
         ]));
       });
   }

@@ -357,7 +357,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
       decoration:InputDecoration(labelText:name),onChanged:set));
     return ExpansionTile(leading:const Icon(Icons.draw_outlined),title:const Text('Черчение'),
-      subtitle:Text('Графика · ${floor.drafts.length}   Выбрано · ${d.selected.length}'),
+      subtitle:d.selected.isEmpty?null:Text('Выбрано · ${d.selected.length}'),
       initiallyExpanded:d.tool.isNotEmpty,childrenPadding:const EdgeInsets.symmetric(horizontal:14),children:[
         if(!d.locked&&d.visible)...[
           Wrap(spacing:6,children:[for(final name in DraftOps.tools)ActionChip(label:Text(name),onPressed:()async{
@@ -440,23 +440,35 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
       backgroundColor:ZamerColors.surface,builder:(ctx)=>SafeArea(child:StatefulBuilder(
         builder:(ctx,refresh){
+          Widget command(IconData icon,String name,String description,VoidCallback run)=>Expanded(
+            child:Padding(padding:const EdgeInsets.all(4),child:Semantics(label:description,button:true,
+              onTap:(){Navigator.pop(ctx);run();},excludeSemantics:true,
+              child:Material(color:ZamerColors.surfaceHigh,borderRadius:BorderRadius.circular(16),child:InkWell(
+                borderRadius:BorderRadius.circular(16),onTap:(){Navigator.pop(ctx);run();},
+                child:Padding(padding:const EdgeInsets.symmetric(vertical:13,horizontal:4),child:Column(children:[
+                  Icon(icon,color:ZamerColors.accent),const SizedBox(height:5),
+                  Text(name,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),
+                ])))))));
           Widget option(String name, bool enabled, ValueChanged<bool> change)=>
             SwitchListTile.adaptive(title:Text(name),value:enabled,onChanged:(value){
               setState(()=>change(value)); refresh((){});
             });
           return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-            ListTile(leading:const Icon(Icons.architecture),title:const Text('Слои чертежа · мм'),trailing:TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Готово'))),
-            ListTile(leading:const Icon(Icons.crop_square),title:const Text('Прямоугольная комната'),
-              onTap:(){Navigator.pop(ctx);_precise(PlanEdit.room);}),
-            ListTile(leading:const Icon(Icons.straighten),title:const Text('Контрольный обмер'),onTap:(){
-              Navigator.pop(ctx);
-              showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
-                builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
-            }),
+            Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
+              Row(children:[
+                command(Icons.crop_square,'Комната','Прямоугольная комната',()=>_precise(PlanEdit.room)),
+                command(Icons.straighten,'Обмер','Контрольный обмер',(){
+                  showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
+                    builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
+                }),
+              ]),
+              Row(children:[
+                command(Icons.view_in_ar,'Конструкции','Конструкции',()=>_architecture()),
+                command(Icons.select_all,'Группы','Групповая правка',_batch),
+              ]),
+            ])),
             if(_canDraft)_draftMenu(ctx,refresh),
-            ListTile(leading:const Icon(Icons.view_in_ar),title:const Text('Конструкции'),onTap:(){Navigator.pop(ctx);_architecture();}),
-            ListTile(leading:const Icon(Icons.select_all),title:const Text('Групповая правка'),onTap:(){Navigator.pop(ctx);_batch();}),
-            Wrap(spacing:6,children:[for(final save in [false,true])ActionChip(label:Text(save?'Экспорт DXF':'Импорт DXF'),onPressed:(){Navigator.pop(ctx);_dxf(save);})]),
+            ExpansionTile(leading:const Icon(Icons.layers_outlined),title:const Text('Слои и привязки'),children:[
             Wrap(spacing:6,children:[for(final mode in ['Обмер','Мебель','Все слои'])ActionChip(label:Text(mode),onPressed:(){
               setState((){_cadFurniture=mode!='Обмер';_cadDimensions=mode!='Мебель';_cadLabels=true;_cadAxes=mode=='Все слои';});
               refresh((){});
@@ -481,6 +493,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               trailing:Text('${(_referenceOpacity*100).round()} %')),
             Slider(value:_referenceOpacity,max:.6,divisions:12,
               onChanged:(v){setState(()=>_referenceOpacity=v);refresh((){});}),
+            ]),
+            ExpansionTile(leading:const Icon(Icons.swap_vert),title:const Text('DXF'),children:[
+              Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[for(final save in [false,true])
+                ActionChip(label:Text(save?'Экспорт DXF':'Импорт DXF'),onPressed:(){Navigator.pop(ctx);_dxf(save);})]),
+            ]),
             const SizedBox(height:8),
           ]));
         })));
@@ -3501,8 +3518,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               ListTile(leading:Icon(e.$1?Icons.lock_outline:Icons.lock_open),title:Text(e.$2),
                 subtitle:Text(e.$1?'Снять фиксацию':'Зафиксировать'),onTap:()=>Navigator.pop(ctx,e.$3)),
             const Divider(),
-            for(final e in [('Ниша или эркер','profile',Icons.crop_square),('Сдвиг','shift',Icons.open_with),
-              ('Разделить','divide',Icons.content_cut),('Параллельная копия','parallel',Icons.copy)])
+            for(final e in [('Ниша или эркер','profile',Icons.crop_square),
+              ('Длина от центра','centre',Icons.unfold_more),('Удалить стену','delete',Icons.delete_outline)])
               ListTile(leading:Icon(e.$3),title:Text(e.$1),onTap:()=>Navigator.pop(ctx,e.$2)),
           ]))))));
     if(!mounted||keep==null||floor.wallById(wall.id)!=wall)return;
@@ -3512,9 +3529,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       case 'length':wall.lockLength=!wall.lockLength;await _changed();
       case 'direction':wall.lockDirection=!wall.lockDirection;await _changed();
       case 'profile':await _architecture(wall:wall);
-      case 'shift':await _shiftSelectedWall();
-      case 'divide':await _precise(PlanEdit.divide);
-      case 'parallel':await _precise(PlanEdit.parallel);
+      case 'centre':await _precise(PlanEdit.centre);
+      case 'delete':await _deleteWall();
     }
   }
 
@@ -3557,46 +3573,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             ),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                const Icon(Icons.architecture_outlined,
-                    size: 17, color: ZamerColors.accent),
-                const SizedBox(width: 6),
-                Expanded(child: InkWell(onTap:()=>_wallSidePanel(wall),child:Padding(padding:const EdgeInsets.symmetric(vertical:10),
-                  child:Text(wall.lockLength||wall.lockDirection?'Фиксация  ›':'Параметры стены  ›',
-                    style:const TextStyle(fontSize:12,color:Colors.white,fontWeight:FontWeight.w700))))),
-                PopupMenuButton<String>(
-                  tooltip: 'Действия со стеной',
-                  icon: const Icon(Icons.more_vert_rounded, size: 18),
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'edit': _editWall();
-                      case 'resize': _resizeSelectedWall();
-                      case 'shift': _shiftSelectedWall();
-                      case 'profile':_architecture(wall:wall);
-                      case 'fixLength': setState(()=>wall.lockLength=!wall.lockLength);unawaited(_changed());
-                      case 'fixAngle': setState(()=>wall.lockDirection=!wall.lockDirection);unawaited(_changed());
-                      case 'centre':_precise(PlanEdit.centre);
-                      case 'parallel':_precise(PlanEdit.parallel);
-                      case 'divide':_precise(PlanEdit.divide);
-                      case 'delete': _deleteWall();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value:'profile',child:Text('Ниша, эркер, переменная толщина')),
-                    PopupMenuItem(value:'fixLength',child:Text(wall.lockLength?'Снять фиксацию длины':'Зафиксировать длину')),
-                    PopupMenuItem(value:'fixAngle',child:Text(wall.lockDirection?'Снять фиксацию угла':'Зафиксировать угол')),
-                    const PopupMenuItem(value: 'edit',
-                        child: Text('Толщина и высота')),
-                    PopupMenuItem(value: 'resize',
-                        child: Text('Изменить длину')),
-                    PopupMenuItem(value:'centre',child:Text('Длина от центра')),
-                    PopupMenuItem(value:'parallel',child:Text('Параллельная стена')),
-                    PopupMenuItem(value:'divide',child:Text('Разделить стену')),
-                    PopupMenuItem(value: 'shift',
-                        child: Text('Сдвинуть стену')),
-                    PopupMenuItem(value: 'delete',
-                        child: Text('Удалить стену')),
-                  ],
-                ),
+                for(final a in <(IconData,String,VoidCallback)>[
+                  (Icons.tune,'Параметры стены',()=>_wallSidePanel(wall)),
+                  (Icons.open_with,'Сдвинуть стену',_shiftSelectedWall),
+                  (Icons.content_cut,'Разделить стену',()=>_precise(PlanEdit.divide)),
+                  (Icons.copy,'Параллельная стена',()=>_precise(PlanEdit.parallel)),
+                ]) Expanded(child:IconButton(tooltip:a.$2,icon:Icon(a.$1,size:20,color:ZamerColors.accent),onPressed:a.$3)),
                 IconButton(
                   tooltip: 'Скрыть параметры',
                   icon: const Icon(Icons.close_rounded, size: 17),

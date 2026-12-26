@@ -10,7 +10,6 @@ import '../services/equipment_placement_service.dart';
 import '../services/plan_viewport_link.dart';
 import '../widgets/recovered_workspace_navigation.dart';
 import '../widgets/workspace_master_header.dart';
-import '../widgets/workspace_navigation.dart';
 import 'electrical_screen.dart';
 import 'engineering_screen.dart';
 import 'master_equipment_screen.dart';
@@ -283,14 +282,12 @@ class _RecoveredMeasureWorkspaceScreenState
       _floorFanCommands.value = '${++_floorCommandSerial}:$action';
       return;
     }
-    if (_taskActivated && value == _categoryIndex) return;
+    
     setState(() {
       _categoryIndex = value;
       _taskActivated = true;
       _selectionKind = null;
-      _activeFanCommand = 'select';
-      // A tool strip button is an actual action, not a second menu that
-      // requires another tap in the radial dial to begin construction.
+      _activeFanCommand = _layer==0 ? const ['wall','partition','opening','demolition','measure'][value] : 'select';
       _planTool = _layer == 0 ? switch (value) {
         0 => MeasurePlanTool.exterior,
         1 => MeasurePlanTool.partition,
@@ -356,7 +353,7 @@ class _RecoveredMeasureWorkspaceScreenState
           _categoryIndex = id == 'wall' ? 0 : 2;
         }
         if (id == 'door' || id == 'window') _categoryIndex = 2;
-        if (id == 'select') _selectionKind = null;
+        if (id == 'select') { _selectionKind = null; _taskActivated=false; }
       });
       return;
     }
@@ -418,122 +415,7 @@ class _RecoveredMeasureWorkspaceScreenState
     ),
   );
 
-  Widget _kitTasks() {
-    if(_focusPlan)return const SizedBox.shrink();
-    final current = _layer < 4 ? _layer : 0;
-    final categories = ZamerKitNavigation.categories(current);
-    final visibleIndices = _visibleTaskIndices(current);
-    return Container(
-      height: 46,
-      decoration: const BoxDecoration(
-        color: ZamerKitColors.bg,
-        border: Border(bottom: BorderSide(color: ZamerKitColors.line)),
-      ),
-      child: Row(
-        children: [
-          if (current == WorkspaceDomain.floor.index)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 3, 0, 4),
-                child: Row(
-                  key: const ValueKey('kit-v2-tasks'),
-                  children: [
-                    for (final index in visibleIndices) ...[
-                      if (index > 0) const SizedBox(width: 4),
-                      Expanded(
-                        child: ZamerKitSegment(
-                          key: ValueKey('kit-v2-task-$index'),
-                          label: categories[index],
-                          fitLabel: true,
-                          icon: const [
-                            Icons.grid_on_outlined,
-                            Icons.layers_outlined,
-                            Icons.format_color_fill_outlined,
-                          ][index],
-                          selected: index == 0,
-                          onTap: () => _selectTask(index),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            )
-          else
-          Expanded(
-            child: ListView.separated(
-              key: const ValueKey('kit-v2-tasks'),
-              padding: const EdgeInsets.fromLTRB(8, 3, 8, 4),
-              scrollDirection: Axis.horizontal,
-              itemCount: visibleIndices.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (_, index) {
-                final sourceIndex = visibleIndices[index];
-                final selected = _categoryIndex == sourceIndex &&
-                    _taskActivated;
-                final icon = switch (current) {
-                  0 => [Icons.border_outer_rounded, Icons.view_week_outlined,
-                    Icons.door_front_door_outlined, Icons.auto_delete_outlined,
-                    Icons.straighten_outlined][sourceIndex],
-                  2 => Icons.chair_alt_outlined,
-                  _ => [Icons.power_outlined, Icons.toggle_on_outlined,
-                    Icons.lightbulb_outline, Icons.polyline_outlined,
-                    Icons.electrical_services_outlined, Icons.hub_outlined]
-                    [sourceIndex],
-                };
-                return KeyedSubtree(
-                  key: ValueKey('kit-v2-task-$sourceIndex'),
-                  // Horizontal ListView gives children unbounded width.
-                  // An explicit chip width keeps the Segment's LayoutBuilder
-                  // and Flexible label valid on small Android screens.
-                  child: SizedBox(
-                    width: categories[sourceIndex].length > 10
-                        ? 112 : categories[sourceIndex].length > 7
-                            ? 96 : 82,
-                    child: ZamerKitSegment(
-                      label: categories[sourceIndex],
-                      icon: icon,
-                      selected: selected,
-                      onTap: () => _selectTask(sourceIndex),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          IconButton(
-            key: const ValueKey('kit-v2-task-overflow'),
-            onPressed: _showMoreTools,
-            icon: const Icon(Icons.more_vert_rounded,
-              color: ZamerKitColors.peach),
-            tooltip: 'Все инструменты и разделы',
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<int> _visibleTaskIndices(int domain) => switch (domain) {
-    // Dimensions stay available in the overflow sheet so the main ribbon
-    // remains focused on the four frequent construction tools.
-    0 => const [0, 1, 2, 3],
-    // Lines and groups are contextual electrical operations.
-    3 => const [0, 1, 2, 4],
-    _ => List<int>.generate(
-      ZamerKitNavigation.categories(domain).length,
-      (index) => index,
-    ),
-  };
-
-  List<int> _overflowTaskIndices(int domain) => switch (domain) {
-    0 => const [4],
-    3 => const [3, 5],
-    _ => const <int>[],
-  };
-
   void _showMoreTools() {
-    final overflowTasks = _overflowTaskIndices(_layer);
-    final overflowLabels = ZamerKitNavigation.categories(_layer);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: ZamerKitColors.panel,
@@ -545,51 +427,8 @@ class _RecoveredMeasureWorkspaceScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Инструменты замера',
-                style: TextStyle(fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: ZamerKitColors.text)),
-              const SizedBox(height: 12),
-              // Retain engineering and materials features without crowding
-              // the four approved top-level tabs.
-              // Main workspace modes are already visible in the top bar.
-              // The overflow lists ONLY additional modules, not duplicates.
-              ZWorkspaceSubnav(
-                items: [_layers[4], _layers[5]],
-                selectedIndex: _layer == 4 ? 0 : _layer == 5 ? 1 : -1,
-                onSelected: (value) {
-                  Navigator.pop(ctx);
-                  _selectLayer(value == 0 ? 4 : 5);
-                },
-              ),
-              if (overflowTasks.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Дополнительные инструменты',
-                    style: TextStyle(
-                      color: ZamerKitColors.muted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                for (final taskIndex in overflowTasks)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(
-                      Icons.tune_rounded,
-                      color: ZamerKitColors.peach,
-                    ),
-                    title: Text(overflowLabels[taskIndex]),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _selectTask(taskIndex);
-                    },
-                  ),
-              ],
-              const SizedBox(height: 12),
+              ListTile(leading:const Icon(Icons.inventory_2_outlined),title:const Text('Материалы'),
+                onTap:(){Navigator.pop(ctx);_selectLayer(5);}),
               ZMeasureViewTabs(
                 value: _view,
                 enabledModes: const [
@@ -602,12 +441,7 @@ class _RecoveredMeasureWorkspaceScreenState
                   _selectView(mode);
                 },
               ),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.inventory_2_outlined),
-                title: const Text('Единый каталог мебели'),
-                onTap: () { Navigator.pop(ctx); _openCatalogSheet(); },
-              ),
+
             ],
           ),
         ),
@@ -648,7 +482,7 @@ class _RecoveredMeasureWorkspaceScreenState
                     SnackBar(
                       duration: const Duration(milliseconds: 1200),
                       content: Text(
-                        '${item.name} добавлен. Перемещай и вращай его прямо на плане.',
+                        '${item.name} добавлен',
                       ),
                     ),
                   );
@@ -787,11 +621,8 @@ class _RecoveredMeasureWorkspaceScreenState
           if(!_focusPlan)_kitDomains(),
           Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
           Positioned.fill(child: PlanDrawingArea(
-            height: space.maxHeight-46, child: Column(children:[
-          if (_layer < 3)
-            _kitTasks()
-          // The electrical editor already provides its own mode switcher.
-          else if (_layer == 5)
+            height: space.maxHeight, child: Column(children:[
+          if (_layer == 5)
             Container(
               height: 56,
               alignment: Alignment.centerLeft,
@@ -846,14 +677,15 @@ class _RecoveredMeasureWorkspaceScreenState
                         if(_selectionKind=='object')fan.second,
                       ],
                     ],
+                    onMore: _showMoreTools,
                     onCommand: _fanCommand,
                   ),
                 ),
             ],
           )),
           ]))),
-          if (_blending && space.maxHeight>46)
-            Positioned(top:46,left:0,right:0,bottom:0,child:IgnorePointer(
+          if (_blending && space.maxHeight>0)
+            Positioned(top:0,left:0,right:0,bottom:0,child:IgnorePointer(
               child:TweenAnimationBuilder<double>(
                 key:ValueKey(_switchSerial),tween:Tween(begin:1.0,end:0.0),
                 duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:(_livePlan?260:320)),curve:Curves.easeInOutCubic,

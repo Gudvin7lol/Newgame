@@ -148,10 +148,10 @@ void main() {
       tester.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand,
       'select',
     );
-    await tap(tester, find.byTooltip('Указать начало укладки'));
+    await tapSector(tester, 'Старт');
     await tap(tester, byKey('kit-v2-domain-0'));
     await tap(tester, byKey('kit-v2-domain-1'));
-    expect(find.byTooltip('Указать начало укладки'), findsOneWidget);
+    expect(find.byTooltip('Отменить выбор начальной точки'), findsNothing);
   });
 
   testWidgets('P18 empty floor never reports a successful rotation', (
@@ -206,7 +206,9 @@ void main() {
     final project = await openWorkspace(tester);
     await tap(tester, byKey('kit-v2-domain-2'));
     for (var attempt = 0; attempt < 2; attempt++) {
-      await tap(tester, byKey('kit-v2-task-0'));
+      expect(byKey('kit-v2-tasks'), findsNothing);
+      await tap(tester, byKey('fan-expand'));
+      await tap(tester, byKey('fan-item-catalog'));
       expect(find.byType(MasterEquipmentScreen), findsOneWidget);
       await tester.tapAt(const Offset(15, 15));
       await tester.pumpAndSettle();

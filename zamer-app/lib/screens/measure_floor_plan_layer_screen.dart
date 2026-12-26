@@ -113,7 +113,7 @@ class _MeasureFloorPlanLayerScreenState
       oldWidget.fanCommand?.removeListener(_handleFanCommand);
       widget.fanCommand?.addListener(_handleFanCommand);
     }
-    if (!widget.viewportActive) _placingLayoutStart = false;
+    if (!widget.viewportActive) { _placingLayoutStart = false; _shiftLayout=false; }
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
       _adoptViewport();
@@ -197,6 +197,7 @@ class _MeasureFloorPlanLayerScreenState
     if (raw == null) return;
     final separator = raw.lastIndexOf(':');
     final command = separator < 0 ? raw : raw.substring(separator + 1);
+    if(command!='shift' && _shiftLayout)setState(()=>_shiftLayout=false);
     switch (command) {
       case 'select':
         _setStartMode(false);
@@ -549,10 +550,10 @@ class _MeasureFloorPlanLayerScreenState
               children: [
                 Expanded(
                   child: Text(
-                    _shiftLayout ? 'Двигай раскладку пальцем' : _placingLayoutStart
-                        ? 'Укажи старт на плане'
+                    _shiftLayout ? 'Сдвиг раскладки' : _placingLayoutStart
+                        ? 'Начало укладки'
                         : meta == null
-                        ? 'Нажми на помещение'
+                        ? 'Выбери комнату'
                         : '${meta.name} • ${_selectedFace?.areaM2.toStringAsFixed(2)} м²',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -562,7 +563,7 @@ class _MeasureFloorPlanLayerScreenState
                     ),
                   ),
                 ),
-                IconButton.filledTonal(
+                if(widget.fanCommand==null || _placingLayoutStart)IconButton.filledTonal(
                   tooltip: _placingLayoutStart
                       ? 'Отменить выбор начальной точки'
                       : 'Указать начало укладки',
@@ -581,14 +582,13 @@ class _MeasureFloorPlanLayerScreenState
                     size: 19,
                   ),
                 ),
-                IconButton.filledTonal(
+                if(widget.fanCommand==null || _shiftLayout)IconButton.filledTonal(
                   key: const ValueKey('floor-shift-layout'),
                   tooltip: _shiftLayout ? 'Завершить сдвиг раскладки' : 'Сдвинуть раскладку пальцем',
                   onPressed: meta == null ? null : _toggleShift,
                   icon: Icon(Icons.open_with_rounded, color: _shiftLayout ? ZamerColors.accent : null, size: 19),
                 ),
-                const SizedBox(width: 6),
-                FilledButton.tonalIcon(
+                if(widget.fanCommand==null)FilledButton.tonalIcon(
                   onPressed: _openAdvanced,
                   icon: const Icon(Icons.tune_rounded, size: 18),
                   label: const Text('Точно'),
@@ -635,7 +635,7 @@ class _MeasureFloorPlanLayerScreenState
                   label: const Text('-90°'),
                 ),
                 const SizedBox(width: 6),
-                OutlinedButton.icon(
+                if(widget.fanCommand==null)OutlinedButton.icon(
                   onPressed: meta == null ? null : () => _rotate(90),
                   icon: const Icon(Icons.rotate_right_rounded, size: 18),
                   label: const Text('+90°'),

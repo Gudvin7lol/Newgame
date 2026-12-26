@@ -1128,7 +1128,7 @@ class _CashmereHomeTile extends StatelessWidget {
           Icon(icon, size: 23, color: ZamerColors.accent),
         ]) : SizedBox(height: 66, child: Stack(children: [
           Positioned(right: -3, bottom: 0, child: SizedBox(width: 65, height: 62,
-            child: artwork == _HomeArtwork.wallet || artwork == _HomeArtwork.network ? Align(alignment: Alignment.bottomRight, child: Icon(icon, size: 46, color: ZamerColors.accent)) : CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
+            child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
           Positioned.fill(child: Padding(padding: const EdgeInsets.only(right: 48),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -1240,6 +1240,50 @@ class _HomeArtworkPainter extends CustomPainter {
       canvas.drawRRect(shape, Paint()..shader=LinearGradient(begin:Alignment.topLeft,
         end:Alignment.bottomRight,colors:[top,bottom]).createShader(rect));
       canvas.drawRRect(shape,Paint()..color=const Color(0x99FFF1DC)..style=PaintingStyle.stroke..strokeWidth=1);
+    }
+    const light=Color(0xFFFFEED7), mid=Color(0xFFBC9C7D), dark=Color(0xFF70503C);
+    if(kind==_HomeArtwork.wallet){
+      canvas.rotate(-.16);
+      panel(const Rect.fromLTWH(-26,-18,49,38),7,mid,dark);
+      canvas.save();
+      canvas.rotate(-.12);
+      panel(const Rect.fromLTWH(-18,-24,36,22),3,light,mid);
+      canvas.drawRect(const Rect.fromLTWH(-18,-19,36,4),Paint()..color=dark);
+      canvas.restore();
+      panel(const Rect.fromLTWH(-26,-12,50,34),6,light,const Color(0xFFAC886A));
+      final seam=Paint()..color=const Color(0x99755034)..strokeWidth=.9;
+      for(double x=-20;x<18;x+=5){
+        canvas.drawLine(Offset(x,18),Offset(x+3,18),seam);
+      }
+      panel(const Rect.fromLTWH(3,-4,25,15),6,const Color(0xFFB88B62),dark);
+      canvas.drawCircle(const Offset(11,4),3.7,Paint()..color=dark);
+      canvas.drawCircle(const Offset(11,3),3,Paint()..color=light);
+      canvas.restore();
+      return;
+    }
+    if(kind==_HomeArtwork.network){
+      // Polished pipe, compression fittings and a valve wheel.
+      void tube(double x,double y,double w,double h,Color a,Color b){
+        final rect=Rect.fromLTWH(x,y,w,h);
+        final shape=RRect.fromRectAndRadius(rect,const Radius.circular(2));
+        canvas.drawRRect(shape.shift(const Offset(1,3)),Paint()..color=const Color(0x82000000));
+        canvas.drawRRect(shape,Paint()..shader=LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
+          colors:[mid,a,b,dark,mid],stops:const [0,.23,.62,.92,1]).createShader(rect));
+      }
+      canvas.rotate(-.15);
+      tube(-28,3,56,14,light,mid);
+      for(final x in [-22.0,13.0]){tube(x,0,9,20,light,mid);}
+      tube(-11,-1,22,22,light,mid);
+      panel(const Rect.fromLTWH(-4,-13,8,16),2,light,dark);
+      tube(-8,-5,16,6,light,mid);
+      for(final dy in [2.0,0.0]){
+        final paint=Paint()..color=dy==0?const Color(0xFFE5AB78):dark..strokeWidth=4..style=PaintingStyle.stroke;
+        canvas.drawOval(Rect.fromCenter(center:Offset(0,-16+dy),width:31,height:13),paint);
+        canvas.drawLine(Offset(-15,-16+dy),Offset(15,-16+dy),paint);
+      }
+      canvas.drawCircle(const Offset(0,-16),3,Paint()..color=light);
+      canvas.restore();
+      return;
     }
     final body = Rect.fromLTWH(-26,-26,52,52);
     panel(body,9,const Color(0xFFF9E8D0),const Color(0xFFB5A08B));

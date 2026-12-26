@@ -35,7 +35,7 @@ void main() {
         .readAsStringSync();
     final editor = File('lib/screens/electrical_screen.dart')
         .readAsStringSync();
-    expect(shell, contains('if (_layer < 3)\n            _kitTasks()'));
+    expect(shell, isNot(contains('_kitTasks()')));
     expect(shell, contains('if (_layer < 3)\n                Positioned('));
     expect(editor, contains('electrical-three-modes'));
     expect(editor, contains('electrical-fan-add'));
