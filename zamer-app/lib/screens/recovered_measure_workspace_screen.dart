@@ -643,14 +643,15 @@ class _RecoveredMeasureWorkspaceScreenState
                 child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages),
               ),
               Positioned(left:8,top:space.maxWidth>=350&&(_planTool==MeasurePlanTool.select||_planTool==MeasurePlanTool.overview)?8:58,child:_layer!=0?const SizedBox.shrink():Material(
-                color:const Color(0xe628231f),borderRadius:BorderRadius.circular(13),
-                child:IconButton(tooltip:_focusPlan?'Вернуть панели':'План во весь экран',icon:Icon(_focusPlan?Icons.fullscreen_exit:Icons.fullscreen),
+                color:_livePlan?const Color(0xe628231f):const Color(0xfffffbf4),borderRadius:BorderRadius.circular(13),
+                child:IconButton(color:_livePlan?null:const Color(0xff39332f),tooltip:_focusPlan?'Вернуть панели':'План во весь экран',icon:Icon(_focusPlan?Icons.fullscreen_exit:Icons.fullscreen),
                   onPressed:()=>setState(()=>_focusPlan=!_focusPlan)))),
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
                   left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
                   child: ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
+                    lightCad:_layer==0 && !_livePlan,
                     onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',

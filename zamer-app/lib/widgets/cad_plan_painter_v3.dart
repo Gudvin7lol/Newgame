@@ -61,6 +61,7 @@ class CadPlanPainterV3 extends CustomPainter {
       showDimensions: showDimensions,
       zoom: zoom,
       showOpeningDimensions: showOpeningDimensions,
+      blueprint: blueprint,
       showDepth: showDepth && !blueprint,
       projectionOverlay: projectionOverlay,
       visibleLayers: visibleLayers,
@@ -82,13 +83,16 @@ class CadPlanPainterV3 extends CustomPainter {
     if (blueprint) {
       final w=object.widthMm*mmToPx, h=object.depthMm*mmToPx;
       final bounds=Rect.fromCenter(center:Offset.zero,width:w,height:h);
-      final stroke=Paint()..color=const Color(0xffcbbba9)
+      final stroke=Paint()..color=const Color(0xff978c80)
         ..style=PaintingStyle.stroke..strokeWidth=1/zoom.clamp(.35,6.0);
       canvas.save();
       canvas.translate(center.dx,center.dy);
       canvas.rotate(object.rotationDeg*3.141592653589793/180);
       final path=RRect.fromRectAndRadius(bounds,const Radius.circular(2));
-      canvas.drawRRect(path,Paint()..color=const Color(0x302a2623));
+      canvas.drawRRect(path.shift(const Offset(1,2)),Paint()..color=const Color(0x235d4831));
+      canvas.drawRRect(path,Paint()..shader=const LinearGradient(
+        begin:Alignment.topLeft,end:Alignment.bottomRight,
+        colors:[Color(0xfffffefa),Color(0xffe6ddd1)]).createShader(bounds));
       canvas.drawRRect(path,stroke);
       final label=(object.label+' '+object.catalogId).toLowerCase();
       void segment(double x,double y,double x2,double y2)=>canvas.drawLine(Offset(w*x,h*y),Offset(w*x2,h*y2),stroke);

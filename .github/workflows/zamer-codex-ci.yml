@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
-      ZAMER_CASHMERE_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && !inputs.stable_release }}
+      ZAMER_CASHMERE_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')) && !inputs.stable_release }}
       ZAMER_FIELD_PREVIEW: ${{ (github.ref == 'refs/heads/codex/zamer-p18-2-159' || github.ref == 'refs/heads/codex/zamer-cashmere-p19') && !inputs.stable_release }}
 
     steps:
@@ -279,7 +279,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Verify native wall joins
-        if: github.ref == 'refs/heads/codex/zamer-orthographic-plan'
+        if: (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')
         run: python3 zamer-app/tool/test_plan_joins.py
 
       - name: Test app and compatible 3D renderer
@@ -287,7 +287,7 @@ jobs:
         run: flutter test
 
       - name: Download verified P91 renderer assets
-        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' && inputs.stable_release)
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || ((github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2') && inputs.stable_release)
         uses: actions/download-artifact@v4
         with:
           name: zamer-local-pathtracer-hybrid-v1
@@ -295,7 +295,7 @@ jobs:
           run-id: 49857561253
           path: ${{ runner.temp }}/zamer-p91
       - name: Integrate only shared P91 renderer assets
-        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' && inputs.stable_release)
+        if: env.ZAMER_CASHMERE_PREVIEW == 'true' || ((github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2') && inputs.stable_release)
         run: |
           python3 - <<'PY'
           import os, zipfile
@@ -488,6 +488,8 @@ jobs:
           cat apk-package.txt
           if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
             expected_package=ru.zamer.zamer_app
+          elif [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then
+            expected_package=ru.zamer.zamer_app.preview.cad2
           elif [[ "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
             expected_package=ru.zamer.zamer_app.preview.cashmere
           elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
@@ -577,7 +579,7 @@ jobs:
 
   android-field:
     needs: validate
-    if: (github.ref == 'refs/heads/codex/zamer-p18-2-159' || (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan')) && github.event_name == 'push'
+    if: (github.ref == 'refs/heads/codex/zamer-p18-2-159' || (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2'))) && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -588,7 +590,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'Zamer-Cashmere-P20-P91-x64-test' || 'Zamer-P18.2-159' }}
+          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')) && 'Zamer-Cashmere-P20-P91-x64-test' || 'Zamer-P18.2-159' }}
           path: apk
       - name: Boot Android 34 and test the same APK
         shell: bash
@@ -627,14 +629,15 @@ jobs:
             sleep 3
           done
           test "$boot" = 1
-          export ZAMER_TEST_PACKAGE="${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
-          export ZAMER_CHECK_PLAN="${{ github.ref == 'refs/heads/codex/zamer-orthographic-plan' }}"
+          export ZAMER_TEST_PACKAGE="${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')) && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
+          if [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then export ZAMER_TEST_PACKAGE=ru.zamer.zamer_app.preview.cad2; fi
+          export ZAMER_CHECK_PLAN="${{ (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2') }}"
           adb -s emulator-5554 logcat -s ZamerPlan flutter AndroidRuntime >android-proof/stream.log 2>&1 &
           python3 -u zamer-app/tool/android_field_smoke.py
       - name: Keep Android evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || github.ref == 'refs/heads/codex/zamer-orthographic-plan') && 'Zamer-Cashmere-Android-Proof' || 'Zamer-Android-159' }}
+          name: ${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')) && 'Zamer-Cashmere-Android-Proof' || 'Zamer-Android-159' }}
           path: android-proof/
           retention-days: 7

@@ -38,6 +38,7 @@ import '../services/plan_viewport_link.dart';
 import '../services/wall_topology_diagnostics.dart';
 import '../services/wall_topology_repair_service.dart';
 import '../services/wall_drag_touch_policy.dart';
+import '../widgets/cad_dimension_layout.dart';
 import '../widgets/cad_plan_painter.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import '../renderer3d/scene_fingerprint.dart';
@@ -1288,14 +1289,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if(widget.nativeKitV2 && !_liveProjection &&
         (widget.planTool==MeasurePlanTool.select || widget.planTool==MeasurePlanTool.overview)){
       if(_cadDimensions){
+        final layout=CadDimensionLayout(_scale);
         for(final face in _faces){
+          if(face.edges.any((edge)=>floor.wallById(edge.wallId)?.isCurved!=false))continue;
           for(final d in RoomInteriorDimensionsService.forFace(face)){
             final a=_origin+Offset(d.start.x,d.start.y)*_mmToPx,b=_origin+Offset(d.end.x,d.end.y)*_mmToPx;
-            final v=b-a;
-            if(v.distance*_scale<70)continue;
-            final center=(a+b)*.5+Offset(-v.dy,v.dx)*(10/(_scale*v.distance));
-            final delta=(p-center)*_scale;
-            if(delta.dx.abs()>17||delta.dy.abs()>8)continue;
+            final rect=layout.place(a,b,d.lengthMm.round());
+            if(rect==null || !rect.contains(p))continue;
             final edge=face.edges[d.startEdgeIndex];
             final w=floor.wallById(edge.wallId);
             if(w==null||w.isCurved||d.endEdgeIndex!=(d.startEdgeIndex+1)%face.edges.length)continue;
@@ -4293,7 +4293,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       const SizedBox(width: 5),
                     ],
                     if (blueprint)
-                      ActionChip(label:const Text('CAD · мм'),onPressed:_cadLayers),
+                      ActionChip(label:const Text('CAD · мм',style:TextStyle(color:Color(0xff39332f),fontWeight:FontWeight.w600)),
+                        backgroundColor:const Color(0xfffffaf3),side:const BorderSide(color:Color(0xffdbd1c5)),onPressed:_cadLayers),
                     if (widget.nativeKitV2 && (canProject || blueprint)) ...[
                       Semantics(button:true,label:_liveProjection?'Перейти в CAD':'Показать вид сверху',
                         child:ZMeasureCanvasAction(

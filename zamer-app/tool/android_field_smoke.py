@@ -112,6 +112,10 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     assert b"P91 frame" in logs, "No native P91 frame in the plan editor"
     tap(plan, "Перейти в CAD")
     drawing = screen("plan-cad", "CAD · мм")
+    tap(drawing, "Инструменты")
+    expanded = screen("cad-light-fan", "Узлы")
+    tap(expanded, "Свернуть")
+    drawing = screen("cad-light-closed","CAD · мм")
     tap(drawing, "План во весь экран")
     focus = screen("plan-fullscreen", "Вернуть панели")
     tap(focus, "Вернуть панели")

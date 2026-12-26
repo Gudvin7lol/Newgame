@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'cad_dimension_layout.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
@@ -44,6 +45,7 @@ class CadPlanPainterV2 extends CustomPainter {
     this.showDimensions = true,
     this.zoom = 1.0,
     this.showOpeningDimensions = false,
+    this.blueprint = false,
     this.showDepth = true,
     this.projectionOverlay = false,
     this.drawTopView,
@@ -63,6 +65,7 @@ class CadPlanPainterV2 extends CustomPainter {
   final bool showDimensions;
   final double zoom;
   final bool showOpeningDimensions;
+  final bool blueprint;
   final bool showDepth;
   final bool projectionOverlay;
   final ObjectTopViewPainter? drawTopView;
@@ -83,6 +86,28 @@ class CadPlanPainterV2 extends CustomPainter {
             visibleLayers: visibleLayers,
           )
         : null;
+    if(blueprint && !projectionOverlay){
+      for(final face in faces){
+        final path=_roomPath(face);
+        final bounds=path.getBounds();
+        if(bounds.isEmpty) continue;
+        canvas.drawPath(path,Paint()..shader=const LinearGradient(
+          begin:Alignment.topLeft,end:Alignment.bottomRight,
+          colors:[Color(0xfffffdf7),Color(0xfff6f1e9),Color(0xffeae2d7)]
+        ).createShader(bounds));
+      }
+      if(wallBodies!=null){
+        final u=1.0/math.max(.28,zoom);
+        for(final body in wallBodies.values){
+          if(body.getBounds().isEmpty) continue;
+          canvas.drawPath(body.shift(Offset(-3*u,5*u)),Paint()
+            ..color=const Color(0x50442f1b)
+            ..maskFilter=MaskFilter.blur(BlurStyle.normal,4*u));
+          canvas.drawPath(body.shift(Offset(-.8*u,1.5*u)),Paint()
+            ..color=const Color(0x80524130));
+        }
+      }
+    }
     if (!projectionOverlay && visibleCategories.contains(PlanDisplayLayer.floorFinishes)) {
       _rooms(canvas, faces);
     }
@@ -121,18 +146,23 @@ class CadPlanPainterV2 extends CustomPainter {
     // virtual canvas; Flutter supplies the visible local clip rectangle.
     final visible = canvas.getLocalClipBounds().intersect(Offset.zero & size);
     if (visible.isEmpty) return;
-    canvas.drawRect(visible, Paint()..color = ZamerColors.background);
+    canvas.drawRect(visible, Paint()..color = blueprint ? const Color(0xffeee8df) : ZamerColors.background);
     if (!showGrid) return;
 
-    final minor = 250 * mmToPx;
-    if (minor < 8) return;
+    var minor=250*mmToPx;
+    if(minor<=0 || !minor.isFinite)return;
+    if(blueprint){
+      final z=math.max(.28,zoom);
+      while(minor*z<12){minor*=2;}
+      while(minor*z>36){minor/=2;}
+    }else if(minor<8){return;}
 
     final minorPaint = Paint()
-      ..color = const Color(0xFF183039).withValues(alpha: .32)
-      ..strokeWidth = .48;
+      ..color = blueprint?const Color(0x19a18d76):const Color(0xFF183039).withValues(alpha:.32)
+      ..strokeWidth = blueprint ? .55/math.max(.28,zoom):.48;
     final majorPaint = Paint()
-      ..color = const Color(0xFF29434A).withValues(alpha: .46)
-      ..strokeWidth = .72;
+      ..color = blueprint?const Color(0x30947e66):const Color(0xFF29434A).withValues(alpha:.46)
+      ..strokeWidth = blueprint ? .8/math.max(.28,zoom):.72;
 
     final gridX = origin.dx +
         ((visible.left - origin.dx) / minor).floor() * minor;
@@ -638,9 +668,17 @@ class CadPlanPainterV2 extends CustomPainter {
       if (!visibleLayers.contains(layer)) continue;
       canvas.drawPath(
         bodies[layer]!,
-        Paint()..color = colors[layer]!,
+        Paint()..color = blueprint && layer==ProjectLayer.existing ? const Color(0xfffffefa) : colors[layer]!,
       );
-      if (showDepth) {
+      if(blueprint){
+        final body=bodies[layer]!;
+        final u=1.0/math.max(.28,zoom);
+        canvas.save();
+        canvas.clipPath(body);
+        canvas.drawPath(body.shift(Offset(-.85*u,.85*u)),Paint()
+          ..style=PaintingStyle.stroke..strokeWidth=1.7*u..color=const Color(0x26a58b6a));
+        canvas.restore();
+      }else if (showDepth) {
         // Fixed plan-space bevel: its light direction cannot turn with furniture.
         final edge = (10 * mmToPx).clamp(.55, 2.8).toDouble();
         final body = bodies[layer]!;
@@ -660,7 +698,7 @@ class CadPlanPainterV2 extends CustomPainter {
       canvas.drawPath(
         bodies[layer]!,
         Paint()
-          ..color = const Color(0xFF8C9390)
+          ..color = blueprint ? const Color(0xffae9f8c) : const Color(0xFF8C9390)
           ..style = PaintingStyle.stroke
           ..strokeWidth = .65
           ..strokeJoin = StrokeJoin.miter,
@@ -679,7 +717,7 @@ class CadPlanPainterV2 extends CustomPainter {
           canvas.drawLine(
             _p(a), _p(b),
             Paint()
-              ..color = ZamerColors.accent
+              ..color = blueprint ? const Color(0xffb5662b) : ZamerColors.accent
               ..strokeWidth = math.max(1.6, wall.thicknessMm * mmToPx * .11)
               ..strokeCap = StrokeCap.butt,
           );
@@ -707,6 +745,7 @@ class CadPlanPainterV2 extends CustomPainter {
   }
 
   Color _doorFinishColor(RoomFace? face, Color fallback) {
+    if(blueprint)return const Color(0xfff8f3eb);
     if (face == null) return fallback;
     final meta = _metaFor(face);
     final material = MaterialCatalog.byId(
@@ -1218,6 +1257,15 @@ class CadPlanPainterV2 extends CustomPainter {
         width: painter.width + 11,
         height: painter.height + 7,
       );
+      if(blueprint){
+        final bounds=_roomPath(face).getBounds();
+        final factor=(1.15/math.max(.28,zoom)).clamp(.65,3.8).toDouble();
+        if(bounds.width < box.width*factor+32/zoom || bounds.height < box.height*factor+42/zoom)continue;
+        canvas.save();
+        canvas.translate(center.dx,center.dy);
+        canvas.scale(factor);
+        canvas.translate(-center.dx,-center.dy);
+      }
       canvas.drawRRect(
         RRect.fromRectAndRadius(box, const Radius.circular(2.5)),
         Paint()..color = const Color(0xFFF0ECE4).withValues(alpha: .90),
@@ -1226,6 +1274,7 @@ class CadPlanPainterV2 extends CustomPainter {
         canvas,
         Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
       );
+      if(blueprint)canvas.restore();
     }
   }
 
@@ -1237,11 +1286,12 @@ class CadPlanPainterV2 extends CustomPainter {
     // CAD world stays in millimetres, but dimension labels and witness lines
     // occupy constant screen space as zoom changes.
     final invZoom = 1.0 / math.max(0.28, zoom);
+    final layout=CadDimensionLayout(zoom);
     final linePaint = Paint()
-      ..color = const Color(0xFFC9AE88).withValues(alpha: .48)
+      ..color = blueprint ? const Color(0x98675b50) : const Color(0xFFC9AE88).withValues(alpha: .48)
       ..strokeWidth = .48 * invZoom;
     final capPaint = Paint()
-      ..color = const Color(0xFFC9AE88).withValues(alpha: .60)
+      ..color = blueprint ? const Color(0xff675b50) : const Color(0xFFC9AE88).withValues(alpha:.60)
       ..strokeWidth = .52 * invZoom;
     for (final dimension in RoomInteriorDimensionsService.forFloor(
       floor, faces: faces,
@@ -1255,7 +1305,7 @@ class CadPlanPainterV2 extends CustomPainter {
       // The half-edge traversal keeps the room on its right in screen
       // coordinates; therefore this offset remains on the room side.
       final roomNormal = Offset(-tangent.dy, tangent.dx);
-      final marginPx = 10.0 * invZoom;
+      final marginPx = (blueprint?11.0:10.0)*invZoom;
       final inset = roomNormal * marginPx;
       final p1 = a + inset;
       final p2 = b + inset;
@@ -1279,12 +1329,14 @@ class CadPlanPainterV2 extends CustomPainter {
       // Distance is calculated in millimetres from the offset polygon and
       // rounded only for display. Saved CAD geometry retains full precision.
       if (vector.distance * zoom < 70) continue;
+      final slot=blueprint?layout.place(a,b,dimension.lengthMm.round()):null;
+      if(blueprint && slot==null)continue;
       final text = TextPainter(
         text: TextSpan(
           text: '${dimension.lengthMm.round()}',
           style: TextStyle(
-            color: const Color(0xFFF9DEB9),
-            fontSize: 10.0 * invZoom,
+            color: blueprint ? const Color(0xff302a26) : const Color(0xFFF9DEB9),
+            fontSize: (blueprint?11.0:10.0)*invZoom,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1292,15 +1344,15 @@ class CadPlanPainterV2 extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-      final center = (p1 + p2) / 2;
-      final bg = Rect.fromCenter(
+      final center = slot?.center ?? (p1+p2)/2;
+      final bg = slot ?? Rect.fromCenter(
         center: center,
         width: text.width + 7 * invZoom,
         height: text.height + 3 * invZoom,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(bg, Radius.circular(2 * invZoom)),
-        Paint()..color = const Color(0xFF312C27).withValues(alpha: .94),
+        Paint()..color = blueprint ? const Color(0xfffffdf8) : const Color(0xFF312C27).withValues(alpha:.94),
       );
       text.paint(
         canvas,
@@ -1418,6 +1470,7 @@ class CadPlanPainterV2 extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CadPlanPainterV2 oldDelegate) =>
+      oldDelegate.blueprint != blueprint ||
       oldDelegate.floor != floor ||
       oldDelegate.selectedWallId != selectedWallId ||
       oldDelegate.showGrid != showGrid ||

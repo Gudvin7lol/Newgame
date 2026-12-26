@@ -53,9 +53,11 @@ class ZamerKitFan extends StatefulWidget {
     required this.onCommand,
     this.selectedCommand = 'select',
     this.onHandChanged,
+    this.lightCad=false,
     this.onMore,
   });
 
+  final bool lightCad;
   final VoidCallback? onMore;
   final String contextId;
   final ZamerKitCommand first, second;
@@ -137,9 +139,11 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     if(inlineMore)extra.add(const ZamerKitCommand('views','Виды',Icons.layers_outlined));
     return TweenAnimationBuilder<double>(
       tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
-      duration:Duration(milliseconds:_expanded?245:175),
+      duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:(_expanded?285:175)),
       curve:_expanded?Curves.easeOutCubic:Curves.easeInCubic,
       builder:(context,reveal,_){
+        final light=widget.lightCad;
+        const ink=Color(0xff39332f);
         const side=208.0;
         final center=Offset(_leftHanded?27:side-27,side-27);
         Widget item(ZamerKitCommand cmd,double radius,double step,{bool outer=false}){
@@ -157,17 +161,24 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                   widget.onCommand(cmd.id);
                 },
                 child:AnimatedContainer(width:48,height:48,duration:const Duration(milliseconds:150),
-                  decoration:BoxDecoration(shape:BoxShape.circle,
+                  decoration:light?BoxDecoration(shape:BoxShape.circle,
+                    border:Border.all(color:active?ink:Colors.white,width:1.1),
+                    gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+                      colors:active?const [Color(0xff625a52),ink]:const [Colors.white,Color(0xfff0e7dc)]),
+                    boxShadow:const [
+                      BoxShadow(color:Color(0x29533921),blurRadius:9,offset:Offset(0,4)),
+                      BoxShadow(color:Color(0x30604832),blurRadius:2,offset:Offset(0,1.5)),
+                    ]):BoxDecoration(shape:BoxShape.circle,
                     color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
                   child:AnimatedScale(scale:active?1.07:1,duration:const Duration(milliseconds:150),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                     Icon(cmd.icon,size:23,color:cmd.id=='delete'?const Color(0xffff967c):
-                      cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
+                      light?(active?Colors.white:ink):cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
                     FittedBox(fit:BoxFit.scaleDown,child:Text(cmd.label,maxLines:1,
-                      style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
+                      style:TextStyle(fontSize:9,color:light?(active?Colors.white:ink):const Color(0xfff4ede5)))),
                   ]))))));
         }
         return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:side,height:side,child:Stack(children:[
-          Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
+          if(!light) Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
           if(reveal>.001) Positioned.fill(child:IgnorePointer(ignoring:!_expanded,child:GestureDetector(
             onPanUpdate:(d){
               final v=d.localPosition-center;
@@ -183,12 +194,12 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             ])))),
           if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
-            child:Material(color:ZamerKitColors.panel,shape:const CircleBorder(),
-              child:IconButton(tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
+            child:Material(color:light?Colors.white:ZamerKitColors.panel,elevation:light?4:0,shape:const CircleBorder(),
+              child:IconButton(color:light?ink:null,tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
                 onPressed:(){setState(()=>_expanded=false);widget.onMore!();}))),
           item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
-            color:ZamerColors.accent,shape:const CircleBorder(),
+            color:light?ink:ZamerColors.accent,elevation:light?5:0,shape:const CircleBorder(),
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:_showAll,onTap:(){
@@ -196,7 +207,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 setState(()=>_expanded=!_expanded);
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .25 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24))))))),
+                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:light?Colors.white:ZamerKitColors.ink,size:24))))))),
         ])));
       });
   }
