@@ -1131,8 +1131,9 @@ class _CashmereHomeTile extends StatelessWidget {
             child: CustomPaint(painter: _HomeArtworkPainter(artwork!)))),
           Positioned.fill(child: Padding(padding: const EdgeInsets.only(right: 48),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: ZamerTypography.h5.copyWith(fontWeight: FontWeight.w800)),
+              FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+                child:Text(title,maxLines:1,
+                  style: ZamerTypography.h5.copyWith(fontWeight: FontWeight.w800))),
               Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: ZamerTypography.caption),
               const Spacer(),
               const DecoratedBox(decoration: BoxDecoration(color: ZamerColors.accent, shape: BoxShape.circle),

@@ -26,9 +26,10 @@ void main() {
     final shell = File('lib/screens/recovered_project_workspace_screen.dart')
         .readAsStringSync();
     expect(shell, isNot(contains("title: 'Работы • календарь и контроль'")));
-    // Overflow contains supplementary domains only: primary five modes
-    // already have large touch targets in the top strip.
-    expect(workspace, contains('items: [_layers[4], _layers[5]]'));
+    // Engineering is a primary tab. Materials stays reachable from the dial.
+    expect(workspace, contains('const [0, 1, 2, 3, 4, 6]'));
+    expect(workspace, contains('onMore: _showMoreTools'));
+    expect(workspace, contains('_selectLayer(5)'));
   });
 
   testWidgets('all five primary Measure modes fit narrow mobile width',

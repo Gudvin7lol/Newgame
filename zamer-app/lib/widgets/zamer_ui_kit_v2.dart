@@ -174,6 +174,11 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 if(i-_scroll>=0 && i-_scroll<=4)
                   item(extra[i],108+40*reveal,i-_scroll,outer:true)
             ])))),
+          if(_expanded && widget.onMore!=null) Positioned(
+            left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
+            child:Material(color:ZamerKitColors.panel,shape:const CircleBorder(),
+              child:IconButton(tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
+                onPressed:(){setState(()=>_expanded=false);widget.onMore!();}))),
           item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
             color:ZamerColors.accent,shape:const CircleBorder(),
