@@ -82,19 +82,26 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('Cashmere live plan keeps the CAD editor and can return to technical mode',
+  testWidgets('CAD opens first and shares its canvas with the realistic view',
       (tester) async {
     await openWorkspace(tester, width: 360);
     final toggle = find.byKey(const ValueKey('cashmere-live-plan-toggle'));
+    final scene = find.byKey(const ValueKey('cashmere-live-plan-scene'));
+    final canvas = find.byKey(const ValueKey('measure-shared-canvas'));
     expect(toggle, findsOneWidget);
-    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsOneWidget);
-    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    expect(scene, findsNothing);
+    expect(find.text('CAD · мм'), findsOneWidget);
+    expect(canvas, findsOneWidget);
     await tap(tester, toggle);
-    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsNothing);
-    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    expect(scene, findsOneWidget);
+    expect(canvas, findsOneWidget);
     await tap(tester, toggle);
-    expect(find.byKey(const ValueKey('cashmere-live-plan-scene')), findsOneWidget);
-    expect(find.byKey(const ValueKey('measure-shared-canvas')), findsOneWidget);
+    expect(scene, findsNothing);
+    expect(find.text('CAD · мм'), findsOneWidget);
+    expect(canvas, findsOneWidget);
+    await tap(tester, toggle);
+    expect(scene, findsOneWidget);
+    expect(canvas, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

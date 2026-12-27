@@ -144,7 +144,9 @@ void main() {
     expect(src, contains("ValueKey('selected-wall-length')"));
     expect(src, contains("ValueKey('existing-wall-length-mm')"));
     expect(src, contains("ValueKey('existing-wall-length-apply')"));
-    expect(src, contains('ResizePreview.build(floor,span,mm,keepA)'));
+    final compact = src.replaceAll(RegExp(r'\s+'), '');
+    expect(compact, contains('ResizePreview.build(floor,span,mm,keepA)'));
+    expect(compact, contains('ResizePreview.build(floor,span,mm,!keepA)'));
     expect(src, contains("ValueKey('floating-wall-inspector')"));
     expect(src, contains('onPressed: _resizeSelectedWall'));
     expect(src, contains('child: _canvas()'));

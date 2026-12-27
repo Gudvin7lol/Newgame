@@ -70,8 +70,11 @@ void main() {
     final assets =
         File('lib/services/imported_top_view_assets.dart').readAsStringSync();
 
-    expect(v2.indexOf('_objects(canvas);'),
-        lessThan(v2.indexOf('_roomLabels(canvas, faces);')));
+    final objects = v2.indexOf('_objects(canvas);');
+    expect(objects, greaterThanOrEqualTo(0));
+    for (final pass in ['_roomLabels', '_innerDimensions']) {
+      expect(v2.indexOf('$pass(canvas, faces,'), greaterThan(objects));
+    }
     expect(v2.contains('drawTopView?.call(canvas, object, center, mmToPx)'),
         isTrue);
     expect(v3.contains('drawTopView: _drawImportedObject'), isTrue);
