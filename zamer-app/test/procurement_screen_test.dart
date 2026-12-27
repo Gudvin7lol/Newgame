@@ -44,12 +44,17 @@ void main() {
     expect(before.remaining, 5);
     // Additional work-linked consumables can move this item offscreen.
     await tester.pumpAndSettle();
-    final recordLaminate = find.byTooltip('Учесть закупку: Ламинат / SPC');
+    // The tooltip finder returns RawTooltip, not the interactive IconButton.
+    final recordLaminate = find.byWidgetPredicate((widget) =>
+        widget is IconButton && widget.tooltip == 'Учесть закупку: Ламинат / SPC');
     await tester.scrollUntilVisible(recordLaminate, 160,
         scrollable: find.byType(Scrollable).first);
-    expect(recordLaminate.hitTestable(), findsOneWidget);
+    await Scrollable.ensureVisible(tester.element(recordLaminate), alignment: .5);
+    await tester.pumpAndSettle();
+    expect(recordLaminate, findsOneWidget);
     await tester.tap(recordLaminate);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('purchase-quantity')), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('purchase-quantity')), '2');
     await tester.enterText(
@@ -64,12 +69,14 @@ void main() {
     expect(ProcurementService.purchasedFor(
         project, before.line.key), 2);
     // The history is below the purchase list and is initially off-screen.
-    await tester.scrollUntilVisible(
-      find.byTooltip('Отменить закупку'),
-      400,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byTooltip('Отменить закупку'));
+    final cancelReceipt = find.byWidgetPredicate((widget) =>
+        widget is IconButton && widget.tooltip == 'Отменить закупку');
+    await tester.scrollUntilVisible(cancelReceipt, 400,
+        scrollable: find.byType(Scrollable).first);
+    await Scrollable.ensureVisible(tester.element(cancelReceipt), alignment: .5);
+    await tester.pumpAndSettle();
+    expect(cancelReceipt, findsOneWidget);
+    await tester.tap(cancelReceipt);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Отменить запись').last);
     await tester.pumpAndSettle();
