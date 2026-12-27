@@ -19,6 +19,10 @@ import '../widgets/room_survey.dart';
 import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
+import '../services/inside_chain.dart';
+import '../services/wall_limits.dart';
+import '../services/putty_takeoff.dart';
+import '../widgets/putty_sheet.dart';
 import '../services/architectural_edit.dart';
 import '../services/plan_batch.dart';
 import '../services/wall_drawing_service.dart';
@@ -51,6 +55,7 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
   const PlanEditorMasterV4Screen({
     super.key,
     required this.floor,
+    this.projectFloors,
     required this.onChanged,
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
@@ -74,6 +79,7 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
   });
 
   final FloorPlan floor;
+  final List<FloorPlan>? projectFloors;
   final Future<void> Function() onChanged;
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
@@ -183,6 +189,41 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   String? _wallStartNodeId;
   String? _wallChainFirstNodeId;
   int _wallChainSegments = 0;
+  bool _insideChain = true;
+
+  // A saved open run may be resumed from either end. Older drawings are
+  // always axis based, even when their last node looks like a free corner.
+  void _startRun(PlanNode node) {
+    _wallStartNodeId = _wallChainFirstNodeId = node.id;
+    _wallChainSegments = 0;
+    _lastWallAngleDegrees = 0;
+    _insideChain = floor.nodeDegree(node.id) == 0;
+    if (floor.nodeDegree(node.id) != 1) return;
+    var current = node.id;
+    final seen = <String>{};
+    while (true) {
+      final next = floor.walls.where((w) => !seen.contains(w.id) &&
+        (w.startNodeId == current || w.endNodeId == current)).toList();
+      if (next.isEmpty) break;
+      if (next.length != 1 || !next.single.insideDraft) return;
+      final w = next.single;
+      seen.add(w.id);
+      current = w.startNodeId == current ? w.endNodeId : w.startNodeId;
+    }
+    _insideChain = true;
+    _wallChainFirstNodeId = current;
+    _wallChainSegments = seen.length;
+  }
+
+  void _putty() {
+    final floors = widget.projectFloors;
+    final rooms = PuttyRoom.collect(floors == null || floors.isEmpty ? [floor] : floors);
+    final selected = rooms.where((r) =>
+      r.floorId == floor.id && r.faceKey == _selectedRoomFaceKey).firstOrNull;
+    showModalBottomSheet<void>(context: context, showDragHandle: true,
+      isScrollControlled: true, useSafeArea: true,
+      builder: (_) => SafeArea(child: PuttySheet(rooms, initialRoom: selected)));
+  }
   String? _dimensionStartNodeId;
   math.Point<double>? _dimensionStartInterior;
   String? _dimensionStartInteriorNodeId;
@@ -457,6 +498,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
             Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
               Row(children:[
+                command(Icons.calculate_outlined,'Объёмы','Объёмы · шпаклёвка',_putty),
                 command(Icons.crop_square,'Комната','Прямоугольная комната',()=>_precise(PlanEdit.room)),
                 command(Icons.straighten,'Обмер','Контрольный обмер',(){
                   showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
@@ -1654,7 +1696,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 style: const TextStyle(
                   color: ZamerColors.accent, fontSize: 11,
                   fontWeight: FontWeight.w700)),
-              Text('${lengthMm.round()} мм  ·  ${angle.round()}°',
+              Text('${lengthMm.round()} мм  ·  ${angle.round()}°  ·  ${_insideChain ? "углы" : "оси"}',
                 style: const TextStyle(
                   color: ZamerColors.textPrimary, fontSize: 11)),
             ],
@@ -1718,9 +1760,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         return;
       }
       setState(() {
-        _wallStartNodeId = node.id;
-        _wallChainFirstNodeId = node.id;
-        _wallChainSegments = 0;
+        _startRun(node);
         _lastWallSnapLabel = 'Начало стены';
         _liveWallSnap = null;
         _selectedWallId = null;
@@ -1742,19 +1782,24 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     );
   }
 
-  Future<void> _commitWallSegment({
+  Future<String?> _commitWallSegment({
     required PlanNode start,
     required math.Point<double> point,
     required WallType type,
+    double? typedMm,
+    bool fromSheet = false,
   }) async {
+    String reject(String message) {
+      if (!fromSheet && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
+      return message;
+    }
     final startPoint = math.Point<double>(start.xMm, start.yMm);
     final distance = WallDrawingService.distance(startPoint, point);
-    if (distance < WallDrawingService.minimumLengthMm) return;
-    if (distance > WallDrawingService.maximumLengthMm) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Длина стены должна быть не больше 100 м')),
-      );
-      return;
+    if (!distance.isFinite || distance < minAxisMm ||
+        distance > WallDrawingService.maximumLengthMm + 1e-6) {
+      return reject('Длина стены от 1 мм до 100 м');
     }
     final oldIds = floor.walls.map((w) => w.id).toSet();
     final snapshot = FloorPlan.fromJson(floor.toJson());
@@ -1771,20 +1816,31 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             ? WallMaterial.gasBlock : WallMaterial.drywall,
         // The snap engine already chose the geometric target: do not
         // capture an unrelated node within 80 mm or round exact dimensions.
-        endpointCaptureMm: .5,
+        endpointCaptureMm: _insideChain ? .001 : .5,
         endpointRoundingMm: 0,
         newlyDrawnWalls: drawn,
       );
+      if (_insideChain) {
+        final closing = end.id == _wallChainFirstNodeId;
+        if (drawn.length != 1 || floor.walls.length != oldIds.length + 1 ||
+            drawn.single.startNodeId != start.id || drawn.single.endNodeId != end.id ||
+            (!closing && floor.nodeDegree(end.id) != 1)) {
+          throw StateError('Контур пересекает стену. Для примыкания начните по осям.');
+        }
+        final room = InsideChain.append(floor, drawn.single, typedMm: typedMm);
+        if (closing && room == null) {
+          throw StateError('Не удалось замкнуть контур. Проверьте углы.');
+        }
+      } else if (typedMm != null &&
+          (drawn.isEmpty || (floor.nodeById(end.id) == null) ||
+           (WallDrawingService.distance(startPoint, math.Point<double>(end.xMm, end.yMm)) - typedMm).abs() > .001)) {
+        throw StateError('Узел изменит размер. Проверьте длину.');
+      }
     } on StateError catch (error) {
       // A wall can intersect multiple hosts; if any requested split is
       // invalid, never leave a half-completed floor or detached opening.
       floor.restoreFrom(snapshot);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message.toString())),
-        );
-      }
-      return;
+      return reject(error.message.toString());
     }
     final changed = drawn.isNotEmpty ||
         floor.walls.any((wall) => !oldIds.contains(wall.id));
@@ -1809,118 +1865,44 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       if (drawn.isNotEmpty) _selectedWallId = drawn.last.id;
     });
     if (changed) await _changed();
+    if (closed && mounted && fromSheet) _fit(animate: true);
+    return null;
+  }
+
+  double? get _closingDistance {
+    final first = floor.nodeById(_wallChainFirstNodeId ?? '');
+    final last = floor.nodeById(_wallStartNodeId ?? '');
+    if (_wallChainSegments < 2 || first == null || last == null) return null;
+    return GeometryService.distance(first, last);
+  }
+
+  Future<String?> _submitSide(double? length, double degrees) async {
+    final start = floor.nodeById(_wallStartNodeId ?? '');
+    final first = floor.nodeById(_wallChainFirstNodeId ?? '');
+    if (start == null || first == null) return 'Отметьте начальную точку';
+    final point = length == null ? math.Point<double>(first.xMm, first.yMm)
+      : WallDrawingService.lengthEndpoint(
+          start: math.Point<double>(start.xMm, start.yMm),
+          lengthMm: length, angleDegrees: degrees % 360);
+    return _commitWallSegment(start: start, point: point,
+      typedMm: length, fromSheet: true,
+      type: widget.planTool == MeasurePlanTool.exterior
+          ? WallType.exterior : WallType.partition);
   }
 
   Future<void> _enterWallLength() async {
-    final id = _wallStartNodeId;
-    if (id == null) return;
-    final start = floor.nodeById(id);
-    if (start == null) return;
-
-    // TextFormField owns its internal controller for its entire lifetime.
-    // Disposing an external controller immediately after Navigator.pop would
-    // break Flutter's outgoing bottom-sheet animation (and on-screen keyboard).
-    var lengthText = '3000';
-    var angleText = _lastWallAngleDegrees.round().toString();
-    final values = await showModalBottomSheet<(double, double)>(
-      context: context,
-      backgroundColor: ZamerColors.surface,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: AnimatedPadding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheet).bottom,
-          ),
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Построить стену по размеру',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const ValueKey('wall-build-length-mm'),
-                  initialValue: lengthText,
-                  onChanged: (value) => lengthText = value,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Точная длина',
-                    suffixText: 'мм',
-                    helperText: 'Длина по оси стены от последнего узла',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const ValueKey('wall-build-angle-deg'),
-                  initialValue: angleText,
-                  onChanged: (value) => angleText = value,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Направление от оси X',
-                    suffixText: '°',
-                    helperText:
-                        '0° вправо, 90° вниз, 180° влево, −90° вверх',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    key: const ValueKey('wall-build-apply'),
-                    onPressed: () {
-                      final value = double.tryParse(
-                        lengthText.trim().replaceAll(',', '.'),
-                      );
-                      final degrees = double.tryParse(
-                        angleText.trim().replaceAll(',', '.'),
-                      );
-                      if (value == null ||
-                          degrees == null ||
-                          !value.isFinite ||
-                          !degrees.isFinite ||
-                          value < WallDrawingService.minimumLengthMm ||
-                          value > WallDrawingService.maximumLengthMm) {
-                        ScaffoldMessenger.of(sheet).showSnackBar(
-                          const SnackBar(content: Text(
-                            'Укажите длину 120–100000 мм и допустимый угол',
-                          )),
-                        );
-                        return;
-                      }
-                      Navigator.pop(sheet, (value, degrees));
-                    },
-                    child: const Text('Построить'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    if (floor.nodeById(_wallStartNodeId ?? '') == null) return;
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, useSafeArea: true,
+      backgroundColor: ZamerColors.surface, showDragHandle: true,
+      builder: (_) => _SideEntry(
+        inside: _insideChain, initialAngle: _lastWallAngleDegrees,
+        segment: () => _wallChainSegments,
+        remaining: () => _closingDistance,
+        finished: () => _wallStartNodeId == null,
+        submit: _submitSide,
       ),
     );
-    if (values == null || !mounted) return;
-    final point = WallDrawingService.lengthEndpoint(
-      start: math.Point<double>(start.xMm, start.yMm),
-      lengthMm: values.$1,
-      angleDegrees: values.$2,
-    );
-    await _commitWallSegment(
-      start: start,
-      point: point,
-      type: widget.planTool == MeasurePlanTool.exterior
-          ? WallType.exterior : WallType.partition,
-    );
-    if (mounted) setState(() => _lastWallSnapLabel = 'По точному размеру');
   }
 
   ({PlanWall wall, WallOpening opening, double positionMm})?
@@ -2607,7 +2589,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                     decoration: const InputDecoration(
                       labelText: 'Новая длина',
                       suffixText: 'мм',
-                      helperText: 'От 120 мм до 100 м',
+                      helperText: 'От 1 мм до 100 м',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -2659,7 +2641,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                             newLength > WallLengthEditService.maxLengthMm) {
                           ScaffoldMessenger.of(sheet).showSnackBar(
                             const SnackBar(
-                              content: Text('Укажите длину 120–100000 мм'),
+                              content: Text('Укажите длину 1–100000 мм'),
                             ),
                           );
                           return;
@@ -3312,7 +3294,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         key: const ValueKey('wall-build-exact-length'),
                         onPressed: _enterWallLength,
                         icon: const Icon(Icons.straighten_outlined, size: 17),
-                        label: const Text('Длина'),
+                        label: Text(_insideChain ? 'По углам' : 'По осям'),
+                      ),
+                    if (hasStart && _wallChainSegments == 0 &&
+                        floor.nodeDegree(_wallStartNodeId!) == 0)
+                      IconButton(
+                        tooltip: _insideChain ? 'Перейти на оси' : 'Измерять от угла до угла',
+                        onPressed: () => setState(() => _insideChain = !_insideChain),
+                        icon: const Icon(Icons.swap_horiz, size: 19),
                       ),
                     const SizedBox(width: 6),
                     PopupMenuButton<int>(
@@ -5299,4 +5288,110 @@ class _PlanEditPreview extends CustomPainter {
     }
   }
   @override bool shouldRepaint(_PlanEditPreview old)=>old.floor!=floor;
+}
+
+class _SideEntry extends StatefulWidget {
+  const _SideEntry({required this.inside, required this.initialAngle,
+    required this.segment, required this.remaining, required this.finished,
+    required this.submit});
+  final bool inside;
+  final double initialAngle;
+  final int Function() segment;
+  final double? Function() remaining;
+  final bool Function() finished;
+  final Future<String?> Function(double? length, double degrees) submit;
+
+  @override
+  State<_SideEntry> createState() => _SideEntryState();
+}
+
+class _SideEntryState extends State<_SideEntry> {
+  final length = TextEditingController();
+  late final angle = TextEditingController(text: widget.initialAngle.toStringAsFixed(2));
+  final input = FocusNode();
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    length.dispose();
+    angle.dispose();
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> add({double? direction, bool close = false, bool next = false}) async {
+    if (busy) return;
+    final mm = double.tryParse(length.text.trim().replaceAll(',', '.'));
+    final bearing = direction ?? double.tryParse(angle.text.trim().replaceAll(',', '.'));
+    if (!close && (mm == null || !mm.isFinite || mm < minWallMm ||
+        mm > WallDrawingService.maximumLengthMm || bearing == null || !bearing.isFinite)) {
+      setState(() => error = 'Введите длину от 1 до 100 000 мм и угол');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    final warning = await widget.submit(close ? null : mm, bearing ?? 0);
+    if (!mounted) return;
+    if (warning == null && (!next || widget.finished())) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      busy = false;
+      error = warning;
+      if (warning == null) {
+        length.clear();
+        if (direction != null) angle.text = direction.toStringAsFixed(0);
+      }
+    });
+    input.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = widget.remaining();
+    return SafeArea(top: false, child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 14),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Стена ${widget.segment() + 1} · ${widget.inside ? "от угла до угла" : "по оси"}',
+          style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(flex: 3, child: TextField(
+            key: const ValueKey('wall-build-length-mm'), controller: length,
+            focusNode: input, autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Длина, мм'),
+          )),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: TextField(
+            key: const ValueKey('wall-build-angle-deg'), controller: angle,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+            decoration: const InputDecoration(labelText: 'Угол, °'),
+          )),
+        ]),
+        if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        const SizedBox(height: 8),
+        const Text('Нажмите стрелку, чтобы добавить стену'),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          for (final (bearing, icon, name) in [
+            (180, Icons.arrow_back, 'Влево'), (-90, Icons.arrow_upward, 'Вверх'),
+            (90, Icons.arrow_downward, 'Вниз'), (0, Icons.arrow_forward, 'Вправо'),
+          ])
+            IconButton.filledTonal(key: ValueKey('side-$bearing'), tooltip: name, icon: Icon(icon),
+              onPressed: busy ? null : () => add(direction: bearing.toDouble(), next: true)),
+        ]),
+        Wrap(alignment: WrapAlignment.center, spacing: 10, children: [
+          if (remaining != null)
+            TextButton(key: const ValueKey('close-inside-run'),
+              onPressed: busy ? null : () => add(close: true),
+              child: Text('Замкнуть · ${remaining.toStringAsFixed(1)} мм')),
+          FilledButton(key: const ValueKey('wall-build-apply'),
+            onPressed: busy ? null : () => add(), child: const Text('По углу')),
+        ]),
+        TextButton(onPressed: busy ? null : () => Navigator.pop(context),
+          child: const Text('К плану')),
+      ]),
+    ));
+  }
 }

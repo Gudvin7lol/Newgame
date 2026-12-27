@@ -9,6 +9,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
   const PlanEditorProductionScreen({
     super.key,
     required this.floor,
+    this.projectFloors,
     required this.onChanged,
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
@@ -32,6 +33,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
   });
 
   final FloorPlan floor;
+  final List<FloorPlan>? projectFloors;
   final Future<void> Function() onChanged;
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
@@ -57,6 +59,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return PlanEditorMasterV4Screen(
       floor: floor,
+      projectFloors: projectFloors,
       onChanged: onChanged,
       planTool: planTool,
       preferredOpeningType: preferredOpeningType,

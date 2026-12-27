@@ -1,3 +1,4 @@
+import 'package:zamer_app/services/geometry_service.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -39,7 +40,7 @@ void main() {
     ]) {
       expect(source, contains(method), reason: 'Missing action $method');
     }
-    expect(source, contains('endpointCaptureMm: .5'));
+    expect(source, contains('endpointCaptureMm: _insideChain ? .001 : .5'));
     expect(source, contains('endpointRoundingMm: 0'));
   });
 
@@ -83,6 +84,45 @@ void main() {
     final distance = math.sqrt(math.pow(a.xMm - b.xMm, 2) +
         math.pow(a.yMm - b.yMm, 2));
     expect(distance, closeTo(3123, .0001));
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('enter inside runs and close without recording a calculated side', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final floor = FloorPlan(id: 'f', name: 'Test');
+    floor.nodes.add(PlanNode(id: 'start', xMm: 0, yMm: 0));
+    await tester.pumpWidget(testEditor(floor, MeasurePlanTool.partition));
+    await tester.pumpAndSettle();
+
+    // Map the known world origin to viewport-local pixels using the actual
+    // fitted InteractiveViewer matrix; never guess a tap coordinate.
+    final viewer = tester.widget<InteractiveViewer>(
+      find.byType(InteractiveViewer));
+    final control = viewer.transformationController!;
+    final point = MatrixUtils.transformPoint(
+      control.value, const Offset(16000, 16000),
+    );
+    final viewportTopLeft =
+        tester.getTopLeft(find.byType(InteractiveViewer));
+    await tester.tapAt(viewportTopLeft + point);
+    await tester.pumpAndSettle();
+
+    final lengthButton = find.byKey(const ValueKey('wall-build-exact-length'));
+    expect(lengthButton, findsOneWidget);
+    await tester.tap(lengthButton);
+    await tester.pumpAndSettle();
+    for (final (direction, mm) in [(0, 4000), (90, 3000), (180, 4000)]) {
+      await tester.enterText(find.byKey(const ValueKey('wall-build-length-mm')), '$mm');
+      await tester.tap(find.byKey(ValueKey('side-$direction')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('close-inside-run')));
+    await tester.pumpAndSettle();
+    expect(GeometryService.roomFaces(floor).single.areaM2, closeTo(12, .0001));
+    expect(floor.dimensionRecords, hasLength(3));
+    expect(floor.walls.every((w) => !w.insideDraft), isTrue);
     expect(tester.takeException(), isNull);
   });
 }

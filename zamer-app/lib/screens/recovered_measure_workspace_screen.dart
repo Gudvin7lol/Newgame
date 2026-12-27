@@ -513,6 +513,7 @@ class _RecoveredMeasureWorkspaceScreenState
     );
     final pages = <Widget>[
       PlanEditorProductionScreen(
+        projectFloors: widget.project.floors,
         floor: widget.floor,
         onChanged: _commitChanged,
         onOpenObjects: () => _selectLayer(2),
@@ -619,7 +620,7 @@ class _RecoveredMeasureWorkspaceScreenState
         children: [
           if(_focusPlan)SizedBox(height:MediaQuery.paddingOf(context).top),
           if(!_focusPlan)_kitDomains(),
-          Expanded(child: LayoutBuilder(builder:(context, space) => Stack(children:[
+          Expanded(key: const ValueKey('measure-viewport'), child: LayoutBuilder(builder:(context, space) => Stack(children:[
           Positioned.fill(child: PlanDrawingArea(
             height: space.maxHeight, child: Column(children:[
           if (_layer == 5)

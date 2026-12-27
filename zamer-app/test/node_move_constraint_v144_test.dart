@@ -43,14 +43,17 @@ void main() {
     }
   });
 
-  test('rejects a drag that collapses a room side below 120 mm', () {
+  test('allows a 50 mm return but rejects collapses below 1 mm', () {
     final f = rectangle();
+    final short = NodeMoveConstraintService.evaluate(
+      f, nodeId: 'a', destination: const math.Point<double>(3950, 0),
+    );
+    expect(short.isValid, isTrue);
     final result = NodeMoveConstraintService.evaluate(
-      f, nodeId: 'a',
-      destination: const math.Point<double>(3950, 0),
+      f, nodeId: 'a', destination: const math.Point<double>(3999.5, 0),
     );
     expect(result.isValid, isFalse);
-    expect(result.message, contains('120'));
+    expect(result.message, contains('1 мм'));
   });
 
   test('rejects new cross-wall intersections, no partial mutation', () {

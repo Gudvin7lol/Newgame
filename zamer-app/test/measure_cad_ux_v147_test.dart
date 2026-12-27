@@ -117,4 +117,37 @@ void main() {
       MeasurePlanTool.exterior);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('full screen and panel restoration preserve the CAD editor',
+      (tester) async {
+    tester.view.physicalSize = const Size(393, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final floor = FloorPlan(id: 'f', name: 'Этаж 1');
+    final project = MeasureProject(
+      id: 'p', name: 'Квартира', floors: [floor]);
+    await tester.pumpWidget(MaterialApp(
+      home: RecoveredMeasureWorkspaceScreen(
+        bookmark: MeasureBookmark()..livePlan = false,
+        project: project, floor: floor, onChanged: () async {},
+        onUndo: null, onRedo: null, canUndo: false, canRedo: false,
+        onMore: () {}, onOpen3D: () {}, onOpenPhoto: () {},
+        onOpenReview: () {}, onOpenGeometry: () {},
+        onOpenFloors: () {}, onHome: () {}, onProfile: () {},
+        onPrimaryMode: (_) {},
+      ),
+    ));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('CAD · мм'), findsOneWidget);
+    final before = tester.element(find.byType(PlanEditorProductionScreen));
+    await tester.tap(find.byTooltip('План во весь экран'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Вернуть панели'), findsOneWidget);
+    await tester.tap(find.byTooltip('Вернуть панели'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('План во весь экран'), findsOneWidget);
+    expect(tester.element(find.byType(PlanEditorProductionScreen)), same(before));
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -194,7 +194,9 @@ void main() {
       final split=PrecisionPlan.preview(f,PlanEdit.divide,[2100],wallId:f.walls.first.id);
       expect(split.walls.length,5);
       expect(f.walls.length,4);
-      expect(()=>PrecisionPlan.preview(f,PlanEdit.divide,[40],wallId:f.walls.first.id),throwsStateError);
+      final short=PrecisionPlan.preview(f,PlanEdit.divide,[40],wallId:f.walls.first.id);
+      expect(short.walls.any((w)=>(short.wallLengthMm(w)-40).abs()<.001),isTrue);
+      expect(()=>PrecisionPlan.preview(f,PlanEdit.divide,[.5],wallId:f.walls.first.id),throwsStateError);
     }
     expect(empty.nodes,isEmpty);
   });

@@ -121,7 +121,10 @@ void main() {
   test('invalid lengths and diagonal walls are rejected', () {
     final floor = rectangle();
     final before = floor.toJson().toString();
-    for (final bad in <double>[double.nan, double.infinity, -5, 100, 200000]) {
+    expect(WallLengthEditService.preview(
+      floor, wallId: 'top', lengthMm: 100,
+    ).isValid, isTrue);
+    for (final bad in <double>[double.nan, double.infinity, -5, 0, .99, 200000]) {
       expect(WallLengthEditService.resize(
         floor, wallId: 'top', lengthMm: bad,
       ).isValid, isFalse);
