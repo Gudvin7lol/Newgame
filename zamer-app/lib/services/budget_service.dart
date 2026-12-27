@@ -13,12 +13,16 @@ class BudgetReview {
     required this.unpricedLabor,
     required this.derivedPackagePrices,
     required this.plannedPositions,
+    required this.currentRoomCosts,
   });
 
   final double plannedMaterials, plannedLabor;
   final double actualMaterials, actualLabor;
   final int unpricedMaterials, unpricedLabor, derivedPackagePrices;
   final int plannedPositions;
+  /// Current priced estimate by stable floor/room ID. The empty key holds
+  /// project-wide items. This is a calculation, not a stored room budget.
+  final Map<String, double> currentRoomCosts;
   double get plannedTotal => plannedMaterials + plannedLabor;
   double get actualTotal => actualMaterials + actualLabor;
   int get unpricedCount => unpricedMaterials + unpricedLabor;
@@ -30,8 +34,13 @@ class BudgetReview {
 
 class BudgetService {
   static BudgetReview review(MeasureProject project) {
-    final materials = EstimateService.buildPurchases(project);
-    final labor = EstimateService.buildWork(project);
+    final roomCosts = <String, double>{};
+    // These are the same passes that return project-wide estimate lines.
+    // Materials are aggregated/rounded once for the whole project, then
+    // apportioned by consumption; never round separately per room.
+    final labor = EstimateService.buildWork(project, roomCosts: roomCosts);
+    final materials = EstimateService.buildPurchases(project,
+        roomCosts: roomCosts);
     var spentMaterials = 0.0;
     var spentLabor = 0.0;
     for (final entry in project.costEntries) {
@@ -50,6 +59,7 @@ class BudgetService {
       unpricedLabor: labor.unpricedCount,
       derivedPackagePrices: materials.derivedPriceCount,
       plannedPositions: materials.lines.length + labor.lines.length,
+      currentRoomCosts: Map<String, double>.unmodifiable(roomCosts),
     );
   }
 

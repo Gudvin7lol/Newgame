@@ -77,7 +77,7 @@ class _FinanceState extends State<FinanceScreen> {
             (cap?n>=0:n>=.01) && (cap||name.trim().isNotEmpty);
         return SingleChildScrollView(padding:EdgeInsets.fromLTRB(18,0,18,24+MediaQuery.viewInsetsOf(ctx).bottom),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            Text(cap?(mode=='budget'?'Бюджет проекта':'Смета · ${options[room]}'):due?'Плановый платёж':'Добавить расход',
+            Text(cap?(mode=='budget'?'Бюджет проекта':'Зафиксированная смета · ${options[room]}'):due?'Плановый платёж':'Добавить расход',
               style:Theme.of(ctx).textTheme.titleLarge),
             if(!cap) TextFormField(initialValue:name,maxLength:240,decoration:const InputDecoration(labelText:'За что'),onChanged:(v)=>update(()=>name=v)),
             TextFormField(initialValue:raw,autofocus:cap,keyboardType:const TextInputType.numberWithOptions(decimal:true),
@@ -235,7 +235,7 @@ class _FinanceState extends State<FinanceScreen> {
                   }))),
               ]));
             })),
-            if(MediaQuery.viewInsetsOf(ctx).bottom==0)const Text('Заменит сметы комнат. Общие упаковки делятся по расходу. Фактические платежи сохранятся.',style:TextStyle(fontSize:12)),
+            if(MediaQuery.viewInsetsOf(ctx).bottom==0)const Text('Обновит зафиксированные сметы комнат. Текущий расчёт виден автоматически. Фактические платежи сохранятся.',style:TextStyle(fontSize:12)),
             if(missing+unknown>0)
               TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Сохранить цены без пересчёта')),
             FilledButton(onPressed:sum<=0||missing+unknown>0?null:()=>Navigator.pop(ctx,true),
@@ -248,10 +248,8 @@ class _FinanceState extends State<FinanceScreen> {
     book.data['consumption']=norms;
     book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
     if(!ok){await save();return;}
-    final amounts=<String,double>{};
-    EstimateService.buildWork(p,roomCosts:amounts);
-    EstimateService.buildPurchases(p,roomCosts:amounts);
-    book.limits..clear()..addAll(amounts);
+    final calculated = BudgetService.review(p);
+    book.limits..clear()..addAll(calculated.currentRoomCosts);
     await save();
   }
 
@@ -290,12 +288,21 @@ class _FinanceState extends State<FinanceScreen> {
     }
     final paid=sums.reduce((a,b)=>a+b);
     final limit=(book.data['limit'] as num?)?.toDouble();
-    final planned=book.limits.values.fold<double>(0,(n,v)=>n+(v as num).toDouble());
-    final due=book.upcoming.cast<Map>().toList()..sort((a,b)=>a['date'].toString().compareTo(b['date']));
+    final fixedTotal=book.limits.values.fold<double>(0,(n,v)=>n+(v as num).toDouble());
+    final hasFixedEstimate=book.limits.isNotEmpty;
+    final estimate=BudgetService.review(p);
+    final planned=estimate.plannedTotal;
+    final hasSuggestedPrices=(book.data['suggestedPrices'] as Map?)?.isNotEmpty==true;
+    final currentFullyPriced=estimate.completeEstimate&&!hasSuggestedPrices;
+    final due=book.upcoming.cast<Map>().toList()..sort((a,b)=>a['date'].toString().compareTo(b['date'].toString()));
     final names=rooms;
+    // Keep spending and calculated items visible even if a room was deleted
+    // or a manually scoped job no longer matches an existing room.
+    for(final key in {...byRoom.keys,...estimate.currentRoomCosts.keys}){
+      names.putIfAbsent(key,()=> 'Архив');
+    }
     final visible=rows.where((e)=>filter<0||filter==book.kind(e)).toList();
     final maxIndex=sums.indexOf(sums.reduce((a,b)=>math.max(a,b)));
-    final estimate=BudgetService.review(p);
     Future<void> details()async{
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>BudgetScreen(project:p,onChanged:widget.onChanged)));
       if(mounted)setState((){});
@@ -322,7 +329,8 @@ class _FinanceState extends State<FinanceScreen> {
                 const SizedBox(height:12),
                 if(limit!=null)bar(paid,limit),
                 line('Потрачено',_rub(paid)),if(limit!=null)line('Бюджет',_rub(limit)),
-                if(limit!=null&&planned>0)line('Бюджет минус смета',_rub(limit-planned),color:limit>=planned?_sage:_rust)
+                if(limit!=null&&currentFullyPriced)line('Бюджет минус текущая смета',_rub(limit-planned),color:limit>=planned?_sage:_rust),
+                if(limit!=null&&hasFixedEstimate)line('Бюджет минус зафиксированная смета',_rub(limit-fixedTotal),color:limit>=fixedTotal?_sage:_rust)
               ]),
               panel([line('Структура расходов',''),Row(children:[
                 GestureDetector(onTap:()=>go(2,maxIndex),child:SizedBox.square(dimension:86,child:TweenAnimationBuilder<double>(
@@ -334,7 +342,18 @@ class _FinanceState extends State<FinanceScreen> {
               ])]),
             ],
             if(tab==1)...[
-              panel([const Text('Смета по помещениям'),number(planned),line('Оплачено',_rub(paid)),line('Остаток по смете',_rub(planned-paid)),
+              panel([const Text('Смета по помещениям'),
+                Text(currentFullyPriced?'Текущий расчёт по объёмам':'Текущий расчёт · неполные или ориентировочные цены'),
+                number(planned),
+                line('Оплачено',_rub(paid)),
+                line('Остаток по текущему расчёту',currentFullyPriced?_rub(planned-paid):'Не определён'),
+                if(hasFixedEstimate)...[
+                  line('Зафиксированная смета',_rub(fixedTotal)),
+                  line('Остаток по зафиксированной смете',_rub(fixedTotal-paid)),
+                ],
+                if(!currentFullyPriced)const Text('Не все цены подтверждены. Текущий расчёт не является полной сметой.',
+                  style:TextStyle(color:_gold,fontSize:12)),
+
                 FilledButton.icon(onPressed:estimate.plannedPositions==0?null:()=>autoEstimate(),
                   icon:const Icon(Icons.auto_awesome_outlined),label:const Text('Автосмета по объёмам')),
                 if(estimate.unpricedLabor>0) TextButton.icon(onPressed:()=>autoEstimate(),
@@ -344,12 +363,30 @@ class _FinanceState extends State<FinanceScreen> {
                 InkWell(onTap:()=>autoEstimate(laborFirst:false),child:line('Материалы · цены ›',_rub(estimate.plannedMaterials),color:_gold)),
                 OutlinedButton(onPressed:details,child:Text('Расчёт по объёмам · ${_rub(estimate.plannedTotal)}')),
                 if(estimate.unpricedMaterials>0)const Text('Есть материалы без цены. Откройте «Материалы · цены» для расчёта.'),
-                if((book.data['suggestedPrices'] as Map?)?.isNotEmpty==true)
+                if(hasSuggestedPrices)
                   const Text('В расчёте есть ориентировочные цены.',style:TextStyle(color:_gold))]),
-              panel([const Text('По помещениям  ·  факт / смета'),for(final e in names.entries)
-                InkWell(onTap:()=>edit('room',room:e.key),child:Padding(padding:const EdgeInsets.symmetric(vertical:9),child:Column(children:[
-                  line(e.value,'${_rub(byRoom[e.key]??0)} / ${_rub(book.limits[e.key]??0)} ›'),
-                  bar(byRoom[e.key]??0,book.limits[e.key]??0.0)])))]),
+              panel([
+                const Text('По помещениям · текущий расчёт и факт'),
+                const Text('Обновляется из объёмов и цен. Зафиксированная смета меняется только вручную.'),
+                for(final e in names.entries)
+                  Padding(
+                    key:ValueKey('finance-room-${e.key}'),
+                    padding:const EdgeInsets.symmetric(vertical:9),
+                    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                      Text(e.value,style:const TextStyle(fontWeight:FontWeight.w700)),
+                      KeyedSubtree(key:ValueKey('finance-current-room-${e.key}'),
+                        child:line('Текущий расчёт',estimate.currentRoomCosts.containsKey(e.key)
+                          ?_rub(estimate.currentRoomCosts[e.key]!)
+                          :'—')),
+                      line('Оплачено',_rub(byRoom[e.key]??0)),
+                      InkWell(onTap:()=>edit('room',room:e.key),
+                        child:line('Зафиксированная смета',
+                          book.limits.containsKey(e.key)?'${_rub(book.limits[e.key])} ›':'Задать ›',color:_gold)),
+                      if(book.limits.containsKey(e.key))
+                        bar(byRoom[e.key]??0,(book.limits[e.key] as num).toDouble()),
+                    ]),
+                  ),
+              ]),
             ],
             if(tab==2)...[
               const Text('Всего оплачено'),number(filter<0?paid:sums[filter]),
