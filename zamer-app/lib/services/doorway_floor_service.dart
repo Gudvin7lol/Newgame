@@ -10,6 +10,23 @@ class DoorwayFloorService {
 
   static const double jointInsetMm = 20;
 
+  /// Internal thresholds are outside the clear room polygons. Iterate hosts
+  /// once, rather than charging the same door to each of its rooms.
+  static double internalThresholdsM2(FloorPlan floor, List<RoomFace> faces) {
+    var area = 0.0;
+    for (final wall in floor.walls) {
+      if (wall.demolition || wall.isCurved) continue;
+      for (final door in wall.openings) {
+        if (door.type != OpeningType.door) continue;
+        final adjacent = roomsByDoor(floor, wall, door, faces);
+        if (adjacent.negative == null || adjacent.positive == null ||
+            adjacent.negative!.key == adjacent.positive!.key) continue;
+        area += door.widthMm * wall.thicknessMm / 1000000.0;
+      }
+    }
+    return area;
+  }
+
   static bool opensToPositiveSide(DoorSwing swing) =>
       swing == DoorSwing.leftIn || swing == DoorSwing.rightIn;
 

@@ -100,17 +100,6 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     adb("shell", "input", "keyevent", "4")
     first_home = screen("home-after-finance", "Рабочие инструменты")
     tap(first_home, "Замер")
-    for _ in range(90):
-        logs = (OUT / "stream.log").read_bytes()[-12000:]
-        if b"P91 frame" in logs or b"P91 unavailable" in logs:
-            break
-        time.sleep(1)
-    print(logs.decode(errors="replace"))
-    time.sleep(1)
-    capture("plan-rendered")
-    plan = screen("plan", "Стены", "Проёмы", "Перегородки", "Объекты")
-    assert b"P91 frame" in logs, "No native P91 frame in the plan editor"
-    tap(plan, "Перейти в CAD")
     drawing = screen("plan-cad", "CAD · мм")
     tap(drawing, "Инструменты")
     expanded = screen("cad-light-fan", "Узлы")
@@ -122,6 +111,11 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     drawing = screen("focus-closed", "CAD · мм")
     tap(drawing, "CAD · мм")
     layers = screen("cad-layers", "Прямоугольная комната")
+    tap(layers, "Объёмы")
+    screen("putty-apartment", "Вся квартира")
+    adb("shell", "input", "keyevent", "4")
+    tap(screen("after-putty","CAD · мм"), "CAD · мм")
+    layers = screen("cad-layers-return", "Конструкции")
     tap(layers, "Конструкции")
     tap(screen("structural-menu","Круглая колонна"),"Круглая колонна")
     screen("column-preview","Применить к плану")
@@ -151,6 +145,15 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     adb("shell", "input", "tap", "480", "840")
     drawing = screen("cad-annotated", "Показать вид сверху")
     tap(drawing, "Показать вид сверху")
+    for _ in range(90):
+        logs = (OUT / "stream.log").read_bytes()[-12000:]
+        if b"P91 frame" in logs or b"P91 unavailable" in logs:
+            break
+        time.sleep(1)
+    print(logs.decode(errors="replace"))
+    time.sleep(1)
+    capture("plan-rendered")
+    assert b"P91 frame" in logs, "No native P91 frame in the plan editor"
     plan = screen("plan-return", "Перейти в CAD")
     # Move off centre before changing tools. Compare the same physical
     # pixels on return, outside the floating controls and headers.

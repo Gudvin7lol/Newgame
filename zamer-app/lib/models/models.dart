@@ -1236,6 +1236,7 @@ class RoomMeta {
     required this.faceKey,
     required this.name,
     this.ceilingHeightMm,
+    this.retainedTileM2 = 0,
     this.notes = '',
     this.centroidX = 0,
     this.centroidY = 0,
@@ -1256,6 +1257,7 @@ class RoomMeta {
   String faceKey;
   String name;
   double? ceilingHeightMm;
+  double retainedTileM2;
   String notes;
   double centroidX;
   double centroidY;
@@ -1276,6 +1278,7 @@ class RoomMeta {
     'faceKey': faceKey,
     'name': name,
     'ceilingHeightMm': ceilingHeightMm,
+    if (retainedTileM2 > 0) 'retainedTileM2': retainedTileM2,
     'notes': notes,
     'centroidX': centroidX,
     'centroidY': centroidY,
@@ -1296,6 +1299,7 @@ class RoomMeta {
       faceKey: json['faceKey'] as String? ?? '',
       name: json['name'] as String? ?? 'Помещение',
       ceilingHeightMm: (json['ceilingHeightMm'] as num?)?.toDouble(),
+      retainedTileM2: (json['retainedTileM2'] as num?)?.toDouble() ?? 0,
       notes: json['notes'] as String? ?? '',
       centroidX: (json['centroidX'] as num?)?.toDouble() ?? 0,
       centroidY: (json['centroidY'] as num?)?.toDouble() ?? 0,

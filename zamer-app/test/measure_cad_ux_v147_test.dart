@@ -128,7 +128,7 @@ void main() {
       id: 'p', name: 'Квартира', floors: [floor]);
     await tester.pumpWidget(MaterialApp(
       home: RecoveredMeasureWorkspaceScreen(
-        bookmark: MeasureBookmark()..livePlan = false,
+        bookmark: MeasureBookmark(),
         project: project, floor: floor, onChanged: () async {},
         onUndo: null, onRedo: null, canUndo: false, canRedo: false,
         onMore: () {}, onOpen3D: () {}, onOpenPhoto: () {},
@@ -141,13 +141,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('CAD · мм'), findsOneWidget);
     final before = tester.element(find.byType(PlanEditorProductionScreen));
-    await tester.tap(find.byTooltip('План во весь экран'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Вернуть панели'), findsOneWidget);
-    await tester.tap(find.byTooltip('Вернуть панели'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('План во весь экран'), findsOneWidget);
-    expect(tester.element(find.byType(PlanEditorProductionScreen)), same(before));
+    for (var pass = 0; pass < 10; pass++) {
+      await tester.tap(find.byTooltip('План во весь экран'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Вернуть панели'), findsOneWidget);
+      await tester.tap(find.byTooltip('Вернуть панели'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('План во весь экран'), findsOneWidget);
+      expect(tester.element(find.byType(PlanEditorProductionScreen)), same(before));
+    }
     expect(tester.takeException(), isNull);
   });
 }

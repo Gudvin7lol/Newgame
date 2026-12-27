@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../services/putty_takeoff.dart';
 
 class PuttySheet extends StatefulWidget {
-  const PuttySheet(this.rooms, {super.key, this.initialRoom});
+  const PuttySheet(this.rooms, {super.key, this.initialRoom, this.onSaveTile, this.floorId, this.thresholds = 0});
+  final double thresholds;
+  final Future<void> Function(PuttyRoom, double)? onSaveTile;
+  final String? floorId;
   final List<PuttyRoom> rooms;
   final PuttyRoom? initialRoom;
 
@@ -13,7 +16,10 @@ class PuttySheet extends StatefulWidget {
 class _PuttySheetState extends State<PuttySheet> {
   late PuttyRoom? room = widget.initialRoom;
   int surface = 0, layers = 1;
-  double? rate = 1, bag = 20, reserve = 0;
+  double? rate = 1, bag = 20, reserve = 0, thickness = 1;
+  final edited = <PuttyRoom,double?>{};
+  bool saving = false;
+  double? tileOf(PuttyRoom r) => edited.containsKey(r) ? edited[r] : r.tile;
 
   Widget input(String label, String key, String initial, void Function(double?) save) {
     return TextFormField(
@@ -33,9 +39,14 @@ class _PuttySheetState extends State<PuttySheet> {
       return const Padding(padding: EdgeInsets.all(28),
         child: Text('Замкните контур комнаты для расчёта шпаклёвки.'));
     }
-    final valid = (rate ?? 0) > 0 && (bag ?? 0) >= .001 && reserve != null;
+    final selection = room == null ? widget.rooms : [room!];
+    final invalid = selection.where((r) =>
+      tileOf(r) == null || tileOf(r)! > r.walls + 1e-8).firstOrNull;
+    final valid = (rate ?? 0) > 0 && (thickness ?? 0) > 0 && (bag ?? 0) >= .001 &&
+      reserve != null && (surface == 1 || invalid == null);
     final result = valid ? PuttyTakeoff(
-      room == null ? widget.rooms : [room!], kgPerLayer: rate!, layers: layers,
+      selection.map((r) => PuttyRoom(r.floorId,r.faceKey,r.name,r.walls,r.openings,r.ceiling,tileOf(r) ?? 0)),
+      kgPerLayer: rate!, layers: layers, thicknessMm: thickness!,
       bagKg: bag!, reservePercent: reserve!, walls: surface != 1, ceiling: surface != 0,
     ) : null;
     String number(double value) => value.toStringAsFixed(2).replaceAll('.', ',');
@@ -61,8 +72,28 @@ class _PuttySheetState extends State<PuttySheet> {
         const SizedBox(height: 12),
         if (result != null) ...[
           Text('${number(result.kg)} кг  ·  ${result.bags} меш.', style: Theme.of(context).textTheme.headlineSmall),
-          Text('${number(result.area)} м²${surface == 1 ? "" : "  ·  вычтено проёмов ${number(result.deducted)} м²"}'),
-        ] else const Text('Проверьте расход, вес мешка и запас.'),
+          if (surface != 1) ...[
+            Text('До вычетов ${number(result.area + result.deducted + result.tile)} м²'),
+            Text('Проёмы −${number(result.deducted)} → ${number(result.area + result.tile)} м²'),
+            Text('Плитка −${number(result.tile)} → ${number(result.area)} м²'),
+          ] else Text('Потолок ${number(result.area)} м²'),
+        ] else Text(invalid != null ? '${invalid.name} · проверьте площадь плитки' :
+          'Проверьте расход, толщину, вес мешка и запас.'),
+        if (surface != 1 && room != null && room!.floorId == widget.floorId && widget.onSaveTile != null)
+          Padding(padding: const EdgeInsets.only(top: 14), child: Row(children: [
+            Expanded(child: input('Оставляем плитку, м²', 'tile-${room!.faceKey}',
+                (tileOf(room!) ?? 0).toString(), (v) => edited[room!] = v)),
+            IconButton(tooltip: 'Сохранить площадь в комнате', icon: const Icon(Icons.save_outlined),
+              onPressed: saving || invalid != null ? null : () async {
+                final selected = room!;
+                setState(() => saving = true);
+                try {
+                  await widget.onSaveTile!(selected, tileOf(selected)!);
+                } finally {
+                  if (mounted) setState(() => saving = false);
+                }
+              }),
+          ])),
         Row(children: [
           const Expanded(child: Text('Слоёв')),
           IconButton(onPressed: layers > 1 ? () => setState(() => layers--) : null, icon: const Icon(Icons.remove)),
@@ -70,7 +101,9 @@ class _PuttySheetState extends State<PuttySheet> {
           IconButton(onPressed: layers < 99 ? () => setState(() => layers++) : null, icon: const Icon(Icons.add)),
         ]),
         const SizedBox(height: 6),
-        input('Расход на слой, кг/м²', 'putty-rate', '1', (n) => rate = n),
+        input('Расход, кг/м² на 1 мм', 'putty-rate', '1', (n) => rate = n),
+        const SizedBox(height: 14),
+        input('Толщина одного слоя, мм', 'putty-thickness', '1', (n) => thickness = n),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(child: input('Мешок, кг', 'putty-bag', '20', (n) => bag = n)),
@@ -79,6 +112,12 @@ class _PuttySheetState extends State<PuttySheet> {
         ]),
         const SizedBox(height: 12),
         const Text('Укажите расход с упаковки для своей толщины слоя. Откосы не включены.'),
+        if (room == null && widget.thresholds > 0) ...[
+          const Divider(),
+          Text('Пол · ${number(selection.fold<double>(0,(sum,r)=>sum+r.ceiling))} м²'
+            ' + ${widget.thresholds.toStringAsFixed(3).replaceAll(".",",")} м² в дверях'),
+          Text('Всего с порогами ${(selection.fold<double>(0,(sum,r)=>sum+r.ceiling)+widget.thresholds).toStringAsFixed(3).replaceAll(".",",")} м²'),
+        ],
       ]),
     );
   }

@@ -498,7 +498,7 @@ jobs:
           if [[ "$REQUEST_STABLE_RELEASE" == true ]]; then
             expected_package=ru.zamer.zamer_app
           elif [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then
-            expected_package=ru.zamer.zamer_app.preview.cad2
+            expected_package=ru.zamer.zamer_app.preview.cad2.r${GITHUB_RUN_NUMBER}
           elif [[ "$ZAMER_CASHMERE_PREVIEW" == true ]]; then
             expected_package=ru.zamer.zamer_app.preview.cashmere
           elif [[ "$ZAMER_FIELD_PREVIEW" == true ]]; then
@@ -639,7 +639,7 @@ jobs:
           done
           test "$boot" = 1
           export ZAMER_TEST_PACKAGE="${{ (github.ref == 'refs/heads/codex/zamer-cashmere-p20-render' || (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2')) && 'ru.zamer.zamer_app.preview.cashmere' || 'ru.zamer.zamer_app.preview.p182' }}"
-          if [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then export ZAMER_TEST_PACKAGE=ru.zamer.zamer_app.preview.cad2; fi
+          if [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then export ZAMER_TEST_PACKAGE=ru.zamer.zamer_app.preview.cad2.r${GITHUB_RUN_NUMBER}; fi
           export ZAMER_CHECK_PLAN="${{ (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2') }}"
           adb -s emulator-5554 logcat -s ZamerPlan flutter AndroidRuntime >android-proof/stream.log 2>&1 &
           python3 -u zamer-app/tool/android_field_smoke.py

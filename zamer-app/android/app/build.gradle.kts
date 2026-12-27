@@ -17,6 +17,7 @@ val stableSigning = listOf(
 // An opt-in side-by-side build keeps the original preview and its data
 // available even when CI uses a different temporary signing identity.
 val fieldPreview = !stableSigning && System.getenv("ZAMER_FIELD_PREVIEW") == "true"
+val cadBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
 val cadPreview = System.getenv("GITHUB_REF") == "refs/heads/codex/zamer-cad-2"
 val cashmerePreview = !stableSigning && System.getenv("ZAMER_CASHMERE_PREVIEW") == "true"
 
@@ -49,7 +50,7 @@ android {
         manifestPlaceholders["zamerAppLabel"] =
             when {
                 stableSigning -> "Замер"
-                cadPreview && cashmerePreview -> "Замер • CAD 2"
+                cadPreview && cashmerePreview -> "Замер • CAD $cadBuild"
                 cashmerePreview -> "Замер • Cashmere"
                 fieldPreview -> "Замер • P18.2"
                 else -> "Замер • тест"
@@ -75,7 +76,7 @@ android {
                 // Keep the main app/data untouched when the runner debug
                 // key changes between CI builds.
                 applicationIdSuffix = when {
-                    cadPreview && cashmerePreview -> ".preview.cad2"
+                    cadPreview && cashmerePreview -> ".preview.cad2.r$cadBuild"
                     cashmerePreview -> ".preview.cashmere"
                     fieldPreview -> ".preview.p182"
                     else -> ".preview"

@@ -124,12 +124,10 @@ class CadPlanPainterV2 extends CustomPainter {
     if (visibleCategories.contains(PlanDisplayLayer.electrical)) {
       _electrical(canvas);
     }
-    if (visibleCategories.contains(PlanDisplayLayer.roomLabels)) {
-      _roomLabels(canvas, faces);
-    }
+    final layout = CadDimensionLayout(zoom);
     if (showDimensions) {
       if (visibleCategories.contains(PlanDisplayLayer.dimensions)) {
-        _innerDimensions(canvas, faces);
+        _innerDimensions(canvas, faces, layout);
       }
       // Axial labels are engineering reference data. They are opt-in:
       // room measurements always refer to inside corners, not these axes.
@@ -137,6 +135,9 @@ class CadPlanPainterV2 extends CustomPainter {
         _outerDimensions(canvas);
       }
       _controlDimensions(canvas);
+    }
+    if (visibleCategories.contains(PlanDisplayLayer.roomLabels)) {
+      _roomLabels(canvas, faces, layout);
     }
     if (collisionKinds.isNotEmpty) _collisionOverlay(canvas);
   }
@@ -1220,7 +1221,7 @@ class CadPlanPainterV2 extends CustomPainter {
     }
   }
 
-  void _roomLabels(Canvas canvas, List<RoomFace> faces) {
+  void _roomLabels(Canvas canvas, List<RoomFace> faces, CadDimensionLayout layout) {
     for (final face in faces) {
       final meta = _metaFor(face);
       final center = _q(face.centroid);
@@ -1257,12 +1258,26 @@ class CadPlanPainterV2 extends CustomPainter {
         width: painter.width + 11,
         height: painter.height + 7,
       );
-      if(blueprint){
-        final bounds=_roomPath(face).getBounds();
-        final factor=(1.15/math.max(.28,zoom)).clamp(.65,3.8).toDouble();
-        if(bounds.width < box.width*factor+32/zoom || bounds.height < box.height*factor+42/zoom)continue;
+      if (blueprint) {
+        final path = _roomPath(face);
+        final factor = 1.15 * layout.unit;
+        final slot = layout.roomSlot(path, center, box.size * factor);
+        if (slot == null) {
+          final compact = TextPainter(
+            text: TextSpan(text: title, style: TextStyle(color: const Color(0xff302a26),
+              fontSize: 10*layout.unit, fontWeight: FontWeight.w600)),
+            maxLines: 1, ellipsis: '…', textDirection: TextDirection.ltr,
+          )..layout(maxWidth: math.min(88*layout.unit, path.getBounds().width*.75));
+          final small = layout.roomSlot(path,center,Size(compact.width+6*layout.unit,compact.height+4*layout.unit));
+          if (small != null) {
+            canvas.drawRRect(RRect.fromRectAndRadius(small,Radius.circular(3*layout.unit)),
+              Paint()..color=const Color(0xeefaf5ed));
+            compact.paint(canvas,small.center-Offset(compact.width/2,compact.height/2));
+          }
+          continue;
+        }
         canvas.save();
-        canvas.translate(center.dx,center.dy);
+        canvas.translate(slot.center.dx, slot.center.dy);
         canvas.scale(factor);
         canvas.translate(-center.dx,-center.dy);
       }
@@ -1282,11 +1297,10 @@ class CadPlanPainterV2 extends CustomPainter {
   /// real room-side wall faces, including unequal-thickness inner corners.
   /// A split host wall forms one uninterrupted dimension if its inner face
   /// remains collinear across the T-junction.
-  void _innerDimensions(Canvas canvas, List<RoomFace> faces) {
+  void _innerDimensions(Canvas canvas, List<RoomFace> faces, CadDimensionLayout layout) {
     // CAD world stays in millimetres, but dimension labels and witness lines
     // occupy constant screen space as zoom changes.
-    final invZoom = 1.0 / math.max(0.28, zoom);
-    final layout=CadDimensionLayout(zoom);
+    final invZoom = layout.unit;
     final linePaint = Paint()
       ..color = blueprint ? const Color(0x98675b50) : const Color(0xFFC9AE88).withValues(alpha: .48)
       ..strokeWidth = .48 * invZoom;
@@ -1299,7 +1313,7 @@ class CadPlanPainterV2 extends CustomPainter {
       final a = _q(dimension.start);
       final b = _q(dimension.end);
       final vector = b - a;
-      if (vector.distance * zoom < 54) continue;
+      if (vector.distance < 1e-8 || (!blueprint && vector.distance * zoom < 54)) continue;
 
       final tangent = vector / vector.distance;
       // The half-edge traversal keeps the room on its right in screen
@@ -1328,9 +1342,15 @@ class CadPlanPainterV2 extends CustomPainter {
 
       // Distance is calculated in millimetres from the offset polygon and
       // rounded only for display. Saved CAD geometry retains full precision.
-      if (vector.distance * zoom < 70) continue;
+      if (!blueprint && vector.distance * zoom < 70) continue;
       final slot=blueprint?layout.place(a,b,dimension.lengthMm.round()):null;
-      if(blueprint && slot==null)continue;
+      if (blueprint && slot == null) continue;
+      if (slot != null && ((slot.center - (a+b)/2).dx*roomNormal.dx +
+          (slot.center - (a+b)/2).dy*roomNormal.dy - marginPx).abs() > invZoom) {
+        final anchor = (a+b)/2;
+        canvas.drawLine(anchor, slot.center, capPaint);
+        canvas.drawCircle(anchor, 1.6*invZoom, capPaint);
+      }
       final text = TextPainter(
         text: TextSpan(
           text: '${dimension.lengthMm.round()}',

@@ -32,7 +32,7 @@ class MeasureBookmark {
   WorkspaceDomain domain;
   final ValueChanged<WorkspaceDomain>? onDomain;
   PlanViewportSnapshot? viewport;
-  bool livePlan = true;
+  bool livePlan = false;
 }
 
 /// Unified Measure preserved from the functional 1.5.7 line, with the
@@ -103,7 +103,7 @@ class _RecoveredMeasureWorkspaceScreenState
   @override
   void initState() {
     super.initState();
-    _livePlan = widget.bookmark?.livePlan ?? true;
+    _livePlan = widget.bookmark?.livePlan ?? false;
     _session.selectDomain(widget.bookmark?.domain ?? WorkspaceDomain.plan);
     _sharedViewport = ValueNotifier<PlanViewportSnapshot?>(
       widget.bookmark?.viewport,
@@ -117,7 +117,7 @@ class _RecoveredMeasureWorkspaceScreenState
       _blending=false;
       _selectionKind=null;
       _planTool=MeasurePlanTool.select;
-      _livePlan=widget.bookmark?.livePlan??true;
+      _livePlan=widget.bookmark?.livePlan??false;
       _sharedViewport.value=identical(widget.bookmark,oldWidget.bookmark)?null:widget.bookmark?.viewport;
     }
   }

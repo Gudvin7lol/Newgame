@@ -22,11 +22,12 @@ import '../services/precision_plan.dart';
 import '../services/inside_chain.dart';
 import '../services/wall_limits.dart';
 import '../services/putty_takeoff.dart';
+import '../services/doorway_floor_service.dart';
 import '../widgets/putty_sheet.dart';
 import '../services/architectural_edit.dart';
 import '../services/plan_batch.dart';
 import '../services/wall_drawing_service.dart';
-import '../services/wall_length_edit_service.dart';
+import '../services/measure_resize.dart';
 import '../services/room_interior_dimensions_service.dart';
 import '../services/material_catalog.dart';
 import '../services/object_catalog.dart';
@@ -217,12 +218,22 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   void _putty() {
     final floors = widget.projectFloors;
-    final rooms = PuttyRoom.collect(floors == null || floors.isEmpty ? [floor] : floors);
+    final all = floors == null || floors.isEmpty ? [floor] : floors;
+    final rooms = PuttyRoom.collect(all);
+    final thresholds = all.fold<double>(0, (v,f) =>
+        v + DoorwayFloorService.internalThresholdsM2(f, GeometryService.roomFaces(f)));
     final selected = rooms.where((r) =>
       r.floorId == floor.id && r.faceKey == _selectedRoomFaceKey).firstOrNull;
     showModalBottomSheet<void>(context: context, showDragHandle: true,
       isScrollControlled: true, useSafeArea: true,
-      builder: (_) => SafeArea(child: PuttySheet(rooms, initialRoom: selected)));
+      builder: (_) => SafeArea(child: PuttySheet(rooms, initialRoom: selected, floorId: floor.id, thresholds: thresholds,
+        onSaveTile: (room, area) async {
+          GeometryService.syncRoomMetadata(floor);
+          final meta = floor.roomMetaByKey(room.faceKey);
+          if (meta == null || meta.retainedTileM2 == area) return;
+          meta.retainedTileM2 = area;
+          await _changed();
+        })));
   }
   String? _dimensionStartNodeId;
   math.Point<double>? _dimensionStartInterior;
@@ -1340,9 +1351,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             if(rect==null || !rect.contains(p))continue;
             final edge=face.edges[d.startEdgeIndex];
             final w=floor.wallById(edge.wallId);
-            if(w==null||w.isCurved||d.endEdgeIndex!=(d.startEdgeIndex+1)%face.edges.length)continue;
+            if(w==null||w.isCurved)continue;
             setState(()=>_selectedWallId=w.id);
-            await _resizeSelectedWall(inner:d.lengthMm,faceKey:face.key);
+            await _resizeSelectedWall(faceKey:face.key);
             return;
           }
         }
@@ -1352,6 +1363,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       final face=wall==null && opening==null?_roomAt(p):null;
       final again=opening!=null && opening.opening.id==_selectedOpeningId;
       final sameWall=wall!=null && wall.id==_selectedWallId;
+      final sameRoom=face != null && face.key == _selectedRoomFaceKey;
       setState((){
         _selectedOpeningWallId=opening?.wall.id;
         _selectedOpeningId=opening?.opening.id;
@@ -1365,6 +1377,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         wall!=null?'wall':face==null?null:'room');
       if(again && opening!=null)await _editOpening(opening.wall,opening.opening);
       if(sameWall)await _resizeSelectedWall();
+      if(sameRoom && face != null && _selectedRoomMeta != null) {
+        await _showCashmereRoomDetails(face,_selectedRoomMeta!);
+      }
       return;
     }
     // Direct interaction on the same production CAD viewport. A tool change
@@ -1390,9 +1405,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           widget.onSelectionChanged?.call(
               _selectedNodeId != null ? 'node' : null);
         case MeasurePlanTool.exterior:
-          await _createWall(p, type: WallType.exterior);
+          await _createWall(p, type: WallType.exterior, askLength:true);
         case MeasurePlanTool.partition:
-          await _createWall(p, type: WallType.partition);
+          await _createWall(p, type: WallType.partition, askLength:true);
         case MeasurePlanTool.arc:
         case MeasurePlanTool.precision:
           await _createArc(p);
@@ -1739,7 +1754,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     );
   }
 
-  Future<void> _createWall(Offset p, {WallType type = WallType.partition}) async {
+  Future<void> _createWall(Offset p, {WallType type = WallType.partition, bool askLength = false}) async {
     if (_wallStartNodeId == null) {
       final snapshot = FloorPlan.fromJson(floor.toJson());
       late final PlanNode node;
@@ -1775,6 +1790,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     }
     final snap = _snapDrawTarget(start, _toMm(p));
     setState(() => _lastWallSnapLabel = snap.label);
+    if (askLength && _insideChain && snap.targetNodeId != _wallChainFirstNodeId) {
+      final dx = snap.point.x-start.xMm, dy = snap.point.y-start.yMm;
+      final degrees = math.atan2(dy,dx) * 180 / math.pi;
+      await _enterWallLength(bearing: degrees, hint: math.sqrt(dx*dx+dy*dy));
+      return;
+    }
     await _commitWallSegment(
       start: start,
       point: snap.point,
@@ -1876,7 +1897,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     return GeometryService.distance(first, last);
   }
 
-  Future<String?> _submitSide(double? length, double degrees) async {
+  Future<String?> _submitSide(double? length, double degrees, bool entered) async {
     final start = floor.nodeById(_wallStartNodeId ?? '');
     final first = floor.nodeById(_wallChainFirstNodeId ?? '');
     if (start == null || first == null) return 'Отметьте начальную точку';
@@ -1885,18 +1906,18 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           start: math.Point<double>(start.xMm, start.yMm),
           lengthMm: length, angleDegrees: degrees % 360);
     return _commitWallSegment(start: start, point: point,
-      typedMm: length, fromSheet: true,
+      typedMm: entered ? length : null, fromSheet: true,
       type: widget.planTool == MeasurePlanTool.exterior
           ? WallType.exterior : WallType.partition);
   }
 
-  Future<void> _enterWallLength() async {
+  Future<void> _enterWallLength({double? bearing, double? hint}) async {
     if (floor.nodeById(_wallStartNodeId ?? '') == null) return;
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: ZamerColors.surface, showDragHandle: true,
       builder: (_) => _SideEntry(
-        inside: _insideChain, initialAngle: _lastWallAngleDegrees,
+        inside: _insideChain, initialAngle: bearing ?? _lastWallAngleDegrees, hint: hint,
         segment: () => _wallChainSegments,
         remaining: () => _closingDistance,
         finished: () => _wallStartNodeId == null,
@@ -2539,144 +2560,73 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     await _changed();
   }
 
-  Future<void> _resizeSelectedWall({double? inner,String? faceKey}) async {
+  Future<void> _resizeSelectedWall({String? faceKey, bool axis = false}) async {
     final wall = _selectedWall;
     if (wall == null) return;
-
-    if(wall.lockLength){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Снимите фиксацию длины в меню стены')));return;
-    }
-    final original=inner??floor.wallLengthMm(wall);
-    var lengthText = original.round().toString();
-    var keepStartFixed = true;
-    final target = await showModalBottomSheet<(double, bool)>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final options = MeasureSpan.choices(floor,wall);
+    var span = axis ? options.last :
+      options.where((o) => o.faceKey == (faceKey ?? _selectedRoomFaceKey) && o.faceKey != null).firstOrNull ?? options.first;
+    var keepA = true;
+    String initial() => span.mm.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    var lengthText = initial();
+    final preview = await showModalBottomSheet<FloorPlan>(
+      context: context, isScrollControlled: true, showDragHandle: true, useSafeArea: true,
       backgroundColor: ZamerColors.surface,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: AnimatedPadding(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheet).bottom,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 18),
-            child: StatefulBuilder(
-              builder: (context, refresh) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(inner==null?'Изменить длину стены':'Внутренний размер',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Текущая длина: ${original.round()} мм',
-                    style: const TextStyle(
-                      fontSize: 12, color: ZamerColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    key: const ValueKey('existing-wall-length-mm'),
-                    initialValue: lengthText,
-                    autofocus: true,
-                    onChanged: (value) => lengthText = value,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Новая длина',
-                      suffixText: 'мм',
-                      helperText: 'От 1 мм до 100 м',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('Какой конец оставить неподвижным?',
-                      style: TextStyle(fontSize: 12)),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ChoiceChip(
-                        key: const ValueKey('wall-resize-fix-start'),
-                        label: const Text('Начало'),
-                        selected: keepStartFixed,
-                        onSelected: (_) =>
-                          refresh(() => keepStartFixed = true),
-                      ),
-                      ChoiceChip(
-                        key: const ValueKey('wall-resize-fix-end'),
-                        label: const Text('Конец'),
-                        selected: !keepStartFixed,
-                        onSelected: (_) =>
-                          refresh(() => keepStartFixed = false),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Смежная перпендикулярная стена сместится, сохраняя '
-                    'прямые углы. Сложные узлы блокируются.',
-                    style: TextStyle(
-                      fontSize: 11, color: ZamerColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const ValueKey('existing-wall-length-apply'),
-                      onPressed: () {
-                        final newLength = double.tryParse(
-                          lengthText.trim().replaceAll(',', '.'),
-                        );
-                        if (newLength == null ||
-                            !newLength.isFinite ||
-                            newLength < WallLengthEditService.minLengthMm ||
-                            newLength > WallLengthEditService.maxLengthMm) {
-                          ScaffoldMessenger.of(sheet).showSnackBar(
-                            const SnackBar(
-                              content: Text('Укажите длину 1–100000 мм'),
-                            ),
-                          );
-                          return;
-                        }
-                        Navigator.pop(sheet, (newLength, keepStartFixed));
-                      },
-                      child: const Text('Применить размер'),
-                    ),
-                  ),
-                ],
+      builder: (sheet) => SafeArea(top: false, child: StatefulBuilder(
+        builder: (_, refresh) {
+          final mm = double.tryParse(lengthText.trim().replaceAll(',', '.')) ?? double.nan;
+          final a = floor.nodeById(span.a)!, b = floor.nodeById(span.b)!;
+          final horizontal = (a.xMm-b.xMm).abs() > (a.yMm-b.yMm).abs();
+          final first = horizontal ? a.xMm < b.xMm : a.yMm < b.yMm;
+          String position(bool isA) => horizontal
+            ? (isA == first ? 'слева' : 'справа')
+            : (isA == first ? 'сверху' : 'снизу');
+          final current = ResizePreview.build(floor,span,mm,keepA);
+          final other = current.valid ? null : ResizePreview.build(floor,span,mm,!keepA);
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(sheet).bottom + 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              DropdownButton<MeasureSpan>(
+                value: span, isExpanded: true,
+                items: [for (final option in options) DropdownMenuItem(value: option,
+                  child: Text('${option.label} · ${option.mm.round()} мм', overflow: TextOverflow.ellipsis))],
+                onChanged: (value) => refresh(() {
+                  if (value != null) { span = value; lengthText = initial(); }
+                }),
               ),
-            ),
-          ),
-        ),
-      ),
+              const SizedBox(height: 8),
+              KeyedSubtree(key: ObjectKey(span), child: TextFormField(
+                key: const ValueKey('existing-wall-length-mm'),
+                initialValue: lengthText, autofocus: true,
+                onChanged: (value) => refresh(() => lengthText = value),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Новая длина', suffixText: 'мм'),
+              )),
+              const SizedBox(height: 12),
+              const Text('Закрепить угол'),
+              Wrap(spacing: 8, children: [
+                ChoiceChip(key: const ValueKey('wall-resize-fix-start'),
+                  label: Text('А · ${position(true)}'), selected: keepA,
+                  onSelected: (_) => refresh(() => keepA = true)),
+                ChoiceChip(key: const ValueKey('wall-resize-fix-end'),
+                  label: Text('Б · ${position(false)}'), selected: !keepA,
+                  onSelected: (_) => refresh(() => keepA = false)),
+              ]),
+              Text(current.message, key: const ValueKey('wall-resize-preview')),
+              if (other != null && other.valid)
+                TextButton(onPressed: () => refresh(() => keepA = !keepA),
+                  child: Text('Закрепить ${keepA ? "Б" : "А"} · ${other.message}'))
+              else if (other != null && other.message != current.message)
+                Text('При фиксации ${keepA ? "Б" : "А"} — ${other.message}'),
+              const SizedBox(height: 10),
+              FilledButton(key: const ValueKey('existing-wall-length-apply'),
+                onPressed: !current.valid ? null : () => Navigator.pop(sheet,current.floor),
+                child: const Text('Применить размер')),
+            ]));
+        },
+      )),
     );
-    if (target == null || !mounted) return;
-
-    final preview=FloorPlan.fromJson(floor.toJson());
-    final result = WallLengthEditService.resize(
-      preview, wallId: wall.id, lengthMm: floor.wallLengthMm(wall)+target.$1-original,
-      keepStartFixed: target.$2,
-    );
-    if (!result.isValid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message)),
-      );
-      return;
-    }
-    if(inner!=null){
-      final faces=GeometryService.roomFaces(preview).where((f)=>f.key==faceKey);
-      if(!faces.any((f)=>RoomInteriorDimensionsService.forFace(f).any((d)=>f.edges[d.startEdgeIndex].wallId==wall.id&&(d.lengthMm-target.$1).abs()<1))){
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Нельзя точно изменить этот размер. Проверьте угол и соседние стены.')));return;
-      }
-    }
+    if (!mounted || preview == null) return;
     floor.restoreFrom(preview);
     await _changed();
   }
@@ -3510,7 +3460,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           ]))))));
     if(!mounted||keep==null||floor.wallById(wall.id)!=wall)return;
     switch(keep){
-      case 'resize':await _resizeSelectedWall();
+      case 'resize':await _resizeSelectedWall(axis:true);
       case 'properties':await _editWall();
       case 'length':wall.lockLength=!wall.lockLength;await _changed();
       case 'direction':wall.lockDirection=!wall.lockDirection;await _changed();
@@ -3577,7 +3527,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   key: const ValueKey('selected-wall-length'),
                   onPressed: _resizeSelectedWall,
                   icon: const Icon(Icons.straighten_rounded, size: 14),
-                  label: Text('${floor.wallLengthMm(wall).round()} мм',
+                  label: Text('${MeasureSpan.choices(floor,wall).first.mm.round()} мм',
                     maxLines: 1, overflow: TextOverflow.ellipsis),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 36),
@@ -3782,43 +3732,43 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   );
 
   Future<void> _showCashmereRoomDetails(RoomFace face, RoomMeta meta) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(meta.name, style: ZamerTypography.h2),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.square_foot_outlined),
-                title: const Text('Площадь'),
-                trailing: Text('${face.areaM2.toStringAsFixed(2)} м²',
-                    style: ZamerTypography.h3),
-              ),
-              const Divider(),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.palette_outlined),
-                title: const Text('Материалы и покрытия'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  Navigator.pop(context);
-                  widget.onOpenMaterials();
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
+    var name = meta.name;
+    var height = GeometryService.roomHeightMm(floor,face).toString();
+    final result = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
+      builder: (ctx) => SafeArea(child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, 16+MediaQuery.viewInsetsOf(ctx).bottom),
+        child: StatefulBuilder(builder: (_, refresh) {
+          final h = double.tryParse(height.trim().replaceAll(',', '.'));
+          final valid = name.trim().isNotEmpty && h != null && h.isFinite && h > 0 && h <= 100000;
+          return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Помещение · ${face.areaM2.toStringAsFixed(2)} м²', style: ZamerTypography.h3),
+            const SizedBox(height: 12),
+            TextFormField(key: const ValueKey('room-edit-name'), initialValue: name,
+              decoration: const InputDecoration(labelText: 'Название комнаты'),
+              onChanged: (v) => refresh(() => name=v)),
+            const SizedBox(height: 12),
+            TextFormField(key: const ValueKey('room-edit-height'), initialValue: height,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Высота, мм'),
+              onChanged: (v) => refresh(() => height=v)),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: valid ? () => Navigator.pop(ctx,'save') : null, child: const Text('Сохранить')),
+            TextButton.icon(icon: const Icon(Icons.palette_outlined),
+              onPressed: valid ? () => Navigator.pop(ctx,'materials') : null,
+              label: const Text('Материалы и покрытия')),
+          ]);
+        }),
+      )),
     );
+    if (!mounted || result == null) return;
+    final value = double.parse(height.trim().replaceAll(',', '.'));
+    if (name.trim() != meta.name || value != GeometryService.roomHeightMm(floor,face)) {
+      meta.name = name.trim();
+      if (value != GeometryService.roomHeightMm(floor,face)) meta.ceilingHeightMm = value;
+      await _changed();
+    }
+    if (mounted && result == 'materials') widget.onOpenMaterials();
   }
 
   Widget _cashmereRoomSummary(RoomFace face, RoomMeta meta) => Material(
@@ -3853,6 +3803,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             ),
           ),
         ),
+        IconButton(tooltip: 'Объёмы комнаты', icon: const Icon(Icons.calculate_outlined), onPressed: _putty),
         IconButton(
           tooltip: 'Скрыть карточку помещения',
           icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
@@ -5291,24 +5242,31 @@ class _PlanEditPreview extends CustomPainter {
 }
 
 class _SideEntry extends StatefulWidget {
-  const _SideEntry({required this.inside, required this.initialAngle,
+  const _SideEntry({required this.inside, required this.initialAngle, this.hint,
     required this.segment, required this.remaining, required this.finished,
     required this.submit});
   final bool inside;
   final double initialAngle;
+  final double? hint;
   final int Function() segment;
   final double? Function() remaining;
   final bool Function() finished;
-  final Future<String?> Function(double? length, double degrees) submit;
+  final Future<String?> Function(double? length, double degrees, bool entered) submit;
 
   @override
   State<_SideEntry> createState() => _SideEntryState();
 }
 
 class _SideEntryState extends State<_SideEntry> {
-  final length = TextEditingController();
+  late final length = TextEditingController(text: widget.hint?.round().toString());
   late final angle = TextEditingController(text: widget.initialAngle.toStringAsFixed(2));
   final input = FocusNode();
+  bool entered = false;
+  @override
+  void initState() {
+    super.initState();
+    length.selection = TextSelection(baseOffset: 0, extentOffset: length.text.length);
+  }
   String? error;
   bool busy = false;
 
@@ -5330,7 +5288,7 @@ class _SideEntryState extends State<_SideEntry> {
       return;
     }
     setState(() { busy = true; error = null; });
-    final warning = await widget.submit(close ? null : mm, bearing ?? 0);
+    final warning = await widget.submit(close ? null : mm, bearing ?? 0, entered && !close);
     if (!mounted) return;
     if (warning == null && (!next || widget.finished())) {
       Navigator.pop(context);
@@ -5341,6 +5299,7 @@ class _SideEntryState extends State<_SideEntry> {
       error = warning;
       if (warning == null) {
         length.clear();
+        entered = false;
         if (direction != null) angle.text = direction.toStringAsFixed(0);
       }
     });
@@ -5359,7 +5318,7 @@ class _SideEntryState extends State<_SideEntry> {
         Row(children: [
           Expanded(flex: 3, child: TextField(
             key: const ValueKey('wall-build-length-mm'), controller: length,
-            focusNode: input, autofocus: true,
+            focusNode: input, autofocus: true, onChanged: (_) => entered = true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(labelText: 'Длина, мм'),
           )),
@@ -5387,7 +5346,7 @@ class _SideEntryState extends State<_SideEntry> {
               onPressed: busy ? null : () => add(close: true),
               child: Text('Замкнуть · ${remaining.toStringAsFixed(1)} мм')),
           FilledButton(key: const ValueKey('wall-build-apply'),
-            onPressed: busy ? null : () => add(), child: const Text('По углу')),
+            onPressed: busy ? null : () => add(), child: const Text('Построить')),
         ]),
         TextButton(onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('К плану')),
