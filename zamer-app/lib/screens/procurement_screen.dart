@@ -83,8 +83,7 @@ class _ProcurementScreenState extends State<ProcurementScreen> {
                 );
                 return;
               }
-              if (const {'кор.', 'пач.', 'рул.', 'меш.', 'вед.'}
-                  .contains(line.unit) &&
+              if (ProcurementService.requiresWholePackages(line.unit) &&
                   (value - value.roundToDouble()).abs() > 0.00000001) {
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                   const SnackBar(content: Text('Нужны целые упаковки')),
@@ -222,6 +221,12 @@ class _ProcurementScreenState extends State<ProcurementScreen> {
                             '${row.purchased.toStringAsFixed(2)} ${row.line.unit}',
                             style: ZamerTypography.caption,
                           ),
+                          if (row.line.detail.contains('ориентировочной норме'))
+                            const Text(
+                              'Уточните норму расхода перед закупкой',
+                              style: TextStyle(
+                                color: ZamerColors.warning, fontSize: 11),
+                            ),
                           Text(
                             row.extra > 0
                                 ? 'Сверх плана: ${row.extra.toStringAsFixed(2)} '

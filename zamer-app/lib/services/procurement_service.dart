@@ -21,7 +21,11 @@ class PurchaseCoverage {
 /// Tracks physically purchased material independently of money paid,
 /// stock consumption and acceptance of construction work.
 class ProcurementService {
-  static const _packUnits = {'пач.', 'кор.', 'меш.', 'рул.', 'вед.'};
+  static const _packUnits = {
+    'пач.', 'кор.', 'меш.', 'рул.', 'вед.', 'кан.', 'уп.', 'лист.',
+  };
+
+  static bool requiresWholePackages(String unit) => _packUnits.contains(unit);
 
   static double purchasedFor(MeasureProject project, String estimateKey) =>
       project.materialPurchases
@@ -71,7 +75,7 @@ class ProcurementService {
       throw ArgumentError.value(estimateKey, 'estimateKey',
           'Позиция больше не существует в текущей ведомости закупок');
     }
-    if (_packUnits.contains(line.unit) &&
+    if (requiresWholePackages(line.unit) &&
         (quantity - quantity.roundToDouble()).abs() > 1e-8) {
       throw ArgumentError.value(quantity, 'quantity',
           'Упаковки закупаются целыми штуками');

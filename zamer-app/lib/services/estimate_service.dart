@@ -187,11 +187,18 @@ class EstimateService {
     return ProjectEstimate(lines);
   }
 
-  /// Use the same assigned wall bands and floor zones on room sheets,
-  /// the material screen, and in the project-wide estimate.
+  static String _allowanceDetail(String name) =>
+      allowances.values.any((rule) => rule.$1 == name)
+          ? 'Расход по ориентировочной норме; уточните по упаковке и толщине слоя'
+          : '';
+
+  /// One room takeoff for room sheets, reports, project estimates and
+  /// procurement. Norm previews are transient; the caller must explicitly
+  /// save them if the user approves changes. Zero excludes that material.
   static List<MaterialEstimate> roomMaterials(
-    MeasureProject project, FloorPlan floor, RoomFace face, RoomMeta meta,
-  ) {
+    MeasureProject project, FloorPlan floor, RoomFace face, RoomMeta meta, {
+    Map<String, double>? norms,
+  }) {
     final floorParts = WorkFloorSurfaceService.areas(
         project.workBoard, floor, face);
     final paintWalls = WorkSurfaceService.areaForCode(
@@ -200,59 +207,72 @@ class EstimateService {
         project.workBoard, floor, face, 'wall_tile');
     final assigned = WorkSurfaceService.hasAssignments(
         project.workBoard, floor, meta);
-    final volumes=_volumes(project,floor,meta);
-    return MaterialService.roomEstimates(
-      floor, face, meta, workVolumes:volumes,
+    final volumes = _volumes(project, floor, meta);
+    final paintWall = (meta.materials.wallPaint || assigned) ? paintWalls : 0.0;
+    final tileWall = (meta.materials.wallTile || assigned) ? tileWalls : 0.0;
+    final result = MaterialService.roomEstimates(
+      floor, face, meta, workVolumes: volumes,
       laminateAreaM2: floorParts.laminateM2,
       tileFloorAreaM2: floorParts.tileM2,
-      paintWallAreaM2: (meta.materials.wallPaint || assigned)
-          ? paintWalls : 0,
-      tileWallAreaM2: (meta.materials.wallTile || assigned)
-          ? tileWalls : 0,
+      paintWallAreaM2: paintWall,
+      tileWallAreaM2: tileWall,
     );
+
+    // Defaults are present before the finance screen is ever opened.
+    final rules = {...consumption(project), ...?norms};
+    final section = project.workBoard.tasks.where((task) =>
+        task.floorId == floor.id && task.roomId == meta.id &&
+        task.unit == 'м²');
+    double scheduled(String code, double fallback) {
+      final jobs = section.where((task) =>
+          task.operationCode == code && !task.needsQuantityReview);
+      return jobs.isEmpty
+          ? fallback
+          : jobs.fold<double>(0, (sum, task) => sum + task.quantity);
+    }
+    void include(String code, double basis) {
+      final rule = allowances[code]!;
+      final norm = rules[code]!;
+      final quantity = basis * norm;
+      if (!quantity.isFinite || quantity <= 0) return;
+      result.add(MaterialEstimate(
+        name: rule.$1,
+        unit: rule.$2.split('/').first,
+        quantity: quantity,
+        packages: (quantity / rule.$4 - 1e-9).ceil(),
+        packageSize: rule.$4,
+        packageLabel: code == 'primer' ? 'кан.' : code == 'screws' ? 'уп.' : 'меш.',
+        note: 'Ориентировочная норма: $norm ${rule.$2}. Уточните по упаковке и толщине слоя.',
+      ));
+    }
+
+    include('primer',
+        scheduled('wall_primer', meta.materials.wallPlaster
+            ? GeometryService.roomNetWallAreaM2(floor, face) : 0.0) +
+        scheduled('wall_prime_finish', volumes['wall_paint'] ?? paintWall) +
+        scheduled('ceiling_prime', meta.ceiling.finish == 'paint' ? face.areaM2 : 0.0));
+    include('grout', (volumes['wall_tile'] ?? tileWall) +
+        (volumes['floor_tile'] ?? floorParts.tileM2));
+    include('waterproof', scheduled('wall_waterproof', 0) +
+        scheduled('floor_waterproof', 0));
+    include('screed', scheduled('screed', 0));
+    include('screws', meta.ceiling.finish == 'drywall'
+        ? (volumes['ceiling_gkl'] ?? face.areaM2) : 0.0);
+    return result;
   }
 
-  /// The only material takeoff source for both consumption and purchasing.
-  /// Package rounding is deliberately performed AFTER aggregating demands.
+  /// Package rounding is deliberately performed AFTER aggregating all
+  /// room demands, never by summing their individual package counts.
   static List<MaterialEstimate> _materialTakeoff(MeasureProject project, {FloorPlan? onlyFloor,
       Map<MaterialEstimate,String>? sources,Map<String,double>? norms}) {
-    final rules=norms??(project.finance['consumption'] is Map?consumption(project):null);
     final lines = <MaterialEstimate>[];
     for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
       GeometryService.syncRoomMetadata(floor);
       for (final face in GeometryService.roomFaces(floor)) {
         final meta = floor.roomMetaByKey(face.key);
         if (meta == null) continue;
-        final local=roomMaterials(project, floor, face, meta);
-        if(rules!=null){
-          final section=project.workBoard.tasks.where((t)=>t.floorId==floor.id && t.roomId==meta.id && t.unit=='м²');
-          double scheduled(String code,double fallback){
-            final jobs=section.where((t)=>t.operationCode==code&&!t.needsQuantityReview);
-            return jobs.isEmpty?fallback:jobs.fold<double>(0,(n,t)=>n+t.quantity);
-          }
-          void include(String code,double basis){
-            final rule=allowances[code]!;
-            final qty=basis*(rules[code]??0);
-            if(!qty.isFinite||qty<=0)return;
-            local.add(MaterialEstimate(name:rule.$1,unit:rule.$2.split('/').first,
-              quantity:qty,packageSize:rule.$4,packageLabel:code=='primer'?'кан.':code=='screws'?'уп.':'меш.'));
-          }
-          final parts=WorkFloorSurfaceService.areas(project.workBoard,floor,face);
-          final wall=WorkSurfaceService.areaForCode(project.workBoard,floor,face,'wall_tile');
-          final paint=WorkSurfaceService.areaForCode(project.workBoard,floor,face,'wall_paint');
-          final assigned=WorkSurfaceService.hasAssignments(project.workBoard,floor,meta);
-          final overrides=_volumes(project,floor,meta);
-          final tileWall=overrides['wall_tile']??(meta.materials.wallTile||assigned?wall:0.0);
-          final paintWall=overrides['wall_paint']??(meta.materials.wallPaint||assigned?paint:0.0);
-          include('primer',scheduled('wall_primer',meta.materials.wallPlaster?GeometryService.roomNetWallAreaM2(floor,face):0.0)
-            +scheduled('wall_prime_finish',paintWall)+scheduled('ceiling_prime',meta.ceiling.finish=='paint'?face.areaM2:0.0));
-          include('grout',tileWall+(overrides['floor_tile']??parts.tileM2));
-          include('waterproof',scheduled('wall_waterproof',0)+scheduled('floor_waterproof',0));
-          include('screed',scheduled('screed',0));
-          include('screws',meta.ceiling.finish=='drywall'?(overrides['ceiling_gkl']??face.areaM2):0.0);
-        }
-        for(final item in local){
-          sources?[item]='${floor.id}/${meta.id}';
+        for (final item in roomMaterials(project, floor, face, meta, norms: norms)) {
+          sources?[item] = '${floor.id}/${meta.id}';
           lines.add(item);
         }
       }
@@ -290,6 +310,7 @@ class EstimateService {
         entry.key.substring(pivot + 1),
         entry.value,
         project.unitPrices[entry.key] ?? 0,
+        detail: _allowanceDetail(entry.key.substring(0, pivot)),
       );
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
     return ProjectEstimate(lines);
@@ -333,7 +354,8 @@ class EstimateService {
         final key = '${group.name}|${group.sourceUnit}';
         result.add(EstimateLine(group.name, group.sourceUnit,
             group.required, project.unitPrices[key] ?? 0,
-            detail: 'Расход без округления (упаковка не задана)'));
+            detail: ['Расход без округления (упаковка не задана)',
+              _allowanceDetail(group.name)].where((s) => s.isNotEmpty).join('; ')));
         continue;
       }
       final count = (group.required / size - 1e-9).ceil();
@@ -350,9 +372,12 @@ class EstimateService {
       result.add(EstimateLine(
         group.name, packUnit, count.toDouble(), price,
         priceKey: packKey,
-        detail: 'Нужно ${group.required.toStringAsFixed(2)} '
-            '${group.sourceUnit}; упаковка ${size.toStringAsFixed(2)} '
-            '${group.sourceUnit} / $packUnit',
+        detail: [
+          'Нужно ${group.required.toStringAsFixed(2)} '
+              '${group.sourceUnit}; упаковка ${size.toStringAsFixed(2)} '
+              '${group.sourceUnit} / $packUnit',
+          _allowanceDetail(group.name),
+        ].where((s) => s.isNotEmpty).join('; '),
         derivedPrice: derived,
       ));
     }
