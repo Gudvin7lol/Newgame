@@ -32,8 +32,13 @@ void main() {
         home: EstimateScreen(project: project, onChanged: () async {}),
       ),
     );
-    await tester.ensureVisible(find.text('Краска потолка'));
-    await tester.tap(find.text('Краска потолка'));
+    // Work-linked consumables may occupy earlier rows in this lazy list.
+    await tester.pumpAndSettle();
+    final ceilingPaint = find.text('Краска потолка');
+    await tester.scrollUntilVisible(ceilingPaint, 140,
+        scrollable: find.byType(Scrollable).first);
+    expect(ceilingPaint.hitTestable(), findsOneWidget);
+    await tester.tap(ceilingPaint);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '500');
     await tester.tap(find.text('Сохранить'));

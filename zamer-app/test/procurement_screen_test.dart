@@ -42,7 +42,13 @@ void main() {
     final before = ProcurementService.coverage(project)
         .firstWhere((row) => row.line.name == 'Ламинат / SPC');
     expect(before.remaining, 5);
-    await tester.tap(find.byTooltip('Учесть закупку: Ламинат / SPC'));
+    // Additional work-linked consumables can move this item offscreen.
+    await tester.pumpAndSettle();
+    final recordLaminate = find.byTooltip('Учесть закупку: Ламинат / SPC');
+    await tester.scrollUntilVisible(recordLaminate, 160,
+        scrollable: find.byType(Scrollable).first);
+    expect(recordLaminate.hitTestable(), findsOneWidget);
+    await tester.tap(recordLaminate);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('purchase-quantity')), '2');
