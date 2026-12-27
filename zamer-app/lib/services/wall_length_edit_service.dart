@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'orthogonal_wall_edit_service.dart';
 
 /// Resizes an already drawn axis-aligned wall while preserving its adjacent
@@ -19,7 +20,7 @@ class WallLengthEditResult {
 }
 
 class WallLengthEditService {
-  static const minLengthMm = 120.0;
+  static const minLengthMm = minWallMm;
   static const maxLengthMm = 100000.0;
   static const toleranceMm = 0.5;
 
@@ -59,7 +60,7 @@ class WallLengthEditService {
     if (!lengthMm.isFinite ||
         lengthMm < minLengthMm ||
         lengthMm > maxLengthMm) {
-      return reject('Укажите длину от 120 мм до 100 м.');
+      return reject('Укажите длину от 1 мм до 100 м.');
     }
 
     final wall = floor.wallById(wallId);
@@ -73,7 +74,7 @@ class WallLengthEditService {
       return reject('У стены отсутствует начальный или конечный узел.');
     }
     final length = floor.wallLengthMm(wall);
-    if (!length.isFinite || length < minLengthMm) {
+    if (!length.isFinite || length < minAxisMm) {
       return reject('Стена имеет недопустимую исходную длину.');
     }
     final isHorizontal = (start.yMm - end.yMm).abs() < toleranceMm;

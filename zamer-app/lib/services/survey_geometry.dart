@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'geometry_service.dart';
 import 'room_interior_dimensions_service.dart';
 
@@ -72,7 +73,7 @@ class SurveyGeometry {
     double getLength(int i,int j){
       final l=lines.firstWhere((v)=>v.i==i&&v.j==j||v.i==j&&v.j==i);
       final m=f.dimensionRecords[l.key]?.valueMm;
-      if(m==null||!m.isFinite||m<120||m>100000)throw StateError('Укажите размер от 120 мм до 100 м · ${l.name}');
+      if(m==null||!m.isFinite||m<minWallMm||m>100000)throw StateError('Укажите размер от 1 мм до 100 м · ${l.name}');
       return m;
     }
     final p=<Vertex>[old.first,old.first+(old[1]-old[0])*(getLength(0,1)/old[0].distanceTo(old[1]))];

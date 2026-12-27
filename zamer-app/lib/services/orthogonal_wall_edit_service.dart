@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 
 /// A narrowly scoped, predictable CAD edit for orthogonal room outlines.
 ///
@@ -24,7 +25,7 @@ class OrthogonalWallMoveResult {
 
 class OrthogonalWallEditService {
   static const double _axisToleranceMm = 0.5;
-  static const double _minimumWallMm = 100;
+  static const double _minimumWallMm = minAxisMm;
   static const double _intersectionEpsilon = 0.01;
 
   static bool _same(double a, double b) =>
@@ -157,7 +158,7 @@ class OrthogonalWallEditService {
         movedWalls.add(wall.id);
         if (originalLength < _minimumWallMm ||
             nextLength < _minimumWallMm) {
-          return reject('Сдвиг оставит стену короче 100 мм.');
+          return reject('Сдвиг оставит стену короче 1 мм.');
         }
         // Prevent flipping a rectangle inside out by moving a wall beyond
         // the opposite side. Every resized wall must retain its direction.

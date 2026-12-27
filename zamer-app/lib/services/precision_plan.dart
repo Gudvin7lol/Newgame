@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'geometry_service.dart';
 import 'wall_length_edit_service.dart';
 
@@ -18,7 +19,7 @@ class PrecisionPlan {
       final x=values[0],y=values[1],angle=values[5]*math.pi/180;
       thickness=values[4];
       final w=values[2]+reference*thickness,h=values[3]+reference*thickness;
-      if(thickness<30||thickness>1500||math.min(w,h)-thickness<120||math.max(w,h)>100000){
+      if(thickness<30||thickness>1500||math.min(w,h)-thickness<minAxisMm||math.max(w,h)>100000){
         throw StateError('Проверьте габариты и толщину стены (30–1500 мм).');
       }
       for(final p in [(0.0,0.0),(w,0.0),(w,h),(0.0,h),(0.0,0.0)]){
@@ -41,7 +42,7 @@ class PrecisionPlan {
         return f;
       }
       final a=f.nodeById(wall.startNodeId)!,b=f.nodeById(wall.endNodeId)!;
-      if(values.first.abs()<thickness||len<120)throw StateError('Недостаточный отступ между стенами.');
+      if(values.first.abs()<thickness||len<minAxisMm)throw StateError('Недостаточный отступ между стенами.');
       final k=values.first/len;
       for(final n in [a,b]){
         points.add(math.Point(n.xMm-(b.yMm-a.yMm)*k,n.yMm+(b.xMm-a.xMm)*k));

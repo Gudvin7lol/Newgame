@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 
 /// Preview of a constrained 2D node move. Keeps originally horizontal and
 /// vertical wall axes in their original orientation. It changes the entire
@@ -30,7 +31,7 @@ class NodeMoveConstraintService {
   const NodeMoveConstraintService._();
 
   static const double _epsilon = 0.5;
-  static const double _minWallLengthMm = 120.0;
+  static const double _minWallLengthMm = minAxisMm;
 
   static NodeMoveConstraintResult evaluate(
     FloorPlan before, {
@@ -96,9 +97,9 @@ class NodeMoveConstraintService {
         (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y),
       );
       if (oldLength >= _minWallLengthMm &&
-          distance < _minWallLengthMm - .01) {
+          distance < _minWallLengthMm) {
         return const NodeMoveConstraintResult(
-          isValid: false, message: 'Стена станет короче 120 мм',
+          isValid: false, message: 'Стена станет короче 1 мм',
         );
       }
       // A wall must not silently reverse its start/end direction: openings,
@@ -226,7 +227,7 @@ class NodeMoveConstraintService {
     math.Point<double> a, math.Point<double> b,
     math.Point<double> c, math.Point<double> d,
   ) {
-    const tolerance = 0.5, minOverlap = 10.0;
+    const tolerance = 0.5, minOverlap = .5;
     final vertical = (a.x - b.x).abs() < tolerance &&
         (c.x - d.x).abs() < tolerance &&
         (a.x - c.x).abs() < tolerance;

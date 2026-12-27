@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 
 enum NodeSnapKind { none, node, midpoint, wall, ortho, angle45, alignX, alignY, grid }
 
@@ -314,6 +315,11 @@ class GeometryService {
     return best;
   }
 
+  // Measure endpoint clearances in mm. A percentage of a 5 m wall
+  // used to orphan even a deliberate 75 mm return.
+  static bool _withinHost(FloorPlan floor, WallProjection hit) =>
+      math.min(hit.t, 1 - hit.t) * floor.wallLengthMm(hit.wall) >= minAxisMm;
+
   static PlanNode ensureAnchor(
     FloorPlan floor,
     math.Point<double> p, {
@@ -323,7 +329,7 @@ class GeometryService {
     final node = nearestNode(floor, p, thresholdMm: captureMm);
     if (node != null) return _connectInteriorNode(floor, node);
     final wallHit = nearestWallProjection(floor, p, thresholdMm: captureMm);
-    if (wallHit != null && wallHit.t > 0.02 && wallHit.t < 0.98) {
+    if (wallHit != null && _withinHost(floor, wallHit)) {
       return _splitWallAt(floor, wallHit.wall, wallHit.t, wallHit.point);
     }
     final created = PlanNode(
@@ -479,7 +485,7 @@ class GeometryService {
       final wallHit = nearestWallProjection(
         floor, endPoint, thresholdMm: endpointCaptureMm,
       );
-      if (wallHit != null && wallHit.t > 0.02 && wallHit.t < 0.98) {
+      if (wallHit != null && _withinHost(floor, wallHit)) {
         end = _splitWallAt(floor, wallHit.wall, wallHit.t, wallHit.point);
       } else {
         end = PlanNode(
@@ -498,7 +504,7 @@ class GeometryService {
     final p0 = math.Point<double>(start.xMm, start.yMm);
     final p1 = math.Point<double>(end.xMm, end.yMm);
     final newLen = _pointDistance(p0, p1);
-    if (newLen < 20) return end;
+    if (newLen < minAxisMm) return end;
 
     final hitsByWall = <String, List<_IntersectionHit>>{};
     final newCutPoints = <_NewCut>[_NewCut(0, start), _NewCut(1, end)];
@@ -514,8 +520,8 @@ class GeometryService {
         math.Point(b.xMm, b.yMm),
       );
       if (hit == null) continue;
-      if (hit.tNew <= 0.0005 || hit.tNew >= 0.9995) continue;
-      if (hit.tWall <= 0.0005 || hit.tWall >= 0.9995) {
+      if (math.min(hit.tNew, 1 - hit.tNew) * newLen <= .5) continue;
+      if (math.min(hit.tWall, 1 - hit.tWall) * distance(a, b) <= .5) {
         final existingNode = hit.tWall <= 0.5 ? a : b;
         newCutPoints.add(_NewCut(hit.tNew, existingNode));
         continue;
@@ -536,7 +542,7 @@ class GeometryService {
     newCutPoints.sort((a, b) => a.t.compareTo(b.t));
     final compact = <_NewCut>[];
     for (final cut in newCutPoints) {
-      if (compact.isEmpty || (cut.t - compact.last.t).abs() > 0.0005) {
+      if (compact.isEmpty || (cut.t - compact.last.t).abs() * newLen > .5) {
         compact.add(cut);
       } else if (compact.last.node.id != cut.node.id) {
         compact[compact.length - 1] = cut;
@@ -546,7 +552,10 @@ class GeometryService {
     for (var i = 0; i < compact.length - 1; i++) {
       final a = compact[i].node;
       final b = compact[i + 1].node;
-      if (a.id == b.id || distance(a, b) < 20) continue;
+      if (a.id == b.id) continue;
+      if (distance(a, b) < minAxisMm) {
+        throw StateError('Узлы ближе 1 мм. Проверьте стык.');
+      }
       if (_wallExists(floor, a.id, b.id)) continue;
       final newWall = PlanWall(
         id: _id('w'),
@@ -593,7 +602,7 @@ class GeometryService {
       if (length2 < 1) continue;
       final t = ((position.x - a.xMm) * vx +
           (position.y - a.yMm) * vy) / length2;
-      if (t <= .02 || t >= .98) continue;
+      if (math.min(t, 1 - t) * math.sqrt(length2) < minAxisMm) continue;
       final projected = math.Point<double>(
         a.xMm + vx * t,
         a.yMm + vy * t,
@@ -612,8 +621,8 @@ class GeometryService {
 
   static PlanNode divideWall(FloorPlan floor,PlanWall wall,double mm) {
     final length=floor.wallLengthMm(wall);
-    if(wall.isCurved||!mm.isFinite||mm<120||length-mm<120){
-      throw StateError('Для разделения оставьте с каждой стороны минимум 120 мм прямой стены.');
+    if(wall.isCurved||!mm.isFinite||mm<minWallMm||length-mm<minAxisMm){
+      throw StateError('Для разделения оставьте с каждой стороны минимум 1 мм прямой стены.');
     }
     final a=floor.nodeById(wall.startNodeId)!,b=floor.nodeById(wall.endNodeId)!;
     final t=mm/length;
@@ -715,12 +724,21 @@ class GeometryService {
     }
     breakDistances.add(wallLength);
 
+    for (var i = 1; i < chain.length; i++) {
+      if (chain[i - 1].id != chain[i].id &&
+          distance(chain[i - 1], chain[i]) < minAxisMm) {
+        throw StateError('Узлы ближе 1 мм. Проверьте стык.');
+      }
+    }
     floor.walls.removeWhere((w) => w.id == wall.id);
     final produced = <(PlanWall, double, double)>[];
     for (var i = 0; i < chain.length - 1; i++) {
       final a = chain[i];
       final b = chain[i + 1];
-      if (a.id == b.id || distance(a, b) < 20) continue;
+      if (a.id == b.id) continue;
+      if (distance(a, b) < minAxisMm) {
+        throw StateError('Узлы ближе 1 мм. Проверьте стык.');
+      }
       final segment = wall.copyWith(
         id: _id('w'),
         startNodeId: a.id,
@@ -1111,8 +1129,8 @@ class GeometryService {
             math.Point(b2.xMm, b2.yMm),
           );
           if (hit == null) continue;
-          final interior1 = hit.tNew > 0.001 && hit.tNew < 0.999;
-          final interior2 = hit.tWall > 0.001 && hit.tWall < 0.999;
+          final interior1 = math.min(hit.tNew, 1 - hit.tNew) * distance(a1, b1) > .5;
+          final interior2 = math.min(hit.tWall, 1 - hit.tWall) * distance(a2, b2) > .5;
           if (!interior1 && !interior2) continue;
 
           PlanNode junction;
@@ -1184,7 +1202,7 @@ class GeometryService {
       if (w.startNodeId == w.endNodeId) return true;
       final a = floor.nodeById(w.startNodeId);
       final b = floor.nodeById(w.endNodeId);
-      return a == null || b == null || distance(a, b) < 10;
+      return a == null || b == null || distance(a, b) < minAxisMm;
     });
 
     final seen = <String, PlanWall>{};
@@ -1887,7 +1905,7 @@ class GeometryService {
       final dx = b.xMm - a.xMm;
       final dy = b.yMm - a.yMm;
       final len = math.sqrt(dx * dx + dy * dy);
-      if (len < 1) return const [];
+      if (len < minAxisMm) return const [];
       final nx = -dy / len; // right normal in screen coordinates
       final ny = dx / len;
       final off = wall.thicknessMm / 2;

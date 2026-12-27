@@ -527,6 +527,7 @@ class PlanWall {
     this.heightOverrideMm,
     this.note = '',
     this.demolition = false,this.lockLength=false,this.lockDirection=false,
+    this.insideDraft = false, this.typedInsideMm,
     this.projectLayer = ProjectLayer.existing,
     this.curveGroupId,
     this.curveRadiusMm,
@@ -547,6 +548,10 @@ class PlanWall {
   String note;
   bool demolition;
   bool lockLength,lockDirection;
+  // Open survey chains store corner positions until both adjacent bearings
+  // are known. No legacy project is reinterpreted as a measured draft.
+  bool insideDraft;
+  double? typedInsideMm;
   ProjectLayer projectLayer;
   String? curveGroupId;
   double? curveRadiusMm;
@@ -570,6 +575,7 @@ class PlanWall {
         heightOverrideMm: heightOverrideMm,
         note: note,
         demolition: demolition,lockLength:lockLength,lockDirection:lockDirection,
+        insideDraft: insideDraft, typedInsideMm: typedInsideMm,
         projectLayer: projectLayer,
         curveGroupId: curveGroupId,
         curveRadiusMm: curveRadiusMm,
@@ -594,6 +600,8 @@ class PlanWall {
     'heightOverrideMm': heightOverrideMm,
     'note': note,
     'demolition': demolition,'lockLength':lockLength,'lockDirection':lockDirection,
+    if (insideDraft) 'insideDraft': true,
+    if (insideDraft && typedInsideMm != null) 'typedInsideMm': typedInsideMm,
     'projectLayer': projectLayer.name,
     'curveGroupId': curveGroupId,
     'curveRadiusMm': curveRadiusMm,
@@ -608,6 +616,8 @@ class PlanWall {
 
   factory PlanWall.fromJson(Map<String, dynamic> json) => PlanWall(
     lockLength:json['lockLength']==true,lockDirection:json['lockDirection']==true,
+    insideDraft: json['insideDraft'] == true,
+    typedInsideMm: (json['typedInsideMm'] as num?)?.toDouble(),
     id: json['id'] as String,
     startNodeId: json['startNodeId'] as String,
     endNodeId: json['endNodeId'] as String,

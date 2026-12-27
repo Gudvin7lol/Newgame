@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'geometry_service.dart';
 import 'survey_geometry.dart';
 
@@ -23,8 +24,8 @@ class ArchitecturalEdit{
     final start=values[0],span=values[1],depth=values[2],bevel=values[3],thickness=values[4];
     if(wall.isCurved||wall.lockLength||wall.lockDirection||wall.openings.isNotEmpty||f.electricalPoints.any((p)=>p.wallId==id))
       throw StateError('Выберите прямую свободную стену без фиксации, электрики и проёмов');
-    if(values.any((a)=>!a.isFinite)||start<120||span<120||start+span>len-120||bevel<0||2*bevel>span-120||
-        thickness<30||thickness>1500||depth.abs()>30000||depth!=0&&depth.abs()<120||depth==0&&bevel!=0)throw StateError('Проверьте края, скосы и толщину. Минимальный участок 120 мм');
+    if(values.any((a)=>!a.isFinite)||start<minWallMm||span<minWallMm||start+span>len-minAxisMm||bevel<0||2*bevel>span-minAxisMm||
+        thickness<30||thickness>1500||depth.abs()>30000||depth!=0&&depth.abs()<minWallMm||depth==0&&bevel!=0)throw StateError('Проверьте края, скосы и толщину. Минимальный участок 1 мм');
     final a=SurveyGeometry.node(f,wall.startNodeId),b=SurveyGeometry.node(f,wall.endNodeId);
     final u=(b-a)*(1.0/len),v=Vertex(-u.y,u.x);
     final points=[a,a+u*start,if(depth!=0)...[a+u*(start+bevel)+v*depth,a+u*(start+span-bevel)+v*depth],a+u*(start+span),b];

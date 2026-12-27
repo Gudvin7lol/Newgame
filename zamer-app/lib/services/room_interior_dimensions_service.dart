@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'geometry_service.dart';
 
 /// A true corner-to-corner measurement along the interior face of a room.
@@ -41,7 +42,7 @@ class RoomInteriorDimension {
 /// finishing layers (plaster, tile and panels) must be modelled as geometry
 /// before labels can claim as-built finished dimensions.
 class RoomInteriorDimensionsService {
-  static const double minimumSegmentMm = 1;
+  static const double minimumSegmentMm = minAxisMm;
   static const double straightToleranceMm = .05;
 
   static List<RoomInteriorDimension> forFace(RoomFace face) {

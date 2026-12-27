@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'wall_limits.dart';
 import 'geometry_service.dart';
 
 /// The same snap policy is used by touch-based and dimension-based drawing.
@@ -32,7 +33,7 @@ class WallDrawingTarget {
 }
 
 class WallDrawingService {
-  static const double minimumLengthMm = 120;
+  static const double minimumLengthMm = minWallMm;
   static const double maximumLengthMm = 100000;
 
   /// A complete outline needs at least three committed segments. Touching
@@ -65,7 +66,7 @@ class WallDrawingService {
     final dx = currentPoint.x - start.xMm;
     final dy = currentPoint.y - start.yMm;
     final length = math.sqrt(dx * dx + dy * dy);
-    if (length < minimumLengthMm) return null;
+    if (length < minAxisMm) return null;
     final ux = dx / length, uy = dy / length;
     final junctionIds = <String, int>{};
     for (final wall in floor.walls) {
@@ -248,14 +249,15 @@ class WallDrawingService {
         final ay = p.y - source.y;
         final along = (ax * dy - ay * dx) / denominator;
         t = (ax * uy - ay * ux) / denominator;
-        if (along < 40 || t < 0.01 || t > 0.99) continue;
+        if (along < minAxisMm || t * math.sqrt(length2) < minAxisMm ||
+            (1 - t) * math.sqrt(length2) < minAxisMm) continue;
         projected = math.Point<double>(
           source.x + ux * along, source.y + uy * along,
         );
       } else {
         t = ((candidate.x - p.x) * dx +
                 (candidate.y - p.y) * dy) / length2;
-        if (t < 0.01 || t > 0.99) continue;
+        if (math.min(t, 1 - t) * math.sqrt(length2) < minAxisMm) continue;
         projected = math.Point<double>(p.x + dx * t, p.y + dy * t);
       }
 
