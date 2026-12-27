@@ -9,7 +9,7 @@ void main(){
   test('ivory drawing respects measured object geometry and restores canvas',() async {
     final recorder=ui.PictureRecorder();
     final canvas=ui.Canvas(recorder);
-    canvas.drawColor(const ui.Color(0xffece5db),ui.BlendMode.src);
+    canvas.drawColor(const ui.Color(0xfff4e9df),ui.BlendMode.src);
     final items=<(String,double,double,double,double,double)>[
       ('bed-160',1700,2100,255,318,0),
       ('sofa-3',2200,900,813,162,0),
@@ -34,6 +34,16 @@ void main(){
       CadIvoryObjects.draw(canvas,object,ui.Offset(x,y),.24,1);
       expect(canvas.getSaveCount(),count);
       expect(object.toJson(),saved);
+    }
+    // Exercise the same shapes at apartment scale and arbitrary rotation.
+    for(final (id,w,h,_,_,angle) in items){
+      final sample=PlanObject(id:id,type:PlanObjectType.furniture,catalogId:id,
+        xMm:0,yMm:0,widthMm:w,depthMm:h,heightMm:700,rotationDeg:angle+37);
+      final count=canvas.getSaveCount();
+      final before=canvas.getTransform().toList();
+      CadIvoryObjects.draw(canvas,sample,const ui.Offset(-400,-400),.04,.55);
+      expect(canvas.getSaveCount(),count);
+      expect(canvas.getTransform().toList(),before);
     }
     final picture=recorder.endRecording();
     final image=await picture.toImage(1200,1160);

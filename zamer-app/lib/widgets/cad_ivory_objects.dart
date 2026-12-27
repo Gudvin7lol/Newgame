@@ -12,11 +12,11 @@ class CadIvoryObjects {
   final Offset light;
   double get s=>math.min(w,h);
   double get px=>1/math.max(.28,z);
-  static const milk=Color(0xfffffdf7), linen=Color(0xffeadfd1),
-    edge=Color(0xffb7a58f), seam=Color(0xffbcaa98), ivory=Color(0xfff8f2e9);
+  static const milk=Color(0xfffffdf7), linen=Color(0xfff0e2d6),
+    edge=Color(0xffb7a58f), seam=Color(0xffbcaa98), ivory=Color(0xfffaf1e8);
   static void draw(Canvas canvas,PlanObject object,Offset center,double scale,double zoom){
     final width=object.widthMm*scale,depth=object.depthMm*scale;
-    if(width<=0 || depth<=0)return;
+    if(width<=0 || depth<=0 || !width.isFinite || !depth.isFinite)return;
     final angle=object.rotationDeg*math.pi/180;
     canvas.save();
     canvas.translate(center.dx,center.dy);
@@ -37,16 +37,34 @@ class CadIvoryObjects {
   }
   void relief(Path path,{double lift=0, bool inset=false, Color base=linen}){
     final r=path.getBounds();
-    final d=math.min(8*px,s*lift);
+    final d=math.min(6*px,s*lift*.73);
     if(d>0){
-      c.drawPath(path.shift(light*d),Paint()..color=const Color(0x584e3521)
+      c.drawPath(path.shift(light*d),Paint()..color=const Color(0x484e3521)
         ..maskFilter=MaskFilter.blur(BlurStyle.normal,math.max(.55*px,d*.86)));
-      c.drawPath(path.shift(light*(d*.29)),Paint()..color=const Color(0x52523c27));
+      c.drawPath(path.shift(light*(d*.29)),Paint()..color=const Color(0x40523c27));
     }
     final dir=Alignment(light.dx,light.dy);
     c.drawPath(path,Paint()..shader=LinearGradient(begin:-dir,end:dir,
-      colors: inset ? const [Color(0xffbaa995),Color(0xffe6dacb),milk]
+      colors: inset ? const [Color(0xffd5c1af),Color(0xffe6dacb),milk]
         : [milk,ivory,base],stops:const [0,.38,1]).createShader(r));
+    // A shallow, rounded rim, with fixed world-space illumination.
+    // Avoid extra passes on the smallest symbols.
+    if(!inset && r.shortestSide>9*px){
+      final band=math.min(12*px,r.shortestSide*.095);
+      final rim=Paint()..style=PaintingStyle.stroke;
+      c.save();
+      c.clipPath(path);
+      for(final f in const [1.0,.48,.18]){
+        rim.strokeWidth=2*band*f;
+        rim.shader=LinearGradient(begin:-dir,end:dir,colors:[
+          Colors.white.withValues(alpha:.28),
+          const Color(0x04fff9ef),
+          const Color(0x1661432b),
+        ]).createShader(r);
+        c.drawPath(path,rim);
+      }
+      c.restore();
+    }
     c.drawPath(path,Paint()..style=PaintingStyle.stroke
       ..strokeWidth=math.min(.9*px,.04*s)
       ..shader=LinearGradient(begin:-dir,end:dir,colors:inset?
@@ -60,16 +78,7 @@ class CadIvoryObjects {
     relief(Path()..addOval(Rect.fromCircle(center:p(x,y),radius:r*s)),inset:inset);
   }
   void pillow(double x,double width){
-    Offset q(double a,double b)=>p(x+width*a,.085+.216*b);
-    final path=Path()..moveTo(q(.08,.02).dx,q(.08,.02).dy);
-    void bend(double a,double b,double u,double v){
-      final ctrl=q(a,b),end=q(u,v);
-      path.quadraticBezierTo(ctrl.dx,ctrl.dy,end.dx,end.dy);
-    }
-    bend(.5,.10,.92,.02);bend(1,-.03,.99,.14);bend(.94,.5,.99,.86);
-    bend(1,1.02,.91,.98);bend(.5,.91,.09,.98);bend(0,1.02,.01,.86);
-    bend(.06,.5,.01,.14);bend(0,-.03,.08,.02);path.close();
-    relief(path,lift:.019);
+    block(x,.092,width,.198,.032,lift:.019);
   }
 
   static final _patterns=<String,RegExp>{};
@@ -79,11 +88,20 @@ class CadIvoryObjects {
       block(0,0,1,1,.065,lift:.05);
       block(0,0,1,.065,.028,lift:.01);
       if(w/h<.64){pillow(.16,.68);}else{pillow(.056,.427);pillow(.517,.427);}
-      block(.012,.316,.976,.679,.05,lift:.012,base:const Color(0xffe3d6c6));
-      final fold=Path()..moveTo(.028*w,.332*h)..lineTo(.974*w,.332*h)
-        ..lineTo(.974*w,.675*h)..lineTo(.038*w,.395*h)..close();
-      relief(fold,lift:.009);
-      line(.049,.379,.963,.655,color:const Color(0xffded1c2));
+      final duvet=shape(rect(.008,.309,.984,.685),.045);
+      relief(duvet,lift:.018);
+      c.save();
+      c.clipPath(duvet);
+      final crease=Path()..moveTo(.055*w,.309*h)..lineTo(.65*w,h)
+        ..lineTo(w,h)..lineTo(w,.309*h)..close();
+      final normal=Offset(-.691*h,.595*w);
+      final d=normal/normal.distance*math.min(7*px,.028*s);
+      c.drawPath(crease.shift(d),Paint()..color=const Color(0x48684932)
+        ..maskFilter=MaskFilter.blur(BlurStyle.normal,d.distance*.9));
+      c.drawPath(crease,Paint()..shader=const LinearGradient(
+        begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[milk,linen])
+        .createShader(duvet.getBounds()));
+      c.restore();
     }else if(has('sofa|диван|armchair|lounge-chair|кресло')){
       final corner=id.contains('corner');
       final n=has('chair|кресло')?1:has('sofa-2')?2:3;
@@ -104,11 +122,15 @@ class CadIvoryObjects {
       final n=math.max(1,(w/h).round());
       for(int i=0;i<n;i++){
         final x=i/n;
-        block(x+.02/n,.08,.96/n,.81,.012,inset:true);
-        line(x+.07/n,.49,x+.93/n,.49,weight:1);
-        for(int j=1;j<=6;j++){
-          final t=x+j/(7*n);
-          line(t,.19,t+(j.isEven ? .035:-.035)/n,.79,color:const Color(0xffab9b88));
+        block(x+.02/n,.04,.96/n,.92,.012,inset:true);
+        if(w*z/n>=16){
+          line(x+.12/n,.18,x+.88/n,.18,weight:.85);
+          for(int j=1;j<=3;j++){
+            final t=x+j/(4*n);
+            line(t,.24,t,.56);
+          }
+          line(x+.02/n,.71,x+.98/n,.71);
+          if(h*z>30)line(x+.02/n,.84,x+.98/n,.84);
         }
       }
       line(.02,.925,.98,.925,color:Colors.white);
@@ -157,7 +179,8 @@ class CadIvoryObjects {
       for(final x in [.29,.71]){
         for(final y in [.28,.69]){
           final r=x==.29 ? .143:.164;
-          disc(x,y,r);disc(x,y,r*.79,inset:false);
+          c.drawCircle(p(x,y),s*r,Paint()..color=edge..style=PaintingStyle.stroke
+            ..strokeWidth=math.min(px,.035*s));
         }
       }
     }else if(has('plant|растен')){
