@@ -66,24 +66,19 @@ class WorkSurfaceService {
       final innerLength = math.sqrt(dx * dx + dy * dy);
       final centerLength = floor.wallLengthMm(wall);
       if (innerLength < 1 || centerLength < 1) continue;
-      final wallHeight = math.min(
-          height, wall.heightOverrideMm ?? height).toDouble();
+      final wallHeight = GeometryService.roomFaceWallHeightMm(
+          floor, face, face.edges[i]);
       final tileHeight = tileHeightFor(board, floor, face, wall.id,
           previewHeights: previewHeights).clamp(0.0, wallHeight).toDouble();
       var tileArea = innerLength * tileHeight / 1000000;
       var paintArea = innerLength * (wallHeight - tileHeight) / 1000000;
       for (final opening in wall.openings) {
-        final width = GeometryService.openingWidthOnFaceMm(
-          floor, face, face.edges[i], opening,
-        );
-        final bottom = opening.sillHeightMm.clamp(0, wallHeight).toDouble();
-        final top = (opening.sillHeightMm + opening.heightMm)
-            .clamp(0, wallHeight).toDouble();
-        if (top <= bottom) continue;
-        final tileCut = math.max(0.0, math.min(top, tileHeight) - bottom);
-        final paintCut = math.max(0.0, top - math.max(bottom, tileHeight));
-        tileArea -= width * tileCut / 1000000;
-        paintArea -= width * paintCut / 1000000;
+        // Clip the same opening geometry against both finish bands.
+        // Quick takeoff, paint/tile and plaster therefore share deductions.
+        tileArea -= GeometryService.openingAreaOnFaceBandM2(
+            floor, face, face.edges[i], opening, 0, tileHeight);
+        paintArea -= GeometryService.openingAreaOnFaceBandM2(
+            floor, face, face.edges[i], opening, tileHeight, wallHeight);
       }
       tileArea = math.max(0.0, tileArea);
       paintArea = math.max(0.0, paintArea);

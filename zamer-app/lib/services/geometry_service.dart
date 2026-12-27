@@ -1693,21 +1693,31 @@ class GeometryService {
   static double roomHeightMm(FloorPlan floor, RoomFace face) =>
       floor.roomMetaByKey(face.key)?.ceilingHeightMm ?? floor.defaultHeightMm;
 
-  static double roomGrossWallAreaM2(FloorPlan floor, RoomFace face) {
-    final h = roomHeightMm(floor, face) / 1000.0;
-    return face.perimeterM * h;
+  /// Height of the room-facing wall finish, not the height of the whole
+  /// room when the user explicitly drew a shorter wall.
+  static double roomFaceWallHeightMm(FloorPlan floor, RoomFace face, FaceEdge edge) {
+    final roomHeight = roomHeightMm(floor, face);
+    final wallHeight = floor.wallById(edge.wallId)?.heightOverrideMm ?? roomHeight;
+    return math.max(0.0, math.min(roomHeight, wallHeight));
   }
+
+  static double roomGrossWallAreaM2(FloorPlan floor, RoomFace face) =>
+      face.edges.fold<double>(0, (area, edge) => area +
+          wallFaceLengthMm(face, edge) *
+              roomFaceWallHeightMm(floor, face, edge) / 1000000.0);
 
   /// Intersect a measured opening with the visible part of the wall.
   /// The inner corners shift the ends of the wall, not the width of a door.
-  static double openingWidthOnFaceMm(
+  /// The original start is retained so an arch clipped at an inside corner
+  /// keeps its original shape instead of being squeezed to the visible width.
+  static (double, double, double)? _openingIntervalOnFaceMm(
     FloorPlan floor,
     RoomFace face,
     FaceEdge edge,
     WallOpening opening,
   ) {
     final wall = floor.wallById(edge.wallId);
-    if (wall == null || opening.widthMm <= 0) return 0;
+    if (wall == null || !opening.widthMm.isFinite || opening.widthMm <= 0) return null;
     final start = openingOffsetFromFaceStart(floor, face, edge, opening);
     final axisStart = -wallFaceStartShiftMm(floor, face, edge);
     final left = math.max(start, math.max(0.0, axisStart));
@@ -1715,20 +1725,73 @@ class GeometryService {
       start + opening.widthMm,
       math.min(wallFaceLengthMm(face, edge), axisStart + floor.wallLengthMm(wall)),
     );
-    return math.max(0.0, right - left);
+    return right > left ? (start, left, right) : null;
   }
 
-  static double openingAreaOnFaceM2(FloorPlan floor,RoomFace face,FaceEdge edge,WallOpening o){
-    final width=openingWidthOnFaceMm(floor,face,edge,o);
-    final bottom=math.max(0.0,o.sillHeightMm);
-    final top=math.min(roomHeightMm(floor,face),bottom+o.heightMm);
-    final rise=o.archRise;
-    if(rise<=0||top>=bottom+o.heightMm)return width*math.max(0.0,top-bottom-rise*(1-math.pi/4))/1000000.0;
-    final straight=o.heightMm-rise;
-    final t=((top-bottom-straight)/rise).clamp(0.0,1.0);
-    final crown=rise*(math.asin(t)+t*math.sqrt(1-t*t))*.5;
-    return width*(math.max(0.0,math.min(straight,top-bottom))+crown)/1000000.0;
+  static double openingWidthOnFaceMm(
+    FloorPlan floor,
+    RoomFace face,
+    FaceEdge edge,
+    WallOpening opening,
+  ) {
+    final interval = _openingIntervalOnFaceMm(floor, face, edge, opening);
+    return interval == null ? 0.0 : interval.$3 - interval.$2;
   }
+
+  /// Opening area intersected by one horizontal finish band. The crown of
+  /// an arched opening is the upper half of the same ellipse as the elevation
+  /// renderer, integrated analytically even if a side is clipped at a corner.
+  static double openingAreaOnFaceBandM2(
+    FloorPlan floor, RoomFace face, FaceEdge edge, WallOpening opening,
+    double fromHeightMm, double toHeightMm,
+  ) {
+    final interval = _openingIntervalOnFaceMm(floor, face, edge, opening);
+    if (interval == null || opening.heightMm <= 0) return 0.0;
+    final (start, left, right) = interval;
+    final wallHeight = roomFaceWallHeightMm(floor, face, edge);
+    final bottom = math.max(0.0, math.max(fromHeightMm, opening.sillHeightMm));
+    final top = math.min(wallHeight,
+        math.min(toHeightMm, opening.sillHeightMm + opening.heightMm));
+    if (top <= bottom) return 0.0;
+    final rise = opening.archRise;
+    if (rise <= 0) return (right - left) * (top - bottom) / 1000000.0;
+
+    final spring = opening.sillHeightMm + opening.heightMm - rise;
+    final straight = (right - left) * math.max(0.0, math.min(top, spring) - bottom);
+    final radius = opening.widthMm / 2;
+    final center = start + radius;
+    final x0 = ((left - center) / radius).clamp(-1.0, 1.0).toDouble();
+    final x1 = ((right - center) / radius).clamp(-1.0, 1.0).toDouble();
+
+    double ellipsePrimitive(double x) =>
+        .5 * rise * radius *
+            (math.asin(x) + x * math.sqrt(math.max(0.0, 1 - x * x)));
+
+    // Integral of min(cap, ellipseHeight) over the clipped width. Subtract
+    // the lower band's integral from its upper integral to avoid deducting an
+    // opening twice where the paint/tile bands meet.
+    double crownThrough(double cap) {
+      if (cap <= 0) return 0.0;
+      if (cap >= rise) return ellipsePrimitive(x1) - ellipsePrimitive(x0);
+      final middle = math.sqrt(math.max(0.0, 1 - math.pow(cap / rise, 2)));
+      final middleLeft = math.max(x0, -middle);
+      final middleRight = math.min(x1, middle);
+      if (middleRight <= middleLeft) {
+        return ellipsePrimitive(x1) - ellipsePrimitive(x0);
+      }
+      return ellipsePrimitive(middleLeft) - ellipsePrimitive(x0) +
+          (middleRight - middleLeft) * radius * cap +
+          ellipsePrimitive(x1) - ellipsePrimitive(middleRight);
+    }
+
+    return (straight + math.max(0.0,
+        crownThrough(top - spring) - crownThrough(bottom - spring))) / 1000000.0;
+  }
+
+  static double openingAreaOnFaceM2(
+    FloorPlan floor, RoomFace face, FaceEdge edge, WallOpening opening,
+  ) => openingAreaOnFaceBandM2(
+      floor, face, edge, opening, 0, roomFaceWallHeightMm(floor, face, edge));
 
   static double roomOpeningsAreaM2(FloorPlan floor, RoomFace face) {
     var area = 0.0;
