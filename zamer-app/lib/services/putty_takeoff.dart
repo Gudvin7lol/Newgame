@@ -1,22 +1,29 @@
 import '../models/models.dart';
+import '../models/work_board.dart';
+import 'work_surface_service.dart';
 import 'geometry_service.dart';
 
 class PuttyRoom {
-  const PuttyRoom(this.floorId, this.faceKey, this.name, this.walls, this.openings, this.ceiling, [this.tile = 0]);
+  const PuttyRoom(this.floorId, this.faceKey, this.name, this.walls, this.openings,
+      this.ceiling, [this.tile = 0, this.newTile = 0]);
   final String floorId, faceKey, name;
-  final double walls, openings, ceiling, tile;
+  final double walls, openings, ceiling, tile, newTile;
 
-  static List<PuttyRoom> collect(List<FloorPlan> floors) {
+  String? reviewReasonFor(double retained) =>
+      RoomWallTakeoff(walls, newTile, retained).reviewReason;
+
+  static List<PuttyRoom> collect(List<FloorPlan> floors, {WorkBoard? board}) {
     final rooms = <PuttyRoom>[];
+    final work = board ?? WorkBoard();
     for (final floor in floors) {
       final faces = GeometryService.roomFaces(floor);
       for (final (index, face) in faces.indexed) {
         final title = floor.roomMetaByKey(face.key)?.name ?? 'Помещение ${index + 1}';
+        final takeoff = WorkSurfaceService.roomTakeoff(work, floor, face);
         rooms.add(PuttyRoom(
           floor.id, face.key, floors.length > 1 ? '${floor.name} · $title' : title,
-          GeometryService.roomNetWallAreaM2(floor, face),
-          GeometryService.roomOpeningsAreaM2(floor, face),
-          face.areaM2, floor.roomMetaByKey(face.key)?.retainedTileM2 ?? 0,
+          takeoff.netWalls, GeometryService.roomOpeningsAreaM2(floor, face),
+          face.areaM2, takeoff.retainedTile, takeoff.newTile,
         ));
       }
     }
@@ -41,11 +48,11 @@ class PuttyTakeoff {
     var area = 0.0, deducted = 0.0, tile = 0.0;
     for (final room in rooms) {
       if (walls) {
-        if (room.tile < 0 || room.tile > room.walls + 1e-8) {
-          throw ArgumentError('Проверьте площадь плитки');
-        }
-        area += (room.walls - room.tile).clamp(0, double.infinity).toDouble();
-        tile += room.tile;
+        final issue = room.reviewReasonFor(room.tile);
+        if (issue != null) throw ArgumentError(issue);
+        area += (room.walls - room.newTile - room.tile)
+            .clamp(0, double.infinity).toDouble();
+        tile += room.tile + room.newTile;
         deducted += room.openings;
       }
       if (ceiling) area += room.ceiling;

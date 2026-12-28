@@ -41,11 +41,12 @@ class _PuttySheetState extends State<PuttySheet> {
     }
     final selection = room == null ? widget.rooms : [room!];
     final invalid = selection.where((r) =>
-      tileOf(r) == null || tileOf(r)! > r.walls + 1e-8).firstOrNull;
+      tileOf(r) == null || r.reviewReasonFor(tileOf(r)!) != null).firstOrNull;
     final valid = (rate ?? 0) > 0 && (thickness ?? 0) > 0 && (bag ?? 0) >= .001 &&
       reserve != null && (surface == 1 || invalid == null);
     final result = valid ? PuttyTakeoff(
-      selection.map((r) => PuttyRoom(r.floorId,r.faceKey,r.name,r.walls,r.openings,r.ceiling,tileOf(r) ?? 0)),
+      selection.map((r) => PuttyRoom(r.floorId,r.faceKey,r.name,r.walls,r.openings,
+        r.ceiling,tileOf(r) ?? 0,r.newTile)),
       kgPerLayer: rate!, layers: layers, thicknessMm: thickness!,
       bagKg: bag!, reservePercent: reserve!, walls: surface != 1, ceiling: surface != 0,
     ) : null;
@@ -75,9 +76,11 @@ class _PuttySheetState extends State<PuttySheet> {
           if (surface != 1) ...[
             Text('До вычетов ${number(result.area + result.deducted + result.tile)} м²'),
             Text('Проёмы −${number(result.deducted)} → ${number(result.area + result.tile)} м²'),
-            Text('Плитка −${number(result.tile)} → ${number(result.area)} м²'),
+            if(selection.any((r) => r.newTile > 0))
+              Text('Новая плитка −${number(selection.fold<double>(0,(n,r)=>n+r.newTile))} м²'),
+            Text('Оставляемая плитка −${number(selection.fold<double>(0,(n,r)=>n+(tileOf(r)??0)))} → ${number(result.area)} м²'),
           ] else Text('Потолок ${number(result.area)} м²'),
-        ] else Text(invalid != null ? '${invalid.name} · проверьте площадь плитки' :
+        ] else Text(invalid != null ? '${invalid.name} · ${invalid.reviewReasonFor(tileOf(invalid) ?? -1)}' :
           'Проверьте расход, толщину, вес мешка и запас.'),
         if (surface != 1 && room != null && room!.floorId == widget.floorId && widget.onSaveTile != null)
           Padding(padding: const EdgeInsets.only(top: 14), child: Row(children: [

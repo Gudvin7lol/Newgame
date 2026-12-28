@@ -15,6 +15,8 @@ import 'native_project_screen.dart';
 import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import '../models/work_board.dart';
+import '../services/work_surface_service.dart';
 import '../widgets/room_survey.dart';
 import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
@@ -57,6 +59,7 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
     super.key,
     required this.floor,
     this.projectFloors,
+    this.projectWorkBoard,
     required this.onChanged,
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
@@ -81,6 +84,7 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
 
   final FloorPlan floor;
   final List<FloorPlan>? projectFloors;
+  final WorkBoard? projectWorkBoard;
   final Future<void> Function() onChanged;
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
@@ -219,7 +223,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   void _putty() {
     final floors = widget.projectFloors;
     final all = floors == null || floors.isEmpty ? [floor] : floors;
-    final rooms = PuttyRoom.collect(all);
+    final board = widget.projectWorkBoard ?? WorkBoard();
+    final rooms = PuttyRoom.collect(all, board: board);
     final thresholds = all.fold<double>(0, (v,f) =>
         v + DoorwayFloorService.internalThresholdsM2(f, GeometryService.roomFaces(f)));
     final selected = rooms.where((r) =>
@@ -232,6 +237,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           final meta = floor.roomMetaByKey(room.faceKey);
           if (meta == null || meta.retainedTileM2 == area) return;
           meta.retainedTileM2 = area;
+          final face = GeometryService.roomFaces(floor)
+              .firstWhere((f) => f.key == room.faceKey);
+          WorkSurfaceService.refreshUnstartedFinishes(board, floor, face);
           await _changed();
         })));
   }

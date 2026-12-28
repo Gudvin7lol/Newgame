@@ -340,6 +340,7 @@ class WorkGenerationService {
         final laminateFloor = floorParts.laminateM2 > .0001;
         final assignedWalls = WorkSurfaceService.hasAssignments(
           board, floor, room);
+        final unresolvedWalls = WorkSurfaceService.roomTakeoff(board, floor, face).reviewReason != null;
         final paintArea = WorkSurfaceService.areaForCode(
           board, floor, face, 'wall_paint');
         final tileArea = WorkSurfaceService.areaForCode(
@@ -405,6 +406,8 @@ class WorkGenerationService {
         }
         for (final op in operations) {
           if (!desired.contains(op.code)) continue;
+          if (unresolvedWalls && (WorkSurfaceService.finishCodes.contains(op.code) ||
+              op.code == 'wall_waterproof' || op.code == 'qc_plaster')) continue;
           final key = 'generated:${floor.id}:${room.id}:${op.code}';
           if (existing[key] case final WorkTask saved) {
             inRoom[op.code] = saved;

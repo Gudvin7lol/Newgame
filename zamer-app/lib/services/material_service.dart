@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import '../models/models.dart';
 import 'geometry_service.dart';
 import 'engineering_service.dart';
+import 'work_surface_service.dart';
 
 class MaterialService {
   static MaterialEstimate underlay(RoomMaterialSettings s, double laminateArea) {
@@ -30,6 +31,8 @@ class MaterialService {
     double? laminateAreaM2,
     double? tileFloorAreaM2,
     double? paintWallAreaM2,
+    double? puttyWallAreaM2,
+    double? plasterWallAreaM2,
     double? tileWallAreaM2,
   }) {
     final s = meta.materials;
@@ -44,8 +47,20 @@ class MaterialService {
             ? 0.0 : floorArea);
     final tileFloorArea = workVolumes['floor_tile'] ?? tileFloorAreaM2 ??
         ((s.floorMode == 'tile' || s.floorTile) ? floorArea : 0.0);
-    final paintWallArea = paintWallAreaM2 ?? (s.wallPaint ? wallArea : 0.0);
-    final tileWallArea = tileWallAreaM2 ?? (s.wallTile ? wallArea : 0.0);
+    // Legacy callers without a work board still know the retained area.
+    // Unknown mixed tile overlap must not become a full-wall quantity.
+    final legacyTakeoff = RoomWallTakeoff(
+        wallArea, s.wallTile ? wallArea : 0.0, meta.retainedTileM2);
+    final retained = meta.retainedTileM2 != 0;
+    final legacyBase = retained
+        ? (legacyTakeoff.plasterArea ?? double.nan) : wallArea;
+    final legacyFinish = retained
+        ? (legacyTakeoff.puttyArea ?? double.nan) : wallArea;
+    final paintWallArea = paintWallAreaM2 ?? (s.wallPaint ? legacyFinish : 0.0);
+    final puttyArea = puttyWallAreaM2 ?? (retained ? legacyFinish : paintWallArea);
+    final plasterArea = plasterWallAreaM2 ?? legacyBase;
+    final tileWallArea = tileWallAreaM2 ??
+        (s.wallTile ? (legacyTakeoff.reviewReason == null ? wallArea : double.nan) : 0.0);
 
     for (final layer in meta.floorLayers) {
       if (layer.thicknessMm > 0) {
@@ -129,8 +144,8 @@ class MaterialService {
       );
     }
 
-    if (s.wallPlaster) {
-      final kg = (workVolumes['wall_plaster']??wallArea) * s.plasterThicknessMm * s.plasterKgM2Mm;
+    if (s.wallPlaster && plasterArea.isFinite && plasterArea > .0001) {
+      final kg = (workVolumes['wall_plaster']??plasterArea) * s.plasterThicknessMm * s.plasterKgM2Mm;
       result.add(
         MaterialEstimate(
           name: 'Штукатурка',
@@ -144,8 +159,8 @@ class MaterialService {
       );
     }
 
-    if (s.wallPutty && paintWallArea > 0.0001) {
-      final kg = (workVolumes['wall_putty']??paintWallArea) * s.puttyCoats * s.puttyKgM2Coat;
+    if (s.wallPutty && puttyArea.isFinite && puttyArea > 0.0001) {
+      final kg = (workVolumes['wall_putty']??puttyArea) * s.puttyCoats * s.puttyKgM2Coat;
       result.add(
         MaterialEstimate(
           name: 'Шпаклёвка',

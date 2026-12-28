@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../models/work_board.dart';
 import '../services/plan_viewport_link.dart';
 import 'plan_editor_master_v4_screen.dart';
 import 'measure_plan_tool.dart';
@@ -10,6 +11,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
     super.key,
     required this.floor,
     this.projectFloors,
+    this.projectWorkBoard,
     required this.onChanged,
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
@@ -34,6 +36,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
 
   final FloorPlan floor;
   final List<FloorPlan>? projectFloors;
+  final WorkBoard? projectWorkBoard;
   final Future<void> Function() onChanged;
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
@@ -60,6 +63,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
     return PlanEditorMasterV4Screen(
       floor: floor,
       projectFloors: projectFloors,
+      projectWorkBoard: projectWorkBoard,
       onChanged: onChanged,
       planTool: planTool,
       preferredOpeningType: preferredOpeningType,

@@ -14,6 +14,7 @@ class BudgetReview {
     required this.derivedPackagePrices,
     required this.plannedPositions,
     required this.currentRoomCosts,
+    this.quantityIssues = const [],
   });
 
   final double plannedMaterials, plannedLabor;
@@ -23,11 +24,12 @@ class BudgetReview {
   /// Current priced estimate by stable floor/room ID. The empty key holds
   /// project-wide items. This is a calculation, not a stored room budget.
   final Map<String, double> currentRoomCosts;
+  final List<String> quantityIssues;
   double get plannedTotal => plannedMaterials + plannedLabor;
   double get actualTotal => actualMaterials + actualLabor;
   int get unpricedCount => unpricedMaterials + unpricedLabor;
   bool get completeEstimate => plannedPositions > 0 &&
-      unpricedCount == 0 && derivedPackagePrices == 0;
+      unpricedCount == 0 && derivedPackagePrices == 0 && quantityIssues.isEmpty;
   double? get remainingIfFullyPriced =>
       completeEstimate ? plannedTotal - actualTotal : null;
 }
@@ -60,6 +62,7 @@ class BudgetService {
       derivedPackagePrices: materials.derivedPriceCount,
       plannedPositions: materials.lines.length + labor.lines.length,
       currentRoomCosts: Map<String, double>.unmodifiable(roomCosts),
+      quantityIssues: List.unmodifiable({...labor.quantityIssues, ...materials.quantityIssues}),
     );
   }
 

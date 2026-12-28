@@ -17,12 +17,37 @@ class WorkWallSurface {
       tileHeightMm;
 }
 
+/// Retained tile is a net measured area, not a located wall zone. A
+/// legacy aggregate can be deducted only if it cannot overlap planned new
+/// tile. Mixed quantities require review instead of guessing the overlap.
+class RoomWallTakeoff {
+  const RoomWallTakeoff(this.netWalls, this.newTile, this.retainedTile);
+  final double netWalls, newTile, retainedTile;
+
+  String? get reviewReason {
+    if (!retainedTile.isFinite || retainedTile < 0 ||
+        retainedTile > netWalls + 1e-8) {
+      return 'Проверьте площадь оставляемой плитки после вычета проёмов';
+    }
+    if (retainedTile > 0 && newTile > 0.0001) {
+      return 'Оставляемая и новая плитка: требуется раздельная разметка, '
+          'пересечение площадей неизвестно';
+    }
+    return null;
+  }
+
+  double? get plasterArea => reviewReason == null
+      ? math.max(0.0, netWalls - retainedTile) : null;
+  double? get puttyArea => reviewReason == null
+      ? math.max(0.0, netWalls - newTile - retainedTile) : null;
+}
+
 /// Wall-finish takeoff with openings clipped to paint/tile height bands.
 class WorkSurfaceService {
   static const finishCodes = <String>{
     'wall_paint', 'wall_wallpaper', 'wall_tile', 'tile_wall_porcelain',
     'tile_mosaic', 'tile_large_format', 'wall_paint_extra_coat',
-    'wall_putty',
+    'wall_putty', 'wall_plaster', 'wall_primer', 'wall_prime_finish',
   };
 
   static bool hasAssignments(WorkBoard board, FloorPlan floor, RoomMeta room) =>
@@ -92,20 +117,34 @@ class WorkSurfaceService {
     return result;
   }
 
+  static RoomWallTakeoff roomTakeoff(
+      WorkBoard board, FloorPlan floor, RoomFace face) {
+    final surfaces = walls(board, floor, face);
+    final net = surfaces.fold<double>(0, (n, wall) => n + wall.netAreaM2);
+    final tile = surfaces.fold<double>(0, (n, wall) => n + wall.tileAreaM2);
+    return RoomWallTakeoff(net, tile,
+        floor.roomMetaByKey(face.key)?.retainedTileM2 ?? 0);
+  }
+
   static bool isTile(String code) =>
       code == 'wall_tile' || code.startsWith('tile_wall_') ||
       code == 'tile_mosaic' || code == 'tile_large_format';
 
+  static bool _isBaseFinish(String code) =>
+      code == 'wall_plaster' || code == 'wall_primer';
+
   static double areaForCode(
-      WorkBoard board, FloorPlan floor, RoomFace face, String code) =>
-      walls(board, floor, face).fold<double>(
-        0, (total, wall) => total +
-          (isTile(code) ? wall.tileAreaM2 : wall.paintAreaM2));
+      WorkBoard board, FloorPlan floor, RoomFace face, String code) {
+    final takeoff = roomTakeoff(board, floor, face);
+    if (takeoff.reviewReason != null) return double.nan;
+    if (isTile(code)) return takeoff.newTile;
+    return (_isBaseFinish(code) ? takeoff.plasterArea : takeoff.puttyArea)!;
+  }
 
   static List<String> wallIdsForCode(
       WorkBoard board, FloorPlan floor, RoomFace face, String code) => [
     for (final wall in walls(board, floor, face))
-      if ((isTile(code) ? wall.tileAreaM2 : wall.paintAreaM2) > .0001)
+      if ((isTile(code) ? wall.tileAreaM2 : _isBaseFinish(code) ? wall.netAreaM2 : wall.paintAreaM2) > .0001)
         wall.wallId,
   ];
 
@@ -149,7 +188,12 @@ class WorkSurfaceService {
           !finishCodes.contains(task.operationCode)) continue;
       final area = areaForCode(
           board, floor, face, task.operationCode!);
-      if (task.done > 0 || task.accepted > 0) {
+      if (!area.isFinite) {
+        task.needsQuantityReview = true;
+        updated++;
+        continue;
+      }
+      if (task.done > 0 || task.accepted > 0 || task.quantityOverride) {
         // Preserve accepted history; changed geometry needs explicit review.
         if ((area - task.quantity).abs() > .02) {
           task.needsQuantityReview = true;

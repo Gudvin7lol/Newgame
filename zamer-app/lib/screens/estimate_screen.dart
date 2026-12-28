@@ -79,6 +79,8 @@ class _EstimateScreenState extends State<EstimateScreen> {
       ('Закупка', purchases),
       ('Работы', works),
     ]) ...[
+      for (final issue in section.$2.quantityIssues)
+        '${section.$1};Объёмы требуют проверки: ${issue.replaceAll(';', ',').replaceAll(RegExp(r'[\r\n]'), ' ')};;;;',
       for (final line in section.$2.lines)
         '${section.$1};${line.name};${line.quantity.toStringAsFixed(2)};${line.unit};'
             '${line.unitPrice <= 0 ? 'цена не задана' : line.unitPrice.toStringAsFixed(2)};'
@@ -283,6 +285,9 @@ class _EstimateScreenState extends State<EstimateScreen> {
                     'Оценённая стоимость текущего раздела',
                     style: ZamerTypography.caption,
                   ),
+                  if (estimate.quantityIssues.isNotEmpty)
+                    Text('Смета неполная. ${estimate.quantityIssues.join("; ")}',
+                      style: const TextStyle(color: ZamerColors.warning, fontSize: 12)),
                   const SizedBox(height: ZamerSpace.md),
                   Container(
                     padding: const EdgeInsets.symmetric(

@@ -153,6 +153,7 @@ class _ProcurementScreenState extends State<ProcurementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final issues = EstimateService.quantityIssues(widget.project);
     final coverage = ProcurementService.coverage(widget.project);
     final unlinked = ProcurementService.unlinked(widget.project);
     final completed = coverage.where((row) => row.complete).length;
@@ -173,7 +174,15 @@ class _ProcurementScreenState extends State<ProcurementScreen> {
                 const Text('Закупка по смете',
                     style: ZamerTypography.sectionTitle),
                 const SizedBox(height: 8),
-                Text('$completed из ${coverage.length} позиций обеспечено',
+                if (issues.isNotEmpty) ...[
+                  Text(
+                    'Ведомость неполная: ${issues.join(' · ')}',
+                    style: const TextStyle(
+                      color: ZamerColors.warning, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text('$completed из ${coverage.length} ${issues.isEmpty ? '' : 'рассчитанных '}позиций обеспечено',
                     style: ZamerTypography.caption),
                 if (unlinked.isNotEmpty) ...[
                   const SizedBox(height: 8),

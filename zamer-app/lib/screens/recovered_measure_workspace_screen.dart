@@ -514,6 +514,7 @@ class _RecoveredMeasureWorkspaceScreenState
     final pages = <Widget>[
       PlanEditorProductionScreen(
         projectFloors: widget.project.floors,
+        projectWorkBoard: widget.project.workBoard,
         floor: widget.floor,
         onChanged: _commitChanged,
         onOpenObjects: () => _selectLayer(2),

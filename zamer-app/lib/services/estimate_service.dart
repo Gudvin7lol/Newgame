@@ -23,8 +23,9 @@ class EstimateLine {
 }
 
 class ProjectEstimate {
-  const ProjectEstimate(this.lines);
+  const ProjectEstimate(this.lines, {this.quantityIssues = const []});
   final List<EstimateLine> lines;
+  final List<String> quantityIssues;
   double get pricedTotal => lines.fold(0, (sum, line) => sum + line.total);
   int get unpricedCount => lines.where((line) => line.unitPrice <= 0).length;
   int get derivedPriceCount =>
@@ -76,6 +77,20 @@ class EstimateService {
     }
     return result;
   }
+  static List<String> quantityIssues(MeasureProject project, {FloorPlan? onlyFloor}) {
+    final issues = <String>[];
+    for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
+      for (final face in GeometryService.roomFaces(floor)) {
+        final room = floor.roomMetaByKey(face.key);
+        if (room == null) continue;
+        final issue = WorkSurfaceService.roomTakeoff(
+            project.workBoard, floor, face).reviewReason;
+        if (issue != null) issues.add('${floor.name} · ${room.name}: $issue');
+      }
+    }
+    return List.unmodifiable(issues);
+  }
+
   static ProjectEstimate buildWork(MeasureProject project, {FloorPlan? onlyFloor, Map<String,double>? roomCosts}) {
     final amounts = <String, double>{};
     var room = '';
@@ -99,25 +114,25 @@ class EstimateService {
           if(_operations.containsKey(entry.key))_operations[entry.key]!:entry.value};
         final s = meta.materials;
         final area = face.areaM2;
-        final walls = GeometryService.roomNetWallAreaM2(floor, face);
+        final wallTakeoff = WorkSurfaceService.roomTakeoff(
+            project.workBoard, floor, face);
+        final walls = wallTakeoff.plasterArea;
         final floorParts = WorkFloorSurfaceService.areas(
           project.workBoard, floor, face);
-        final paintWalls = WorkSurfaceService.areaForCode(
-          project.workBoard, floor, face, 'wall_paint');
-        final tileWalls = WorkSurfaceService.areaForCode(
-          project.workBoard, floor, face, 'wall_tile');
+        final paintWalls = wallTakeoff.puttyArea;
+        final tileWalls = wallTakeoff.newTile;
         final assigned = WorkSurfaceService.hasAssignments(
           project.workBoard, floor, meta);
         add('Укладка плитки пола', 'м²', floorParts.tileM2);
         add('Укладка ламината', 'м²', floorParts.laminateM2);
         // Underlay is not laid beneath a standard bonded-tile finish.
         add('Укладка подложки', 'м²', floorParts.laminateM2);
-        if (s.wallPlaster) add('Штукатурка стен', 'м²', walls);
-        if (s.wallPutty) add('Шпаклёвка стен', 'м²', paintWalls);
-        if (s.wallPaint || assigned) {
+        if (s.wallPlaster && walls != null) add('Штукатурка стен', 'м²', walls);
+        if (s.wallPutty && paintWalls != null) add('Шпаклёвка стен', 'м²', paintWalls);
+        if ((s.wallPaint || assigned) && paintWalls != null) {
           add('Покраска стен', 'м²', paintWalls);
         }
-        if (s.wallTile || assigned) {
+        if ((s.wallTile || assigned) && wallTakeoff.reviewReason == null) {
           add('Укладка плитки стен', 'м²', tileWalls);
         }
         add(
@@ -184,7 +199,7 @@ class EstimateService {
         project.workRates[entry.key] ?? 0,
       );
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
-    return ProjectEstimate(lines);
+    return ProjectEstimate(lines, quantityIssues: quantityIssues(project, onlyFloor: onlyFloor));
   }
 
   static String _allowanceDetail(String name) =>
@@ -201,20 +216,25 @@ class EstimateService {
   }) {
     final floorParts = WorkFloorSurfaceService.areas(
         project.workBoard, floor, face);
-    final paintWalls = WorkSurfaceService.areaForCode(
-        project.workBoard, floor, face, 'wall_paint');
-    final tileWalls = WorkSurfaceService.areaForCode(
-        project.workBoard, floor, face, 'wall_tile');
+    final wallTakeoff = WorkSurfaceService.roomTakeoff(
+        project.workBoard, floor, face);
+    final paintWalls = wallTakeoff.puttyArea;
+    final wallScopeValid = wallTakeoff.reviewReason == null;
+    final tileWalls = wallTakeoff.newTile;
     final assigned = WorkSurfaceService.hasAssignments(
         project.workBoard, floor, meta);
     final volumes = _volumes(project, floor, meta);
-    final paintWall = (meta.materials.wallPaint || assigned) ? paintWalls : 0.0;
-    final tileWall = (meta.materials.wallTile || assigned) ? tileWalls : 0.0;
+    final paintWall = (meta.materials.wallPaint || assigned)
+        ? (paintWalls ?? double.nan) : 0.0;
+    final tileWall = wallScopeValid && (meta.materials.wallTile || assigned)
+        ? tileWalls : 0.0;
     final result = MaterialService.roomEstimates(
       floor, face, meta, workVolumes: volumes,
       laminateAreaM2: floorParts.laminateM2,
       tileFloorAreaM2: floorParts.tileM2,
       paintWallAreaM2: paintWall,
+      puttyWallAreaM2: paintWalls ?? double.nan,
+      plasterWallAreaM2: wallTakeoff.plasterArea ?? double.nan,
       tileWallAreaM2: tileWall,
     );
 
@@ -246,14 +266,15 @@ class EstimateService {
       ));
     }
 
-    include('primer',
+    final wallPrimer = !wallScopeValid ? 0.0 :
         scheduled('wall_primer', meta.materials.wallPlaster
-            ? GeometryService.roomNetWallAreaM2(floor, face) : 0.0) +
-        scheduled('wall_prime_finish', volumes['wall_paint'] ?? paintWall) +
+            ? wallTakeoff.plasterArea! : 0.0) +
+        scheduled('wall_prime_finish', volumes['wall_paint'] ?? paintWall);
+    include('primer', wallPrimer +
         scheduled('ceiling_prime', meta.ceiling.finish == 'paint' ? face.areaM2 : 0.0));
-    include('grout', (volumes['wall_tile'] ?? tileWall) +
+    include('grout', (wallScopeValid ? (volumes['wall_tile'] ?? tileWall) : 0.0) +
         (volumes['floor_tile'] ?? floorParts.tileM2));
-    include('waterproof', scheduled('wall_waterproof', 0) +
+    include('waterproof', (wallScopeValid ? scheduled('wall_waterproof', 0) : 0.0) +
         scheduled('floor_waterproof', 0));
     include('screed', scheduled('screed', 0));
     include('screws', meta.ceiling.finish == 'drywall'
@@ -313,7 +334,7 @@ class EstimateService {
         detail: _allowanceDetail(entry.key.substring(0, pivot)),
       );
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
-    return ProjectEstimate(lines);
+    return ProjectEstimate(lines, quantityIssues: quantityIssues(project, onlyFloor: onlyFloor));
   }
 
   /// Purchase-ready material requirements. Non-packaged items remain in
@@ -397,6 +418,6 @@ class EstimateService {
       final name = a.name.compareTo(b.name);
       return name != 0 ? name : a.key.compareTo(b.key);
     });
-    return ProjectEstimate(result);
+    return ProjectEstimate(result, quantityIssues: quantityIssues(project));
   }
 }

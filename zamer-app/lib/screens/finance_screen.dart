@@ -115,7 +115,9 @@ class _FinanceState extends State<FinanceScreen> {
   }
   Future<void> autoEstimate({bool laborFirst=true}) async {
     final p=widget.project;
-    final work=EstimateService.buildWork(p).lines;
+    final workEstimate=EstimateService.buildWork(p);
+    final work=workEstimate.lines;
+    final quantityIssues=workEstimate.quantityIssues;
     final norms=EstimateService.consumption(p);
     var materials=EstimateService.buildPurchases(p,norms:norms).lines;
     final rates={for(final l in work) l.key:l.unitPrice};
@@ -197,6 +199,7 @@ class _FinanceState extends State<FinanceScreen> {
         return Padding(padding:EdgeInsets.fromLTRB(16,0,16,12+MediaQuery.viewInsetsOf(ctx).bottom),
           child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Text('Автосмета · ${_rub(sum)}',style:Theme.of(ctx).textTheme.titleLarge),
+            if(quantityIssues.isNotEmpty) Text('Часть объёмов не рассчитана: ${quantityIssues.join("; ")}',style:const TextStyle(color:_rust,fontSize:12)),
             Wrap(spacing:8,children:[for(final b in [true,false])
               ChoiceChip(showCheckmark:false,selected:labor==b,label:Text(b?'Работы · $missing без цен':'Материалы · $unknown без цен'),
                 onSelected:(_)=>update((){labor=b;onlyMissing=false;}))]),
@@ -236,9 +239,9 @@ class _FinanceState extends State<FinanceScreen> {
               ]));
             })),
             if(MediaQuery.viewInsetsOf(ctx).bottom==0)const Text('Обновит зафиксированные сметы комнат. Текущий расчёт виден автоматически. Фактические платежи сохранятся.',style:TextStyle(fontSize:12)),
-            if(missing+unknown>0)
+            if(missing+unknown>0||quantityIssues.isNotEmpty)
               TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Сохранить цены без пересчёта')),
-            FilledButton(onPressed:sum<=0||missing+unknown>0?null:()=>Navigator.pop(ctx,true),
+            FilledButton(onPressed:sum<=0||missing+unknown>0||quantityIssues.isNotEmpty?null:()=>Navigator.pop(ctx,true),
               child:const Text('Применить смету')),
           ]));
       }));
@@ -249,7 +252,9 @@ class _FinanceState extends State<FinanceScreen> {
     book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
     if(!ok){await save();return;}
     final calculated = BudgetService.review(p);
-    book.limits..clear()..addAll(calculated.currentRoomCosts);
+    if(calculated.quantityIssues.isEmpty){
+      book.limits..clear()..addAll(calculated.currentRoomCosts);
+    }
     await save();
   }
 
@@ -351,7 +356,8 @@ class _FinanceState extends State<FinanceScreen> {
                   line('Зафиксированная смета',_rub(fixedTotal)),
                   line('Остаток по зафиксированной смете',_rub(fixedTotal-paid)),
                 ],
-                if(!currentFullyPriced)const Text('Не все цены подтверждены. Текущий расчёт не является полной сметой.',
+                if(estimate.quantityIssues.isNotEmpty) Text('Объёмы требуют проверки: ${estimate.quantityIssues.join("; ")}',style:const TextStyle(color:_rust,fontSize:12)),
+                if(!currentFullyPriced)const Text('Не все цены или объёмы подтверждены. Текущий расчёт не является полной сметой.',
                   style:TextStyle(color:_gold,fontSize:12)),
 
                 FilledButton.icon(onPressed:estimate.plannedPositions==0?null:()=>autoEstimate(),

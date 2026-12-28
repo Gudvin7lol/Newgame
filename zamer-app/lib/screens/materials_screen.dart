@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/floor_finish.dart';
 import '../services/geometry_service.dart';
 import '../services/material_service.dart';
+import '../services/work_surface_service.dart';
 import '../services/estimate_service.dart';
 import '../services/material_catalog.dart';
 import '../widgets/material_finish_swatch.dart';
@@ -683,6 +684,14 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     final estimates = project == null
         ? MaterialService.roomEstimates(widget.floor, face, meta)
         : EstimateService.roomMaterials(project, widget.floor, face, meta);
+    final issue = (project == null
+        ? RoomWallTakeoff(
+            GeometryService.roomNetWallAreaM2(widget.floor, face),
+            meta.materials.wallTile
+                ? GeometryService.roomNetWallAreaM2(widget.floor, face) : 0.0,
+            meta.retainedTileM2)
+        : WorkSurfaceService.roomTakeoff(project.workBoard, widget.floor, face))
+        .reviewReason;
     final partitions = MaterialService.partitionTakeoff(widget.floor);
     final wallVolumes = MaterialService.wallConstructionVolumes(widget.floor);
 
@@ -718,6 +727,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             ),
           ],
         ),
+        if (issue != null)
+          Text('Расчёт материалов неполный: $issue',
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (widget.project != null)
           FilledButton.icon(
             onPressed: () => Navigator.push(
