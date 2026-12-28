@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import '../models/models.dart';
 import 'geometry_service.dart';
+import 'putty_takeoff.dart';
 import 'engineering_service.dart';
 import 'work_surface_service.dart';
 
@@ -56,8 +57,8 @@ class MaterialService {
         ? (legacyTakeoff.plasterArea ?? double.nan) : wallArea;
     final legacyFinish = retained
         ? (legacyTakeoff.puttyArea ?? double.nan) : wallArea;
-    final paintWallArea = paintWallAreaM2 ?? (s.wallPaint ? legacyFinish : 0.0);
-    final puttyArea = puttyWallAreaM2 ?? (retained ? legacyFinish : paintWallArea);
+    final paintWallArea = s.underWallpaper ? 0.0 : paintWallAreaM2 ?? (s.wallPaint ? legacyFinish : 0.0);
+    final puttyArea = puttyWallAreaM2 ?? (retained || s.underWallpaper ? legacyFinish : paintWallArea);
     final plasterArea = plasterWallAreaM2 ?? legacyBase;
     final tileWallArea = tileWallAreaM2 ??
         (s.wallTile ? (legacyTakeoff.reviewReason == null ? wallArea : double.nan) : 0.0);
@@ -160,18 +161,40 @@ class MaterialService {
     }
 
     if (s.wallPutty && puttyArea.isFinite && puttyArea > 0.0001) {
-      final kg = (workVolumes['wall_putty']??puttyArea) * s.puttyCoats * s.puttyKgM2Coat;
-      result.add(
-        MaterialEstimate(
-          name: 'Шпаклёвка',
-          quantity: kg,
-          unit: 'кг',
-          packages: s.puttyBagKg > 0 ? (kg / s.puttyBagKg).ceil() : null,
-          packageLabel: 'меш.',
-          packageSize: s.puttyBagKg > 0 ? s.puttyBagKg : null,
-          note: '${s.puttyCoats} слоя',
-        ),
-      );
+      final area = workVolumes['wall_putty'] ?? puttyArea;
+      if (s.validPutty) {
+        final mix = PuttyTakeoff([
+          PuttyRoom(floor.id, face.key, meta.name, area, 0, 0),
+        ], kgPerLayer: s.puttyKgM2Coat, layers: s.puttyCoats,
+          bagKg: s.puttyBagKg, thicknessMm: s.puttyThicknessMm,
+          reservePercent: s.puttyReservePct);
+        result.add(MaterialEstimate(name: 'Шпаклёвка', quantity: mix.kg,
+          unit: 'кг', packages: mix.bags, packageLabel: 'меш.',
+          packageSize: s.puttyBagKg,
+          note: '${s.underWallpaper ? "Под обои" : "Под покраску"} · '
+              '${s.puttyCoats} × ${s.puttyThicknessMm} мм · запас ${s.puttyReservePct}%'));
+      }
+      if (s.glassFleece && s.validFleece) {
+        final cloth = area * (1 + s.fleeceWastePct / 100);
+        final glue = area * s.fleeceGlueKgM2;
+        result.add(MaterialEstimate(name: 'Стеклохолст', quantity: cloth,
+          unit: 'м²', packages: (cloth / s.fleeceRollM2 - 1e-10).ceil(),
+          packageLabel: 'рул.', packageSize: s.fleeceRollM2,
+          note: 'Запас ${s.fleeceWastePct}%'));
+        result.add(MaterialEstimate(name: 'Клей для стеклохолста', quantity: glue,
+          unit: 'кг', packages: (glue / s.fleeceGluePackKg - 1e-10).ceil(),
+          packageLabel: 'вед.', packageSize: s.fleeceGluePackKg,
+          note: '${s.fleeceGlueKgM2} кг/м² по чистой площади'));
+      }
+    }
+
+    if (s.roomScreed && s.validScreed) {
+      final kg = (workVolumes['screed'] ?? floorArea) * s.screedMm *
+          s.screedKgM2Mm * (1 + s.screedWastePct / 100);
+      result.add(MaterialEstimate(name: 'Сухая смесь для стяжки', quantity: kg,
+        unit: 'кг', packages: (kg / s.screedBagKg - 1e-10).ceil(),
+        packageLabel: 'меш.', packageSize: s.screedBagKg,
+        note: '${s.screedMm} мм · ${s.screedKgM2Mm} кг/м²/мм · запас ${s.screedWastePct}%'));
     }
 
     if (paintWallArea > 0.0001) {

@@ -5,8 +5,11 @@ import 'geometry_service.dart';
 
 class PuttyRoom {
   const PuttyRoom(this.floorId, this.faceKey, this.name, this.walls, this.openings,
-      this.ceiling, [this.tile = 0, this.newTile = 0]);
+      this.ceiling, [this.tile = 0, this.newTile = 0, this.skirting = 0, this.windowReveals = 0, this.doorReveals = 0, this.reviewOpenings = 0, this.settings]);
   final String floorId, faceKey, name;
+  final double skirting, windowReveals, doorReveals;
+  final int reviewOpenings;
+  final RoomMaterialSettings? settings;
   final double walls, openings, ceiling, tile, newTile;
 
   String? reviewReasonFor(double retained) =>
@@ -20,10 +23,35 @@ class PuttyRoom {
       for (final (index, face) in faces.indexed) {
         final title = floor.roomMetaByKey(face.key)?.name ?? 'Помещение ${index + 1}';
         final takeoff = WorkSurfaceService.roomTakeoff(work, floor, face);
+        var windows = 0.0, doors = 0.0;
+        var review = 0;
+        for (final edge in face.edges) {
+          final wall = floor.wallById(edge.wallId);
+          if (wall == null) continue;
+          for (final opening in wall.openings) {
+            final width = GeometryService.openingWidthOnFaceMm(floor, face, edge, opening);
+            if (width <= 0) continue;
+            final height = GeometryService.roomFaceWallHeightMm(floor, face, edge);
+            if (opening.archRise > 0 || (width - opening.widthMm).abs() > 0.01 ||
+                opening.sillHeightMm < 0 || opening.heightMm <= 0 ||
+                opening.sillHeightMm + opening.heightMm > height + .01) {
+              review++;
+              continue;
+            }
+            final m = (width + 2 * opening.heightMm) / 1000;
+            if (opening.type == OpeningType.window) {
+              windows += m;
+            } else {
+              doors += m;
+            }
+          }
+        }
         rooms.add(PuttyRoom(
           floor.id, face.key, floors.length > 1 ? '${floor.name} · $title' : title,
           takeoff.netWalls, GeometryService.roomOpeningsAreaM2(floor, face),
           face.areaM2, takeoff.retainedTile, takeoff.newTile,
+          GeometryService.roomSkirtingM(floor, face), windows, doors, review,
+          floor.roomMetaByKey(face.key)?.materials,
         ));
       }
     }

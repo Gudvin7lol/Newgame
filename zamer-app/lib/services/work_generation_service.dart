@@ -345,7 +345,7 @@ class WorkGenerationService {
           board, floor, face, 'wall_paint');
         final tileArea = WorkSurfaceService.areaForCode(
           board, floor, face, 'wall_tile');
-        final needsPaint = assignedWalls ? paintArea > .0001 : s.wallPaint;
+        final needsPaint = !s.underWallpaper && (assignedWalls ? paintArea > .0001 : s.wallPaint);
         final needsTile = assignedWalls ? tileArea > .0001 : s.wallTile;
         final desired = <String>{
           'survey', 'protection', 'floor_base', 'ceiling_base',
@@ -354,9 +354,10 @@ class WorkGenerationService {
             'wall_primer',
           if (s.wallPlaster || s.wallPutty || needsPaint || needsTile)
             'wall_plaster',
-          if (needsPaint && (s.wallPutty || s.wallPaint || assignedWalls))
+          if ((s.underWallpaper && s.wallPutty) || (needsPaint && (s.wallPutty || s.wallPaint || assignedWalls)))
             'wall_putty',
-          if (needsPaint) 'wall_prime_finish',
+          if (needsPaint || s.underWallpaper) 'wall_prime_finish',
+          if (s.roomScreed) 'screed',
           if (needsPaint) 'wall_paint',
           if (needsTile) 'wall_tile',
           if (room.heating.enabled) 'warm_floor',

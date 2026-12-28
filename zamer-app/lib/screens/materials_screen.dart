@@ -267,6 +267,24 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
+                    ListTile(
+                      title: const Text('Стяжка по толщине'),
+                      subtitle: Text(s.roomScreed ? '${s.screedMm} мм · ${s.screedKgM2Mm} кг/м²/мм' : 'Из запланированных работ'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final draft = RoomMaterialSettings.fromJson(s.toJson());
+                        final apply = await showDialog<bool>(context: context,
+                          builder: (ctx) => _ScreedDialog(draft));
+                        if (apply == null || !context.mounted) return;
+                        s.roomScreed = apply;
+                        if (apply) {
+                          s..screedMm = draft.screedMm ..screedKgM2Mm = draft.screedKgM2Mm
+                           ..screedBagKg = draft.screedBagKg ..screedWastePct = draft.screedWastePct;
+                        }
+                        setModal(() {});
+                        await widget.onChanged();
+                      },
+                    ),
                     DropdownButtonFormField<String>(
                       value:
                           MaterialCatalog.presets.any(
@@ -485,6 +503,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                       title: const Text('Краска'),
                       onChanged: (v) async {
                         s.wallPaint = v;
+                        if (v) s.underWallpaper = false;
                         await widget.onChanged();
                         setModal(() {});
                       },
@@ -844,4 +863,51 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       ],
     ),
   );
+}
+
+
+class _ScreedDialog extends StatelessWidget {
+  const _ScreedDialog(this.draft);
+  final RoomMaterialSettings draft;
+
+  @override
+  Widget build(BuildContext context) {
+    final form = GlobalKey<FormState>();
+    Widget field(String label, double n, ValueChanged<double> save, {bool zero = false}) {
+      double? parse(String? s) => double.tryParse((s ?? '').trim().replaceAll(',', '.'));
+      return TextFormField(
+        initialValue: n == 0 && !zero ? '' : n.toString(),
+        decoration: InputDecoration(labelText: label),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        validator: (s) {
+          final v = parse(s);
+          return v != null && v.isFinite && v <= 10000 && v >= (zero ? 0 : .001)
+              ? null : 'Проверьте значение';
+        },
+        onSaved: (s) => save(parse(s)!),
+      );
+    }
+    return AlertDialog(
+      title: const Text('Стяжка в комнате'),
+      content: SingleChildScrollView(child: Form(key: form, child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+          const Text('По площади пола без порогов. Расход возьмите с упаковки.'),
+          field('Толщина, мм', draft.screedMm, (v) => draft.screedMm = v),
+          field('Расход, кг/м² на 1 мм', draft.screedKgM2Mm, (v) => draft.screedKgM2Mm = v),
+          field('Мешок, кг', draft.screedBagKg, (v) => draft.screedBagKg = v),
+          field('Запас, %', draft.screedWastePct, (v) => draft.screedWastePct = v, zero: true),
+        ],
+      ))),
+      actions: [
+        if (draft.roomScreed) TextButton(onPressed: () => Navigator.pop(context, false),
+          child: const Text('По плану работ')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
+        FilledButton(onPressed: () {
+          if (!form.currentState!.validate()) return;
+          form.currentState!.save();
+          Navigator.pop(context, true);
+        }, child: const Text('Применить')),
+      ],
+    );
+  }
 }

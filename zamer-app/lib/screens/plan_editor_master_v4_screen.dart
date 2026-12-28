@@ -233,6 +233,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     showModalBottomSheet<void>(context: context, showDragHandle: true,
       isScrollControlled: true, useSafeArea: true,
       builder: (_) => SafeArea(child: PuttySheet(rooms, initialRoom: selected, floorId: floor.id, thresholds: thresholds,
+        onApply: (room, settings, area) async {
+          GeometryService.syncRoomMetadata(floor);
+          final meta = floor.roomMetaByKey(room.faceKey);
+          if (meta == null) throw StateError('Помещение изменилось');
+          meta.materials = settings;
+          meta.retainedTileM2 = area;
+          final face = GeometryService.roomFaces(floor).firstWhere((f) => f.key == room.faceKey);
+          WorkSurfaceService.refreshUnstartedFinishes(board, floor, face);
+          await _changed();
+        },
         onSaveTile: (room, area) async {
           GeometryService.syncRoomMetadata(floor);
           final meta = floor.roomMetaByKey(room.faceKey);

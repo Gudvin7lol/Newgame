@@ -85,6 +85,11 @@ class EstimateService {
         if (room == null) continue;
         final issue = WorkSurfaceService.roomTakeoff(
             project.workBoard, floor, face).reviewReason;
+        final s = room.materials;
+        final label = '${floor.name} · ${room.name}';
+        if (s.wallPutty && !s.validPutty) issues.add('$label · Проверьте расход и фасовку шпаклёвки');
+        if (s.wallPutty && s.glassFleece && !s.validFleece) issues.add('$label · Уточните рулон, расход и фасовку клея для стеклохолста');
+        if (s.roomScreed && !s.validScreed) issues.add('$label · Уточните толщину, расход и мешок стяжки');
         if (issue != null) issues.add('${floor.name} · ${room.name}: $issue');
       }
     }
@@ -129,7 +134,11 @@ class EstimateService {
         add('Укладка подложки', 'м²', floorParts.laminateM2);
         if (s.wallPlaster && walls != null) add('Штукатурка стен', 'м²', walls);
         if (s.wallPutty && paintWalls != null) add('Шпаклёвка стен', 'м²', paintWalls);
-        if ((s.wallPaint || assigned) && paintWalls != null) {
+        if (s.roomScreed) add('Устройство стяжки пола', 'м²', volumes['screed'] ?? area);
+        if (s.wallPutty && s.glassFleece && paintWalls != null) {
+          add('Наклейка стеклохолста', 'м²', volumes['wall_putty'] ?? paintWalls);
+        }
+        if (!s.underWallpaper && (s.wallPaint || assigned) && paintWalls != null) {
           add('Покраска стен', 'м²', paintWalls);
         }
         if ((s.wallTile || assigned) && wallTakeoff.reviewReason == null) {
@@ -186,6 +195,9 @@ class EstimateService {
       if(onlyFloor!=null && task.floorId!=onlyFloor.id)continue;
       if(task.needsQuantityReview || (task.unit=='м²' && task.roomId!=null &&
           task.floorId!=null && _operations.containsKey(task.operationCode)))continue;
+      if (task.unit == 'м²' && task.operationCode == 'screed' &&
+          project.floors.where((f) => f.id == task.floorId).any((f) =>
+              f.roomMetas.any((m) => m.id == task.roomId && m.materials.roomScreed))) continue;
       if(task.generatedKey!=null && const {'doors','partitions'}.contains(task.operationCode))continue;
       room=task.floorId==null||task.roomId==null?'':'${task.floorId}/${task.roomId}';
       add(task.title,task.unit,task.quantity);
@@ -224,7 +236,7 @@ class EstimateService {
     final assigned = WorkSurfaceService.hasAssignments(
         project.workBoard, floor, meta);
     final volumes = _volumes(project, floor, meta);
-    final paintWall = (meta.materials.wallPaint || assigned)
+    final paintWall = (!meta.materials.underWallpaper && (meta.materials.wallPaint || assigned))
         ? (paintWalls ?? double.nan) : 0.0;
     final tileWall = wallScopeValid && (meta.materials.wallTile || assigned)
         ? tileWalls : 0.0;
@@ -269,14 +281,14 @@ class EstimateService {
     final wallPrimer = !wallScopeValid ? 0.0 :
         scheduled('wall_primer', meta.materials.wallPlaster
             ? wallTakeoff.plasterArea! : 0.0) +
-        scheduled('wall_prime_finish', volumes['wall_paint'] ?? paintWall);
+        scheduled('wall_prime_finish', meta.materials.underWallpaper ? (paintWalls ?? 0.0) : volumes['wall_paint'] ?? paintWall);
     include('primer', wallPrimer +
         scheduled('ceiling_prime', meta.ceiling.finish == 'paint' ? face.areaM2 : 0.0));
     include('grout', (wallScopeValid ? (volumes['wall_tile'] ?? tileWall) : 0.0) +
         (volumes['floor_tile'] ?? floorParts.tileM2));
     include('waterproof', (wallScopeValid ? scheduled('wall_waterproof', 0) : 0.0) +
         scheduled('floor_waterproof', 0));
-    include('screed', scheduled('screed', 0));
+    if (!meta.materials.roomScreed) include('screed', scheduled('screed', 0));
     include('screws', meta.ceiling.finish == 'drywall'
         ? (volumes['ceiling_gkl'] ?? face.areaM2) : 0.0);
     return result;

@@ -636,7 +636,9 @@ jobs:
             df -h "$ANDROID_AVD_HOME" || true
             grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/source.properties" || true
           } >android-proof/toolchain.log 2>&1
-          emulator -avd p182 -accel on -gpu swiftshader -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          # Keep guest GLES enabled for P91, change the host rendering path.
+          # ANGLE avoids the direct SwiftShader GLES crashes during capture.
+          emulator -avd p182 -accel on -gpu swangle -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
           cleanup() {
             local rc=$? emulator_rc unexpected=0

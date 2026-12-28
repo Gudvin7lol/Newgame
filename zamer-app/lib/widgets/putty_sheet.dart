@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/putty_takeoff.dart';
+import '../models/models.dart';
 
 class PuttySheet extends StatefulWidget {
-  const PuttySheet(this.rooms, {super.key, this.initialRoom, this.onSaveTile, this.floorId, this.thresholds = 0});
+  const PuttySheet(this.rooms, {super.key, this.initialRoom, this.onSaveTile, this.onApply, this.floorId, this.thresholds = 0});
+  final Future<void> Function(PuttyRoom, RoomMaterialSettings, double)? onApply;
   final double thresholds;
   final Future<void> Function(PuttyRoom, double)? onSaveTile;
   final String? floorId;
@@ -14,7 +16,32 @@ class PuttySheet extends StatefulWidget {
 }
 
 class _PuttySheetState extends State<PuttySheet> {
-  late PuttyRoom? room = widget.initialRoom;
+  PuttyRoom? room;
+  bool wallpaper = false, glass = false;
+  double? roll, waste, glue, bucket;
+  int revision = 0;
+  @override
+  void initState() {
+    super.initState();
+    select(widget.initialRoom);
+  }
+
+  void select(PuttyRoom? target) {
+    room = target;
+    final s = target?.settings;
+    revision++;
+    layers = s?.puttyCoats ?? 1;
+    rate = s?.puttyKgM2Coat ?? 1;
+    thickness = s?.puttyThicknessMm ?? 1;
+    bag = s?.puttyBagKg ?? 20;
+    reserve = s?.puttyReservePct ?? 0;
+    wallpaper = s?.underWallpaper ?? false;
+    glass = s?.glassFleece ?? false;
+    roll = s?.fleeceRollM2 ?? 50;
+    waste = s?.fleeceWastePct ?? 10;
+    glue = s?.fleeceGlueKgM2 ?? 0;
+    bucket = s?.fleeceGluePackKg ?? 0;
+  }
   int surface = 0, layers = 1;
   double? rate = 1, bag = 20, reserve = 0, thickness = 1;
   final edited = <PuttyRoom,double?>{};
@@ -63,7 +90,7 @@ class _PuttySheetState extends State<PuttySheet> {
             for (final (i, r) in widget.rooms.indexed)
               DropdownMenuItem(value: i, child: Text(r.name, overflow: TextOverflow.ellipsis)),
           ],
-          onChanged: (i) => setState(() => room = i == null || i < 0 ? null : widget.rooms[i]),
+          onChanged: (i) => setState(() => select(i == null || i < 0 ? null : widget.rooms[i])),
         ),
         Wrap(spacing: 6, children: [
           for (final (i, label) in ['Стены', 'Потолок', 'Вместе'].indexed)
@@ -97,6 +124,7 @@ class _PuttySheetState extends State<PuttySheet> {
                 }
               }),
           ])),
+        KeyedSubtree(key: ValueKey(revision), child: Column(children: [
         Row(children: [
           const Expanded(child: Text('Слоёв')),
           IconButton(onPressed: layers > 1 ? () => setState(() => layers--) : null, icon: const Icon(Icons.remove)),
@@ -104,17 +132,75 @@ class _PuttySheetState extends State<PuttySheet> {
           IconButton(onPressed: layers < 99 ? () => setState(() => layers++) : null, icon: const Icon(Icons.add)),
         ]),
         const SizedBox(height: 6),
-        input('Расход, кг/м² на 1 мм', 'putty-rate', '1', (n) => rate = n),
+        input('Расход, кг/м² на 1 мм', 'putty-rate', rate?.toString() ?? '', (n) => rate = n),
         const SizedBox(height: 14),
-        input('Толщина одного слоя, мм', 'putty-thickness', '1', (n) => thickness = n),
+        input('Толщина одного слоя, мм', 'putty-thickness', thickness?.toString() ?? '', (n) => thickness = n),
         const SizedBox(height: 14),
         Row(children: [
-          Expanded(child: input('Мешок, кг', 'putty-bag', '20', (n) => bag = n)),
+          Expanded(child: input('Мешок, кг', 'putty-bag', bag?.toString() ?? '', (n) => bag = n)),
           const SizedBox(width: 10),
-          Expanded(child: input('Запас, %', 'putty-reserve', '0', (n) => reserve = n)),
+          Expanded(child: input('Запас, %', 'putty-reserve', reserve?.toString() ?? '', (n) => reserve = n)),
         ]),
         const SizedBox(height: 12),
-        const Text('Укажите расход с упаковки для своей толщины слоя. Откосы не включены.'),
+        if (surface == 0 && room != null && widget.onApply != null &&
+            room!.floorId == widget.floorId) ...[
+          Wrap(spacing: 8, children: [
+            for (final option in [false, true])
+              ChoiceChip(label: Text(option ? 'Под обои' : 'Под покраску'),
+                showCheckmark: false, selected: wallpaper == option,
+                onSelected: saving ? null : (_) => setState(() => wallpaper = option)),
+          ]),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Стеклохолст'),
+            value: glass, onChanged: saving ? null : (v) => setState(() => glass = v)),
+          if (glass) ...[
+            input('Рулон, м²', 'roll', roll?.toString() ?? '', (v) => roll = v),
+            const SizedBox(height: 12),
+            input('Запас полотна, %', 'waste', waste?.toString() ?? '', (v) => waste = v),
+            const SizedBox(height: 12),
+            input('Клей, кг/м²', 'glue', glue?.toString() ?? '', (v) => glue = v),
+            const SizedBox(height: 12),
+            input('Ведро клея, кг', 'bucket', bucket?.toString() ?? '', (v) => bucket = v),
+            if (result != null && (glue ?? 0) > 0 && waste != null)
+              Text('Полотно ${number(result.area * (1 + waste! / 100))} м² · клей ${number(result.area * glue!)} кг')
+            else const Text('Проверьте нормы на упаковке'),
+          ],
+          const SizedBox(height: 8),
+          Text(wallpaper ? 'Включит шпаклёвку и уберёт окраску из расчёта. Обои отдельно.'
+              : 'Включит шпаклёвку и окраску стен в расчёт.'),
+          FilledButton.icon(icon: const Icon(Icons.done), label: const Text('Применить к комнате'),
+            onPressed: saving || result == null || result.area <= 0 ||
+                (glass && (waste == null || [roll, glue, bucket].any((n) => (n ?? 0) < .001)))
+                ? null : () async {
+              final chosen = room!;
+              final s = RoomMaterialSettings.fromJson(
+                  (chosen.settings ?? RoomMaterialSettings()).toJson())
+                ..wallPutty = true ..wallPaint = !wallpaper ..underWallpaper = wallpaper
+                ..puttyCoats = layers ..puttyThicknessMm = thickness!
+                ..puttyKgM2Coat = rate! ..puttyBagKg = bag! ..puttyReservePct = reserve!
+                ..glassFleece = glass;
+              if (glass) {
+                s..fleeceRollM2 = roll! ..fleeceWastePct = waste!
+                 ..fleeceGlueKgM2 = glue! ..fleeceGluePackKg = bucket!;
+              }
+              setState(() => saving = true);
+              try {
+                await widget.onApply!(chosen, s, tileOf(chosen)!);
+                if (mounted) Navigator.of(context).pop();
+              } finally {
+                if (mounted) setState(() => saving = false);
+              }
+            }),
+        ] else const Text('Предварительный расчёт. Для сметы выберите комнату и стены.'),
+        ])),
+        const Divider(),
+        Text('Плинтус без дверей · ${number(selection.fold<double>(0, (n,r) => n + r.skirting))} м'),
+        Text('Откосы с этой стороны · 2 боковины и верх'),
+        Text('Окна ${number(selection.fold<double>(0, (n,r) => n + r.windowReveals))} м · '
+          'двери ${number(selection.fold<double>(0, (n,r) => n + r.doorReveals))} м'),
+        if (selection.any((r) => r.reviewOpenings > 0))
+          const Text('Арки и неполные проёмы исключены из откосов. Проверьте вручную.'),
+        const Text('Откосы считаются отдельно от стен.'),
+
         if (room == null && widget.thresholds > 0) ...[
           const Divider(),
           Text('Пол · ${number(selection.fold<double>(0,(sum,r)=>sum+r.ceiling))} м²'

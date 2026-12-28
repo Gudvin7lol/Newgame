@@ -913,6 +913,19 @@ class RoomMaterialSettings {
     this.wallPutty = true,
     this.puttyCoats = 2,
     this.puttyKgM2Coat = 0.8,
+    this.puttyThicknessMm = 1,
+    this.puttyReservePct = 0,
+    this.glassFleece = false,
+    this.fleeceWastePct = 10,
+    this.fleeceRollM2 = 50,
+    this.fleeceGlueKgM2 = 0,
+    this.fleeceGluePackKg = 0,
+    this.underWallpaper = false,
+    this.roomScreed = false,
+    this.screedMm = 0,
+    this.screedKgM2Mm = 0,
+    this.screedBagKg = 25,
+    this.screedWastePct = 0,
     this.puttyBagKg = 20,
     this.wallPaint = true,
     this.paintCoats = 2,
@@ -983,9 +996,31 @@ class RoomMaterialSettings {
   double plasterThicknessMm;
   double plasterKgM2Mm;
   double plasterBagKg;
+  bool get validPutty => puttyCoats > 0 && puttyReservePct.isFinite &&
+      puttyReservePct >= 0 && [puttyThicknessMm, puttyKgM2Coat, puttyBagKg]
+          .every((v) => v.isFinite && v > 0);
+  bool get validFleece => fleeceWastePct.isFinite && fleeceWastePct >= 0 &&
+      [fleeceRollM2, fleeceGlueKgM2, fleeceGluePackKg]
+          .every((v) => v.isFinite && v > 0);
+  bool get validScreed => screedWastePct.isFinite && screedWastePct >= 0 &&
+      [screedMm, screedKgM2Mm, screedBagKg].every((v) => v.isFinite && v > 0);
+
   bool wallPutty;
   int puttyCoats;
   double puttyKgM2Coat;
+  double puttyThicknessMm;
+  double puttyReservePct;
+  bool glassFleece;
+  double fleeceWastePct;
+  double fleeceRollM2;
+  double fleeceGlueKgM2;
+  double fleeceGluePackKg;
+  bool underWallpaper;
+  bool roomScreed;
+  double screedMm;
+  double screedKgM2Mm;
+  double screedBagKg;
+  double screedWastePct;
   double puttyBagKg;
   bool wallPaint;
   int paintCoats;
@@ -1114,6 +1149,19 @@ class RoomMaterialSettings {
     'wallPutty': wallPutty,
     'puttyCoats': puttyCoats,
     'puttyKgM2Coat': puttyKgM2Coat,
+    'puttyThicknessMm': puttyThicknessMm,
+    'puttyReservePct': puttyReservePct,
+    'glassFleece': glassFleece,
+    'fleeceWastePct': fleeceWastePct,
+    'fleeceRollM2': fleeceRollM2,
+    'fleeceGlueKgM2': fleeceGlueKgM2,
+    'fleeceGluePackKg': fleeceGluePackKg,
+    'underWallpaper': underWallpaper,
+    'roomScreed': roomScreed,
+    'screedMm': screedMm,
+    'screedKgM2Mm': screedKgM2Mm,
+    'screedBagKg': screedBagKg,
+    'screedWastePct': screedWastePct,
     'puttyBagKg': puttyBagKg,
     'wallPaint': wallPaint,
     'paintCoats': paintCoats,
@@ -1186,6 +1234,19 @@ class RoomMaterialSettings {
     wallPutty: json['wallPutty'] as bool? ?? true,
     puttyCoats: (json['puttyCoats'] as num?)?.toInt() ?? 2,
     puttyKgM2Coat: (json['puttyKgM2Coat'] as num?)?.toDouble() ?? 0.8,
+    puttyThicknessMm: (json['puttyThicknessMm'] as num?)?.toDouble() ?? 1,
+    puttyReservePct: (json['puttyReservePct'] as num?)?.toDouble() ?? 0,
+    glassFleece: json['glassFleece'] as bool? ?? false,
+    fleeceWastePct: (json['fleeceWastePct'] as num?)?.toDouble() ?? 10,
+    fleeceRollM2: (json['fleeceRollM2'] as num?)?.toDouble() ?? 50,
+    fleeceGlueKgM2: (json['fleeceGlueKgM2'] as num?)?.toDouble() ?? 0,
+    fleeceGluePackKg: (json['fleeceGluePackKg'] as num?)?.toDouble() ?? 0,
+    underWallpaper: json['underWallpaper'] as bool? ?? false,
+    roomScreed: json['roomScreed'] as bool? ?? false,
+    screedMm: (json['screedMm'] as num?)?.toDouble() ?? 0,
+    screedKgM2Mm: (json['screedKgM2Mm'] as num?)?.toDouble() ?? 0,
+    screedBagKg: (json['screedBagKg'] as num?)?.toDouble() ?? 25,
+    screedWastePct: (json['screedWastePct'] as num?)?.toDouble() ?? 0,
     puttyBagKg: (json['puttyBagKg'] as num?)?.toDouble() ?? 20,
     wallPaint: json['wallPaint'] as bool? ?? true,
     paintCoats: (json['paintCoats'] as num?)?.toInt() ?? 2,
