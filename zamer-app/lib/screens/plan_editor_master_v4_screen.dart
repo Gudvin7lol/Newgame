@@ -140,6 +140,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   static const _mmToPx = PlanViewportSnapshot.canvasMmToPx;
 
   final TransformationController _transform = TransformationController();
+  final ValueNotifier<double> _paintZoom = ValueNotifier<double>(1.0);
   final Set<ProjectLayer> _visibleLayers = ProjectLayer.values.toSet();
   final Set<PlanDisplayLayer> _visibleCategories = PlanDisplayLayer.values.toSet()
     ..remove(PlanDisplayLayer.axisDimensions)
@@ -660,7 +661,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   void initState() {
     super.initState();
     // Includes inertial motion after InteractiveViewer.onInteractionEnd.
-    _transform.addListener(_publishViewport);
+    _transform.addListener(_viewportTransformChanged);
     GeometryService.syncRoomMetadata(floor);
     _topologyGaps = WallTopologyDiagnostics.findGaps(floor);
     _materialPickMode = widget.planTool == MeasurePlanTool.overview;
@@ -734,7 +735,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   void dispose() {
     _stopEdgePan();
     _flight.dispose();
-    _transform.removeListener(_publishViewport);
+    _transform.removeListener(_viewportTransformChanged);
+    _paintZoom.dispose();
     _transform.dispose();
     super.dispose();
   }
@@ -1106,6 +1108,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     );
   }
 
+
+  void _viewportTransformChanged() {
+    // Scale changes must repaint screen-sized CAD labels even when the
+    // parent editor is not rebuilt. Pure translations keep the same painter.
+    _paintZoom.value = _scale;
+    _publishViewport();
+  }
 
   void _publishViewport() {
     if (!widget.viewportActive) return;
@@ -3937,37 +3946,40 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                             : widget.planTool == MeasurePlanTool.openings &&
                                 !_moveCameraInsteadOfDrawing
                                 ? _openingDragEnd : null,
-                        child: CustomPaint(
-                          key: const ValueKey('measure-shared-canvas'),
-                          size: _canvasSize,
-                          painter: CadPlanPainter(
-                            floor: floor,
-                            mmToPx: _mmToPx,
-                            origin: _origin,
-                            selectedWallId: _selectedWallId,
-                            showGrid: _grid,
-                            blueprint: blueprint,
-                            projectionOverlay: live && _projectionReady == true &&
-                                (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') || !_draggingScene),
-                            zoom: _scale,
-                            visibleLayers: _visibleLayers,
-                            visibleCategories: <PlanDisplayLayer>{
-                              for (final layer in _visibleCategories)
-                                if ((!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) &&
-                                  (!blueprint || (layer != PlanDisplayLayer.floorFinishes &&
-                                    (layer != PlanDisplayLayer.roomLabels || _cadLabels) &&
-                                    (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
-                                    (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,
-                              if (blueprint && _cadDimensions) PlanDisplayLayer.dimensions,
-                              if(blueprint && _cadAxes) PlanDisplayLayer.axisDimensions,
-                              if (widget.planTool == MeasurePlanTool.dimensions)
-                                PlanDisplayLayer.dimensions,
-                            },
-                            collisionKinds: live && _cleanPlan ? const <PlanCollisionKind>{} : _collisionKinds,
-                            showOpeningDimensions:
-                                widget.planTool == MeasurePlanTool.openings,
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: _paintZoom,
+                          builder: (context, zoom, child) => CustomPaint(
+                            key: const ValueKey('measure-shared-canvas'),
+                            size: _canvasSize,
+                            painter: CadPlanPainter(
+                              floor: floor,
+                              mmToPx: _mmToPx,
+                              origin: _origin,
+                              selectedWallId: _selectedWallId,
+                              showGrid: _grid,
+                              blueprint: blueprint,
+                              projectionOverlay: live && _projectionReady == true &&
+                                  (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') || !_draggingScene),
+                              zoom: zoom,
+                              visibleLayers: _visibleLayers,
+                              visibleCategories: <PlanDisplayLayer>{
+                                for (final layer in _visibleCategories)
+                                  if ((!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) &&
+                                    (!blueprint || (layer != PlanDisplayLayer.floorFinishes &&
+                                      (layer != PlanDisplayLayer.roomLabels || _cadLabels) &&
+                                      (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
+                                      (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,
+                                if (blueprint && _cadDimensions) PlanDisplayLayer.dimensions,
+                                if(blueprint && _cadAxes) PlanDisplayLayer.axisDimensions,
+                                if (widget.planTool == MeasurePlanTool.dimensions)
+                                  PlanDisplayLayer.dimensions,
+                              },
+                              collisionKinds: live && _cleanPlan ? const <PlanCollisionKind>{} : _collisionKinds,
+                              showOpeningDimensions:
+                                  widget.planTool == MeasurePlanTool.openings,
+                            ),
+                            foregroundPainter: _wallPreviewPainter(),
                           ),
-                          foregroundPainter: _wallPreviewPainter(),
                         ),
                       ),
                       ),

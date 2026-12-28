@@ -117,7 +117,13 @@ class CadPlanPainterV2 extends CustomPainter {
     if (!projectionOverlay) _objects(canvas);
     // Keep walls and opening symbols legible above intersecting furniture.
     // Collision overlays still paint last, above the solid wall body.
-    if (wallBodies != null) _walls(canvas, faces, wallBodies);
+    if (wallBodies != null) _walls(canvas, wallBodies);
+    // Opening visibility is independent of the wall-body layer. Replay
+    // thresholds and symbols even when the wall silhouettes are hidden.
+    if (!projectionOverlay &&
+        visibleCategories.contains(PlanDisplayLayer.openings)) {
+      _openingPass(canvas, faces);
+    }
     if (visibleCategories.contains(PlanDisplayLayer.engineering)) {
       _services(canvas);
     }
@@ -658,7 +664,7 @@ class CadPlanPainterV2 extends CustomPainter {
   }
 
   void _walls(
-    Canvas canvas, List<RoomFace> faces, Map<ProjectLayer, Path> bodies,
+    Canvas canvas, Map<ProjectLayer, Path> bodies,
   ) {
     const colors = <ProjectLayer, Color>{
       ProjectLayer.existing: Color(0xFF353B3C),
@@ -725,23 +731,23 @@ class CadPlanPainterV2 extends CustomPainter {
         }
       }
     }
+  }
 
-    // Openings are subtracted after the entire wall union has been filled.
-    // Drawing them per wall would allow a later adjacent wall to cover an
-    // earlier door or window at a junction.
-    if (visibleCategories.contains(PlanDisplayLayer.openings)) {
-      for (final wall in floor.walls) {
-        final layer =
-            wall.demolition ? ProjectLayer.demolition : wall.projectLayer;
-        if (!visibleLayers.contains(layer) || wall.isCurved) continue;
-        final a = floor.nodeById(wall.startNodeId);
-        final b = floor.nodeById(wall.endNodeId);
-        if (a == null || b == null) continue;
-        _openings(
-          canvas, wall, _p(a), _p(b),
-          math.max(3.8, wall.thicknessMm * mmToPx), faces,
-        );
-      }
+  void _openingPass(Canvas canvas, List<RoomFace> faces) {
+    // Do this after the entire wall union so later adjacent walls cannot
+    // paint over a door at a junction. Construction stage filters still
+    // apply; the independent wall visibility switch does not remove floors.
+    for (final wall in floor.walls) {
+      final layer =
+          wall.demolition ? ProjectLayer.demolition : wall.projectLayer;
+      if (!visibleLayers.contains(layer) || wall.isCurved) continue;
+      final a = floor.nodeById(wall.startNodeId);
+      final b = floor.nodeById(wall.endNodeId);
+      if (a == null || b == null) continue;
+      _openings(
+        canvas, wall, _p(a), _p(b),
+        math.max(3.8, wall.thicknessMm * mmToPx), faces,
+      );
     }
   }
 
