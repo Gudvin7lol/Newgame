@@ -290,6 +290,18 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           preview=PrecisionPlan.preview(floor,edit,nums,wallId:wall?.id,reference:ref,layer:_drawingLayer);
         }on StateError catch(e){error=e.message;}
         final data=preview;
+        final affected=<int>[];
+        if(edit==PlanEdit.centre&&data!=null){
+          bool moved(String id){
+            final before=floor.nodeById(id),after=data.nodeById(id);
+            if(before==null||after==null)return false;
+            return (before.xMm-after.xMm).abs()>.001||
+                (before.yMm-after.yMm).abs()>.001;
+          }
+          for(final (index,w) in floor.walls.indexed){
+            if(moved(w.startNodeId)||moved(w.endNodeId))affected.add(index+1);
+          }
+        }
         return SingleChildScrollView(padding:EdgeInsets.fromLTRB(16,0,16,14+MediaQuery.viewInsetsOf(ctx).bottom),
           child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Text(title,style:Theme.of(ctx).textTheme.titleLarge),
@@ -301,6 +313,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             if(edit==PlanEdit.parallel)const Text('Без проёмов. Измените знак для другой стороны.'),
             if(edit==PlanEdit.room && data!=null)Text('Внутри ${(nums[2]+(ref-1)*nums[4]).toStringAsFixed(1)} × ${(nums[3]+(ref-1)*nums[4]).toStringAsFixed(1)} мм'),
             if(wall!=null)Text('Исходная длина ${length.toStringAsFixed(1)} мм'),
+            if(edit==PlanEdit.centre&&data!=null)
+              Text('Центр закреплён. Каждый конец: ${((nums[0]-length).abs()/2).toStringAsFixed(1)} мм. '
+                'Затронутые стены: ${affected.isEmpty?'нет':affected.join(", ")}',
+                key:const ValueKey('centre-resize-preview')),
             for(var i=0;i<names.length;i+=2)
               Padding(padding:const EdgeInsets.only(top:10),child:Row(children:[
                 for(final j in [i,if(i+1<names.length)i+1])

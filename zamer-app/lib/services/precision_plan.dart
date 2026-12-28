@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import '../models/models.dart';
 import 'wall_limits.dart';
 import 'geometry_service.dart';
-import 'wall_length_edit_service.dart';
+import 'measure_resize.dart';
 
 enum PlanEdit { room, parallel, divide, centre }
 
@@ -34,12 +34,38 @@ class PrecisionPlan {
         return f;
       }
       if(edit==PlanEdit.centre){
-        for(final fixed in [true,false]){
-          final result=WallLengthEditService.resize(f,wallId:wall.id,
-            lengthMm:fixed?(len+values.first)/2:values.first,keepStartFixed:fixed);
-          if(!result.isValid)throw StateError(result.message);
+        final target=values.first;
+        if(target<minWallMm||target>100000||len<minAxisMm){
+          throw StateError('Укажите длину от 1 мм до 100 м');
         }
-        return f;
+        if((target-len).abs()<.001)return f;
+        final a=f.nodeById(wall.startNodeId)!,b=f.nodeById(wall.endNodeId)!;
+        final shiftX=(b.xMm-a.xMm)*(target-len)/(2*len);
+        final shiftY=(b.yMm-a.yMm)*(target-len)/(2*len);
+        // Same connected-run solver as the main dimension editor. Execute
+        // both halves on detached copies: failure on either side cannot
+        // leave a changed wall or opening in the source.
+        final first=ResizePreview.build(f,
+            MeasureSpan(a.id,b.id,len,null,'По оси участка'),
+            (len+target)/2,true);
+        if(!first.valid)throw StateError('От центра, сторона Б: ${first.message}');
+        final halfway=first.floor!;
+        final second=ResizePreview.build(halfway,
+            MeasureSpan(a.id,b.id,halfway.wallLengthMm(halfway.wallById(wall.id)!),
+                null,'По оси участка'),target,false);
+        if(!second.valid)throw StateError('От центра, сторона А: ${second.message}');
+        final result=second.floor!;
+        final newA=result.nodeById(a.id)!,newB=result.nodeById(b.id)!;
+        // Exact endpoint positions imply an unchanged centre and bearing.
+        // Never allow a shared constraint to shift one side a second time.
+        if((newA.xMm-(a.xMm-shiftX)).abs()>.001||
+            (newA.yMm-(a.yMm-shiftY)).abs()>.001||
+            (newB.xMm-(b.xMm+shiftX)).abs()>.001||
+            (newB.yMm-(b.yMm+shiftY)).abs()>.001||
+            (result.wallLengthMm(result.wallById(wall.id)!)-target).abs()>.001){
+          throw StateError('Общие примыкания не позволяют сохранить центр.');
+        }
+        return result;
       }
       final a=f.nodeById(wall.startNodeId)!,b=f.nodeById(wall.endNodeId)!;
       if(values.first.abs()<thickness||len<minAxisMm)throw StateError('Недостаточный отступ между стенами.');
