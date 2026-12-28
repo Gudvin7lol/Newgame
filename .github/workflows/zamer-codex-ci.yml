@@ -594,7 +594,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: zamer-app/tool/android_field_smoke.py
+          sparse-checkout: |
+            zamer-app/tool/android_field_smoke.py
+            zamer-app/tool/android_field_diagnostics.py
+            zamer-app/tool/test_android_field_diagnostics.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -607,6 +610,7 @@ jobs:
           set -euo pipefail
           (cd apk && sha256sum -c app-release.apk.sha256)
           mkdir -p android-proof
+          python3 -m unittest discover -s zamer-app/tool -p test_android_field_diagnostics.py
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           manager="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
           test -x "$manager"
@@ -623,12 +627,49 @@ jobs:
           emulator -list-avds | tee android-proof/avds.log
           grep -Fxq p182 android-proof/avds.log
           emulator -accel-check
+          {
+            date -u
+            uname -a
+            emulator -version || true
+            adb version || true
+            free -m || true
+            df -h "$ANDROID_AVD_HOME" || true
+            grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/source.properties" || true
+          } >android-proof/toolchain.log 2>&1
           emulator -avd p182 -accel on -gpu swiftshader -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
           cleanup() {
+            local rc=$? emulator_rc unexpected=0
+            set +e
+            echo "step_exit_status=$rc" >android-proof/exit-status.log
+            if ! kill -0 "$pid" 2>/dev/null; then
+              unexpected=1
+              wait "$pid"
+              emulator_rc=$?
+              echo "emulator_exit_status=$emulator_rc (unexpected)" >>android-proof/exit-status.log
+            else
+              echo "emulator_alive_on_cleanup=true" >>android-proof/exit-status.log
+            fi
             timeout 15 adb -s emulator-5554 logcat -d -s flutter AndroidRuntime ZamerPlan EGL_emulation >android-proof/runtime.log 2>&1 || true
             grep ZamerPlan android-proof/runtime.log || true
-            kill "$pid" || true
+            if [[ "$unexpected" == 0 ]]; then
+              if kill -0 "$pid" 2>/dev/null; then
+                echo "emulator_termination=requested" >>android-proof/exit-status.log
+                kill "$pid" || true
+              else
+                unexpected=1
+                wait "$pid"
+                emulator_rc=$?
+                echo "emulator_exit_status=$emulator_rc (unexpected)" >>android-proof/exit-status.log
+              fi
+            fi
+            if [[ "$unexpected" == 1 ]]; then
+              # Metadata only: do not upload a host core dump or memory.
+              timeout 8 sudo -n dmesg 2>&1 | grep -Ei 'segfault|oom-kill|out of memory|qemu-system' | tail -50 >android-proof/host-kernel-tail.log || true
+              if [[ "$rc" == 0 ]]; then rc=1; fi
+            fi
+            echo "reported_exit_status=$rc" >>android-proof/exit-status.log
+            exit "$rc"
           }
           trap cleanup EXIT
           for i in {1..100}; do
@@ -642,6 +683,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then export ZAMER_TEST_PACKAGE=ru.zamer.zamer_app.preview.cad2.r${GITHUB_RUN_NUMBER}; fi
           export ZAMER_CHECK_PLAN="${{ (github.ref == 'refs/heads/codex/zamer-orthographic-plan' || github.ref == 'refs/heads/codex/zamer-cad-2') }}"
           adb -s emulator-5554 logcat -s ZamerPlan flutter AndroidRuntime >android-proof/stream.log 2>&1 &
+          adb -s emulator-5554 logcat -b crash -v threadtime >android-proof/guest-crash.log 2>&1 &
           python3 -u zamer-app/tool/android_field_smoke.py
       - name: Keep Android evidence
         if: always()

@@ -5,11 +5,13 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from android_field_diagnostics import FieldEvidence
 
 PKG = os.environ.get("ZAMER_TEST_PACKAGE", "ru.zamer.zamer_app.preview.p182")
 ACTIVITY = PKG + "/ru.zamer.zamer_app.MainActivity"
 OUT = Path("android-proof")
 OUT.mkdir(exist_ok=True)
+EVIDENCE = FieldEvidence(OUT)
 
 
 def adb(*args, timeout=30):
@@ -37,23 +39,7 @@ def dump():
 
 
 def screen(name, *markers):
-    time.sleep(2)
-    for _ in range(35 if name.startswith("elevation-") else 6):
-        try:
-            nodes, xml = dump()
-        except (ET.ParseError, subprocess.SubprocessError) as err:
-            print("Waiting for UI:", err)
-            continue
-        (OUT / (name + "-latest.xml")).write_bytes(xml)
-        if any(m in label for m in markers for label, _ in nodes):
-            capture(name)
-            (OUT / (name + ".xml")).write_bytes(xml)
-            print(name, "verified", [n[0][:44] for n in nodes[:14]], flush=True)
-            return nodes
-        time.sleep(1)
-    capture(name + "-unconfirmed")
-    raise AssertionError("Could not verify " + name)
-
+    return EVIDENCE.screen(name, markers, dump=dump, capture=capture)
 
 def tap(nodes, caption):
     candidates = [(text, box) for text, box in nodes if caption in text.splitlines()]
@@ -62,8 +48,16 @@ def tap(nodes, caption):
     for _, box in sorted(candidates, key=lambda n: len(n[0])):
         x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", box))
         if x1 < x2 and y1 < y2:
-            adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+            x, y = (x1+x2)//2, (y1+y2)//2
+            EVIDENCE.event("tap", caption, "started", x=x, y=y)
+            try:
+                adb("shell", "input", "tap", str(x), str(y))
+            except subprocess.SubprocessError as err:
+                EVIDENCE.event("tap", caption, "failed", error=str(err))
+                raise
+            EVIDENCE.event("tap", caption, "sent")
             return
+    EVIDENCE.event("tap", caption, "control-not-found")
     raise AssertionError("No control: " + caption)
 
 
