@@ -254,7 +254,7 @@ class ProjectFinancialReportService {
     final workLines = [
       for (final task in project.workBoard.tasks)
         ReportWorkLine(
-          taskId: task.id, title: task.title, roomName: task.roomName,
+          taskId: task.id, title: task.title, roomName: project.workRoomName(task),
           unit: task.unit, planned: task.quantity,
           done: task.done, accepted: task.accepted,
           paid: BudgetService.actualForTask(project, task.id),

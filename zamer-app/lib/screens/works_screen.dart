@@ -68,6 +68,16 @@ class _WorksScreenState extends State<WorksScreen> {
   String? _roomId;
   String? _selectedFloorId;
   WorkBoard get board => widget.project.workBoard;
+  String _taskRoom(WorkTask task, {String empty = ''}) {
+    final name = widget.project.workRoomName(task);
+    return name.isEmpty ? empty : name;
+  }
+
+  String _issueRoom(WorkIssue issue, {String empty = ''}) {
+    final name = widget.project.issueRoomName(issue);
+    return name.isEmpty ? empty : name;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -422,7 +432,7 @@ class _WorksScreenState extends State<WorksScreen> {
                   style: const TextStyle(fontSize: 13,
                     fontWeight: FontWeight.w700)),
                 const SizedBox(height: 3),
-                Text((task.roomName.isEmpty ? 'Объект' : task.roomName) +
+                Text(_taskRoom(task, empty: 'Объект') +
                     ' · ' + _number(task.quantity) + ' ' +
                     task.unit + ' · ' + _date(task.finish),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -476,7 +486,7 @@ class _WorksScreenState extends State<WorksScreen> {
       if(holds.isNotEmpty)_card(child:ExpansionTile(
         leading:const Icon(Icons.hourglass_bottom,color:_peach),title:Text('Технологические паузы · ${holds.length}'),
         tilePadding:EdgeInsets.zero,children:[for(final t in holds)ListTile(
-          title:Text(t.title),subtitle:Text('${t.roomName} · до ${_date(WorkStatusService.holdUntil(board,t)!)}'),
+          title:Text(t.title),subtitle:Text('${_taskRoom(t)} · до ${_date(WorkStatusService.holdUntil(board,t)!)}'),
           onTap:()=>_taskDetail(t))])),
       for (final group in _workStageOrder)
         if (groups.containsKey(group))
@@ -640,10 +650,10 @@ class _WorksScreenState extends State<WorksScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 12.5, fontWeight: FontWeight.w700)),
-              if (task != null || issue.roomName.isNotEmpty)
+              if (task != null || _issueRoom(issue).isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 3),
-                  child: Text(task?.title ?? issue.roomName,
+                  child: Text(task?.title ?? _issueRoom(issue),
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: _muted,
                       fontSize: 10.5)),
@@ -1146,7 +1156,7 @@ class _WorksScreenState extends State<WorksScreen> {
           final finish=chronological.isEmpty?null:chronological.map((t)=>t.finish).reduce((a,b)=>a.isAfter(b)?a:b);
           final groups = <String,List<WorkTask>>{};
           for (final task in chronological) {
-            if ('${_stageFor(task)} ${task.category} ${task.title} ${task.roomName}'.toLowerCase().contains(query)) {
+            if ('${_stageFor(task)} ${task.category} ${task.title} ${_taskRoom(task)}'.toLowerCase().contains(query)) {
               (groups[_stageFor(task)] ??= []).add(task);
             }
           }
@@ -1247,7 +1257,7 @@ class _WorksScreenState extends State<WorksScreen> {
                       style: const TextStyle(color:_peach)),
                     children: [for (final task in group.value)
                       ListTile(dense:true, title:Text(task.title),
-                        subtitle:Text('${task.roomName} · ${_date(task.start)}–${_date(task.finish)}${task.lagDays>0?' · пауза ${task.lagDays} дн.':''}'),
+                        subtitle:Text('${_taskRoom(task)} · ${_date(task.start)}–${_date(task.finish)}${task.lagDays>0?' · пауза ${task.lagDays} дн.':''}'),
                         trailing:Text('${_number(task.quantity)} ${task.unit}',
                           style:TextStyle(color:task.needsQuantityReview ? _amber : _peach))),
                     ])),
@@ -2645,7 +2655,7 @@ class _WorksScreenState extends State<WorksScreen> {
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(t.title, maxLines: 2, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         const SizedBox(height: 3),
-        Text((t.roomName.isEmpty ? 'Весь объект' : t.roomName) +
+        Text(_taskRoom(t, empty: 'Весь объект') +
           ' · ' + _date(t.start) + '–' + _date(t.finish),
           style: const TextStyle(fontSize: 11, color: _muted)),
         const SizedBox(height: 11),
@@ -2785,7 +2795,7 @@ class _WorksScreenState extends State<WorksScreen> {
       return issues.isEmpty ? [_empty('Замечаний пока нет.')] :
         issues.map((e) => _card(child: ListTile(
           title: Text(e.title),
-          subtitle: Text((e.roomName.isEmpty ? 'Объект' : e.roomName) +
+          subtitle: Text(_issueRoom(e, empty: 'Объект') +
             ' · ' + (e.open ? 'Открыто' : 'Закрыто')),
           trailing: e.open ? TextButton(
             onPressed: () async {
@@ -2802,7 +2812,7 @@ class _WorksScreenState extends State<WorksScreen> {
       return pending.isEmpty ? [_empty('Нет работ, ожидающих приёмки.')] :
         pending.map((t) => _card(child: Column(children: [
           ListTile(title: Text(t.title), subtitle: Text(
-            _number(t.done) + ' ' + t.unit + ' · ' + t.roomName)),
+            _number(t.done) + ' ' + t.unit + ' · ' + _taskRoom(t))),
           SizedBox(width: double.infinity, child: FilledButton(
             onPressed: () => _accept(t),
             child: const Text('Принять выполненный объём'))),
@@ -3473,7 +3483,7 @@ class _WorksScreenState extends State<WorksScreen> {
                     fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
                 if (!actionsOnly) ...[
-                Text((t.roomName.isEmpty ? 'Весь объект' : t.roomName) +
+                Text(_taskRoom(t, empty: 'Весь объект') +
                     '  ·  ' + _date(t.start) + '–' + _date(t.finish),
                   style: const TextStyle(color: _muted, fontSize: 12)),
                 const SizedBox(height: 10),
@@ -4002,7 +4012,7 @@ class _WorksScreenState extends State<WorksScreen> {
       builder: (dialog) => AlertDialog(
         title: const Text('Подтверждение объёма'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(task.title + ' · ' + task.roomName),
+          Text(task.title + ' · ' + _taskRoom(task)),
           const SizedBox(height: 12),
           TextFormField(
             initialValue: value,

@@ -60,6 +60,38 @@ class MeasureProject {
   /// Physical material buying history; not a second monetary ledger.
   final List<MaterialPurchase> materialPurchases;
 
+  /// Resolve the current room title by stable identity when presenting live
+  /// work data. Imported/deleted or ambiguous identities retain their saved
+  /// label; accepted work and historical snapshots are not rewritten.
+  String roomDisplayName(String? floorId, String? roomId, String fallback) {
+    if (roomId == null || roomId.isEmpty) return fallback;
+    RoomMeta? match;
+    for (final floor in floors) {
+      if (floorId != null && floor.id != floorId) continue;
+      for (final room in floor.roomMetas) {
+        if (room.id != roomId) continue;
+        if (match != null) return fallback;
+        match = room;
+      }
+    }
+    final name = match?.name.trim();
+    return name != null && name.isNotEmpty ? name : fallback;
+  }
+
+  String workRoomName(WorkTask task) =>
+      roomDisplayName(task.floorId, task.roomId, task.roomName);
+
+  String issueRoomName(WorkIssue issue) {
+    final taskId = issue.taskId;
+    final task = taskId == null ? null :
+        workBoard.tasks.where((task) => task.id == taskId).firstOrNull;
+    final roomId = issue.roomId ?? task?.roomId;
+    // Legacy issues have no floor id. Use a linked task's floor only when
+    // it refers to the same room; otherwise require an unambiguous room ID.
+    final floorId = task?.roomId == roomId ? task?.floorId : null;
+    return roomDisplayName(floorId, roomId, issue.roomName);
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,

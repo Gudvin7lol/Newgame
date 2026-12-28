@@ -140,7 +140,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         DropdownMenuItem<String>(
                           value: task.id,
                           child: Text(
-                            '${task.title} · ${task.roomName}',
+                            '${task.title} · ${widget.project.workRoomName(task)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -358,7 +358,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                               PopupMenuItem(
                                 value: task.id,
                                 child: Text(
-                                  '${task.title} · ${task.roomName}',
+                                  '${task.title} · ${widget.project.workRoomName(task)}',
                                   maxLines: 2,
                                 ),
                               ),
