@@ -175,4 +175,85 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('68,22 кг'), findsOneWidget);
   });
+
+  test('APT-150 batch respects existing room details and saves once', () async {
+    final p = MeasureProject.fromJson(jsonDecode(File('test/fixtures/apt150.json')
+        .readAsStringSync()) as Map<String,dynamic>);
+    final floor = p.floors.single;
+    GeometryService.syncRoomMetadata(floor);
+    final targets = PuttyRoom.collect([floor]).where((r) =>
+        r.walls - r.newTile > 5 && r.newTile == 0).take(2).toList();
+    expect(targets.length, 2);
+    final keys = {for (final r in targets) r.faceKey};
+    final other = floor.roomMetas.firstWhere((m) => !keys.contains(m.faceKey));
+    final savedOther = jsonEncode(other.toJson());
+    final first = floor.roomMetaByKey(targets.first.faceKey)!;
+    first.retainedTileM2 = 2;
+    first.materials..wallPaintColorArgb = 0xff123456 ..screedMm = 45;
+    final recipe = RoomMaterialSettings()..underWallpaper = true
+      ..puttyThicknessMm = 1.5 ..puttyCoats = 3 ..puttyReservePct = 7
+      ..glassFleece = true ..fleeceGlueKgM2 = .2 ..fleeceGluePackKg = 5;
+    var saves = 0;
+    await WallPrepBatch.apply(floor, p.workBoard, keys, recipe, () async { saves++; });
+    expect(saves, 1);
+    expect(jsonEncode(other.toJson()), savedOther);
+    expect(first.retainedTileM2, 2);
+    expect(first.materials.wallPaintColorArgb, 0xff123456);
+    expect(first.materials.screedMm, 45);
+    for (final k in keys) {
+      final s = floor.roomMetaByKey(k)!.materials;
+      expect(s.wallPaint, isFalse);
+      expect(s.puttyCoats, 3);
+      expect(s.glassFleece, isTrue);
+    }
+    final order = ApartmentPuttyOrder(PuttyRoom.collect([floor]));
+    expect(_qty(EstimateService.build(p), 'Шпаклёвка'), closeTo(order.totalKg, .00001));
+  });
+
+  test('batch rolls back failed save and refuses to replace started work', () async {
+    final f = _room('one');
+    final m = f.roomMetas.single;
+    final board = WorkBoard();
+    final before = m.materials;
+    final s = RoomMaterialSettings()..puttyCoats = 4;
+    await expectLater(WallPrepBatch.apply(f, board, {m.faceKey}, s,
+        () async => throw StateError('save')), throwsStateError);
+    expect(m.materials, same(before));
+    final date = DateTime(2026,12,28);
+    board.tasks.add(WorkTask(id:'task',title:'Стены',quantity:20,unit:'м²',
+        floorId:f.id,roomId:m.id,operationCode:'wall_putty',done:1,
+        start:date,finish:date,hours:2));
+    await expectLater(WallPrepBatch.apply(f, board, {m.faceKey}, s,
+        () async { fail('locked'); }), throwsStateError);
+    expect(m.materials, same(before));
+  });
+
+  testWidgets('preview totals round once, locked room skipped and cancel writes nothing', (t) async {
+    t.view.physicalSize = const Size(390,844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    const rooms = [
+      PuttyRoom('f','a','Первая',8,0,4),
+      PuttyRoom('f','b','Вторая',9,0,5),
+      PuttyRoom('f','c','Третья',40,0,6),
+    ];
+    Set<String>? saved;
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:PuttySheet(rooms,
+      initialRoom: rooms.first, floorId:'f', lockedFaces:const {'c'},
+      onApply: (_,s,tile) async {}, onBatch:(keys,s) async {saved = keys;}))));
+    final button = find.text('Выбрать комнаты');
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Все доступные'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('17,00 кг · 1 меш.'), findsOneWidget);
+    expect(find.textContaining('Проверьте начатые работы'), findsOneWidget);
+    await t.tap(find.text('Отмена'));
+    await t.pumpAndSettle();
+    expect(saved, isNull);
+    expect(t.takeException(), isNull);
+  });
 }

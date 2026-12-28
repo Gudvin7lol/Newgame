@@ -3,8 +3,10 @@ import '../services/putty_takeoff.dart';
 import '../models/models.dart';
 
 class PuttySheet extends StatefulWidget {
-  const PuttySheet(this.rooms, {super.key, this.initialRoom, this.onSaveTile, this.onApply, this.floorId, this.thresholds = 0});
+  const PuttySheet(this.rooms, {super.key, this.initialRoom, this.onSaveTile, this.onApply, this.onBatch, this.lockedFaces = const {}, this.floorId, this.thresholds = 0});
   final Future<void> Function(PuttyRoom, RoomMaterialSettings, double)? onApply;
+  final Set<String> lockedFaces;
+  final Future<void> Function(Set<String>, RoomMaterialSettings)? onBatch;
   final double thresholds;
   final Future<void> Function(PuttyRoom, double)? onSaveTile;
   final String? floorId;
@@ -49,6 +51,87 @@ class _PuttySheetState extends State<PuttySheet> {
   final edited = <PuttyRoom,double?>{};
   bool saving = false;
   double? tileOf(PuttyRoom r) => edited.containsKey(r) ? edited[r] : r.tile;
+
+  RoomMaterialSettings specification(PuttyRoom chosen) {
+    final s = RoomMaterialSettings.fromJson(
+        (chosen.settings ?? RoomMaterialSettings()).toJson())
+      ..wallPutty = true ..wallPaint = !wallpaper ..underWallpaper = wallpaper
+      ..puttyCoats = layers ..puttyThicknessMm = thickness!
+      ..puttyKgM2Coat = rate! ..puttyBagKg = bag! ..puttyReservePct = reserve!
+      ..glassFleece = glass;
+    if (glass) {
+      s..fleeceRollM2 = roll! ..fleeceWastePct = waste!
+       ..fleeceGlueKgM2 = glue! ..fleeceGluePackKg = bucket!;
+    }
+    return s;
+  }
+
+  Future<void> chooseRooms() async {
+    final source = room!;
+    final recipe = specification(source);
+    final rooms = widget.rooms.where((r) => r.floorId == widget.floorId).toList();
+    String? blocked(PuttyRoom r) {
+      if (widget.lockedFaces.contains(r.faceKey)) return 'Проверьте начатые работы';
+      if (tileOf(r) != r.tile) return 'Сначала сохраните площадь плитки';
+      if (r.reviewReasonFor(r.tile) != null) return 'Проверьте вычеты';
+      if (r.walls - r.tile - r.newTile <= .0001) return 'Нет стен под отделку';
+      return null;
+    }
+    final eligible = rooms.where((r) => blocked(r) == null).toSet();
+    final selected = <PuttyRoom>{if (eligible.contains(source)) source};
+    double area(PuttyRoom r) => r.manualPuttyM2 ?? (r.walls - r.tile - r.newTile);
+    String fmt(double n) => n.toStringAsFixed(2).replaceAll('.', ',');
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, update) {
+        final total = selected.fold<double>(0, (a,r) => a + area(r));
+        final mix = PuttyTakeoff([PuttyRoom('', '', '', total, 0, 0)],
+            kgPerLayer: recipe.puttyKgM2Coat, layers: recipe.puttyCoats,
+            bagKg: recipe.puttyBagKg, thicknessMm: recipe.puttyThicknessMm,
+            reservePercent: recipe.puttyReservePct);
+        final all = eligible.isNotEmpty && selected.length == eligible.length;
+        return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+          title: Text(wallpaper ? 'Под обои' : 'Под покраску'),
+          content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('$layers × $thickness мм · ${glass ? "со стеклохолстом" : "без стеклохолста"}'),
+              Text(wallpaper ? 'Уберёт окраску из сметы. Обои отдельно.' : 'Включит окраску в смету.'),
+              TextButton(onPressed: () => update(() {
+                if (all) { selected.clear(); } else { selected.addAll(eligible); }
+              }), child: Text(all ? 'Снять выбор' : 'Все доступные')),
+              for (final r in rooms)
+                CheckboxListTile(
+                  key: ValueKey('batch-${r.faceKey}'),
+                  contentPadding: EdgeInsets.zero, dense: true,
+                  title: Text(r.name), value: selected.contains(r),
+                  subtitle: Text(blocked(r) ?? '${fmt(area(r))} м²${r.manualPuttyM2 == null ? "" : " · вручную"}'),
+                  onChanged: !eligible.contains(r) ? null : (v) => update(() {
+                    if (v == true) { selected.add(r); } else { selected.remove(r); }
+                  }),
+                ),
+            ],
+          ))),
+          actions: [
+            Text('Выбрано ${selected.length} · ${fmt(total)} м² · ${fmt(mix.kg)} кг · ${mix.bags} меш.'),
+            TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Отмена')),
+            FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx,true),
+                child: const Text('Применить')),
+          ],
+        );
+      }));
+    if (confirmed != true || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await widget.onBatch!({for (final r in selected) r.faceKey}, recipe);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) setState(() => batchError = 'Не удалось сохранить. Проверьте комнаты и работы.');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  String? batchError;
 
   Widget input(String label, String key, String initial, void Function(double?) save) {
     return TextFormField(
@@ -200,21 +283,18 @@ class _PuttySheetState extends State<PuttySheet> {
           const SizedBox(height: 8),
           Text(wallpaper ? 'Включит шпаклёвку и уберёт окраску из расчёта. Обои отдельно.'
               : 'Включит шпаклёвку и окраску стен в расчёт.'),
+          if (widget.onBatch != null && widget.rooms.where((r) => r.floorId == widget.floorId).length > 1)
+            OutlinedButton.icon(icon: const Icon(Icons.checklist), label: const Text('Выбрать комнаты'),
+              onPressed: saving || result == null ||
+                  (glass && (waste == null || [roll, glue, bucket].any((n) => (n ?? 0) < .001)))
+                  ? null : chooseRooms),
+          if (batchError != null) Text(batchError!),
           FilledButton.icon(icon: const Icon(Icons.done), label: const Text('Применить к комнате'),
             onPressed: saving || result == null || result.area <= 0 ||
                 (glass && (waste == null || [roll, glue, bucket].any((n) => (n ?? 0) < .001)))
                 ? null : () async {
               final chosen = room!;
-              final s = RoomMaterialSettings.fromJson(
-                  (chosen.settings ?? RoomMaterialSettings()).toJson())
-                ..wallPutty = true ..wallPaint = !wallpaper ..underWallpaper = wallpaper
-                ..puttyCoats = layers ..puttyThicknessMm = thickness!
-                ..puttyKgM2Coat = rate! ..puttyBagKg = bag! ..puttyReservePct = reserve!
-                ..glassFleece = glass;
-              if (glass) {
-                s..fleeceRollM2 = roll! ..fleeceWastePct = waste!
-                 ..fleeceGlueKgM2 = glue! ..fleeceGluePackKg = bucket!;
-              }
+              final s = specification(chosen);
               setState(() => saving = true);
               try {
                 await widget.onApply!(chosen, s, tileOf(chosen)!);

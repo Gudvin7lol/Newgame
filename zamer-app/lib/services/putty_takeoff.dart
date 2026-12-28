@@ -135,3 +135,67 @@ class ApartmentPuttyOrder {
       _weights[e.key]!: (e.value / _weights[e.key]! - 1e-9).ceil(),
   };
 }
+
+
+/// Copy only the specification selected in the wall preparation sheet.
+/// Floor, tile, colours, project prices and accepted work are independent.
+class WallPrepBatch {
+  static RoomMaterialSettings copyOnto(
+      RoomMaterialSettings original, RoomMaterialSettings recipe) {
+    final s = RoomMaterialSettings.fromJson(original.toJson())
+      ..wallPutty = true
+      ..underWallpaper = recipe.underWallpaper
+      ..wallPaint = !recipe.underWallpaper
+      ..puttyCoats = recipe.puttyCoats
+      ..puttyKgM2Coat = recipe.puttyKgM2Coat
+      ..puttyThicknessMm = recipe.puttyThicknessMm
+      ..puttyReservePct = recipe.puttyReservePct
+      ..puttyBagKg = recipe.puttyBagKg
+      ..glassFleece = recipe.glassFleece;
+    if (recipe.glassFleece) {
+      s..fleeceRollM2 = recipe.fleeceRollM2
+       ..fleeceWastePct = recipe.fleeceWastePct
+       ..fleeceGlueKgM2 = recipe.fleeceGlueKgM2
+       ..fleeceGluePackKg = recipe.fleeceGluePackKg;
+    }
+    return s;
+  }
+
+  static Future<void> apply(FloorPlan floor, WorkBoard board, Set<String> keys,
+      RoomMaterialSettings recipe, Future<void> Function() save) async {
+    if (keys.isEmpty || !recipe.validPutty || (recipe.glassFleece && !recipe.validFleece)) {
+      throw ArgumentError('Проверьте параметры отделки');
+    }
+    final locked = lockedFaces(floor, board);
+    final original = <RoomMeta,RoomMaterialSettings>{};
+    for (final face in GeometryService.roomFaces(floor)) {
+      if (!keys.contains(face.key)) continue;
+      final room = floor.roomMetaByKey(face.key);
+      final net = WorkSurfaceService.roomTakeoff(board, floor, face).puttyArea;
+      if (room == null || net == null || net <= .0001 ||
+          locked.contains(face.key)) {
+        throw StateError('Проверьте площади и начатые работы');
+      }
+      original[room] = room.materials;
+    }
+    if (original.length != keys.length) throw StateError('Состав комнат изменился');
+    try {
+      for (final entry in original.entries) {
+        entry.key.materials = copyOnto(entry.value, recipe);
+      }
+      await save();
+    } catch (_) {
+      for (final entry in original.entries) {
+        entry.key.materials = entry.value;
+      }
+      rethrow;
+    }
+  }
+
+  static Set<String> lockedFaces(FloorPlan floor, WorkBoard board) => {
+    for (final room in floor.roomMetas)
+      if (board.tasks.any((t) => t.roomId == room.id && t.floorId == floor.id &&
+          const {'wall_paint','wall_putty','wall_wallpaper','wall_prime_finish'}.contains(t.operationCode)
+          && (t.done > 0 || t.accepted > 0 || t.needsQuantityReview))) room.faceKey,
+  };
+}

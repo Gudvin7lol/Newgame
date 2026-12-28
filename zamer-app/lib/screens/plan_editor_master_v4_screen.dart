@@ -234,6 +234,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     showModalBottomSheet<void>(context: context, showDragHandle: true,
       isScrollControlled: true, useSafeArea: true,
       builder: (_) => SafeArea(child: PuttySheet(rooms, initialRoom: selected, floorId: floor.id, thresholds: thresholds,
+        lockedFaces: WallPrepBatch.lockedFaces(floor, board),
+        onBatch: (keys, recipe) => WallPrepBatch.apply(floor, board, keys, recipe, _changed),
         onApply: (room, settings, area) async {
           GeometryService.syncRoomMetadata(floor);
           final meta = floor.roomMetaByKey(room.faceKey);
