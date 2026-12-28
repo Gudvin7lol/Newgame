@@ -85,6 +85,11 @@ jobs:
 
           flutter test test/cad_ivory_objects_test.dart
 
+      - name: Check CAD quantities and procurement before generating assets
+        if: github.ref == 'refs/heads/codex/zamer-cad-2'
+        working-directory: zamer-app
+        run: flutter test -r expanded test/room_mix_flow_test.dart test/retained_tile_quantity_test.dart test/quick_measure_keyboard_test.dart
+
       - name: Keep CAD object render for visual review
         uses: actions/upload-artifact@v4
         with:

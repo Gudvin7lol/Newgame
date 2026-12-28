@@ -28,6 +28,7 @@ class _PuttySheetState extends State<PuttySheet> {
 
   void select(PuttyRoom? target) {
     room = target;
+    surface = target == null && widget.onApply != null ? 3 : 0;
     final s = target?.settings;
     revision++;
     layers = s?.puttyCoats ?? 1;
@@ -69,7 +70,8 @@ class _PuttySheetState extends State<PuttySheet> {
     final selection = room == null ? widget.rooms : [room!];
     final invalid = selection.where((r) =>
       tileOf(r) == null || r.reviewReasonFor(tileOf(r)!) != null).firstOrNull;
-    final valid = (rate ?? 0) > 0 && (thickness ?? 0) > 0 && (bag ?? 0) >= .001 &&
+    final order = surface == 3 ? ApartmentPuttyOrder(selection) : null;
+    final valid = surface != 3 && (rate ?? 0) > 0 && (thickness ?? 0) > 0 && (bag ?? 0) >= .001 &&
       reserve != null && (surface == 1 || invalid == null);
     final result = valid ? PuttyTakeoff(
       selection.map((r) => PuttyRoom(r.floorId,r.faceKey,r.name,r.walls,r.openings,
@@ -93,11 +95,40 @@ class _PuttySheetState extends State<PuttySheet> {
           onChanged: (i) => setState(() => select(i == null || i < 0 ? null : widget.rooms[i])),
         ),
         Wrap(spacing: 6, children: [
+          if (room == null && widget.onApply != null)
+            ChoiceChip(label: const Text('По комнатам'), selected: surface == 3,
+              showCheckmark: false, onSelected: (_) => setState(() => surface = 3)),
           for (final (i, label) in ['Стены', 'Потолок', 'Вместе'].indexed)
             ChoiceChip(label: Text(label), selected: surface == i, showCheckmark: false,
               onSelected: (_) => setState(() => surface = i)),
         ]),
         const SizedBox(height: 12),
+        if (order != null) ...[
+          if (order.issues.isNotEmpty) ...[
+            const Text('Расчёт неполный'),
+            for (final issue in order.issues) Text(issue),
+          ] else if (order.rows.isEmpty)
+            const Text('Нет стен с назначенной шпаклёвкой')
+          else ...[
+            Text('${number(order.totalKg)} кг · ${number(order.totalM2)} м²',
+              style: Theme.of(context).textTheme.headlineSmall),
+            for (final e in order.bags.entries)
+              Text('${e.value} меш. × ${number(e.key)} кг'),
+            ExpansionTile(tilePadding: EdgeInsets.zero,
+              title: Text('Стены · помещений ${order.rows.length}'),
+              children: [
+                for (final (r, mix) in order.rows)
+                  ListTile(contentPadding: EdgeInsets.zero,
+                    title: Text(r.name),
+                    subtitle: Text('${number(mix.area)} м² · ${number(mix.kg)} кг'
+                      '${r.manualPuttyM2 == null ? "" : " · объём задан вручную"}'),
+                    onTap: () => setState(() => select(r))),
+              ]),
+          ],
+        ] else ...[
+        if (room == null && surface == 0) const Text('Пробный расчёт по одной норме для всех стен'),
+        if (room?.manualPuttyM2 != null && surface == 0)
+          Text('В смете ручной объём ${number(room!.manualPuttyM2!)} м². Здесь показана геометрия.'),
         if (result != null) ...[
           Text('${number(result.kg)} кг  ·  ${result.bags} меш.', style: Theme.of(context).textTheme.headlineSmall),
           if (surface != 1) ...[
@@ -119,6 +150,7 @@ class _PuttySheetState extends State<PuttySheet> {
                 setState(() => saving = true);
                 try {
                   await widget.onSaveTile!(selected, tileOf(selected)!);
+                  if (mounted) Navigator.of(context).pop();
                 } finally {
                   if (mounted) setState(() => saving = false);
                 }
@@ -192,6 +224,7 @@ class _PuttySheetState extends State<PuttySheet> {
             }),
         ] else const Text('Предварительный расчёт. Для сметы выберите комнату и стены.'),
         ])),
+        ],
         const Divider(),
         Text('Плинтус без дверей · ${number(selection.fold<double>(0, (n,r) => n + r.skirting))} м'),
         Text('Откосы с этой стороны · 2 боковины и верх'),

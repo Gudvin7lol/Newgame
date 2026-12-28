@@ -44,6 +44,19 @@ class RoomWallTakeoff {
 
 /// Wall-finish takeoff with openings clipped to paint/tile height bands.
 class WorkSurfaceService {
+  // The estimate and the field summary must use the same manual quantities.
+  static Map<String,double> manualAreas(WorkBoard board, FloorPlan floor, RoomMeta meta) {
+    final result=<String,double>{};
+    for(final task in board.tasks){
+      final code=task.operationCode;
+      if(task.fullyAccepted || (task.generatedKey!=null && !task.quantityOverride))continue;
+      if(task.floorId!=floor.id || task.roomId!=meta.id || code==null ||
+          task.needsQuantityReview || task.unit!='м²' || task.quantity<=0 || !task.quantity.isFinite)continue;
+      result[code]=(result[code]??0)+task.quantity;
+    }
+    return result;
+  }
+
   static const finishCodes = <String>{
     'wall_paint', 'wall_wallpaper', 'wall_tile', 'tile_wall_porcelain',
     'tile_mosaic', 'tile_large_format', 'wall_paint_extra_coat',

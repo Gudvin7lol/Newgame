@@ -1,10 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:zamer_app/models/work_board.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
-
-
 
 import 'package:zamer_app/services/budget_service.dart';
 import 'package:zamer_app/services/estimate_service.dart';
@@ -12,8 +12,6 @@ import 'package:zamer_app/services/geometry_service.dart';
 import 'package:zamer_app/services/precision_plan.dart';
 import 'package:zamer_app/services/procurement_service.dart';
 import 'package:zamer_app/services/putty_takeoff.dart';
-
-
 import 'package:zamer_app/widgets/putty_sheet.dart';
 
 FloorPlan _room(String id) {
@@ -29,13 +27,12 @@ FloorPlan _room(String id) {
 
 double _qty(ProjectEstimate estimate, String name) =>
     estimate.lines.singleWhere((line) => line.name == name).quantity;
-
-
 void main() {
   test('140 m² from two rooms, pack once, price and payment survive editing', () {
     final floors = [_room('one'), _room('two')];
     for (final f in floors) {
       f.defaultHeightMm = 5000;
+      f.roomMetas.single.ceilingHeightMm = 5000;
       for (final w in f.walls) {
         w.openings.clear();
         w.heightOverrideMm = 5000;
@@ -48,23 +45,26 @@ void main() {
     final first = EstimateService.buildPurchases(p).lines.singleWhere((l) => l.name == 'Шпаклёвка');
     expect(_qty(EstimateService.build(p), 'Шпаклёвка'), closeTo(277.2, 1e-6));
     expect(first.quantity, 14);
+    final order = ApartmentPuttyOrder(PuttyRoom.collect(floors));
+    expect(order.totalM2, closeTo(140, 1e-6));
+    expect(order.bags, {20.0: 14});
     p.unitPrices[first.key] = 900;
     final purchase = ProcurementService.recordWithPayment(p, estimateKey: first.key,
         quantity: 3, paidAmount: 2700);
     floors.first.walls.first.openings.add(WallOpening(id: 'd', type: OpeningType.door,
-        widthMm: 1500, heightMm: 2200, offsetFromStartMm: 600));
+        widthMm: 3000, heightMm: 3000, offsetFromStartMm: 600));
     final restored = MeasureProject.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String,dynamic>);
     final cover = ProcurementService.coverage(restored).singleWhere((v) => v.line.key == first.key);
-    expect(_qty(EstimateService.build(restored), 'Шпаклёвка'), closeTo(136.7 * 1.98, 1e-6));
-    expect(cover.line.total, 12600);
-    expect(cover.remaining, 11);
+    expect(_qty(EstimateService.build(restored), 'Шпаклёвка'), closeTo(131 * 1.98, 1e-6));
+    expect(cover.line.total, 11700);
+    expect(cover.remaining, 10);
     expect(ProcurementService.paidForPurchase(restored, purchase.id), 2700);
   });
 
   test('wallpaper prep, separate glass waste, glue only on used area, no paint', () {
     final f = _room('a');
     final p = MeasureProject(id: 'a', name: 'Дом', floors: [f]);
-    f.roomMetas.single..retainedTileM2 = 8;
+    f.roomMetas.single.retainedTileM2 = 8;
     f.roomMetas.single.materials..underWallpaper = true ..glassFleece = true
        ..fleeceRollM2 = 25 ..fleeceWastePct = 10 ..fleeceGlueKgM2 = .25 ..fleeceGluePackKg = 5;
     final materials = EstimateService.build(p);
@@ -102,9 +102,13 @@ void main() {
     final f = _room('a');
     final rooms = PuttyRoom.collect([f]);
     RoomMaterialSettings? applied;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PuttySheet(rooms,
-        initialRoom: rooms.single, floorId: f.id,
-        onApply: (_, s, tile) async { applied = s; }))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () => showModalBottomSheet<void>(context: context,
+        isScrollControlled: true, builder: (_) => PuttySheet(rooms,
+          initialRoom: rooms.single, floorId: f.id,
+          onApply: (_, s, tile) async { applied = s; })), child: const Text('Открыть'))))));
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('putty-thickness')), '1,5');
     await tester.pump();
     expect(f.roomMetas.single.materials.puttyThicknessMm, 1);
@@ -114,5 +118,61 @@ void main() {
     await tester.tap(apply);
     await tester.pumpAndSettle();
     expect(applied?.puttyThicknessMm, 1.5);
+  });
+
+  test('APT-150 legacy file, mixed pack sizes and manual quantities agree after save', () {
+    final raw = File('test/fixtures/apt150.json').readAsStringSync();
+    final p = MeasureProject.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    final floor = p.floors.single;
+    GeometryService.syncRoomMetadata(floor);
+    expect(floor.roomMetas, hasLength(9));
+    final a = floor.roomMetas.first;
+    a.materials..wallTile = false ..puttyBagKg = 15 ..puttyCoats = 2
+      ..puttyKgM2Coat = 1.1 ..puttyThicknessMm = .7 ..puttyReservePct = 7;
+    floor.roomMetas[1].materials.wallPutty = false;
+    final date = DateTime(2026, 12, 28);
+    p.workBoard.tasks.add(WorkTask(id: 'override', title: 'Шпаклёвка стен',
+        floorId: floor.id, roomId: a.id, quantity: 11, quantityOverride: true,
+        start: date, finish: date, unit: 'м²', hours: 2, operationCode: 'wall_putty'));
+    final saved = MeasureProject.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String,dynamic>);
+    final rooms = PuttyRoom.collect(saved.floors, board: saved.workBoard);
+    final order = ApartmentPuttyOrder(rooms);
+    expect(order.issues, isEmpty);
+    expect(order.rows.where((e) => e.$1.manualPuttyM2 == 11).single.$2.area, 11);
+    expect(order.bags[15], 2);
+    expect(_qty(EstimateService.build(saved), 'Шпаклёвка'), closeTo(order.totalKg, .00001));
+    expect(_qty(EstimateService.buildWork(saved), 'Шпаклёвка стен'), closeTo(order.totalM2, .00001));
+    final lines = EstimateService.buildPurchases(saved).lines.where((l) => l.name == 'Шпаклёвка');
+    expect(lines.length, 2);
+    for (final e in order.bags.entries) {
+      expect(lines.singleWhere((l) => l.key.endsWith('${e.key.toStringAsFixed(6)} кг')).quantity, e.value);
+    }
+    expect(saved.floors.single.planObjects.length, 46);
+  });
+
+  test('per-room specifications round after aggregation, manual trial stays separate', () {
+    final rooms = [_room('one'), _room('two')];
+    for (final f in rooms) {
+      f.roomMetas.single.materials..puttyCoats = 1 ..puttyKgM2Coat = .25;
+    }
+    final order = ApartmentPuttyOrder(PuttyRoom.collect(rooms));
+    expect(order.totalKg, closeTo(17.055, 1e-5));
+    expect(order.bags, {20.0: 1});
+    rooms.last.roomMetas.single.materials.puttyBagKg = 15;
+    expect(ApartmentPuttyOrder(PuttyRoom.collect(rooms)).bags, {20.0: 1, 15.0: 1});
+  });
+
+  testWidgets('apartment opens with saved room rates, switching to trial is reversible', (t) async {
+    final f = _room('a');
+    f.roomMetas.single.materials..puttyCoats = 1 ..puttyKgM2Coat = 2;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: PuttySheet(
+        PuttyRoom.collect([f]), floorId: f.id, onApply: (_, s, tile) async {}))));
+    expect(find.textContaining('68,22 кг'), findsOneWidget);
+    await t.tap(find.text('Стены'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('34,11 кг'), findsOneWidget);
+    await t.tap(find.text('По комнатам'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('68,22 кг'), findsOneWidget);
   });
 }

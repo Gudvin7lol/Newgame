@@ -67,15 +67,7 @@ class EstimateService {
   };
 
   static Map<String,double> _volumes(MeasureProject p,FloorPlan floor,RoomMeta meta){
-    final result=<String,double>{};
-    for(final task in p.workBoard.tasks){
-      final code=task.operationCode;
-      if(task.fullyAccepted || (task.generatedKey!=null && !task.quantityOverride))continue;
-      if(task.floorId!=floor.id || task.roomId!=meta.id || code==null ||
-          task.needsQuantityReview || task.unit!='м²' || task.quantity<=0 || !task.quantity.isFinite)continue;
-      result[code]=(result[code]??0)+task.quantity;
-    }
-    return result;
+    return WorkSurfaceService.manualAreas(p.workBoard, floor, meta);
   }
   static List<String> quantityIssues(MeasureProject project, {FloorPlan? onlyFloor}) {
     final issues = <String>[];
