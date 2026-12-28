@@ -1,0 +1,138 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zamer_app/design_system/zamer_master_theme.dart';
+import 'package:zamer_app/models/models.dart';
+import 'package:zamer_app/screens/master_equipment_screen.dart';
+import 'package:zamer_app/screens/planning_objects_screen.dart';
+import 'package:zamer_app/screens/recovered_project_workspace_screen.dart';
+import 'package:zamer_app/services/geometry_service.dart';
+import 'package:zamer_app/services/precision_plan.dart';
+import 'package:zamer_app/widgets/workspace_master_header.dart';
+import 'package:zamer_app/widgets/zamer_ui_kit_v2.dart';
+
+Finder _key(String name)=>find.byKey(ValueKey(name));
+
+Future<FloorPlan> _workspace(WidgetTester tester)async{
+  tester.view.physicalSize=const Size(430,1000);
+  tester.view.devicePixelRatio=1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final floor=PrecisionPlan.preview(FloorPlan(id:'f',name:'Этаж'),
+      PlanEdit.room,[0,0,5000,4000,100,0]);
+  GeometryService.syncRoomMetadata(floor);
+  final center=GeometryService.roomFaces(floor).single.centroid;
+  floor.planObjects.add(PlanObject(
+    id:'existing-chair',label:'Первый предмет',catalogId:'chair',
+    type:PlanObjectType.furniture,xMm:center.x,yMm:center.y,
+    widthMm:500,depthMm:500,heightMm:900,
+  ));
+  final project=MeasureProject(id:'p',name:'Квартира',floors:[floor]);
+  await tester.pumpWidget(MaterialApp(theme:ZamerMasterTheme.dark,
+    home:RecoveredProjectWorkspaceScreen(
+      project:project,floor:floor,onChanged:()async{},
+    ),
+  ));
+  await tester.pumpAndSettle();
+  await tester.tap(_key('kit-v2-domain-2'));
+  await tester.pumpAndSettle();
+  return floor;
+}
+
+ZamerKitFan _fan(WidgetTester tester)=>
+    tester.widget<ZamerKitFan>(_key('zamer-native-v2-fan'));
+
+Future<void> _select(WidgetTester tester,PlanObject object)async{
+  final viewport=tester.widget<PlanningObjectsScreen>(
+      find.byType(PlanningObjectsScreen)).sharedViewport!.value!;
+  final canvas=_key('planning-objects-canvas');
+  final point=viewport.worldToScreen(
+      Offset(object.xMm,object.yMm),tester.getSize(canvas));
+  await tester.tapAt(tester.getTopLeft(canvas)+point);
+  await tester.pumpAndSettle();
+}
+
+void _selected(WidgetTester tester,String label){
+  expect(_fan(tester).contextId,startsWith('objects.object.selected'));
+  expect(_fan(tester).second.id,'delete');
+  expect(_fan(tester).second.enabled,isTrue);
+  expect(_fan(tester).outer.map((c)=>c.id),containsAll(['rotate','duplicate']));
+  expect(find.descendant(of:_key('floating-object-inspector'),
+      matching:find.text(label)),findsOneWidget);
+}
+
+void main(){
+  testWidgets('object fan stays contextual after switching to another domain '
+      'and back; destructive confirmation is unchanged',(tester)async{
+    final floor=await _workspace(tester);
+    final object=floor.planObjects.single;
+    await _select(tester,object);
+    _selected(tester,object.label);
+    await tester.tap(_key('kit-v2-domain-1'));
+    await tester.pumpAndSettle();
+    expect(_fan(tester).contextId,startsWith('floor.'));
+    await tester.tap(_key('kit-v2-domain-2'));
+    await tester.pumpAndSettle();
+    // No repeat tap on the object is needed to restore its real context.
+    _selected(tester,object.label);
+    expect(floor.planObjects.single.id,object.id);
+
+    await tester.tap(_key('fan-expand'));
+    await tester.pumpAndSettle();
+    expect(_key('fan-item-rotate'),findsOneWidget);
+    expect(_key('fan-item-duplicate'),findsOneWidget);
+    await tester.tap(_key('fan-item-rotate'));
+    await tester.pumpAndSettle();
+    expect(floor.planObjects.single.rotationDeg,90);
+    _selected(tester,object.label);
+
+    await tester.tap(_key('fan-item-delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Удалить предмет?'),findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(floor.planObjects.single.id,object.id);
+    _selected(tester,object.label);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('catalog insertion selects the new identity; actual project '
+      'undo clears the missing selection instead of leaving a stale fan',
+      (tester)async{
+    final floor=await _workspace(tester);
+    final oldId=floor.planObjects.single.id;
+    await _select(tester,floor.planObjects.single);
+    _selected(tester,'Первый предмет');
+
+    await tester.tap(_key('fan-item-catalog'));
+    await tester.pumpAndSettle();
+    final catalog=find.byType(MasterEquipmentScreen);
+    expect(catalog,findsOneWidget);
+    final add=find.descendant(of:catalog,matching:find.byType(FilledButton))
+        .hitTestable().first;
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(catalog,findsNothing);
+    expect(floor.planObjects,hasLength(2));
+    final added=floor.planObjects.singleWhere((o)=>o.id!=oldId);
+    _selected(tester,added.label);
+    expect(find.descendant(of:_key('floating-object-inspector'),
+        matching:find.text('Первый предмет')),findsNothing);
+
+    final undo=find.descendant(of:find.byType(ZWorkspaceHeader),
+        matching:find.byTooltip('Отменить'));
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(floor.planObjects,hasLength(1));
+    expect(floor.planObjects.single.id,oldId);
+    expect(_key('floating-object-inspector'),findsNothing);
+    expect(_fan(tester).contextId,startsWith('objects.idle'));
+    expect(_fan(tester).second.enabled,isFalse);
+    expect(_fan(tester).outer.map((c)=>c.id),isNot(contains('rotate')));
+
+    // Re-selecting the actual survivor restores its own context.
+    await _select(tester,floor.planObjects.single);
+    _selected(tester,'Первый предмет');
+    expect(tester.takeException(),isNull);
+  });
+}
+

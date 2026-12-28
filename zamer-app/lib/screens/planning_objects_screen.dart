@@ -143,6 +143,16 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
         oldWidget.sharedViewport != widget.sharedViewport)) {
       _adoptViewport();
     }
+    // IndexedStack retains the actual object selection while the parent
+    // resets its transient domain context. Undo/restore can also remove
+    // that object without a canvas tap. Reconcile the stable ID after build.
+    final missing = _selectedId != null && _objectById(_selectedId) == null;
+    if (missing) _selectedId = null;
+    if (widget.viewportActive && (!oldWidget.viewportActive || missing)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.viewportActive) _notifySelection();
+      });
+    }
   }
 
   @override
@@ -160,7 +170,15 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final colon = message.indexOf(':');
     if (colon < 0) return;
     final command = message.substring(colon + 1);
-    if (command == 'select' || command == 'move') {
+    if (command.startsWith('pick:')) {
+      final object = _objectById(command.substring('pick:'.length));
+      if (object == null) return;
+      setState(() {
+        _selectedId = object.id;
+        _mode = _ObjectMode.select;
+      });
+      _notifySelection();
+    } else if (command == 'select' || command == 'move') {
       setState(() => _mode = _ObjectMode.select);
     } else if (command == 'rotate') {
       unawaited(_rotateSelected(90));

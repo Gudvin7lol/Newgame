@@ -475,6 +475,9 @@ class _RecoveredMeasureWorkspaceScreenState
                   _view = ZMeasureViewMode.twoD;
                   _layer = 2;
                 });
+                // Select the inserted identity, not whichever object was
+                // previously selected inside the retained canvas.
+                _objectFanCommands.value = '${++_objectCommandSerial}:pick:${object.id}';
                 if (sheetContext.mounted) Navigator.pop(sheetContext);
                 ScaffoldMessenger.of(context)
                   ..hideCurrentSnackBar()
@@ -526,7 +529,7 @@ class _RecoveredMeasureWorkspaceScreenState
         viewportActive: _layer == 0,
         preferredOpeningType: _preferredOpeningType,
         onSelectionChanged: (kind) {
-          if (mounted && kind != _selectionKind) {
+          if (mounted && _layer == 0 && kind != _selectionKind) {
             setState(() => _selectionKind = kind);
           }
         },
@@ -565,11 +568,12 @@ class _RecoveredMeasureWorkspaceScreenState
         viewportActive: _layer == 2,
         fanCommand: _objectFanCommands,
         onSelectedObjectChanged: (object) {
-          if (!mounted) return;
+          if (!mounted || _layer != 2) return;
           final kind = object == null ? null : 'object';
-          if (kind != _selectionKind) {
+          if (kind != _selectionKind || (object != null &&
+              _session.selection?.id != object.id)) {
             setState(() {
-              _selectionKind = kind;
+              _session.setSelection(kind, id: object?.id);
               _activeFanCommand = 'select';
             });
           }
