@@ -8,6 +8,8 @@ import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/screens/measure_plan_tool.dart';
 import 'package:zamer_app/screens/plan_editor_production_screen.dart';
 import 'package:zamer_app/services/geometry_service.dart';
+import 'package:zamer_app/services/estimate_service.dart';
+import 'package:zamer_app/services/putty_takeoff.dart';
 
 void main(){
   const lengthKey=ValueKey('wall-build-length-mm');
@@ -100,6 +102,42 @@ void main(){
         reason:'closing side is calculated, not recorded as measured');
     expect(floor.walls.every((w)=>!w.insideDraft),isTrue);
     expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('six inside faces in one sheet, openings and height survive reload into estimate',
+      (tester) async {
+    final floor = await openEntry(tester);
+    final entry = tester.element(find.byKey(lengthKey));
+    for (final (length, angle) in [
+      (4000, 0), (2000, 90), (1000, 180), (1000, 90), (3000, 180),
+    ]) {
+      await tester.enterText(find.byKey(lengthKey), length.toString());
+      await tester.tap(find.byKey(ValueKey('side-$angle')));
+      await tester.pumpAndSettle();
+      expect(tester.element(find.byKey(lengthKey)), same(entry));
+    }
+    await tester.tap(find.byKey(const ValueKey('close-inside-run')));
+    await tester.pumpAndSettle();
+    expect(floor.dimensionRecords, hasLength(5));
+    final face = GeometryService.roomFaces(floor).single;
+    expect(face.edges, hasLength(6));
+    expect(face.areaM2, closeTo(11, .0001));
+    expect(face.perimeterM, closeTo(14, .0001));
+    GeometryService.syncRoomMetadata(floor);
+    floor.roomMetaByKey(face.key)!.ceilingHeightMm = 2650;
+    final longest = [...floor.walls]..sort((a,b) =>
+        floor.wallLengthMm(b).compareTo(floor.wallLengthMm(a)));
+    longest.first.openings.add(WallOpening(id: 'd', type: OpeningType.door,
+        offsetFromStartMm: 500, widthMm: 900, heightMm: 2100));
+    longest[1].openings.add(WallOpening(id: 'w', type: OpeningType.window,
+        offsetFromStartMm: 500, widthMm: 1200, heightMm: 1500, sillHeightMm: 800));
+    final project = MeasureProject(id: 'p', name: 'Проверка', floors: [floor]);
+    final saved = MeasureProject.fromJson(jsonDecode(jsonEncode(project.toJson())) as Map<String,dynamic>);
+    final order = ApartmentPuttyOrder(PuttyRoom.collect(saved.floors));
+    expect(order.totalM2, closeTo(14 * 2.65 - 1.89 - 1.8, .0001));
+    final work = EstimateService.buildWork(saved).lines.singleWhere((l) => l.name == 'Шпаклёвка стен');
+    expect(work.quantity, closeTo(order.totalM2, .0001));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('angle IME Next and explicit exit support arbitrary real '

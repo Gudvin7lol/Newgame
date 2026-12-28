@@ -641,9 +641,18 @@ jobs:
             df -h "$ANDROID_AVD_HOME" || true
             grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/source.properties" || true
           } >android-proof/toolchain.log 2>&1
-          # Keep guest GLES enabled for P91, change the host rendering path.
-          # ANGLE avoids the direct SwiftShader GLES crashes during capture.
-          emulator -avd p182 -accel on -gpu swangle -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          # Use Mesa via Xvfb for CAD. SwiftShader crashed the host on Android 34.
+          GPU=swiftshader
+          if [[ "$GITHUB_REF" == refs/heads/codex/zamer-cad-2 ]]; then
+            GPU=host
+            export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+            Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >android-proof/xvfb.log 2>&1 &
+            sleep 2
+            # Configure the phone before launch to avoid reallocating the surface during boot.
+            sed -i '/^hw.lcd.\(width\|height\|density\)/d' "$ANDROID_AVD_HOME/p182.avd/config.ini"
+            printf '%s\n' hw.lcd.width=720 hw.lcd.height=1560 hw.lcd.density=300 >>"$ANDROID_AVD_HOME/p182.avd/config.ini"
+          fi
+          emulator -avd p182 -accel on -gpu "$GPU" -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
           pid=$!
           cleanup() {
             local rc=$? emulator_rc unexpected=0
