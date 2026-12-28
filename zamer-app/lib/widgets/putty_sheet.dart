@@ -29,7 +29,8 @@ class _PuttySheetState extends State<PuttySheet> {
   void select(PuttyRoom? target) {
     room = target;
     surface = target == null && widget.onApply != null ? 3 : 0;
-    final s = target?.settings;
+    // Standalone calculator has no project write path. Keep its unit-rate trial.
+    final s = widget.onApply == null ? null : target?.settings;
     revision++;
     layers = s?.puttyCoats ?? 1;
     rate = s?.puttyKgM2Coat ?? 1;
