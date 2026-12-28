@@ -10,7 +10,6 @@ import java.util.*;
 
 /** Static GLB 2.0 triangles from Flutter assets, with bounded memory. */
 final class ProjectGlb {
-    private static final int LIMIT=90000, MAX_BYTES=16*1024*1024;
     private static final class Access {
         final ByteBuffer b;final int start,stride,count,type;
         Access(JSONObject root,ByteBuffer b,int id,int components)throws Exception{
@@ -20,7 +19,7 @@ final class ProjectGlb {
                 throw new IOException("Accessor shape");
             type=a.getInt("componentType");count=a.getInt("count");
             int bytes=type==5126||type==5125?4:type==5123?2:type==5121?1:0;
-            if(count<1||count>LIMIT*3||bytes==0||(components==1?type==5126:type!=5126))
+            if(count<1||bytes==0||(components==1?type==5126:type!=5126))
                 throw new IOException("Accessor type");
             JSONObject v=root.getJSONArray("bufferViews").getJSONObject(a.getInt("bufferView"));
             if(v.getInt("buffer")!=0||v.has("extensions"))throw new IOException("Unsupported buffer");
@@ -42,24 +41,27 @@ final class ProjectGlb {
             return type==5121?b.get(at)&255:type==5123?b.getShort(at)&65535:b.getInt(at);
         }
     }
-    private final JSONObject root;private final ByteBuffer bin;
+    private JSONObject root;private ByteBuffer bin;
     private final ProjectTextureBank textures;private final String assetPath;
-    private float[] data=new float[4096];private int used;
+    private final VertexPages pages=new VertexPages(ProjectGlb.STRIDE);private int used;
     final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
     final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
     private ProjectGlb(JSONObject r,ByteBuffer b,ProjectTextureBank textures,String assetPath){root=r;bin=b;this.textures=textures;this.assetPath=assetPath;}
     private static final int STRIDE=14;
     int count(){return used/STRIDE;}
-    float get(int i,int j){return data[i*STRIDE+j];}
+    float get(int i,int j){return pages.get(i*STRIDE+j);}
     static ProjectGlb load(AssetManager assets,String path)throws Exception{return load(assets,path,null);}
     static ProjectGlb load(AssetManager assets,String path,ProjectTextureBank textures)throws Exception{
         if(!path.startsWith("assets/models/")||!path.endsWith(".glb")||path.contains(".."))
             throw new IOException("Asset path");
         byte[] raw;
-        try(InputStream in=assets.open("flutter_assets/"+path);ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] buf=new byte[16384];int n;
-            while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BYTES)throw new IOException("GLB size");out.write(buf,0,n);}
-            raw=out.toByteArray();
+        try(DataInputStream in=new DataInputStream(assets.open("flutter_assets/"+path))){
+            // AssetInputStream reports the remaining bytes of the packaged asset.
+            int length=in.available();
+            if(length<20)throw new IOException("GLB header");
+            raw=new byte[length];
+            in.readFully(raw);
+            if(in.read()!=-1)throw new IOException("GLB length");
         }
         ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
         if(b.remaining()<20||b.getInt()!=0x46546c67||b.getInt()!=2||b.getInt()!=raw.length)throw new IOException("GLB header");
@@ -80,7 +82,7 @@ final class ProjectGlb {
         for(int i=0;i<nodes.length();i++)model.node(nodes.getInt(i),identity,stack);
         if(model.count()==0)throw new IOException("Empty model");
         for(int i=0;i<3;i++)if(model.max[i]-model.min[i]<1e-6f)throw new IOException("Degenerate bounds");
-        model.data=Arrays.copyOf(model.data,model.used);return model;
+        model.root=null;model.bin=null;return model;
     }
     private static float part(JSONArray a,int i,float fallback)throws JSONException{
         float v=a==null?fallback:(float)a.getDouble(i);
@@ -131,7 +133,7 @@ final class ProjectGlb {
         Access normal=a.has("NORMAL")?new Access(root,bin,a.getInt("NORMAL"),3):null;
         Access idx=p.has("indices")?new Access(root,bin,p.getInt("indices"),1):null;
         int n=idx==null?pos.count:idx.count;
-        if(n%3!=0||n>LIMIT-count())throw new IOException("Vertex budget");
+        if(n%3!=0)throw new IOException("Incomplete triangle");
         float[] inv=new float[16];
         if(!Matrix.invertM(inv,0,m,0))throw new IOException("Singular transform");
         float[] color={1,1,1};
@@ -156,8 +158,8 @@ final class ProjectGlb {
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
         }
+        float[][] v=new float[3][3],ns=new float[3][];
         for(int i=0;i<n;i+=3){
-            float[][] v=new float[3][3],ns=new float[3][];
             for(int j=0;j<3;j++){
                 int k=idx==null?i+j:idx.index(i+j);
                 float x=pos.f(k,0),y=pos.f(k,1),z=pos.f(k,2);
@@ -175,18 +177,18 @@ final class ProjectGlb {
                 ns[0]=ns[1]=ns[2]=unit(nx,ny,nz);
             }
             for(int j=0;j<3;j++){
-                if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(LIMIT*STRIDE,data.length*2));
+                float[] data=pages.writable(used);int at=used%pages.size;used+=STRIDE;
                 for(int r=0;r<3;r++){
                     float f=v[j][r];if(!Float.isFinite(f))throw new IOException("Vertex");
-                    min[r]=Math.min(min[r],f);max[r]=Math.max(max[r],f);data[used++]=f;
+                    min[r]=Math.min(min[r],f);max[r]=Math.max(max[r],f);data[at++]=f;
                 }
-                for(float f:ns[j])data[used++]=f;
-                for(float f:color)data[used++]=f;
-                data[used++]=roughness;data[used++]=metallic;
+                for(float f:ns[j])data[at++]=f;
+                for(float f:color)data[at++]=f;
+                data[at++]=roughness;data[at++]=metallic;
                 int k=idx==null?i+j:idx.index(i+j);
-                data[used++]=baseLayer>=0?uv.f(k,0):0;
-                data[used++]=baseLayer>=0?uv.f(k,1):0;
-                data[used++]=baseLayer;
+                data[at++]=baseLayer>=0?uv.f(k,0):0;
+                data[at++]=baseLayer>=0?uv.f(k,1):0;
+                data[at++]=baseLayer;
             }
         }
     }

@@ -35,7 +35,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;
-        if(triangles<1||triangles>200000)throw new IllegalArgumentException("Project triangle budget");
+        if(triangles<1)throw new IllegalArgumentException("Empty project mesh");
         JSONArray bounds=root.getJSONArray("bounds");
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
         planDepth=Math.max(.1f,(float)((bounds.getDouble(3)-bounds.getDouble(1))*.001));
@@ -158,7 +158,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     public float homeX(){return homeX;}public float homeZ(){return homeZ;}
     long releaseCpuGeometry(){
         long bytes=4L*STRIDE*(bodyCount+roofCount);
-        body=roof=null;
+        body=roof=null;order=null;centers=null;nodes=null;
         return bytes;
     }
     private float v(int vertex,int field){
@@ -209,8 +209,14 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     }
     private static int rows(int texels){return (texels+WIDTH-1)/WIDTH;}
     private static ByteBuffer bytes(int rows){return ByteBuffer.allocateDirect(rows*WIDTH*16).order(ByteOrder.nativeOrder());}
+    boolean fitsPhoto(int maxTexture){
+        // Eight RGBA texels per triangle. Leaf offsets are exact integers in float32.
+        return WIDTH<=maxTexture && 8L*triangles<=WIDTH*(long)maxTexture
+            && 8L*triangles<=(1L<<24);
+    }
     Packed pack(){
-        order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*16];nodeCount=0;
+        // Each split produces children with at least two triangles, so nodes <= triangles.
+        order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*8];nodeCount=0;
         for(int i=0;i<triangles;i++){order[i]=i;for(int d=0;d<3;d++)centers[i*3+d]=(v(i*3,d)+v(i*3+1,d)+v(i*3+2,d))/3;}
         build(0,triangles);
         int nr=rows(nodeCount*2),tr=rows(triangles*8);

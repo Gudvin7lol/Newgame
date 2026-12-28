@@ -55,7 +55,10 @@ public final class PlanProjection {
     public static byte[] render(AssetManager assets,String packet,int w,int h)throws Exception{
         check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
         JSONObject root=new JSONObject(packet);
-        ProjectSceneAdapter scene=new ProjectSceneAdapter(root,assets);
+        ProjectSceneAdapter scene;
+        try{scene=new ProjectSceneAdapter(root,assets);}catch(OutOfMemoryError e){
+            throw new IllegalStateException("Недостаточно памяти для проекции проекта",e);
+        }
         boolean wall=scene.elevation!=null;
         check(wall||scene.topPlan!=null,"camera");
         EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);

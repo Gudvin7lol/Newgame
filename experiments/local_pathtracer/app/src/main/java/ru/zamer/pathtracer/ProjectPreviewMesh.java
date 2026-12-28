@@ -8,9 +8,8 @@ import java.util.*;
 
 /** Measured project, not the fixed demo room. X/Z = plan X/Y, Y = height, metres. */
 final class ProjectPreviewMesh {
-    private static final int MAX=600000;
     private static final double EPS=1e-8;
-    private float[] data=new float[4096];
+    private final VertexPages pages=new VertexPages(ProjectPreviewMesh.STRIDE);
     private int used;
     static final int STRIDE=16;
     private float finish, moduleX=1,moduleY=1, joint, stagger;
@@ -95,17 +94,15 @@ final class ProjectPreviewMesh {
     }
     int count(){return used/STRIDE;}
     FloatBuffer buffer(){
-        FloatBuffer f=ByteBuffer.allocateDirect(used*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        f.put(data,0,used);f.flip();return f;
+        return pages.drain(used);
     }
     private void vertex(float[] p,float[] n,float[] c){
-        if(count()>=MAX)throw new IllegalArgumentException("Слишком сложная сцена");
-        if(used+STRIDE>data.length)data=Arrays.copyOf(data,Math.min(MAX*STRIDE,data.length*2));
-        for(float x:p)data[used++]=x;for(float x:n)data[used++]=x;for(float x:c)data[used++]=x;
+        float[] data=pages.writable(used);int at=used%pages.size;used+=STRIDE;
+        for(float x:p)data[at++]=x;for(float x:n)data[at++]=x;for(float x:c)data[at++]=x;
         double dx=p[0]-anchorX,dz=p[2]-anchorZ;
-        data[used++]=finish<-1.5f?modelU:(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
-        data[used++]=finish<-1.5f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
-        data[used++]=finish;data[used++]=moduleX;data[used++]=moduleY;data[used++]=joint;data[used++]=stagger;
+        data[at++]=finish<-1.5f?modelU:(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
+        data[at++]=finish<-1.5f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
+        data[at++]=finish;data[at++]=moduleX;data[at++]=moduleY;data[at++]=joint;data[at++]=stagger;
     }
     // Positive tag below .5 is the scanned plaster/paint family, distinct
     // from tile (1), laminate (2), and GLB materials (negative tags).
@@ -332,7 +329,6 @@ final class ProjectPreviewMesh {
         }
     }
     private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){
-        if(model.count()>MAX-count())return false;
         float sx=w/(model.max[0]-model.min[0]),sy=h/(model.max[1]-model.min[1]),sz=d/(model.max[2]-model.min[2]);
         if(!Float.isFinite(sx)||!Float.isFinite(sy)||!Float.isFinite(sz)||sx<=0||sy<=0||sz<=0)return false;
         float cx=(model.min[0]+model.max[0])*.5f,cz=(model.min[2]+model.max[2])*.5f;
@@ -407,7 +403,7 @@ final class ProjectPreviewMesh {
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
             float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),w=m(s.getDouble(0)),d=m(s.getDouble(2)),angle=(float)o.getDouble("angleRad");
             String path=o.optString("modelAsset","");
-            if("architecture.1".equals(o.optString("catalogId",""))&&body.count()+384+36L*(objects.length()-i-1)<MAX){
+            if("architecture.1".equals(o.optString("catalogId",""))){
                 float[] color=rgb(0xffb7afa4);
                 for(int j=0;j<32;j++){
                     double aa=j*Math.PI/16,bb=(j+1)*Math.PI/16;
@@ -426,12 +422,11 @@ final class ProjectPreviewMesh {
                 try{
                     ProjectGlb model=models.get(path);
                     if(model==null){
-                        if(models.size()>=2)models.remove(models.keySet().iterator().next());
+                        models.clear();
                         model=ProjectGlb.load(assets,path,textures);
                         models.put(path,model);
                     }
-                    if(model.count()<=MAX-body.count()-36L*(objects.length()-i-1))
-                        imported=body.addModel(model,x,z,bottom,w,h,d,angle-(float)o.optDouble("modelYaw",0));
+                    imported=body.addModel(model,x,z,bottom,w,h,d,angle-(float)o.optDouble("modelYaw",0));
                 }catch(Exception e){
                     failedModels.add(path);
                     android.util.Log.w("ZAMER_PROJECT","GLB fallback: "+path,e);
@@ -442,7 +437,7 @@ final class ProjectPreviewMesh {
         objectStarts[objects.length()]=body.count();
         // Electrical points not already represented by catalog fixtures.
         JSONArray electrical=root.optJSONArray("electrical");
-        if(electrical!=null)for(int i=0;i<electrical.length()&&body.count()+36<=MAX;i++){
+        if(electrical!=null)for(int i=0;i<electrical.length();i++){
             JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
             if(!type.equals("ceilingLight")&&!type.equals("wallLight")&&e.isNull("wallId"))continue;
             JSONArray c=e.getJSONArray("center");float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),y=m(e.getDouble("height"));
@@ -466,7 +461,7 @@ final class ProjectPreviewMesh {
                     float depth=type.equals("panel")?.07f:.018f;
                     float offset=m(e.optDouble("thickness",100))*.5f+depth*.5f+.006f;
                     body.box(x+nx*offset,z+nz*offset,y-h*.5f,w,h,depth,angle,rgb(0xffeeeae1));
-                    if(!type.equals("panel"))for(int k=0;k<count&&body.count()+36<=MAX;k++){
+                    if(!type.equals("panel"))for(int k=0;k<count;k++){
                         float pos=(k-(count-1)*.5f)*pitch;
                         float xx=x+nx*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.cos(angle)*pos);
                         float zz=z+nz*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.sin(angle)*pos);

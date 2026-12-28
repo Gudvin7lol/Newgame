@@ -512,6 +512,10 @@ public final class MainActivity extends Activity {
     }
     private void startOrEditPhoto(){
         if(projectUiMode!=2)return;
+        if(!photoStarted&&!renderer.projectPhotoAvailable){
+            android.widget.Toast.makeText(this,"Фоторендер недоступен. Проверьте загрузку сцены и доступную память.",android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         uiHandler.removeCallbacks(settle);renderer.touchActive=false;
         photoStarted=!photoStarted;paused=false;final boolean render=photoStarted;
         submit(()->{renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
@@ -746,6 +750,7 @@ public final class MainActivity extends Activity {
         int[] projectBody=new int[3],projectRoof=new int[3];
         int projectMaps;
         ProjectSceneAdapter projectScene;
+        volatile boolean projectPhotoAvailable;
         int projectShadowProgram,projectShadowTiles;
         boolean projectShadowFailed;
         boolean walkEnabled=false,walkFxAuto=true;
@@ -951,7 +956,10 @@ public final class MainActivity extends Activity {
                 report("GPU: "+gpu+" · загрузка BVH");
                 projectMaps=0;
                 if(projectMode){
-                    loadProject();
+                    projectPhotoAvailable=false;
+                    try{loadProject();}catch(OutOfMemoryError e){
+                        throw new IllegalStateException("Недостаточно памяти для загрузки 3D-проекта",e);
+                    }
                     shadowProgram=lampShadowProgram=0;skyProgram=0;
                     initProjectShadows();
                     giVolume=giVisibilityTex=combinedGi=photoCombinedGi=reflectionTex=photoGi=photoReflection=environmentTex=0;
@@ -987,11 +995,23 @@ public final class MainActivity extends Activity {
             projectMaps=scene.textures.upload();refBase=projectMaps;
             refNormal=scene.textures.uploadNormals();refOrm=scene.textures.uploadOrm();
             scene.textures.releasePixels();
-            ProjectSceneAdapter.Packed packed=scene.pack();
-            dataWidth=1024;nodeCount=packed.nodeCount;triangleCount=scene.triangles;
+            dataWidth=1024;triangleCount=scene.triangles;
+            nodeCount=bvhTexture=triangleTexture=0;
             int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
-            if(Math.max(dataWidth,Math.max(packed.nodeRows,packed.triangleRows))>cap[0])throw new IllegalStateException("Project BVH exceeds GPU limits");
-            bvhTexture=uploadData(packed.nodes,packed.nodeRows);triangleTexture=uploadData(packed.triangles,packed.triangleRows);
+            if(scene.fitsPhoto(cap[0])){
+                try{
+                    ProjectSceneAdapter.Packed packed=scene.pack();
+                    bvhTexture=uploadData(packed.nodes,packed.nodeRows);
+                    triangleTexture=uploadData(packed.triangles,packed.triangleRows);
+                    nodeCount=packed.nodeCount;
+                    projectPhotoAvailable=true;
+                }catch(OutOfMemoryError|IllegalStateException e){
+                    GLES30.glDeleteTextures(2,new int[]{bvhTexture,triangleTexture},0);
+                    bvhTexture=triangleTexture=0;
+                    android.util.Log.w("ZAMER_PT","Photo unavailable, retaining project preview",e);
+                }
+            }
+            if(!projectPhotoAvailable)mode=1;
             long cpuGeometryBytes=scene.releaseCpuGeometry();
             android.util.Log.i("ZAMER_PT","Released project CPU geometry references: "+cpuGeometryBytes+" bytes");
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
