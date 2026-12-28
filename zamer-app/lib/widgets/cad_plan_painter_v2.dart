@@ -1078,25 +1078,50 @@ class CadPlanPainterV2 extends CustomPainter {
     }
   }
 
+  bool _objectVisible(PlanObject object) {
+    final category = switch (object.type) {
+      PlanObjectType.furniture => PlanDisplayLayer.furniture,
+      PlanObjectType.sanitary ||
+      PlanObjectType.waterPoint ||
+      PlanObjectType.drainPoint => PlanDisplayLayer.sanitary,
+      PlanObjectType.radiator => PlanDisplayLayer.engineering,
+      PlanObjectType.lighting => PlanDisplayLayer.electrical,
+      _ => PlanDisplayLayer.structures,
+    };
+    return visibleCategories.contains(category) &&
+        visibleLayers.contains(object.layer) &&
+        (object.elevationMm <= 2300 || object.catalogId.startsWith('architecture.'));
+  }
+
+  List<Rect> _roomLabelObstacles(){
+    final rectangles=<Rect>[];
+    if(!projectionOverlay){
+      for(final object in floor.planObjects.where(_objectVisible)){
+        final angle=object.rotationDeg*math.pi/180;
+        final c=math.cos(angle).abs(),sin=math.sin(angle).abs();
+        final width=object.widthMm*mmToPx,depth=object.depthMm*mmToPx;
+        rectangles.add(Rect.fromCenter(
+          center:origin+Offset(object.xMm*mmToPx,object.yMm*mmToPx),
+          width:c*width+sin*depth,height:sin*width+c*depth,
+        ));
+      }
+    }
+    if(visibleCategories.contains(PlanDisplayLayer.electrical)){
+      for(final p in floor.electricalPoints){
+        rectangles.add(Rect.fromCircle(
+          center:origin+Offset(p.xMm*mmToPx,p.yMm*mmToPx),radius:5));
+      }
+    }
+    return rectangles;
+  }
+
   void _objects(Canvas canvas) {
     // Physical top-view layering: rugs behind everything, seats and
     // chair legs below raised tabletops, and tables/counters in front.
     // Stable user order is preserved within each layer, with no JSON changes.
     final ordered = PlanObjectPaintOrder.ordered(floor.planObjects);
     for (final object in ordered) {
-      final category = switch (object.type) {
-        PlanObjectType.furniture => PlanDisplayLayer.furniture,
-        PlanObjectType.sanitary ||
-        PlanObjectType.waterPoint ||
-        PlanObjectType.drainPoint => PlanDisplayLayer.sanitary,
-        PlanObjectType.radiator => PlanDisplayLayer.engineering,
-        PlanObjectType.lighting => PlanDisplayLayer.electrical,
-        _ => PlanDisplayLayer.structures,
-      };
-      if (!visibleCategories.contains(category) ||
-          !visibleLayers.contains(object.layer) || object.elevationMm > 2300&&!object.catalogId.startsWith('architecture.')) {
-        continue;
-      }
+      if (!_objectVisible(object)) continue;
       final center = origin + Offset(object.xMm * mmToPx, object.yMm * mmToPx);
       if(object.catalogId=='architecture.1'){
         canvas.drawCircle(center,object.widthMm*mmToPx/2,Paint()..color=const Color(0xff665f58));
@@ -1228,10 +1253,25 @@ class CadPlanPainterV2 extends CustomPainter {
   }
 
   void _roomLabels(Canvas canvas, List<RoomFace> faces, CadDimensionLayout layout) {
+    final obstacles=blueprint?_roomLabelObstacles():const <Rect>[];
     for (final face in faces) {
       final meta = _metaFor(face);
       final center = _q(face.centroid);
       final title = meta?.name.isNotEmpty == true ? meta!.name : 'Помещение';
+      if(blueprint){
+        final path=_roomPath(face);
+        final label=CadRoomLabel.place(layout,path,center,title,
+          '${face.areaM2.toStringAsFixed(1)} м²',
+          contour:face.innerPolygon.map(_q).toList(),avoid:obstacles);
+        if(label!=null){
+          canvas.save();
+          canvas.clipPath(path);
+          label.paint(canvas);
+          canvas.restore();
+          label.dispose();
+        }
+        continue;
+      }
       final painter = TextPainter(
         text: TextSpan(
           children: [
@@ -1264,29 +1304,6 @@ class CadPlanPainterV2 extends CustomPainter {
         width: painter.width + 11,
         height: painter.height + 7,
       );
-      if (blueprint) {
-        final path = _roomPath(face);
-        final factor = 1.15 * layout.unit;
-        final slot = layout.roomSlot(path, center, box.size * factor);
-        if (slot == null) {
-          final compact = TextPainter(
-            text: TextSpan(text: title, style: TextStyle(color: const Color(0xff302a26),
-              fontSize: 10*layout.unit, fontWeight: FontWeight.w600)),
-            maxLines: 1, ellipsis: '…', textDirection: TextDirection.ltr,
-          )..layout(maxWidth: math.min(88*layout.unit, path.getBounds().width*.75));
-          final small = layout.roomSlot(path,center,Size(compact.width+6*layout.unit,compact.height+4*layout.unit));
-          if (small != null) {
-            canvas.drawRRect(RRect.fromRectAndRadius(small,Radius.circular(3*layout.unit)),
-              Paint()..color=const Color(0xeefaf5ed));
-            compact.paint(canvas,small.center-Offset(compact.width/2,compact.height/2));
-          }
-          continue;
-        }
-        canvas.save();
-        canvas.translate(slot.center.dx, slot.center.dy);
-        canvas.scale(factor);
-        canvas.translate(-center.dx,-center.dy);
-      }
       canvas.drawRRect(
         RRect.fromRectAndRadius(box, const Radius.circular(2.5)),
         Paint()..color = const Color(0xFFF0ECE4).withValues(alpha: .90),
@@ -1295,7 +1312,6 @@ class CadPlanPainterV2 extends CustomPainter {
         canvas,
         Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
       );
-      if(blueprint)canvas.restore();
     }
   }
 
@@ -1313,6 +1329,10 @@ class CadPlanPainterV2 extends CustomPainter {
     final capPaint = Paint()
       ..color = blueprint ? const Color(0xff675b50) : const Color(0xFFC9AE88).withValues(alpha:.60)
       ..strokeWidth = .52 * invZoom;
+    void line(Offset from,Offset to,Paint paint){
+      canvas.drawLine(from,to,paint);
+      if(blueprint)layout.protectRoomLine(from,to);
+    }
     for (final dimension in RoomInteriorDimensionsService.forFloor(
       floor, faces: faces,
     )) {
@@ -1332,15 +1352,15 @@ class CadPlanPainterV2 extends CustomPainter {
 
       // Witnesses originate at actual inside corners. The short offset line
       // is only a label/readability aid; its ends are not axis points.
-      canvas.drawLine(a + roomNormal * (2.5 * invZoom), p1 + roomNormal * (2.0 * invZoom), linePaint);
-      canvas.drawLine(b + roomNormal * (2.5 * invZoom), p2 + roomNormal * (2.0 * invZoom), linePaint);
-      canvas.drawLine(p1, p2, linePaint);
-      canvas.drawLine(
+      line(a + roomNormal * (2.5 * invZoom), p1 + roomNormal * (2.0 * invZoom), linePaint);
+      line(b + roomNormal * (2.5 * invZoom), p2 + roomNormal * (2.0 * invZoom), linePaint);
+      line(p1, p2, linePaint);
+      line(
         p1 - roomNormal * (3 * invZoom),
         p1 + roomNormal * (3 * invZoom),
         capPaint,
       );
-      canvas.drawLine(
+      line(
         p2 - roomNormal * (3 * invZoom),
         p2 + roomNormal * (3 * invZoom),
         capPaint,
@@ -1354,7 +1374,7 @@ class CadPlanPainterV2 extends CustomPainter {
       if (slot != null && ((slot.center - (a+b)/2).dx*roomNormal.dx +
           (slot.center - (a+b)/2).dy*roomNormal.dy - marginPx).abs() > invZoom) {
         final anchor = (a+b)/2;
-        canvas.drawLine(anchor, slot.center, capPaint);
+        line(anchor, slot.center, capPaint);
         canvas.drawCircle(anchor, 1.6*invZoom, capPaint);
       }
       final text = TextPainter(
