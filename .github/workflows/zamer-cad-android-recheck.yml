@@ -1,0 +1,132 @@
+name: CAD Android replay
+on:
+  push:
+    branches: ['codex/zamer-cad-2']
+    paths: ['.github/workflows/zamer-cad-android-recheck.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+# Replay only the pinned CAD candidate, never a PR artifact.
+jobs:
+  verify-candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [host, lavapipe]
+    env:
+      GPU: ${{ matrix.gpu }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b1a21b514359959755820a4473a3a5f87cb098b3
+          sparse-checkout: |
+            zamer-app/tool/android_field_smoke.py
+            zamer-app/tool/android_field_diagnostics.py
+            zamer-app/tool/test_android_field_diagnostics.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zamer-Cashmere-P20-P91-x64-test
+          github-token: ${{ github.token }}
+          run-id: 52264762873
+          path: apk
+      - name: Boot Android 34 and test the same APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd apk && sha256sum -c app-release.apk.sha256)
+          mkdir -p android-proof
+          python3 -m unittest discover -s zamer-app/tool -p test_android_field_diagnostics.py
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$manager"
+          export PATH="$(dirname "$manager"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager --install 'emulator' 'platform-tools' "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/zamer-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name p182 --package "$image" --path "$ANDROID_AVD_HOME/p182.avd" <<<no
+          test -s "$ANDROID_AVD_HOME/p182.ini"
+          test -s "$ANDROID_AVD_HOME/p182.avd/config.ini"
+          emulator -list-avds | tee android-proof/avds.log
+          grep -Fxq p182 android-proof/avds.log
+          emulator -accel-check
+          {
+            date -u
+            uname -a
+            emulator -version || true
+            adb version || true
+            free -m || true
+            df -h "$ANDROID_AVD_HOME" || true
+            grep '^Pkg.Revision' "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/source.properties" || true
+          } >android-proof/toolchain.log 2>&1
+          if [[ "$GPU" == host ]]; then
+            export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+            Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >android-proof/xvfb.log 2>&1 &
+            sleep 2
+          fi
+          # Configure the phone before launch to avoid reallocating the surface during boot.
+          sed -i '/^hw.lcd.\(width\|height\|density\)/d' "$ANDROID_AVD_HOME/p182.avd/config.ini"
+          printf '%s\n' hw.lcd.width=720 hw.lcd.height=1560 hw.lcd.density=300 >>"$ANDROID_AVD_HOME/p182.avd/config.ini"
+          emulator -avd p182 -accel on -gpu "$GPU" -feature -Vulkan -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -cores 2 -memory 3072 -port 5554 >android-proof/boot.log 2>&1 &
+          pid=$!
+          cleanup() {
+            local rc=$? emulator_rc unexpected=0
+            set +e
+            echo "step_exit_status=$rc" >android-proof/exit-status.log
+            if ! kill -0 "$pid" 2>/dev/null; then
+              unexpected=1
+              wait "$pid"
+              emulator_rc=$?
+              echo "emulator_exit_status=$emulator_rc (unexpected)" >>android-proof/exit-status.log
+            else
+              echo "emulator_alive_on_cleanup=true" >>android-proof/exit-status.log
+            fi
+            timeout 15 adb -s emulator-5554 logcat -d -s flutter AndroidRuntime ZamerPlan EGL_emulation >android-proof/runtime.log 2>&1 || true
+            grep ZamerPlan android-proof/runtime.log || true
+            if [[ "$unexpected" == 0 ]]; then
+              if kill -0 "$pid" 2>/dev/null; then
+                echo "emulator_termination=requested" >>android-proof/exit-status.log
+                kill "$pid" || true
+              else
+                unexpected=1
+                wait "$pid"
+                emulator_rc=$?
+                echo "emulator_exit_status=$emulator_rc (unexpected)" >>android-proof/exit-status.log
+              fi
+            fi
+            if [[ "$unexpected" == 1 ]]; then
+              # Metadata only: do not upload a host core dump or memory.
+              timeout 8 sudo -n dmesg 2>&1 | grep -Ei 'segfault|oom-kill|out of memory|qemu-system' | tail -50 >android-proof/host-kernel-tail.log || true
+              if [[ "$rc" == 0 ]]; then rc=1; fi
+            fi
+            echo "reported_exit_status=$rc" >>android-proof/exit-status.log
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          for i in {1..100}; do
+            if ! kill -0 "$pid"; then tail -40 android-proof/boot.log; exit 1; fi
+            boot="$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$boot" = 1
+          export ZAMER_TEST_PACKAGE=ru.zamer.zamer_app.preview.cad2.r3081
+          export ZAMER_CHECK_PLAN=true
+          adb -s emulator-5554 logcat -s ZamerPlan flutter AndroidRuntime >android-proof/stream.log 2>&1 &
+          adb -s emulator-5554 logcat -b crash -v threadtime >android-proof/guest-crash.log 2>&1 &
+          python3 -u zamer-app/tool/android_field_smoke.py
+      - name: Keep Android evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-3081-proof-${{ matrix.gpu }}
+          path: android-proof/
+          retention-days: 7
