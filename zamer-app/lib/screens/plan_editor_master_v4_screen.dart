@@ -24,6 +24,7 @@ import '../services/precision_plan.dart';
 import '../services/inside_chain.dart';
 import '../services/wall_limits.dart';
 import '../services/putty_takeoff.dart';
+import '../services/spoken_dimension.dart';
 import '../services/doorway_floor_service.dart';
 import '../widgets/putty_sheet.dart';
 import '../services/architectural_edit.dart';
@@ -1956,10 +1957,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   Future<void> _enterWallLength({double? bearing, double? hint}) async {
     if (floor.nodeById(_wallStartNodeId ?? '') == null) return;
+    final stats = _WallEntryStats();
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: ZamerColors.surface, showDragHandle: true,
-      builder: (_) => _SideEntry(
+      builder: (_) => _SideEntry(stats: stats,
         inside: _insideChain, initialAngle: bearing ?? _lastWallAngleDegrees, hint: hint,
         segment: () => _wallChainSegments,
         remaining: () => _closingDistance,
@@ -1967,6 +1969,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         submit: _submitSide,
       ),
     );
+    stats.clock.stop();
+    if (mounted && stats.enabled) {
+      final summary = stats.summary;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(summary), duration: const Duration(seconds: 8),
+        action: SnackBarAction(label: 'Копировать', onPressed: () {
+          Clipboard.setData(ClipboardData(text: summary));
+        }),
+      ));
+    }
   }
 
   ({PlanWall wall, WallOpening opening, double positionMm})?
@@ -5287,8 +5299,21 @@ class _PlanEditPreview extends CustomPainter {
   @override bool shouldRepaint(_PlanEditPreview old)=>old.floor!=floor;
 }
 
+class _WallEntryStats {
+  final clock = Stopwatch();
+  int manual = 0, spoken = 0, rejected = 0, closures = 0;
+  bool enabled = false;
+  String get elapsed {
+    final t = clock.elapsed;
+    return '${t.inMinutes}:${(t.inSeconds % 60).toString().padLeft(2, "0")}';
+  }
+  String get summary => 'Ввод стен · $elapsed · вручную $manual · голосом $spoken'
+      ' · замыканий $closures · отклонено $rejected';
+}
+
 class _SideEntry extends StatefulWidget {
-  const _SideEntry({required this.inside, required this.initialAngle, this.hint,
+  final _WallEntryStats stats;
+  const _SideEntry({required this.stats, required this.inside, required this.initialAngle, this.hint,
     required this.segment, required this.remaining, required this.finished,
     required this.submit});
   final bool inside;
@@ -5318,24 +5343,99 @@ class _SideEntryState extends State<_SideEntry> {
 
   @override
   void dispose() {
+    ticker?.cancel();
+    widget.stats.clock.stop();
     length.dispose();
     angle.dispose();
     input.dispose();
     super.dispose();
   }
 
+  static const voice = MethodChannel('ru.zamer/measure_voice');
+  bool listening = false, byVoice = false;
+  Timer? ticker;
+
+  void startTimer() {
+    final stats = widget.stats;
+    if (stats.enabled) return;
+    setState(() {
+      stats.enabled = true;
+      stats.clock.start();
+    });
+    ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> dictate() async {
+    if (listening || busy) return;
+    setState(() { listening = true; error = null; });
+    input.unfocus();
+    try {
+      while (mounted) {
+        final phrase = await voice.invokeMethod<String>('dictateLength');
+        if (!mounted || phrase == null || ModalRoute.of(context)?.isCurrent != true) return;
+        final mm = SpokenDimension.parse(phrase);
+        final choice = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+          title: Text(mm == null ? 'Уточните размер' : '$mm мм'),
+          content: SingleChildScrollView(child: Text([
+            if (phrase.trim().isNotEmpty) '«$phrase»',
+            if (mm == null) 'Назовите длину с единицей, например «80 миллиметров».',
+          ].join('\n'))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, 'retry'), child: const Text('Повторить')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'edit'), child: const Text('Вручную')),
+            if (mm != null) FilledButton(onPressed: () => Navigator.pop(ctx, 'use'),
+                child: const Text('Подставить')),
+          ],
+        ));
+        if (!mounted || choice == null) return;
+        if (choice == 'retry') continue;
+        if (mm != null && choice == 'use') {
+          length.text = mm.toString();
+          entered = true;
+          byVoice = true;
+        }
+        length.selection = TextSelection(baseOffset: 0, extentOffset: length.text.length);
+        return;
+      }
+    } on PlatformException {
+      if (mounted) error = 'Голосовой ввод недоступен. Введите длину вручную.';
+    } on MissingPluginException {
+      if (mounted) error = 'Нет распознавания речи. Введите длину вручную.';
+    } finally {
+      if (mounted) {
+        setState(() => listening = false);
+        input.requestFocus();
+      }
+    }
+  }
+
   Future<void> add({double? direction, bool close = false, bool next = false}) async {
-    if (busy) return;
+    if (busy || listening) return;
     final mm = double.tryParse(length.text.trim().replaceAll(',', '.'));
     final bearing = direction ?? double.tryParse(angle.text.trim().replaceAll(',', '.'));
     if (!close && (mm == null || !mm.isFinite || mm < minWallMm ||
         mm > WallDrawingService.maximumLengthMm || bearing == null || !bearing.isFinite)) {
+      if (widget.stats.enabled) widget.stats.rejected++;
       setState(() => error = 'Введите длину от 1 до 100 000 мм и угол');
       return;
     }
     setState(() { busy = true; error = null; });
     final warning = await widget.submit(close ? null : mm, bearing ?? 0, entered && !close);
     if (!mounted) return;
+    final stats = widget.stats;
+    if (stats.enabled) {
+      if (warning != null) {
+        stats.rejected++;
+      } else if (close) {
+        stats.closures++;
+      } else if (byVoice) {
+        stats.spoken++;
+      } else {
+        stats.manual++;
+      }
+    }
     if (warning == null && (!next || widget.finished())) {
       Navigator.pop(context);
       return;
@@ -5344,6 +5444,7 @@ class _SideEntryState extends State<_SideEntry> {
       busy = false;
       error = warning;
       if (warning == null) {
+        byVoice = false;
         length.clear();
         entered = false;
         if (direction != null) angle.text = direction.toStringAsFixed(0);
@@ -5358,20 +5459,28 @@ class _SideEntryState extends State<_SideEntry> {
     return SafeArea(top: false, child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 14),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('Стена ${widget.segment() + 1} · ${widget.inside ? "от угла до угла" : "по оси"}',
-          style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: Text('Стена ${widget.segment() + 1} · ${widget.inside ? "от угла до угла" : "по оси"}',
+            style: Theme.of(context).textTheme.titleMedium)),
+          if (widget.stats.enabled) Text(widget.stats.elapsed)
+          else IconButton(tooltip: 'Засечь время ввода стен',
+              onPressed: startTimer, icon: const Icon(Icons.timer_outlined)),
+        ]),
+        const SizedBox(height: 4),
         Row(children: [
           Expanded(flex: 3, child: TextField(
             key: const ValueKey('wall-build-length-mm'), controller: length,
-            focusNode: input, autofocus: true, onChanged: (_) => entered = true,
+            focusNode: input, autofocus: true, onChanged: (_) { entered = true; byVoice = false; },
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             textInputAction: TextInputAction.next,
             // Do not hand focus to the angle field or dismiss the keyboard
             // before the validated wall transaction has completed.
             onEditingComplete: () {},
             onSubmitted: (_) => add(next: true),
-            decoration: const InputDecoration(labelText: 'Длина, мм'),
+            decoration: InputDecoration(labelText: 'Длина, мм',
+              suffixIcon: IconButton(key: const ValueKey('voice-length'),
+                tooltip: 'Продиктовать длину', onPressed: busy || listening ? null : dictate,
+                icon: const Icon(Icons.mic_none_rounded))),
           )),
           const SizedBox(width: 8),
           Expanded(flex: 2, child: TextField(

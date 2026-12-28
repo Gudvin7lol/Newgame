@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:zamer_app/services/spoken_dimension.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -50,6 +51,81 @@ void main(){
     await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
   }
+
+  test('spoken Russian dimensions normalize units without guessing short numbers', () {
+    for (final e in const {
+      'три метра двадцать':3200, 'две тысячи восемьсот пятьдесят':2850,
+      'ноль восемь метра':800, '3,2 м':3200, '3м20см':3200, '3.02 метра':3020,
+      'восемьдесят миллиметров':80, 'один миллиметр':1, '2850':2850,
+      'два метра пять сантиметров':2050, 'пять сантиметров семь мм':57,
+      'Сто тысяч миллиметров.':100000,
+    }.entries) {
+      expect(SpokenDimension.parse(e.key), e.value, reason: e.key);
+    }
+    for (final s in ['','размер два', '80', 'три метра пять', 'минус пять метров',
+        '0 мм', '100001 мм', '3 м или 4 м', '3 на 4', '3.5', '0,5 мм', '2 3 м',
+        'один два', '3 м 200 см', 'двадцать тридцать', 'пять мм 3 м']) {
+      expect(SpokenDimension.parse(s), isNull, reason: s);
+    }
+  });
+
+  const channel = MethodChannel('ru.zamer/measure_voice');
+  const mic = ValueKey('voice-length');
+  void mockSpeech(Future<dynamic> Function(MethodCall) answer) {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, answer);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
+  testWidgets('speech needs confirmation, retry and Next, measured wall stays editable', (t) async {
+    final answers = ['три', 'три метра двадцать'];
+    mockSpeech((call) async {
+      expect(call.method, 'dictateLength');
+      return answers.removeAt(0);
+    });
+    final f = await openEntry(t);
+    await t.tap(find.byTooltip('Засечь время ввода стен'));
+    await t.pump();
+    await t.tap(find.byKey(mic));
+    await t.pumpAndSettle();
+    expect(find.text('Уточните размер'), findsOneWidget);
+    expect(find.text('Подставить'), findsNothing);
+    await t.tap(find.text('Повторить'));
+    await t.pumpAndSettle();
+    expect(find.text('3200 мм'), findsOneWidget);
+    expect(find.text('«три метра двадцать»'), findsOneWidget);
+    await t.tap(find.text('Подставить'));
+    await t.pumpAndSettle();
+    expect(f.walls, isEmpty);
+    expect(field(t,lengthKey).controller!.text, '3200');
+    await t.tap(find.byKey(nextKey));
+    await t.pumpAndSettle();
+    expect(f.walls.single.typedInsideMm, 3200);
+    expect(field(t,lengthKey).controller!.text, isEmpty);
+    await t.tap(find.text('К плану').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('голосом 1'), findsOneWidget);
+  });
+
+  testWidgets('cancellation and missing recognizer preserve manual text and geometry', (t) async {
+    var calls = 0;
+    mockSpeech((_) async {
+      if (++calls == 1) return null;
+      throw PlatformException(code:'UNAVAILABLE');
+    });
+    final f = await openEntry(t);
+    await t.enterText(find.byKey(lengthKey), '80');
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.byKey(mic));
+      await t.pumpAndSettle();
+      expect(field(t,lengthKey).controller!.text, '80');
+      expect(f.walls, isEmpty);
+    }
+    expect(find.textContaining('Голосовой ввод недоступен'), findsOneWidget);
+    await t.tap(find.byKey(nextKey));
+    await t.pumpAndSettle();
+    expect(f.walls.single.typedInsideMm, 80);
+  });
 
   testWidgets('white CAD IME Next keeps the same sheet and angle, measures '
       'rectangle and preserves manual vs calculated side', (tester)async{

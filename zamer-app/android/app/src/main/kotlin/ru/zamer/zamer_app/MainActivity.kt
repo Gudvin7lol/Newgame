@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.speech.RecognizerIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,6 +13,8 @@ class MainActivity : FlutterActivity() {
     private val planWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onDestroy() {
+        voiceResult?.success(null)
+        voiceResult = null
         planWorker.shutdown()
         super.onDestroy()
     }
@@ -19,10 +22,46 @@ class MainActivity : FlutterActivity() {
     private var projectResult: MethodChannel.Result? = null
     private var projectCounts: Map<String, Int>? = null
     private val projectRequest = 9142
+    private val voiceRequest = 9143
+    private var voiceResult: MethodChannel.Result? = null
+
+    // Delegate to the system activity. The app never captures or stores audio.
+    @Suppress("DEPRECATION")
+    private fun dictate(result: MethodChannel.Result) {
+        if (voiceResult != null) {
+            result.error("BUSY", "Распознавание уже открыто", null)
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Назовите длину, например «три метра двадцать»")
+        voiceResult = result
+        try {
+            startActivityForResult(intent, voiceRequest)
+        } catch (_: android.content.ActivityNotFoundException) {
+            voiceResult = null
+            result.error("UNAVAILABLE", "Нет голосового ввода", null)
+        } catch (_: SecurityException) {
+            voiceResult = null
+            result.error("DENIED", "Распознавание недоступно", null)
+        }
+    }
 
     @Deprecated("Activity result bridge for native renderer")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == voiceRequest) {
+            val pending = voiceResult
+            voiceResult = null
+            val phrase = if (resultCode == android.app.Activity.RESULT_OK)
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                else null
+            pending?.success(phrase)
+            return
+        }
         if (requestCode == projectRequest) {
             val pending = projectResult
             val counts = projectCounts
@@ -33,6 +72,10 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/measure_voice")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "dictateLength") dictate(result) else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/render_lab")
             .setMethodCallHandler { call, result ->
                 if (call.method == "renderPlanProjection") {
