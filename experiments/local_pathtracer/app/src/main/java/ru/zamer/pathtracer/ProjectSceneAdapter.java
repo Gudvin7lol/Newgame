@@ -99,7 +99,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         cameraCalls=cameraCulled=paneCursor=0;
         for(int i=0;i<objectBoxes.length;i++){
             float[] box=objectBoxes[i];
-            if(box==null||actions.movingObjects.contains(i)||
+            if(box==null||actions.outsideRestPose(i)||
                 (camera.visible(box)&&!hidden(box,x,y,z)))continue;
             cameraCulled+=(objectStarts[i+1]-objectStarts[i])/3;
             if(start<objectStarts[i])cameraSpan(gpu,start,objectStarts[i]);

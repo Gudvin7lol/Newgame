@@ -107,7 +107,17 @@ final class WalkActions {
         blocker[i]=o.x;blocker[i+1]=o.z;blocker[i+2]=o.lo;blocker[i+3]=o.hi;
         axes[i]=o.c;axes[i+1]=o.s;axes[i+2]=o.w;axes[i+3]=o.d;
     }
+    boolean outsideRestPose(int owner){
+        if(!movingObjects.contains(owner))return false;
+        for(Action a:actions)if(a.owner==owner&&a.t>0)return true;
+        return false;
+    }
+    private int blockerPose=-1,blockerLimit=-1,solidCount=-1;
     int shadows(int limit){
+        // Solids are immutable within a loaded project. Only moving leaves
+        // change their bounds, independently of lamp brightness and tint.
+        if(blockerPose==pose&&blockerLimit==limit&&solidCount==solids.size())return blockerCount;
+        blockerPose=pose;blockerLimit=limit;solidCount=solids.size();
         blockerCount=0;
         for(Action a:actions)if(a.t>0&&a.key==null)for(Part p:a.parts){
             if(blockerCount>=limit/2)break;

@@ -2150,8 +2150,8 @@ public final class MainActivity extends Activity {
             GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
         }
         private int fxStage(){return autoEffects&&mode==1?adaptiveEffects.stage():0;}
-        private boolean effectiveSsr(){return !planView()&&ssrRequested&&AdaptiveEffects.ssr(fxStage());}
-        private boolean effectiveScreenGi(){return !planView()&&screenGiRequested&&AdaptiveEffects.gi(fxStage());}
+        private boolean effectiveSsr(){return !(fastTravel&&walkFxAuto)&&!planView()&&ssrRequested&&AdaptiveEffects.ssr(fxStage());}
+        private boolean effectiveScreenGi(){return !(fastTravel&&walkFxAuto)&&!planView()&&screenGiRequested&&AdaptiveEffects.gi(fxStage());}
         private int effectiveVolume(){return projectMode?0:WalkRenderBudget.volume(walkReduced,AdaptiveEffects.volume(fxStage())?volumeMode:0);}
         private int effectiveCamera(){return planView()?0:AdaptiveEffects.camera(fxStage(),cameraMode);}
         private boolean depthReadyLabel(){return aoKey>=0&&(effectiveAo()!=2||effectiveVolume()!=0);}
@@ -2946,7 +2946,7 @@ public final class MainActivity extends Activity {
                 smoothLook(false);tickWalk();
                 poseChanging=projectMode&&projectScene!=null&&projectScene.actions.tick(projectBody[1],System.nanoTime(),projectView==1);
                 if(poseChanging){
-                    aoKey=-1;
+                    aoKey=-1;aaSamples=0;
                     screenGiSamples=0;taaValid=false;projectShadowTiles=0;invalidateCameraReuse();
                 }
                 boolean reduced=walkBudget.update(walkEnabled&&walkFxAuto&&mode==1,

@@ -106,8 +106,18 @@ def bake(path):
             write(attrs['TANGENT'],tangents)
         doc['nodes'][i]['name']='Rest / '+doc['nodes'][i]['name']
     def check(i,s):
-        pts,_=mesh(i)
-        gap=min(v[s.axis]-s.height(v) for v in pts)*1000
+        pts,faces=mesh(i)
+        def probes():
+            yield from pts
+            edges=set()
+            for a,b,c in faces:
+                for u,v in ((a,b),(b,c),(c,a)):
+                    key=min(u,v),max(u,v)
+                    if key not in edges:
+                        edges.add(key)
+                        yield tuple((p+q)*.5 for p,q in zip(pts[u],pts[v]))
+                yield tuple((p+q+r)/3 for p,q,r in zip(pts[a],pts[b],pts[c]))
+        gap=min(v[s.axis]-s.height(v) for v in probes())*1000
         print(path.name,i,'xyz'[s.axis],'contact mm',round(gap,3))
         if not -2<=gap<=2:raise ValueError((path.name,i,gap))
     if sofa:
@@ -155,9 +165,19 @@ def bake(path):
                     fill=bell(u*1.35)
                     x=sign*(.389+u*.384)
                     if front:
-                        y+=.007*fill-.010*crease+.010*bell((z+.55)/.16)+.006*sin(10*x+6*z)
+                        y+=-.009+.007*fill-.010*crease+.010*bell((z+.55)/.16)+.006*sin(10*x+6*z)
                         z+=.050+.005*u*sign
-                        y=press(y,max(floor.height((x,y,z)),duvet.height((x,y,z)),rear.height((x,y,z)))-.0002,.006)
+                        # Ease across the abrupt edge of the duvet and the rear row.
+                        # A single pointwise clamp leaves triangle interiors crossing
+                        # the steepest parts of the support. Use a tapered toe here.
+                        base=floor.height((x,y,z))
+                        for off in (0.,.008,.016,.024,.032,.04,.05,.06,.07,.08,.09,.1):
+                            if z>-.45:
+                                base=max(base,duvet.height((x,y,z+off))-.87*off)
+                            if z<-.395:
+                                base=max(base,rear.height((x,y,z-off))-1.41*off)
+                        base+=.0058*bell((z+.33)/.046)+.002*bell((z+.25)/.02)
+                        y=press(y,base+.00048,.005)
                     else:
                         v=y-.662;w=z+.71
                         y=.621+.83*v+.17*w-.018*fill*clamp(v/.16)+.005*u*sign
@@ -169,7 +189,7 @@ def bake(path):
                 for m in [k,k+1]:deform(m,pillow)
                 if not front:
                     check(k,head);check(k,floor);rear=Surface(mesh(i),1)
-                else:check(k,floor);check(k,rear)
+                else:check(k,floor);check(k,rear);check(k,duvet)
     meta=json.dumps(doc,separators=(',',':')).encode()
     meta+=b' '*(-len(meta)%4)
     out=raw[:12]+struct.pack('<I4s',len(meta),b'JSON')+meta+raw[20+size:]
