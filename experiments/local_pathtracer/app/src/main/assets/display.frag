@@ -29,9 +29,12 @@ out vec4 color;
 vec3 mapped(vec3 c){
     if(lowPrecision!=0)return c;
     if(projectPhotoTone==1){
-        float exposure=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).r,.25,4.):1.;
+        float exposure=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).r,.34,2.1):1.;
         vec3 balance=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).gba,.88,1.14):vec3(1.);
         vec3 x=max(c*exposure*balance,vec3(0));
+        float peak=max(x.r,max(x.g,x.b));
+        x=mix(x,vec3(dot(x,vec3(.2126,.7152,.0722))),.17*smoothstep(.9,4.,peak));
+        x/=1.+.095*max(peak-1.,0.);
         // Filmic shoulder retains window detail while lifting interior mids.
         return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
     }
@@ -130,14 +133,16 @@ void main(){
             if(g<.005)continue;
             vec3 sampleColor=mapped(texture(image,q).rgb);
             vec3 delta=sampleColor-c;
-            float w=g*exp(-dot(delta,delta)/(2.*sigma*sigma)-.18*float(x*x+y*y));
+            vec3 err=texture(guideAlbedo,q).rgb-pigment;
+            float textile=step(1023.,texture(guideAlbedo,uv).a);
+            float w=g*exp(-dot(delta,delta)/(2.*sigma*sigma)-.18*float(x*x+y*y)-(18.+42.*textile)*dot(err,err));
             accum+=sampleColor*w;total+=w;
             localPigment+=texture(guideAlbedo,q).rgb*w;
         }
         c=mix(c,accum/total,clamp(.65*strength,.22,.85));
         vec3 meanColor=localPigment/total;
         vec3 contrast=(pigment-meanColor)/(.09+meanColor);
-        if(texture(guideDepth,uv).z<11.5)c*=1.+clamp(contrast,vec3(-.12),vec3(.12))*.55*(1.-c);
+        if(texture(guideDepth,uv).z<11.5)c*=1.+clamp(contrast,vec3(-.12),vec3(.12))*.72*(1.-c);
     }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
     // Experimental baseline, not AMD FSR.

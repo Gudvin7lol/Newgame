@@ -19,7 +19,20 @@ with tempfile.TemporaryFile() as temp:
         if set(z.namelist()) != expected: raise ValueError('Mismatched catalog')
         z.extractall(app)
 for row in items:
-    if sha256((app/row['assetPath']).read_bytes()).hexdigest() != row['glbSha256']:
+    if sha256((app/row['assetPath']).read_bytes()).hexdigest() != row.get('sourceGlbSha256',row['glbSha256']):
         raise ValueError(row['id'])
 assert set((app/'assets/models').rglob('*.glb')) == {app/r['assetPath'] for r in items}
 print('R3.1 verified 157 GLB and 314 WebP')
+
+# Keep restoration repeatable even after a previous local build replaced the
+# baked hashes. The archive itself remains pinned by the digest above.
+from upholstery import bake
+catalog = app/'assets/zamer157/catalog.json'
+document = json.loads(catalog.read_text())
+for row in document['items']:
+    path = app/row['assetPath']
+    if path.name in ('zm_l02.glb', 'zm_l06.glb'):
+        row.setdefault('sourceGlbSha256',row['glbSha256'])
+        bake(path)
+        row['glbSha256'] = sha256(path.read_bytes()).hexdigest()
+catalog.write_text(json.dumps(document,ensure_ascii=False,separators=(',',':'))+'\n')

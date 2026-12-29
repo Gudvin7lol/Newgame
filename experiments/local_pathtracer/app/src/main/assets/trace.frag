@@ -174,6 +174,29 @@ vec3 projectBoardTint(vec2 id){
     return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
 }
 float materialNoise(vec2 p);
+// Reserved GLB material tags: (0,1] fabric, 1.25 timber, 1.5 glaze.
+void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,inout float rough,float metal){
+    float fade=1.-smoothstep(.0007,.0025,footprint);
+    if(tag>0.&&tag<=1.){
+        vec3 axis=abs(n.y)<.8?vec3(0,1,0):vec3(0,0,1);
+        vec3 t=normalize(cross(axis,n)),b=cross(n,t);
+        float fibre=sin(3450.*p.x+3030.*p.z+93.*p.y);
+        float weft=sin(2870.*p.y+3210.*p.z-52.*p.x);
+        float mottling=sin(21.*p.x+9.*p.z)*sin(11.*p.y-16.*p.z);
+        a*=1.+.024*mottling+.071*fibre*weft*fade;
+        n=normalize(n+fade*.096*(t*fibre+b*weft));
+        rough=clamp(rough+.04*weft*fade,.56,.98);
+    }else if(abs(tag-1.25)<.02){
+        float grain=785.*(p.y+.68*p.z+.21*p.x)+2.3*sin(16.*p.z+5.*p.x)+.52*sin(35.*p.x);
+        float pore=sin(grain)*(.5+.5*sin(grain*.26))*(1.-smoothstep(.002,.006,footprint));
+        a*=1.+.085*pore+.026*sin(31.*p.y+17.*p.z);
+        rough=clamp(rough-.058*pore,.22,.89);
+    }else if(abs(tag-1.5)<.02){
+        rough=clamp(.83*rough,.12,.32);
+    }else if(metal>.5){
+        rough=clamp(rough*(1.+.09*sin(1670.*p.y+18.*p.x)*fade),.045,1.);
+    }
+}
 Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
     int base=index*(projectMode==1?8:7);
     vec3 e1=readData(triangleData,base+1).xyz;
@@ -301,7 +324,15 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
         }
         // Use the last exact integer bit of the FP16 material guide for cloth.
         if(finish.x<-.5&&finish.w>1.8)return Hit(t,g,vec3(.942,.958,.965),9,g,scalar);
-        if(finish.x<-.5&&finish.w>0.)scalar+=1024;
+        if(finish.x<-.5){
+            vec3 wp=readData(triangleData,base).xyz+e1*uv.x+e2*uv.y;
+            float rough=float(scalar%32)/31.,metal=float(scalar/32)/31.;
+            vec3 nm=n;
+            detailFinish(wp,finish.w,1.26*t/max(1.,resolution.y)/max(.2,abs(dot(g,d))),baseColor,nm,rough,metal);
+            if(dot(nm,d)<0.&&dot(nm,g)>.1)n=nm;
+            scalar=int(round(rough*31.))+32*(scalar/32);
+            if(finish.w>0.&&finish.w<=1.)scalar+=1024;
+        }
         return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),finish.x<-.5&&finish.w<0.?13+int(-finish.w+.5):10,g,scalar);
     }
     int m=int(material.w+.5)%10;
@@ -584,37 +615,32 @@ vec3 samplePbr(vec3 n,vec3 v,vec3 a,float rough,float metal){
     return reflect(-v,h);
 }
 // Project windows are sampling portals to a single exterior environment.
-// Distant analytical horizon, expressed in world directions. No baked room.
+// One generated courtyard plate, graded in scene-linear light. Mirror across
+// opposing azimuths to avoid a hard join. No implicit derivatives on path rays.
+uniform highp sampler2D courtyard;
+uniform int courtyardReady;
 vec3 outsideView(vec3 d,float day){
-    float twilight=1.-smoothstep(.12,.98,day);
-    float h=d.y,az=atan(d.z,d.x);
-    float sun=pow(max(0.,dot(d,normalize(vec3(-.69,.2,.7)))),12.);
-    vec3 zenith=mix(vec3(.32,.68,1.3),vec3(.11,.18,.39),twilight);
-    vec3 horizon=mix(vec3(1.48,1.63,1.71),vec3(1.36,.63,.36),twilight);
+    float h=asin(clamp(d.y,-1.,1.));
+    float evening=1.-smoothstep(.64,1.,day);
+    float night=1.-smoothstep(.012,.10,day);
+    float dusk=1.-smoothstep(.08,.65,day);
+    float u=acos(clamp(dot(d.xz/max(length(d.xz),.0001),vec2(.7071068,.7071068)),-1.,1.))*.318309886;
+    float v=.492-.765*h;
+    vec3 zenith=mix(vec3(.24,.51,.94),vec3(.09,.18,.38),evening);
+    vec3 horizon=mix(vec3(1.48,1.63,1.71),vec3(1.36,.63,.36),evening);
     vec3 sky=mix(horizon,zenith,smoothstep(-.04,.7,h));
-    sky+=sun*vec3(.67,.48,.26);
-    float ridge=-.043+.023*sin(az*7.)+.013*cos(az*11.);
-    vec3 hills=mix(vec3(.29,.40,.48),vec3(.50,.57,.60),smoothstep(-.12,.04,h));
-    float angle=floor(az*35.);
-    float blocks=-.11+.088*fract(sin(angle*41.7)*835.1);
-    float roof=1.-smoothstep(blocks-.004,blocks+.004,h);
-    vec3 land=mix(vec3(.10,.18,.115),vec3(.30,.39,.29),smoothstep(-.24,-.07,h));
-    vec3 distant=mix(hills,vec3(.44,.45,.43)*(.76+.24*cos(angle)),roof);
-    float trees=-.134+.018*cos(az*21.)+.007*sin(az*112.)+.003*sin(az*230.);
-    distant=mix(land,distant,smoothstep(trees-.007,trees+.007,h));
-    float night=1.-smoothstep(.012,.078,day);
-    vec2 uv=vec2(az*93.,h*104.);
-    vec2 cell=fract(uv);
-    float seed=fract(sin(dot(floor(uv),vec2(17.39,43.72)))*4839.38);
-    float windows=step(.24,cell.x)*step(cell.x,.70)*step(.18,cell.y)*step(cell.y,.68);
-    float built=roof*smoothstep(trees-.01,trees+.01,h);
-    distant*=mix(.67,1.,step(.28,cell.x)*step(.24,cell.y)*built+1.-built);
-    distant+=built*windows*step(.69,seed)*night*vec3(3.2,1.98,.85);
-    vec2 q=d.xz/max(.06,h+.07);
-    float clouds=sin(q.x*.64+sin(1.46*q.y))+sin(q.y*1.6+.4*sin(2.*q.x));
-    sky=mix(sky,vec3(1.7,1.62,1.53),.19*smoothstep(.15,1.73,clouds)*smoothstep(.0,.13,h));
-    sky=mix(sky,vec3(.052,.105,.25)+.19*pow(max(0.,d.y),.4),night);
-    return mix(distant,sky,smoothstep(ridge-.012,ridge+.012,h))*max(.044,day);
+    if(courtyardReady==0)return mix(vec3(.09,.13,.084),sky,smoothstep(-.11,.02,h))*max(.035,day);
+    vec3 rgb=textureLod(courtyard,vec2(u,clamp(v,.001,.999)),.45).rgb;
+    float above=1.-smoothstep(.436,.535,v);
+    vec3 linear=rgb*rgb;
+    vec3 sunColor=mix(vec3(1.08,1.07,1.04),vec3(1.28,.77,.50),evening);
+    vec3 plate=linear*sunColor*(.74+.61*above);
+    plate=mix(plate,linear*vec3(.49,.65,1.05),dusk);
+    plate=mix(plate,sky,1.-smoothstep(.0,.13,v));
+    plate=mix(plate,vec3(.036,.065,.037),smoothstep(.89,1.08,v));
+    vec3 moonlight=plate*vec3(.036,.057,.091)+vec3(.003,.005,.011)*above;
+    float lamp=smoothstep(.15,.43,rgb.r-rgb.b)*smoothstep(.51,.91,rgb.r)*smoothstep(.52,.61,v);
+    return mix(plate*max(.105,day),moonlight,night)+dusk*lamp*vec3(1.25,.62,.22);
 }
 vec3 projectSky(vec3 d){
     vec3 daylight=mix(vec3(4.0,4.6,5.2),vec3(6.,7.,8.5),smoothstep(-.2,.7,d.y));
@@ -659,36 +685,57 @@ vec3 clothBrdf(vec3 n,vec3 v,vec3 l,vec3 a){
     float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
     float nh=clamp(dot(n,normalize(v+l)),0.,1.);
     float d=(2.+2.04)*pow(max(1.-nh*nh,0.),1.02)/(2.*PI);
-    return mix(a,vec3(.8),.22)*(.12*d/max(4.*(nl+nv-nl*nv),.08));
+    return mix(a,vec3(.8),.22)*(.165*d/max(4.*(nl+nv-nl*nv),.08));
 }
 vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal,bool cloth){
     if(projectMode==1){
         vec3 origin=p+g*.0005;
         vec3 artificial=vec3(0);
         if(projectLampCount>0){
-            int lamp=min(projectLampCount-1,int(random()*float(projectLampCount)));
+            // Mixture of uniform and distance-weighted fixture sampling.
+            // Keep every emitter reachable and divide by its selection PDF.
+            int lamp=0;
+            float prob=1.;
+            if(projectLampCount>1){
+                float weights[16];float power=0.;
+                for(int j=0;j<16;j++){
+                    if(j>=projectLampCount)break;
+                    vec3 toLamp=projectLampPosition[j].xyz-origin;
+                    weights[j]=projectLampPosition[j].w/(dot(toLamp,toLamp)+.18);
+                    power+=weights[j];
+                }
+                float pick=random();
+                for(int j=0;j<16;j++){
+                    if(j>=projectLampCount)break;
+                    lamp=j;
+                    prob=power>.0001?.83*weights[j]/power+.17/float(projectLampCount):1./float(projectLampCount);
+                    pick-=prob;if(pick<=0.)break;
+                }
+            }
             vec4 source=projectLampPosition[lamp];
             vec2 disc=vec2(random(),random())*2.-1.;
-            vec3 delta=source.xyz+vec3(disc.x,0.,disc.y)*.028-origin;
+            vec3 axis=normalize(projectLampDirection[lamp].xyz);
+            vec3 u=normalize(cross(axis,abs(axis.y)<.95?vec3(0,1,0):vec3(1,0,0)));
+            vec3 delta=source.xyz+(u*disc.x+cross(axis,u)*disc.y)*.034-origin;
             float distance=length(delta);vec3 dir=delta/max(distance,.0001);
             float nl=max(dot(n,dir),0.);
             if(distance>.003&&nl>0.&&dot(g,dir)>0.&&scene(origin,dir,distance-.002,true).id==0){
                 float pdf;vec3 f=evalPbr(n,v,dir,albedo,rough,metal,pdf);
                 if(cloth)f+=clothBrdf(n,v,dir,albedo);
-                float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[lamp].xyz),0.),1.4);
-                artificial=shadowTransmission*f*nl*lampTint*(source.w*beam*float(projectLampCount)/(distance*distance+.18));
+                float beam=.085+.915*pow(max(dot(-dir,projectLampDirection[lamp].xyz),0.),1.85);
+                artificial=shadowTransmission*f*nl*lampTint*(source.w*beam/prob/(distance*distance+.18));
             }
         }
+        float total=portalTotal(origin,n);
         vec3 sun=normalize(vec3(-.44,dayScale>.8?.65:.28,-.85));
         if(dayScale>.3&&dot(n,sun)>0.&&projectWindowCount>0){
-            vec3 sl=normalize(sun+.009*vec3(random()-.5,random()-.5,random()-.5));
-            float allWindows=portalTotal(origin,n);
+            vec3 sl=normalize(sun+.015*vec3(random()-.5,random()-.5,random()-.5));
+            float allWindows=total;
             if(allWindows>0.&&portalPdf(origin,n,sl,allWindows)>0.&&scene(origin,sl,100.,true).id==0){
                 float pdf;vec3 bs=evalPbr(n,v,sl,albedo,rough,metal,pdf);
                 artificial+=bs*shadowTransmission*dayScale*max(dot(sl,n),0.)*mix(vec3(5.,2.2,1.),vec3(4.,3.55,2.77),smoothstep(.62,1.,dayScale));
             }
         }
-        float total=portalTotal(origin,n);
         if(total<=0.)return artificial;
         float choice=random()*total;int i=projectWindowCount-1;
         for(int k=0;k<8;k++){if(k>=projectWindowCount)break;choice-=portalWeight(k,origin,n);if(choice<=0.){i=k;break;}}
@@ -813,6 +860,11 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         bool cloth=projectMode==1&&h.material>=1024;
         radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal,cloth);
         if(i+1>=bounceLimit)break;
+        if(projectMode==1&&i>0){
+            float survive=clamp(max(throughput.x,max(throughput.y,throughput.z))*1.65,.33,1.);
+            if(random()>survive)break;
+            throughput/=survive;
+        }
         o=p+h.geometric*(projectMode==1?.0005:.002);
         if(photoPbr>=1){
             d=samplePbr(n,v,a,rough,metal);
@@ -899,10 +951,10 @@ void main(){
         float l=dot(mean,vec3(.2126,.7152,.0722));
         float variance=max(moment-l*l,.002*max(moment,l*l)+.00002);
         float error=1.96*sqrt(variance/max(total-1.,1.));
-        float minimum=projectMode==1?(l<.025?24.:l>.16?8.:16.):(l<.025?128.:64.);
+        float minimum=projectMode==1?(l<.025?20.:l>.16?8.:12.):(l<.025?128.:64.);
         // The stopping rule is heuristic; dark pixels keep a higher minimum.
         // Check every 32 samples, and keep the original mean when frozen.
-        if(total>=minimum && (int(total)&(projectMode==1?7:31))==0 && error<(projectMode==1?max(.004,.069*l):max(.0025,.045*l)))
+        if(total>=minimum && (int(total)&(projectMode==1?3:31))==0 && error<(projectMode==1?max(.0045,.082*l):max(.0025,.045*l)))
             moment=-total;
     }
     color=vec4(mean,moment);

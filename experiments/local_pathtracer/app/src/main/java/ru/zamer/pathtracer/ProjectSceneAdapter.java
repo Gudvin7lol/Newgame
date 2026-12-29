@@ -55,14 +55,57 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         }
         drawRange(gpu,start,end-start);
     }
-    void visibleBody(int[] gpu,FrustumCull camera){
+    int cameraCalls,cameraCulled;
+    // A convex box is hidden only if the projection of all eight corners lies
+    // inside one solid rectangle. Door/window gaps remain visible. Never apply
+    // camera occlusion to reflection, shadow or photo rays.
+    static boolean hides(float[] box,float[] wall,float x,float y,float z){
+        float ux=wall[2],uz=wall[3],length2=ux*ux+uz*uz;
+        if(length2<.001f)return false;
+        float ox=x-wall[0],oz=z-wall[1],side=ox*uz-oz*ux;
+        float margin=.005f*(float)Math.sqrt(length2);
+        if(Math.abs(side)<=margin)return false;
+        for(int k=0;k<8;k++){
+            float dx=box[(k&1)*3]-x,dy=box[1+((k>>1)&1)*3]-y,dz=box[2+(k>>2)*3]-z;
+            float denom=dz*ux-dx*uz;
+            if(Math.abs(denom)<.00001f)return false;
+            float t=side/denom;
+            if(t<=0||t>=.999f)return false;
+            float h=y+dy*t;
+            if(h<=wall[4]+.005f||h>=wall[5]-.005f)return false;
+            float along=(ox+t*dx)*ux+(oz+t*dz)*uz;
+            if(along<=margin||along>=length2-margin)return false;
+        }
+        return true;
+    }
+    private boolean hidden(float[] box,float x,float y,float z){
+        for(float[] wall:actions.walls)if(hides(box,wall,x,y,z))return true;
+        return false;
+    }
+    private int paneCursor;
+    private void cameraSpan(int[] gpu,int start,int end){
+        while(paneCursor<panes.size()){
+            Sheet p=panes.get(paneCursor);
+            if(p.first>=end)break;
+            paneCursor++;
+            if(p.end<=start)continue;
+            if(p.first>start){drawRange(gpu,start,p.first-start);cameraCalls++;}
+            start=p.end;
+        }
+        if(end>start){drawRange(gpu,start,end-start);cameraCalls++;}
+    }
+    void visibleBody(int[] gpu,FrustumCull camera,float x,float y,float z){
         int start=0;
+        cameraCalls=cameraCulled=paneCursor=0;
         for(int i=0;i<objectBoxes.length;i++){
-            if(objectBoxes[i]==null||actions.movingObjects.contains(i)||camera.visible(objectBoxes[i]))continue;
-            if(start<objectStarts[i])opaque(gpu,start,objectStarts[i]);
+            float[] box=objectBoxes[i];
+            if(box==null||actions.movingObjects.contains(i)||
+                (camera.visible(box)&&!hidden(box,x,y,z)))continue;
+            cameraCulled+=(objectStarts[i+1]-objectStarts[i])/3;
+            if(start<objectStarts[i])cameraSpan(gpu,start,objectStarts[i]);
             start=objectStarts[i+1];
         }
-        if(start<bodyCount)opaque(gpu,start,bodyCount);
+        if(start<bodyCount)cameraSpan(gpu,start,bodyCount);
     }
     boolean hasGlass(){return !panes.isEmpty();}
     void glass(int[] gpu,float x,float y,float z,boolean walls){

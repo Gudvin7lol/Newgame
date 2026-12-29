@@ -43,7 +43,7 @@ float objectLight(vec3 p,vec3 ray){
         vec3 lo=min(u,w),hi=max(u,w);
         float near=max(.001,max(max(lo.x,lo.y),lo.z));
         float far=min(.99,min(min(hi.x,hi.y),hi.z));
-        float softness=.001+.065*near;
+        float softness=.002+.089*near;
         result*=1.-.91*smoothstep(-softness,softness,far-near);
         if(result<.12)break;
     }
@@ -489,7 +489,7 @@ float screenAO(vec3 p,vec3 n){
         float angle=float(i)*.78539816;
         vec2 dir=vec2(cos(angle),sin(angle));
         for(int j=1;j<=2;j++){
-            float reach=projectMode==1&&projectFinish.x<-.5?(j==1?.047:.18):.18*float(j);
+            float reach=projectMode==1&&projectFinish.x<-.5?(j==1?.033:.16):.18*float(j);
             vec2 q=uv+dir*(reach/max(z,.1)) / vec2(1.26*aspect,1.26);
             if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
             float dep=texture(aoDepthMap,q).r;
@@ -879,6 +879,29 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
     }
     return lit/max(totalWeight,.001);
 }
+// Reserved GLB material tags: (0,1] fabric, 1.25 timber, 1.5 glaze.
+void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,inout float rough,float metal){
+    float fade=1.-smoothstep(.0007,.0025,footprint);
+    if(tag>0.&&tag<=1.){
+        vec3 axis=abs(n.y)<.8?vec3(0,1,0):vec3(0,0,1);
+        vec3 t=normalize(cross(axis,n)),b=cross(n,t);
+        float fibre=sin(3450.*p.x+3030.*p.z+93.*p.y);
+        float weft=sin(2870.*p.y+3210.*p.z-52.*p.x);
+        float mottling=sin(21.*p.x+9.*p.z)*sin(11.*p.y-16.*p.z);
+        a*=1.+.024*mottling+.071*fibre*weft*fade;
+        n=normalize(n+fade*.096*(t*fibre+b*weft));
+        rough=clamp(rough+.04*weft*fade,.56,.98);
+    }else if(abs(tag-1.25)<.02){
+        float grain=785.*(p.y+.68*p.z+.21*p.x)+2.3*sin(16.*p.z+5.*p.x)+.52*sin(35.*p.x);
+        float pore=sin(grain)*(.5+.5*sin(grain*.26))*(1.-smoothstep(.002,.006,footprint));
+        a*=1.+.085*pore+.026*sin(31.*p.y+17.*p.z);
+        rough=clamp(rough-.058*pore,.22,.89);
+    }else if(abs(tag-1.5)<.02){
+        rough=clamp(.83*rough,.12,.32);
+    }else if(metal>.5){
+        rough=clamp(rough*(1.+.09*sin(1670.*p.y+18.*p.x)*fade),.045,1.);
+    }
+}
 void main(){
 #ifndef PLAN_EDITOR
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
@@ -1022,17 +1045,15 @@ void main(){
         if(dot(planeNormal,geom)<0.)planeNormal=-planeNormal;
         float ao=aoEnabled==0||aoMode==2?1.:cachedAoReady==1&&aoMode==3?cachedHorizonAO(p,geom):aoMode>=1?horizonAO(p,geom):screenAO(p,geom);
         if(isnan(ao)||isinf(ao))ao=1.;
-        ao=clamp(ao,0.,1.);
+        ao=pow(clamp(ao,0.,1.),1.18);
         vec3 f0=mix(vec3(.04),a,metal);
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         // Approximate window irradiance in realtime; the photo path below
         // samples the same apertures with actual BVH visibility.
         float fuzz=projectFinish.x<-.5&&projectStagger<=1.?max(0.,projectStagger):0.;
-        if(metal>.5)rough=clamp(rough*(.98+.055*sin(880.*p.y+13.*p.x)),.045,1.);
-        if(fuzz>0.&&motionShadow==0){
-            float weave=sin(850.*p.x+92.*p.y)*sin(910.*p.z+712.*p.y);
-            a*=1.+.037*weave*(1.-smoothstep(.0008,.004,length(dx)+length(dy)));
-        }
+        if(projectFinish.x<-.5&&motionShadow==0)
+            detailFinish(p,projectStagger,max(length(dx),length(dy)),a,n,rough,metal);
+        float indirectLamp=0.;
         float glow=0.;
         if(projectFinish.x<-.5&&projectStagger<0.){
             for(int j=0;j<16;j++){
@@ -1055,6 +1076,7 @@ void main(){
             float area=4.*w.z*w.w;
             float weight=min(2.5,area*abs(dot(wn,dir))/(d2+area*.5));
             float visible=projectWindowShadow(i,p,geom,planeNormal);
+            if(visible<.001)continue;
             // A window covers a solid angle. Broaden the specular lobe
             // instead of treating its entire radiance as one pin-point light.
             float extent=area/(area+3.141593*d2);
@@ -1068,7 +1090,7 @@ void main(){
                 vec3 rel=q*sun-delta;
                 float fall=min(w.z-abs(dot(rel.xz,w.xy)),w.w-abs(rel.y));
                 if(q>.03&&fall>-.06)
-                    shaft=max(shaft,smoothstep(-.012-.008*q,.012+.008*q,fall)*visible);
+                    shaft=max(shaft,smoothstep(-.014-.012*q,.014+.012*q,fall)*visible);
             }
             if(rough<.76&&motionShadow==0&&dot(n,dir)>0.){
                 float facing=dot(reflection,wn);
@@ -1089,9 +1111,11 @@ void main(){
             vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
             float d2=max(dot(delta,delta),.025);
             vec3 dir=delta*inversesqrt(d2);
-            if(dot(n,dir)<=0.||source.w/(d2+.18)<.018||lampBlocked(p,delta))continue;
-            float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.4);
-            vec3 lampTerm=brdf(n,v,dir,a,rough,metal);
+            if(source.w/(d2+.18)<.018||lampBlocked(p,delta))continue;
+            float beam=.085+.915*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.85);
+            indirectLamp+=source.w/(d2+1.6)*(.036+.048*beam);
+            if(dot(n,dir)<=0.)continue;
+            vec3 lampTerm=brdf(n,v,dir,a,max(rough,.15),metal);
             if(fuzz>0.)lampTerm+=fibreSheen(n,v,dir,a,.70,fuzz);
             artificial+=lampTerm*lampTint*objectLight(p,delta)*(source.w*beam/(d2+.18))*mix(.65,1.,ao);
         }
@@ -1102,7 +1126,7 @@ void main(){
         if(projectFinish.x<-.5){
             float rim=1.-clamp(dot(n,v),0.,1.);
             ambient*=mix(.48,1.,ao)*(.94+.12*geom.y);
-            ambient+=mix(a,vec3(.8),.22)*fuzz*rim*rim*.22*ao;
+            ambient+=mix(a,vec3(.8),.28)*fuzz*rim*rim*.39*ao;
         }
         // Store the very same indirect BRDF response used in the HDR base.
         // The shared SSR pass replaces only this term, never direct lighting.
@@ -1124,6 +1148,7 @@ void main(){
             float packedDiffuse=q.x*32.+q.y*4.+q.z;
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
         }
+        artificial+=min(.29,indirectLamp)*a*(1.-metal)*lampTint*mix(.47,1.,ao);
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal))+artificial+glow*3.8*lampTint;
 #endif
         // Presentation lighting is exclusive to the cutaway plan; the interior
