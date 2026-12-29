@@ -22,19 +22,20 @@ void main() {
     }
   });
 
-  test('approved categories are present without adding unapproved chairs', () {
-    const categories = [
-      'Сантехника', 'Мягкая мебель', 'Кровати', 'Ковры', 'Столы и стулья',
-    ];
-    for (final group in categories) {
-      expect(
-        ObjectCatalog.inGroup(group).any(
-          (item) => ImportedTopViewAssets.curated131Rects.containsKey(item.id),
-        ),
-        isTrue,
-        reason: 'No top view in $group',
-      );
+  test('each approved legacy sprite has an R3.1 replacement in the catalog', () {
+    final groups = <String>{};
+    for (final id in ImportedTopViewAssets.curated131Rects.keys) {
+      final current = ObjectCatalog.replacements[id];
+      expect(current, isNotNull, reason: 'Missing replacement for $id');
+      final item = ObjectCatalog.items.singleWhere((e) => e.id == current);
+      final previousGroup = ObjectCatalog.byId(id).group;
+      final expected = previousGroup == 'Ковры' ? 'Декор' : previousGroup;
+      expect(item.group, expected, reason: id);
+      expect(ObjectCatalog.inGroup(item.group), contains(item));
+      expect(ObjectCatalog.items.any((entry) => entry.id == id), isFalse);
+      groups.add(item.group);
     }
+    expect(groups, containsAll(['Сантехника','Мягкая мебель','Кровати','Декор','Столы и стулья']));
     expect(ImportedTopViewAssets.curated131Rects.containsKey('chair'), isFalse);
     expect(ImportedTopViewAssets.curated131Rects.containsKey('nightstand'), isFalse);
   });
