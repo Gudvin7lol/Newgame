@@ -24,64 +24,6 @@ MATERIALS = [
     ('imported-brick-terracotta', 'Кирпич · терракота', 'Стены', 'FF935438', 'brick', 'brick_terracotta', .88, 1000, 3.0),
 ]
 
-KITCHEN_OBJECTS = '''
-    ObjectCatalogItem(
-      id: 'kitchen-drawers-600',
-      name: 'Кухня · тумба с ящиками 600',
-      group: 'Кухня',
-      type: PlanObjectType.furniture,
-      widthMm: 600,
-      depthMm: 624,
-      heightMm: 903,
-    ),
-    ObjectCatalogItem(
-      id: 'kitchen-sink-600-pro',
-      name: 'Кухня · мойка 600 Pro',
-      group: 'Кухня',
-      type: PlanObjectType.furniture,
-      widthMm: 600,
-      depthMm: 620,
-      heightMm: 1202,
-    ),
-    ObjectCatalogItem(
-      id: 'kitchen-cooktop-600',
-      name: 'Кухня · варочная панель 600',
-      group: 'Кухня',
-      type: PlanObjectType.furniture,
-      widthMm: 600,
-      depthMm: 624,
-      heightMm: 908,
-    ),
-    ObjectCatalogItem(
-      id: 'kitchen-corner-900',
-      name: 'Кухня · угловой модуль 900',
-      group: 'Кухня',
-      type: PlanObjectType.furniture,
-      widthMm: 900,
-      depthMm: 995,
-      heightMm: 903,
-    ),
-    ObjectCatalogItem(
-      id: 'kitchen-pantry-600',
-      name: 'Кухня · пенал 600 Pro',
-      group: 'Кухня',
-      type: PlanObjectType.furniture,
-      widthMm: 600,
-      depthMm: 624,
-      heightMm: 2200,
-    ),
-    ObjectCatalogItem(
-      id: 'fridge-built-in-610',
-      name: 'Холодильник встроенный 610',
-      group: 'Бытовая техника',
-      type: PlanObjectType.furniture,
-      widthMm: 610,
-      depthMm: 624,
-      heightMm: 2200,
-    ),
-'''.strip('\n')
-
-
 def replace_once(text: str, old: str, new: str, label: str) -> str:
     if old not in text:
         raise RuntimeError(f'marker not found: {label}')
@@ -193,16 +135,6 @@ def patch_pbr_catalog() -> None:
     path.write_text(text)
 
 
-def patch_object_catalog() -> None:
-    path = APP / 'lib/services/object_catalog.dart'
-    text = path.read_text()
-    if "id: 'kitchen-drawers-600'" in text:
-        return
-    marker = '  ];\n\n  static ObjectCatalogItem byId(String id) =>'
-    replacement = KITCHEN_OBJECTS + '\n  ];\n\n  static ObjectCatalogItem byId(String id) =>'
-    path.write_text(replace_once(text, marker, replacement, 'object catalog'))
-
-
 def patch_pubspec() -> None:
     path = APP / 'pubspec.yaml'
     text = path.read_text()
@@ -223,9 +155,8 @@ def main() -> None:
     extract_pack(Path(sys.argv[1]).resolve())
     patch_material_catalog()
     patch_pbr_catalog()
-    patch_object_catalog()
     patch_pubspec()
-    print('Imported 14 PBR materials, 14 top-view assets and 6 kitchen object IDs.')
+    print('Imported 14 PBR materials, 14 test top views.')
 
 
 if __name__ == '__main__':

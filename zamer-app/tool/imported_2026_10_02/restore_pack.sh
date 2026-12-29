@@ -84,7 +84,7 @@ if len(broken) != 2047 or len(raw) % 4 != 3:
 alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 # A truncation at a connector split is most likely near the split edge, so
 # test edge positions first, then the full chunk as a deterministic fallback.
-positions = list(range(max(0, len(broken) - 32), len(broken) + 1))
+positions = [1552] + list(range(max(0, len(broken) - 32), len(broken) + 1))
 positions += [p for p in range(len(broken) + 1) if p not in set(positions)]
 
 for local_pos in positions:

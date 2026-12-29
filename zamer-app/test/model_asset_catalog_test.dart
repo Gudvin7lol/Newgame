@@ -27,7 +27,7 @@ void main() {
   test('R3.1 contains only current assets and safe saved-project aliases', () {
     expect(ObjectCatalog.items, hasLength(157));
     expect(ObjectCatalog.items.map((e) => e.id).toSet(), hasLength(157));
-    expect(ObjectCatalog.replacements, hasLength(86));
+    expect(ObjectCatalog.replacements, hasLength(92));
     for (final item in ObjectCatalog.items) {
       expect(item.id, startsWith('zm_'));
       final model = ZamerModelAssetCatalog.byId(item.id)!;
