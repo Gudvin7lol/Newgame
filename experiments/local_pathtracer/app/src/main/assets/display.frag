@@ -9,9 +9,9 @@ uniform int samples;
 uniform int guided;
 uniform int projectPhotoTone,photoAutoExposure;
 uniform highp sampler2D photoExposureMap;
-uniform sampler2D guideDepth;
+uniform highp sampler2D guideDepth;
 uniform sampler2D guideNormal;
-uniform sampler2D guideAlbedo;
+uniform highp sampler2D guideAlbedo;
 float geometryWeight(vec2 a,vec2 b){
  if(guided==0)return 1.;
  vec4 d=texture(guideDepth,a),e=texture(guideDepth,b);
@@ -19,7 +19,9 @@ float geometryWeight(vec2 a,vec2 b){
  float z=d.x+d.y,zz=e.x+e.y;
  if(z<=0.||zz<=0.)return z<=0.&&zz<=0.?1.:0.;
  vec3 n=texture(guideNormal,a).xyz,m=texture(guideNormal,b).xyz;
- vec3 delta=texture(guideAlbedo,a).rgb-texture(guideAlbedo,b).rgb;
+ vec4 ca=texture(guideAlbedo,a),cb=texture(guideAlbedo,b);
+ if(projectPhotoTone==1&&abs(ca.a-cb.a)>1.5)return 0.;
+ vec3 delta=ca.rgb-cb.rgb;
  return exp(-abs(z-zz)/max(.02,z*.04)-8.*dot(delta,delta))*pow(max(dot(n,m),0.),12.);
 }
 out vec4 color;
@@ -28,7 +30,8 @@ vec3 mapped(vec3 c){
     if(lowPrecision!=0)return c;
     if(projectPhotoTone==1){
         float exposure=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).r,.25,4.):1.;
-        vec3 x=max(c*exposure,vec3(0));
+        vec3 balance=photoAutoExposure==1?clamp(texelFetch(photoExposureMap,ivec2(0),0).gba,.88,1.14):vec3(1.);
+        vec3 x=max(c*exposure*balance,vec3(0));
         // Filmic shoulder retains window detail while lifting interior mids.
         return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
     }
@@ -84,7 +87,7 @@ void main(){
         if(guided==1 && denoise>=2){
             // P76: progressively reduce the broad filter as Monte Carlo
             // noise falls. Preserve the original footprint below 32 spp.
-            float broad=1.-smoothstep(32.,256.,float(samples));
+            float broad=1.-smoothstep(24.,projectPhotoTone==1?96.:256.,float(samples));
             float medium=1.-smoothstep(128.,768.,float(samples));
             vec3 accum=c*4.;float total=4.;
             for(int ring=1;ring<=3;ring++){
@@ -134,7 +137,7 @@ void main(){
         c=mix(c,accum/total,clamp(.65*strength,.22,.85));
         vec3 meanColor=localPigment/total;
         vec3 contrast=(pigment-meanColor)/(.09+meanColor);
-        c*=1.+clamp(contrast,vec3(-.12),vec3(.12))*.55*(1.-c);
+        if(texture(guideDepth,uv).z<11.5)c*=1.+clamp(contrast,vec3(-.12),vec3(.12))*.55*(1.-c);
     }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
     // Experimental baseline, not AMD FSR.

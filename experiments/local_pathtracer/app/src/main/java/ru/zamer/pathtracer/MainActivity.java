@@ -81,7 +81,7 @@ public final class MainActivity extends Activity {
         surface.setEGLConfigChooser(8,8,8,8,16,0);
         renderer=new TraceRenderer();
         renderer.configureTestPreset(TestPreset.of(TestPreset.DEFAULT));
-        if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=64;renderer.reconstruct=false;renderer.fsr=true;renderer.denoiseMode=3;}
+        if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=32;renderer.reconstruct=false;renderer.fsr=true;renderer.denoiseMode=3;}
         surface.setRenderer(renderer);
         surface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         viewport=new android.widget.FrameLayout(this);
@@ -442,7 +442,10 @@ public final class MainActivity extends Activity {
             }
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                 float dx=e.getX()-lastX,dy=e.getY()-lastY;lastX=e.getX();lastY=e.getY();
-                submit(()->{renderer.yaw+=dx*.003f;renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy*.003f));renderer.reset();});
+                submit(()->{
+                    if(projectMode)renderer.rotateInterior(dx*.003f,dy*.003f);
+                    else{renderer.yaw+=dx*.003f;renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy*.003f));renderer.reset();}
+                });
             }else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
                 renderer.touchActive=false;
                 uiHandler.removeCallbacks(settle);uiHandler.postDelayed(settle,250);
@@ -472,6 +475,10 @@ public final class MainActivity extends Activity {
                 public void top(){submit(()->{renderer.toggleTop();boolean top=renderer.topView();runOnUiThread(()->projectChrome.topState(top));});}
                 public void walls(){submit(()->{renderer.planWalls=!renderer.planWalls;renderer.cameraTranslated();renderer.reset();boolean show=renderer.planWalls;runOnUiThread(()->projectChrome.wallState(show));});}
                 public void freeWalk(){submit(()->{renderer.walk.freeWalk=!renderer.walk.freeWalk;boolean free=renderer.walk.freeWalk;runOnUiThread(()->projectChrome.walkState(free));});}
+                public void daylight(int choice){
+                    submit(()->{renderer.lightingMode=choice;renderer.screenGiSamples=0;
+                        renderer.exposureValid=false;renderer.taaValid=false;renderer.reset();});
+                }
                 public void lights(){submit(()->{renderer.projectLamps=!renderer.projectLamps;renderer.screenGiSamples=0;renderer.taaValid=false;renderer.reset();boolean on=renderer.projectLamps;runOnUiThread(()->projectChrome.lightState(on));});}
                 public void photo(){startOrEditPhoto();}
                 public void save(){submit(()->renderer.exportProjectPhoto());}
@@ -518,7 +525,7 @@ public final class MainActivity extends Activity {
         }
         uiHandler.removeCallbacks(settle);renderer.touchActive=false;
         photoStarted=!photoStarted;paused=false;final boolean render=photoStarted;
-        submit(()->{renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
+        submit(()->{renderer.smoothLook(true);renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
         projectChrome.photoState(render);
         if(render)projectChrome.photoReady(false);
     }
@@ -530,14 +537,14 @@ public final class MainActivity extends Activity {
     }
     private void showProjectQuality(){
         final boolean photo=projectUiMode==2;
-        String[] titles=photo?new String[]{"Быстро","Баланс","Детально"}:new String[]{"Быстро","Баланс","Максимум"};
-        String[] details=photo?new String[]{"640 px · 32 прохода","960 px · 64 прохода","1280 px · 128 проходов"}:
+        String[] titles=photo?new String[]{"Быстро","Баланс","Детально","Большой кадр"}:new String[]{"Быстро","Баланс","Максимум"};
+        String[] details=photo?new String[]{"720 px · 12 проходов","960 px · 32 прохода","1280 px · 64 прохода","1920 px · 96 проходов"}:
             new String[]{"Меньше эффектов, выше FPS","Адаптивное разрешение","Полное разрешение и эффекты"};
         projectChrome.showQualitySheet(photo?"Качество фоторендера":"Качество 3D",
             photo?"Разрешение по длинной стороне кадра":"Настройки действуют на текущую сцену",
             titles,details,photo?projectPhotoQuality:projectQuality,which->{
                 if(photo){
-                    projectPhotoQuality=which;projectChrome.setPhotoQuality(which);final int[] px={640,960,1280},spp={32,64,128};
+                    projectPhotoQuality=which;projectChrome.setPhotoQuality(which);final int[] px={720,960,1280,1920},spp={12,32,64,96};
                     paused=false;photoStarted=false;projectChrome.update(projectUiMode,false);projectChrome.photoState(false);
                     submit(()->{renderer.mode=1;renderer.paused=false;renderer.requestedWidth=px[which];renderer.requestedSamples=spp[which];renderer.resize();});
                 }else{
@@ -603,6 +610,23 @@ public final class MainActivity extends Activity {
         int aoProgram,aoFbo,aoTex,aoW,aoH;
         int shadowProgram,shadowFbo,shadowTex,lampShadowProgram,lampShadowKey=-1;
         int lightingMode=0;
+        float pendingPan,pendingTilt;long lastLook;
+        void rotateInterior(float dx,float dy){
+            pendingPan+=dx;pendingTilt+=dy;
+        }
+        void smoothLook(boolean flush){
+            if(!projectMode||planView()||mode!=1)return;
+            long time=System.nanoTime();
+            float dt=lastLook==0?1f/60f:Math.max(.001f,Math.min(.075f,(time-lastLook)*1e-9f));
+            lastLook=time;
+            float gain=flush?1:1-(float)Math.exp(-dt*38);
+            if(Math.abs(pendingPan)+Math.abs(pendingTilt)<.00025f)gain=1;
+            float dx=pendingPan*gain,dy=pendingTilt*gain;
+            pendingPan-=dx;pendingTilt-=dy;
+            if(dx==0&&dy==0)return;
+            yaw+=dx;pitch=Math.max(-1.25f,Math.min(1.25f,pitch+dy));
+            reset();
+        }
         float dayScale(){return lightingMode==2?.08f:lightingMode==1?.65f:1f;}
         int shadowMesh=-1;
         int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
@@ -706,6 +730,7 @@ public final class MainActivity extends Activity {
         void toggleTop(){if(!planView()||suppliedTopPlan())return;planTop=!planTop;if(planTop){planRoof=false;planTargetX=planTargetZ=0;planZoom=1;}cameraTranslated();reset();}
         boolean planView(){return projectMode&&projectView==0;}
         void setProjectView(int selected){
+            smoothLook(true);pendingPan=pendingTilt=0;lastLook=0;
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
             projectView=selected;
             if(planView()){yaw=planYaw;pitch=planPitch;}else{yaw=interiorYaw;pitch=interiorPitch;}
@@ -779,7 +804,7 @@ public final class MainActivity extends Activity {
         }
         void homeCamera(){
             if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planTargetX=planTargetZ=0;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
-            walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
+            pendingPan=pendingTilt=0;lastLook=0;walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
             taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }
         private void cameraTranslated(){
@@ -868,7 +893,7 @@ public final class MainActivity extends Activity {
                 try{ssrProgram=program(vertex,asset("ssr.frag"));}
                 catch(Exception e){ssrUnavailable=true;android.util.Log.w("ZAMER_PT","SSR shader fallback",e);}
                 try{
-                    exposureProgram=program(vertex,asset("camera_exposure.frag"));
+                    exposureProgram=program(vertex,asset(projectMode?"project_meter.frag":"camera_exposure.frag"));
                     bloomProgram=program(vertex,asset("camera_bloom.frag"));
                 }catch(Exception e){cameraUnavailable=true;android.util.Log.w("ZAMER_PT","Camera effects unavailable",e);}
                 taaProgram=taaDepth=taaPreviousDepth=taaPhase=0;
@@ -962,6 +987,8 @@ public final class MainActivity extends Activity {
                     }
                     shadowProgram=lampShadowProgram=0;skyProgram=0;
                     initProjectShadows();
+                    try{skyProgram=program(asset("sky.vert"),asset("project_sky.frag"));}
+                    catch(Exception error){android.util.Log.w("ZAMER_PT","Sky fallback",error);}
                     giVolume=giVisibilityTex=combinedGi=photoCombinedGi=reflectionTex=photoGi=photoReflection=environmentTex=0;
                     giVisibilityActive=combinedGiActive=false;mergedReflection=0;reflectionCombinedMode=0;
                 }else{
@@ -983,6 +1010,14 @@ public final class MainActivity extends Activity {
             GLES30.glUniform4fv(loc(p,"projectWindowAxis[0]"),projectScene.windowCount,projectScene.windowAxis,0);
             int lamps=projectLamps?projectScene.lampCount:0;
             GLES30.glUniform1i(loc(p,"projectLampCount"),lamps);
+            if(p==previewProgram){
+                int walls=lamps==0?0:projectScene.occluderCount;
+                GLES30.glUniform1i(loc(p,"occluderCount"),walls);
+                if(walls>0){
+                    GLES30.glUniform4fv(loc(p,"occluder[0]"),walls,projectScene.occluder,0);
+                    GLES30.glUniform2fv(loc(p,"heights[0]"),walls,projectScene.heights,0);
+                }
+            }
             if(lamps>0){GLES30.glUniform4fv(loc(p,"projectLampPosition[0]"),lamps,projectScene.lampPosition,0);GLES30.glUniform4fv(loc(p,"projectLampDirection[0]"),lamps,projectScene.lampDirection,0);}
         }
         private void loadProject()throws Exception{
@@ -1324,6 +1359,8 @@ public final class MainActivity extends Activity {
             width=Math.max(1,Math.min(targetWidth,Math.min(maxSize[0],Math.min((int)(maxSize[0]*aspect),pixelCap))));
             width=Math.max(1,width/(1<<rtScale));
             height=Math.max(1,Math.round(width/aspect));
+            if(projectMode&&rtScale==0&&aspect<1&&targetWidth==width&&requestedWidth<=maxSize[0])
+                height=requestedWidth;
             releasePhotoTargets();
             if(mode!=1)ensurePhotoTargets();
             reset();
@@ -1560,7 +1597,7 @@ public final class MainActivity extends Activity {
                 hybridProgram=0;
             }
             GLES30.glUseProgram(primaryProgram);sceneUniforms(primaryProgram);
-            int rows=Math.min(height-cacheY,Math.max(1,(projectMode?16000:320000)/width));
+            int rows=Math.min(height-cacheY,Math.max(1,(projectMode?49152:320000)/width));
             GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
             GLES30.glScissor(0,cacheY,width,rows);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
@@ -1610,13 +1647,26 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);ProjectSceneAdapter.drawRange(projectBody,projectScene.wallEnd,projectScene.bodyCount-projectScene.wallEnd);}else ProjectSceneAdapter.draw(projectBody);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
         // projections continue to draw the complete geometry.
+        private void drawSheets(int program){
+            if(!projectMode||projectScene==null||!projectScene.hasGlass())return;
+            GLES30.glUseProgram(program);
+            GLES30.glDepthMask(false);GLES30.glEnable(GLES30.GL_BLEND);
+            GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA,GLES30.GL_ONE_MINUS_SRC_ALPHA,GLES30.GL_ONE,GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!planView()||planWalls);
+            GLES30.glBindVertexArray(0);GLES30.glDisable(GLES30.GL_BLEND);GLES30.glDepthMask(true);
+        }
         private void drawCameraGeometry(float jx,float jy){
-            if(projectMode){drawGameGeometry();return;}
+            if(projectMode){
+                if(planView()||elevationView()){drawGameGeometry();return;}
+                projectScene.visibleBody(projectBody,new FrustumCull(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/screenH,jx,jy));
+                ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
+                return;
+            }
             FrustumCull c=new FrustumCull(walk.x,WalkCamera.HEIGHT,walk.z,yaw,pitch,(float)screenW/screenH,jx,jy);
             if(useReference()||useHd())preview.drawVisible(useReference(),c);
             else if(meshMode)preview.drawNormalVisible(c);
@@ -1755,7 +1805,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform2f(loc(projectShadowProgram,"lightAxis"),a[k],a[k+1]);
             GLES30.glUniform1f(loc(projectShadowProgram,"side"),side);
             // Shadow atlas represents the closed apartment, not the plan cutaway.
-            ProjectSceneAdapter.draw(projectBody);ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
+            projectScene.opaque(projectBody,0,projectScene.bodyCount);ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
             int err=GLES30.glGetError();
@@ -2457,7 +2507,8 @@ public final class MainActivity extends Activity {
             bindReferenceMap(p,"referenceBase",refBase,8);
             bindReferenceMap(p,"referenceNormal",refNormal,9);
             bindReferenceMap(p,"referenceOrm",refOrm,10);
-            drawGameGeometry();
+            GLES30.glUniform1f(loc(p,"dayScale"),1f);
+            drawGameGeometry();drawSheets(p);
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         }
         private void drawPreview(){
@@ -2567,7 +2618,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(previewProgram,"shadowEnabled"),shadowProgram!=0?1:0);
             GLES30.glUniform1i(loc(previewProgram,"atlasReady"),atlasReady?1:0);
             GLES30.glUniform1i(loc(previewProgram,"softWindow"),effectiveShadow());
-            GLES30.glUniform1i(loc(previewProgram,"motionShadow"),walkReduced&&effectiveShadow()==2?1:0);
+            GLES30.glUniform1i(loc(previewProgram,"motionShadow"),(projectMode?(walkReduced||moving||touchActive||mode==2):(walkReduced&&effectiveShadow()==2))?1:0);
             bindUnit(previewProgram,"shadowAtlas",shadowAtlasTex,11);
             int giScene=useReference()?1:useHd()?0:-1;
             boolean photo=usePhotoEnvironment();
@@ -2605,7 +2656,7 @@ public final class MainActivity extends Activity {
             drawCameraGeometry(jx,jy);
             if(ssrActive||screenGiActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
             glassActive=false;
-            if(gameMaterials>=5&&skyProgram!=0){
+            if(gameMaterials>=5&&skyProgram!=0&&!planView()){
                 glassActive=glassMode!=0&&gameMaterials>=7&&activeReflection()!=0&&giScene>=0;
                 // Sky at the far plane, so opaque geometry stays in front of it.
                 GLES30.glDepthFunc(GLES30.GL_LEQUAL);GLES30.glDepthMask(false);
@@ -2627,6 +2678,7 @@ public final class MainActivity extends Activity {
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES,0,3);
                 GLES30.glDepthMask(true);GLES30.glDepthFunc(GLES30.GL_LESS);
             }
+            drawSheets(previewProgram);
             GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             stageProfiler.phase(3);
             if(aaActive){
@@ -2675,7 +2727,7 @@ public final class MainActivity extends Activity {
         @Override public void onDrawFrame(GL10 unused){
             if(failed||!initialized||width==0)return;
             try{
-                tickWalk();
+                smoothLook(false);tickWalk();
                 boolean reduced=walkBudget.update(walkEnabled&&walkFxAuto&&mode==1,
                     walk.x,walk.z,yaw,pitch,System.nanoTime());
                 if(reduced!=walkReduced){
@@ -2730,7 +2782,7 @@ public final class MainActivity extends Activity {
                 if(!projectMode||index>0){if(aaTextures[0]!=0)deletePreviewTargets();if(aoGeometryTex!=0)deleteCachedAo();}
                 photoTraceTimer.poll();
                 ensurePhotoTargets();
-                int limit=precision==0?requestedSamples:48;
+                int limit=precision==0?requestedSamples:Math.min(requestedSamples,48);
                 boolean cached=ensureCache();
                 if(projectMode&&paused&&(index==0||cached&&!cacheReady)){
                     drawPreview();report("Фото · пауза");return;
@@ -2744,7 +2796,7 @@ public final class MainActivity extends Activity {
                 }
                 boolean adapt=adaptive&&precision==0;
                 if(adapt)pollConvergence();
-                int batch=Math.min(limit-index,projectMode?1:mode==2?4:2);
+                int batch=Math.min(limit-index,projectMode?(index<2||requestedSamples<=12?1:2):mode==2?4:2);
                 if(!earlyDone&&(index==0||(!paused&&index<limit))){
                     int next=1-current;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
@@ -2769,7 +2821,7 @@ public final class MainActivity extends Activity {
                         bindUnit(trace,"primaryAlbedo",textures[current],6);
                     }
                     GLES30.glUniform1i(loc(trace,"sampleIndex"),index);
-                    GLES30.glUniform1i(loc(trace,"bounceLimit"),projectMode?(requestedSamples>=64?4:3):4);
+                    GLES30.glUniform1i(loc(trace,"bounceLimit"),projectMode?(requestedSamples>=64?4:requestedSamples<=12?2:3):4);
                     GLES30.glUniform1i(loc(trace,"photoPbr"),projectMode?Math.max(2,photoMaterialMode):photoMaterialMode);
                     // Reuse the same resident textures as REALTIME, no extra allocation.
                     boolean scanned=fabricScan!=0&&woodScan!=0;
@@ -2786,7 +2838,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
                     GLES30.glUniform1f(loc(trace,"yaw"),yaw);GLES30.glUniform1f(loc(trace,"pitch"),pitch);
-                    int rows=Math.max(1,Math.min(height,(projectMode?8192:mode==2?320000:160000)/Math.max(1,width)));
+                    int rows=Math.max(1,Math.min(height,(projectMode?(24576/batch):mode==2?320000:160000)/Math.max(1,width)));
                     int count=Math.min(rows,height-tileY);
                     GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
                     GLES30.glScissor(0,tileY,width,count);
@@ -2796,7 +2848,7 @@ public final class MainActivity extends Activity {
                     tileY+=count;
                     if(tileY>=height){
                         current=next;index+=batch;tileY=0;
-                        if(adapt&&index>=64&&index%32==0&&index<limit)probeConvergence();
+                        if(adapt&&index>=(projectMode?24:64)&&(index%(projectMode?16:32))<batch&&index<limit)probeConvergence();
                     }
                 }
                 boolean fsrDrawn=false;
@@ -2847,7 +2899,7 @@ public final class MainActivity extends Activity {
             }catch(Exception e){fail(e);}
         }
         void exportProjectPhoto(){
-            if(!projectMode||projectView!=2||mode!=2||index<1||(!earlyDone&&index<(precision==0?requestedSamples:48))){
+            if(!projectMode||projectView!=2||mode!=2||index<1||(!earlyDone&&index<(precision==0?requestedSamples:Math.min(requestedSamples,48)))){
                 runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"Сначала завершите фоторендер",android.widget.Toast.LENGTH_SHORT).show());return;
             }
             int[] target=null;

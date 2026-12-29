@@ -17,6 +17,12 @@ import java.nio.*;
 import java.io.*;
 class Test {
     public static void main(String[] args)throws Exception{
+        // Exercise the same contact function and normals as the device.
+        float[] position={.4f,.459f,-.7f}, normal={0f,1f,0f};
+        ProjectGlb.settle(1,position,normal);
+        if(position[1]<.483f||position[1]>.49f)throw new AssertionError("support height");
+        float norm=0;for(float x:normal)norm+=x*x;
+        if(!Float.isFinite(norm)||Math.abs(1-norm)>.001)throw new AssertionError("normal");
         int faces=168632;
         ByteBuffer bin=ByteBuffer.allocate(faces*36).order(ByteOrder.LITTLE_ENDIAN);
         for(int i=0;i<faces;i++){
@@ -46,6 +52,16 @@ class Test {
         if(packed.triangleRows!=(2*faces+127)/128||packed.nodes.getFloat(12)!=packed.nodeCount)
             throw new AssertionError("bad BVH");
         System.out.println(scene.triangles+" triangles, "+packed.nodeCount+" BVH nodes passed");
+        Adapter sheet=new Adapter();
+        sheet.body=FloatBuffer.allocate(16*3);
+        sheet.bodyCount=3;sheet.triangles=1;
+        for(int i=0;i<3;i++){
+            sheet.body.put(i*16+11,-3);sheet.body.put(i*16+12,.08f);
+            sheet.body.put(i*16+14,11);sheet.body.put(i*16+15,.19f);
+        }
+        ByteBuffer data=sheet.pack().triangles;
+        if(data.getFloat(28*4)!=-3||data.getFloat(31*4)!=.19f||data.getFloat(27*4)>=1024)
+            throw new AssertionError("transparent BVH tag, alpha or layer");
     }
 }
 // Minimal fixture for one unindexed POSITION accessor and an identity transform.
@@ -82,7 +98,7 @@ class Matrix {
 ''' + pages[pages.index('final class VertexPages'):] + (
     section(glb,'final class ProjectGlb','    static ProjectGlb load') +
     section(glb,'    private static float part','    private void node') +
-    glb[glb.index('    private static float[] unit'):]).replace('private ProjectGlb(', 'ProjectGlb(').replace('private void primitive(', 'void primitive(') + (
+    glb[glb.index('    private static float[] unit'):]).replace('private static void settle(', 'static void settle(').replace('private ProjectGlb(', 'ProjectGlb(').replace('private void primitive(', 'void primitive(') + (
     section(mesh,'final class ProjectPreviewMesh','    private static final class End') +
     section(mesh,'    int count()', '    private void architecturalFinish') +
     section(mesh,'    private boolean addModel','    static final class Scene')).replace('private boolean addModel','boolean addModel') + '''

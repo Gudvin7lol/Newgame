@@ -47,7 +47,8 @@ final class ProjectGlb {
     final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
     final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
     private ProjectGlb(JSONObject r,ByteBuffer b,ProjectTextureBank textures,String assetPath){root=r;bin=b;this.textures=textures;this.assetPath=assetPath;}
-    private static final int STRIDE=15;
+    private static final int STRIDE=16;
+    private String partName="";
     int count(){return used/STRIDE;}
     float get(int i,int j){return pages.get(i*STRIDE+j);}
     static ProjectGlb load(AssetManager assets,String path)throws Exception{return load(assets,path,null);}
@@ -75,6 +76,7 @@ final class ProjectGlb {
             b.position(end);
         }
         if(root==null||bin==null)throw new IOException("GLB data");
+        if(textures!=null)textures.inspectSource(root,bin);
         ProjectGlb model=new ProjectGlb(root,bin,textures,path);
         JSONArray nodes=root.getJSONArray("scenes").getJSONObject(root.optInt("scene",0)).getJSONArray("nodes");
         float[] identity=new float[16];Matrix.setIdentityM(identity,0);
@@ -110,6 +112,7 @@ final class ProjectGlb {
         float[] world=new float[16];Matrix.multiplyMM(world,0,parent,0,l,0);
         if(node.has("mesh")){
             JSONArray p=root.getJSONArray("meshes").getJSONObject(node.getInt("mesh")).getJSONArray("primitives");
+            partName=assetPath.endsWith("/zm_l02.glb")?node.optString("name",""):"";
             for(int i=0;i<p.length();i++)primitive(p.getJSONObject(i),world);
         }
         JSONArray children=node.optJSONArray("children");
@@ -126,6 +129,59 @@ final class ProjectGlb {
         if(!Double.isFinite(v))throw new JSONException("Nonfinite material factor");
         return (float)Math.max(0,Math.min(1,v));
     }
+    // Lino R3.1 in metres. Evaluate piping and cloth with the same field.
+    // The deformation is an authored rest pose, not a time stepping simulation.
+    private static double bell(double x){return Math.exp(-x*x);}
+    private static double lift(int part,double x,double y,double z){
+        double ax=Math.abs(x);
+        if(part<=2){
+            boolean front=part==2;
+            double seat=front?.485:.484;
+            double contact=seat-y;
+            double flattened=.5*(contact+Math.sqrt(contact*contact+.000012));
+            double u=(ax-.395)/.39;
+            double fill=Math.max(0,1-u*u);
+            double shoulder=front?-.465:-.711;
+            double crest=bell((z-shoulder)/(front?.17:.135))*fill;
+            double left=x<0?-1.:1.;
+            double crease=bell((ax-.135+.16*(z-shoulder))/.027)
+                         +.72*bell((ax-.65-.23*(z-shoulder))/.033);
+            double free=Math.max(0,Math.min(1,(y-seat)/.095));
+            return flattened+free*((front?.017:.009)*crest-.011*crease
+                +.004*left*fill*Math.sin(13*z+u*1.3));
+        }
+        // Broad tension at the mattress corners, localized folds along the
+        // overlap, and a shallow depression under the pair of loose pillows.
+        double side=Math.max(0,Math.min(1,(.875-ax)/.115));
+        double end=Math.max(0,Math.min(1,(1.02-z)/.1));
+        double field=.007*Math.sin(x*11+z*4.4)*bell((z-.24)/.54)
+             +.012*bell((x+.48+.23*z)/.065)*bell((z-.20)/.49)
+             -.008*bell((x+.4+.23*z)/.05)*bell((z-.23)/.44)
+             +.010*bell((x-.51+.29*z)/.055)*bell((z-.58)/.44)
+             -.010*bell((ax-.396)/.28)*bell((z+.303)/.10);
+        if(part==4)field+=.008+.015*bell((z-.36-.052*x-.027*Math.sin(6*x))/.034)
+                +.009*bell((z-.79+.06*x)/.044)+.004*Math.sin(17*x+4*z);
+        return field*side*end+.007*(1.-side)*Math.sin(20*z+2*x);
+    }
+    private int softPart(){
+        if(partName.startsWith("Sewn scatter cushion")||partName.startsWith("Knife edge"))
+            return partName.endsWith(".001")||partName.endsWith(".003")?2:1;
+        if(partName.startsWith("Duvet"))return 3;
+        return partName.startsWith("Olive bed runner")?4:0;
+    }
+    private static void settle(int shape,float[] pos,float[] normal)throws IOException{
+        double x=pos[0],y=pos[1],z=pos[2],d=.0004;
+        double dy=lift(shape,x,y,z);
+        pos[1]=(float)(y+dy);
+        if(normal==null)return;
+        // Inverse transpose of the local Jacobian for y'=y+lift(x,y,z).
+        double dx=(lift(shape,x+d,y,z)-lift(shape,x-d,y,z))/(2*d);
+        double dz=(lift(shape,x,y,z+d)-lift(shape,x,y,z-d))/(2*d);
+        double sy=1+(lift(shape,x,y+d,z)-lift(shape,x,y-d,z))/(2*d);
+        double ny=normal[1]/Math.max(.005,sy);
+        float[] n=unit((float)(normal[0]-dx*ny),(float)ny,(float)(normal[2]-dz*ny));
+        System.arraycopy(n,0,normal,0,3);
+    }
     private void primitive(JSONObject p,float[] m)throws Exception{
         if(p.optInt("mode",4)!=4||p.has("extensions")||p.has("targets"))throw new IOException("Primitive");
         JSONObject a=p.getJSONObject("attributes");
@@ -138,18 +194,21 @@ final class ProjectGlb {
         if(!Matrix.invertM(inv,0,m,0))throw new IOException("Singular transform");
         float[] color={1,1,1};
         // glTF defaults: both PBR factors are 1 when absent.
-        float roughness=1,metallic=1,sheen=0;
+        float roughness=1,metallic=1,sheen=0,opacity=1;
         Access uv=null;int baseLayer=-1;
         JSONArray materials=root.optJSONArray("materials");
         if(materials!=null&&p.has("material")){
             JSONObject mat=materials.getJSONObject(p.getInt("material"));
-            // This pass writes opaque depth. Preserve frames and interiors behind
-            // clear glass. Keep smoked panels as tinted surfaces.
+            // Tag thin surfaces for a separate, depth-tested pass.
             JSONObject ext=mat.optJSONObject("extensions");
             JSONObject cloth=ext==null?null:ext.optJSONObject("KHR_materials_sheen");
             if(cloth!=null){
                 JSONArray tint=cloth.optJSONArray("sheenColorFactor");
                 sheen=Math.max(0,Math.min(1,(part(tint,0,0)+part(tint,1,0)+part(tint,2,0))/3f));
+            }
+            if(assetPath.contains("/zm_lt")){
+                JSONArray emission=mat.optJSONArray("emissiveFactor");
+                if(emission!=null)sheen=-Math.min(1f,part(emission,0,0));
             }
             String alpha=mat.optString("alphaMode","OPAQUE");
             if(!"OPAQUE".equals(alpha) && !"BLEND".equals(alpha))throw new IOException("Unsupported alpha");
@@ -165,9 +224,18 @@ final class ProjectGlb {
                 }catch(Exception ignored){uv=null;baseLayer=-1;}
             }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
-            if("BLEND".equals(alpha) && part(factor,3,1)<0.30f) return;
+            JSONObject tr=ext==null?null:ext.optJSONObject("KHR_materials_transmission");
+            if("BLEND".equals(alpha)){
+                opacity=Math.min(.92f,Math.max(0,part(factor,3,.43f)));
+                if(opacity==0)return;
+            }
+            if(tr!=null&&tr.has("transmissionFactor"))
+                opacity=Math.min(opacity,Math.max(.055f,1f-(float)factor(tr,"transmissionFactor")));
+            if(opacity<1 && mat.optString("name","").contains("voile"))roughness=.99f;
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
         }
+        int shape=softPart();
+        float[][] settled=shape==0?null:new float[pos.count][];
         float[][] v=new float[3][3],ns=new float[3][];
         for(int i=0;i<n;i+=3){
             for(int j=0;j<3;j++){
@@ -177,6 +245,15 @@ final class ProjectGlb {
                 if(normal!=null){
                     x=normal.f(k,0);y=normal.f(k,1);z=normal.f(k,2);
                     ns[j]=unit(inv[0]*x+inv[1]*y+inv[2]*z,inv[4]*x+inv[5]*y+inv[6]*z,inv[8]*x+inv[9]*y+inv[10]*z);
+                }
+                if(shape!=0){
+                    if(settled[k]==null){
+                        settle(shape,v[j],ns[j]);
+                        settled[k]=new float[]{v[j][1],ns[j]==null?0:ns[j][0],ns[j]==null?0:ns[j][1],ns[j]==null?0:ns[j][2]};
+                    }else{
+                        v[j][1]=settled[k][0];
+                        if(normal!=null)System.arraycopy(settled[k],1,ns[j],0,3);
+                    }
                 }
             }
             if(normal==null){
@@ -198,7 +275,7 @@ final class ProjectGlb {
                 int k=idx==null?i+j:idx.index(i+j);
                 data[at++]=baseLayer>=0?uv.f(k,0):0;
                 data[at++]=baseLayer>=0?uv.f(k,1):0;
-                data[at++]=baseLayer;data[at++]=sheen;
+                data[at++]=baseLayer;data[at++]=sheen;data[at++]=opacity;
             }
         }
     }

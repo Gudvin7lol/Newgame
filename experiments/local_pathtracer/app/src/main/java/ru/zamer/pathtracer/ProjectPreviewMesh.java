@@ -290,8 +290,14 @@ final class ProjectPreviewMesh {
             for(int i=1;i<panes;i++)localBox(x,z,a,w*((float)i/panes-.5f),0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
                 h-2*bar,Math.min(depth,Math.max(.035f,depth*.62f)),frame);
             localBox(x,z,a,0,0,bottom,w+.10f,Math.min(.028f,bar),Math.min(wall,Math.max(.025f,wall-.008f)),frame);
-            // Do not fill the aperture with opaque geometry: the current
-            // shadow/AO passes have no transparent glass material yet.
+            // One two-sided sheet. The measured opening remains a light portal.
+            float half=(w-2*bar)*.5f,dx=(float)Math.cos(a)*half,dz=(float)Math.sin(a)*half;
+            float[] left=p(x-dx,bottom+bar,z-dz),right=p(x+dx,bottom+bar,z+dz);
+            float[] lt=p(x-dx,bottom+h-bar,z-dz),rt=p(x+dx,bottom+h-bar,z+dz);
+            float[] axis=p(-(float)Math.sin(a),0,(float)Math.cos(a)),tint=p(.74f,.86f,.91f);
+            finish=-3;moduleX=.09f;moduleY=0;joint=-1;stagger=.065f;
+            tri(left,right,rt,axis,tint);tri(left,rt,lt,axis,tint);
+            finish=joint=stagger=0;moduleX=moduleY=1;
             return;
         }
         String swing=o.optString("doorSwing","leftIn");
@@ -349,6 +355,7 @@ final class ProjectPreviewMesh {
             modelU=model.get(i,11);modelV=model.get(i,12);joint=layer;
             // Row stagger is unused on GLBs. Carry textile sheen in that slot.
             stagger=model.get(i,14);
+            if(model.get(i,15)<1){finish=-3;stagger=model.get(i,15);}
             vertex(point,normal,color);
             finish=0;moduleX=moduleY=1;joint=stagger=0;
         }
@@ -398,6 +405,7 @@ final class ProjectPreviewMesh {
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
+        textures.closeUp=objects.length()<=3;
         int[] objectStarts=new int[objects.length()+1];
         for(int i=0;i<objects.length();i++){
             objectStarts[i]=body.count();

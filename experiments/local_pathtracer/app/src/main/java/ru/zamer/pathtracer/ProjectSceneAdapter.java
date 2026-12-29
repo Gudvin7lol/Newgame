@@ -12,6 +12,65 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     FloatBuffer body,roof;
     final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
     final int[] objectStarts;
+    // Keep the original vertex order for BVH packing and object picking.
+    static final class Sheet {
+        final int first,end;final float x,y,z;float distance;
+        Sheet(int a,int b,float x,float y,float z){first=a;end=b;this.x=x;this.y=y;this.z=z;}
+    }
+    private final ArrayList<Sheet> panes=new ArrayList<>(),sorted=new ArrayList<>();
+    private float[][] objectBoxes;
+    // Bounds come from the transformed vertices, including edge trim.
+    private void collectPanes(){
+        objectBoxes=new float[objectStarts.length-1][];
+        for(int i=0;i<objectBoxes.length;i++){
+            int first=objectStarts[i],end=objectStarts[i+1];
+            if(end-first<120)continue;
+            float[] a={Float.MAX_VALUE,Float.MAX_VALUE,Float.MAX_VALUE,-Float.MAX_VALUE,-Float.MAX_VALUE,-Float.MAX_VALUE};
+            for(int v=first;v<end;v++)for(int k=0;k<3;k++){
+                float value=body.get(v*STRIDE+k);
+                a[k]=Math.min(a[k],value);a[k+3]=Math.max(a[k+3],value);
+            }
+            objectBoxes[i]=a;
+        }
+        for(int i=0;i<bodyCount;){
+            if(body.get(i*STRIDE+11)>-2.5f){i+=3;continue;}
+            int start=i;
+            float x=0,y=0,z=0;
+            do{
+                int k=i*STRIDE;x+=body.get(k);y+=body.get(k+1);z+=body.get(k+2);
+                i+=3;
+            }while(i<bodyCount&&body.get(i*STRIDE+11)<-2.5f&&Arrays.binarySearch(objectStarts,i)<0);
+            float scale=3f/(i-start);
+            panes.add(new Sheet(start,i,x*scale,y*scale,z*scale));
+        }
+        sorted.addAll(panes);
+    }
+    void opaque(int[] gpu,int start,int end){
+        for(Sheet p:panes){
+            if(p.first>=end)break;
+            if(p.end<=start)continue;
+            drawRange(gpu,start,p.first-start);start=p.end;
+        }
+        drawRange(gpu,start,end-start);
+    }
+    void visibleBody(int[] gpu,FrustumCull camera){
+        int start=0;
+        for(int i=0;i<objectBoxes.length;i++){
+            if(objectBoxes[i]==null||camera.visible(objectBoxes[i]))continue;
+            if(start<objectStarts[i])opaque(gpu,start,objectStarts[i]);
+            start=objectStarts[i+1];
+        }
+        if(start<bodyCount)opaque(gpu,start,bodyCount);
+    }
+    boolean hasGlass(){return !panes.isEmpty();}
+    void glass(int[] gpu,float x,float y,float z,boolean walls){
+        for(Sheet p:sorted){
+            float dx=x-p.x,dy=y-p.y,dz=z-p.z;
+            p.distance=dx*dx+dy*dy+dz*dz;
+        }
+        Collections.sort(sorted,(a,b)->Float.compare(b.distance,a.distance));
+        for(Sheet p:sorted)if(walls||p.first>=wallEnd)drawRange(gpu,p.first,p.end-p.first);
+    }
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
     final float homeX,homeZ,radius,height,planWidth,planDepth;
@@ -22,6 +81,10 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     static final int MAX_LAMPS=16;
     final float[] lampPosition=new float[MAX_LAMPS*4],lampDirection=new float[MAX_LAMPS*4];
     int lampCount;
+    // Solid wall spans are already split above, below and beside openings.
+    static final int WALL_LIMIT=32;
+    final float[] occluder=new float[WALL_LIMIT*4],heights=new float[WALL_LIMIT*2];
+    int occluderCount;
     private void addLamp(float x,float y,float z,float power,float nx,float ny,float nz){
         if(lampCount>=MAX_LAMPS||!Float.isFinite(x+y+z+power))return;
         int k=lampCount++*4;lampPosition[k]=x;lampPosition[k+1]=Math.max(.05f,y);lampPosition[k+2]=z;lampPosition[k+3]=power;
@@ -34,7 +97,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
-        triangles=(bodyCount+roofCount)/3;textures=scene.textures;
+        triangles=(bodyCount+roofCount)/3;textures=scene.textures;collectPanes();
         if(triangles<1)throw new IllegalArgumentException("Empty project mesh");
         JSONArray bounds=root.getJSONArray("bounds");
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
@@ -74,6 +137,14 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                 JSONObject o=items.getJSONObject(i);boolean wall=key.equals("walls");
                 JSONArray c=o.getJSONArray("center"),size=wall?null:o.getJSONArray("size");
                 double bottom=o.getDouble(wall?"bottom":"elevation"),height=wall?o.getDouble("height"):size.getDouble(1);
+                if(wall&&occluderCount<WALL_LIMIT){
+                    float cx=(float)((c.getDouble(0)-ox)*.001),cz=(float)((c.getDouble(1)-oz)*.001);
+                    float a=(float)o.getDouble("angleRad"),half=(float)o.getDouble("length")*.0005f;
+                    float dx=(float)Math.cos(a)*half,dz=(float)Math.sin(a)*half;
+                    int j=occluderCount++*4;
+                    occluder[j]=cx-dx;occluder[j+1]=cz-dz;occluder[j+2]=dx*2;occluder[j+3]=dz*2;
+                    heights[j/2]=(float)bottom*.001f;heights[j/2+1]=(float)(bottom+height)*.001f;
+                }
                 if(bottom>=1700||bottom+height<=100)continue;
                 float w=(float)(.0005*(wall?o.getDouble("length"):size.getDouble(0)));
                 float d=(float)(.0005*(wall?o.getDouble("thickness"):size.getDouble(2)));
@@ -104,7 +175,15 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             JSONObject o=fixtures.getJSONObject(i);if(!"lighting".equals(o.optString("type")))continue;
             JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
             float y=(float)(o.getDouble("elevation")*.001);
-            addLamp((float)((c.getDouble(0)-ox)*.001),y-.055f,(float)((c.getDouble(1)-oz)*.001),4f,0,-1,0);
+            float fx=(float)((c.getDouble(0)-ox)*.001),fz=(float)((c.getDouble(1)-oz)*.001);
+            float fh=(float)s.getDouble(1)*.001f,fd=(float)s.getDouble(2)*.001f;
+            String path=o.optString("modelAsset","");
+            if(path.endsWith("zm_lt05.glb")){
+                float angle=(float)o.getDouble("angleRad"),nx=-(float)Math.sin(angle),nz=(float)Math.cos(angle);
+                addLamp(fx+nx*(fd*.5f+.025f),y+fh*.43f,fz+nz*(fd*.5f+.025f),2.6f,nx*.8f,-.6f,nz*.8f);
+            }else if(path.endsWith("zm_lt06.glb")){
+                addLamp(fx,y+fh*.73f,fz+fd*.55f,3.8f,0,-1,0);
+            }else addLamp(fx,Math.max(.075f,y-.055f),fz,path.endsWith("zm_lt03.glb")?3:5,0,-1,0);
         }
         JSONArray electrical=root.optJSONArray("electrical");
         if(electrical!=null)for(int i=0;i<electrical.length()&&lampCount<MAX_LAMPS;i++){
@@ -228,7 +307,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             float rough=finish<-.5f?v(b,12):finish>.5f?(finish<1.5f?.46f:.57f):.68f;
             float metal=finish<-.5f?v(b,13):0;
             int material=Math.round(Math.max(0,Math.min(1,rough))*31)+32*Math.round(Math.max(0,Math.min(1,metal))*31);
-            int layer=finish< -1.5f?(int)v(b,14):-1;
+            int layer=finish< -1.5f&&finish> -2.5f?(int)v(b,14):-1;
             for(int k=0;k<3;k++){uv[k*2]=v(b+k,9);uv[k*2+1]=v(b+k,10);}
             for(int k=0;k<3;k++){for(int d=0;d<3;d++)t.putFloat(v(b+k,d)-(k==0?0:v(b,d)));t.putFloat(uv[k]);}
             for(int k=0;k<3;k++){for(int d=3;d<6;d++)t.putFloat(v(b+k,d));t.putFloat(uv[k+3]);}

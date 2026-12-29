@@ -11,10 +11,33 @@ import org.json.*;
 /** Bounded sRGB texture array for the project renderer. Missing/unsupported
  * images keep the GLB scalar base color rather than breaking geometry. */
 final class ProjectTextureBank {
-    // 16 full 512px triplets or up to 48 compact triplets. At most
-    // 64 MiB of GPU arrays including mip levels, independent of object count.
-    private static final int MAX_LAYERS=48, FULL_LAYERS=16;
+    // 20 full 512px triplets or up to 48 compact triplets. At most
+    // 80 MiB of GPU arrays including mip levels, independent of object count.
+    private static final int MAX_LAYERS=48;
+    private final int fullLayers=Runtime.getRuntime().maxMemory()>=240L*1024*1024?20:16;
     private int sizePx=512;
+    boolean closeUp;
+    // The highest useful native map sets the ceiling. Small, isolated
+    // projects may use one 2K or four 1K triplets in the same GPU budget.
+    void inspectSource(JSONObject root,ByteBuffer bin){
+        if(!closeUp||!layers.isEmpty()||Runtime.getRuntime().maxMemory()<256L*1024*1024)return;
+        try{
+            JSONArray images=root.optJSONArray("images");
+            if(images==null)return;
+            int edge=0;
+            for(int i=0;i<images.length();i++){
+                JSONObject image=images.getJSONObject(i);
+                JSONObject v=root.getJSONArray("bufferViews").getJSONObject(image.getInt("bufferView"));
+                int start=v.optInt("byteOffset",0),len=v.getInt("byteLength");
+                if(start<0||len<=0||(long)start+len>bin.limit())continue;
+                BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+                if(bin.hasArray())BitmapFactory.decodeByteArray(bin.array(),bin.arrayOffset()+start,len,options);
+                edge=Math.max(edge,Math.max(options.outWidth,options.outHeight));
+            }
+            if(edge>=2048&&images.length()<=3&&Runtime.getRuntime().maxMemory()>=512L*1024*1024)sizePx=2048;
+            else if(edge>512)sizePx=1024;
+        }catch(Exception ignored){sizePx=512;}
+    }
     private final Map<String,Integer> ids=new HashMap<>();
     private final ArrayList<byte[]> layers=new ArrayList<>(),normals=new ArrayList<>(),orms=new ArrayList<>();
     private final Map<String,byte[]> decoded=new HashMap<>();
@@ -57,7 +80,7 @@ final class ProjectTextureBank {
                     int p=pixels[i],k=i*4;
                     rgba[k]=(byte)(p>>16);rgba[k+1]=(byte)(p>>8);rgba[k+2]=(byte)p;rgba[k+3]=(byte)255;
                 }
-                if(decoded.size()<10)decoded.put(key,rgba);return rgba;
+                if(decoded.size()<(sizePx>1024?2:sizePx>512?4:10))decoded.put(key,rgba);return rgba;
             }finally{if(scaled!=null&&scaled!=bitmap)scaled.recycle();bitmap.recycle();}
         }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Texture fallback",e);return null;}
     }
@@ -111,7 +134,7 @@ final class ProjectTextureBank {
                     &&Arrays.equals(orm,orms.get(i))){ids.put(key,i);return i;}
         }
         if(layers.size()>=MAX_LAYERS){ids.put(key,-1);return -1;}
-        if(layers.size()==FULL_LAYERS&&sizePx==512){
+        if(sizePx>256&&(layers.size()+1L)*sizePx*sizePx>fullLayers*512L*512L){
             decoded.clear();
             for(int i=0;i<layers.size();i++){
                 layers.set(i,half(layers.get(i)));
@@ -119,19 +142,19 @@ final class ProjectTextureBank {
                 orms.set(i,half(orms.get(i)));
             }
             base=half(base);normal=half(normal);orm=half(orm);
-            sizePx=256;
+            sizePx/=2;
         }
         int id=layers.size();layers.add(base);
         normals.add(normal);orms.add(orm);ids.put(key,id);
         return id;
     }
-    private static byte[] half(byte[] src){
-        byte[] dst=new byte[256*256*4];
-        int k=0;
-        for(int y=0;y<512;y+=2)for(int x=0;x<512;x+=2){
-            int i=(y*512+x)*4;
+    private byte[] half(byte[] src){
+        byte[] dst=new byte[src.length/4];
+        int k=0,row=sizePx*4;
+        for(int y=0;y<sizePx;y+=2)for(int x=0;x<sizePx;x+=2){
+            int i=(y*sizePx+x)*4;
             for(int c=0;c<3;c++,i++)dst[k++]=(byte)(((src[i]&255)+(src[i+4]&255)
-                +(src[i+2048]&255)+(src[i+2052]&255)+2)/4);
+                +(src[i+row]&255)+(src[i+row+4]&255)+2)/4);
             dst[k++]=(byte)255;
         }
         return dst;
@@ -153,7 +176,7 @@ final class ProjectTextureBank {
             if(id[0]==0)return 0;
             GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
-            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,(sizePx==512?10:9),format,sizePx,sizePx,layers.size());
+            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,(32-Integer.numberOfLeadingZeros(sizePx)),format,sizePx,sizePx,layers.size());
             ByteBuffer buffer=ByteBuffer.allocateDirect(sizePx*sizePx*4);
             for(int i=0;i<layers.size();i++){
                 buffer.clear();buffer.put(layers.get(i));buffer.flip();

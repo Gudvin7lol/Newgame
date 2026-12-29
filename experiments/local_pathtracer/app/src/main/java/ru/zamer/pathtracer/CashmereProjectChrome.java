@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void top();
+        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void top();void daylight(int choice);
     }
     private final Context context;
     private final Actions actions;
@@ -29,7 +29,14 @@ final class CashmereProjectChrome {
     private final LinearLayout tools,header,footer;
     private final TextView roof,fullscreen,photoButton,center,photoSecondary,walls,freeWalk,lights,top;
     private final LinearLayout photoActions;
-    private String photoQuality="960 px · 64 spp";
+    private String photoQuality="960 px · 32 spp";
+    private int currentDay;
+    private void dayPicker(){
+        showQualitySheet("Свет за окном","Светильники переключаются отдельно",
+            new String[]{"День","Закат","Сумерки"},
+            new String[]{"Нейтральное небо","Тёплый боковой свет","Приглушённый свет с улицы"},
+            currentDay,i->{currentDay=i;actions.daylight(i);});
+    }
     private boolean photoComplete=false,roofVisible=false;
     private final View grid,line;
     private boolean expanded=false,rendering=false;
@@ -66,10 +73,14 @@ final class CashmereProjectChrome {
         }else if(currentMode==1){
             showQualitySheet("Прогулка","Камера и освещение",
               new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",
-                lights.isSelected()?"Выключить свет":"Включить свет","Вернуться к старту"},
-              new String[]{"Перемещение","Светильники квартиры","Исходная точка"},-1,
-              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else actions.center();});
-        }else actions.quality();
+                lights.isSelected()?"Выключить свет":"Включить свет","Время суток","Вернуться к старту"},
+              new String[]{"Перемещение","Светильники квартиры","День, закат или сумерки","Исходная точка"},-1,
+              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else actions.center();});
+        }else if(rendering)actions.quality();
+        else showQualitySheet("Настройки кадра","Фоторендер",
+            new String[]{"Качество фото","Время суток"},
+            new String[]{photoQuality,"День, закат или сумерки"},-1,
+            i->{if(i==0)actions.quality();else dayPicker();});
     }
     CashmereProjectChrome(Context c,LinearLayout root,FrameLayout viewport,TextView status,Actions a){
         context=c;actions=a;
@@ -195,7 +206,7 @@ final class CashmereProjectChrome {
     void walkState(boolean free){toolState(freeWalk,Glyph.GHOST,free,free?"Включить столкновения":"Проходить сквозь объекты");}
     void lightState(boolean on){toolState(lights,Glyph.LIGHT,on,on?"Выключить светильники":"Включить светильники");}
     void setPhotoQuality(int choice){
-        photoQuality=new String[]{"640 px · 32 spp","960 px · 64 spp","1280 px · 128 spp"}[choice];
+        photoQuality=new String[]{"720 px · 12 spp","960 px · 32 spp","1280 px · 64 spp","1920 px · 96 spp"}[choice];
         if(!rendering)photoSecondary.setText(photoQuality);
     }
     void photoReady(boolean ready){
@@ -211,7 +222,7 @@ final class CashmereProjectChrome {
     void update(int mode,boolean paused){
         selectTab(mode,currentMode!=mode);
         if(!elevation){
-            viewChip.setText(mode==0?"Вид и слои  ⌄":mode==1?"Движение и свет  ⌄":"Качество фото  ⌄");
+            viewChip.setText(mode==0?"Вид и слои  ⌄":mode==1?"Движение и свет  ⌄":"Настройки кадра  ⌄");
             title.setText(mode==0?"3D-проект":mode==1?"Прогулка":"Фоторендер");
         }
         if(currentMode!=mode){

@@ -18,6 +18,25 @@ uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform int projectLampCount;
+uniform int occluderCount;
+uniform vec4 occluder[32];
+uniform vec2 heights[32];
+float cross2p(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+bool lampBlocked(vec3 p,vec3 ray){
+    for(int k=0;k<32;k++){
+        if(k>=occluderCount)break;
+        vec4 wall=occluder[k];
+        vec2 uv=wall.xy-p.xz;
+        float denom=cross2p(ray.xz,wall.zw);
+        if(abs(denom)<.00001)continue;
+        float t=cross2p(uv,wall.zw)/denom;
+        if(t<=.001||t>=.999)continue;
+        float u=cross2p(uv,ray.xz)/denom;
+        float h=p.y+ray.y*t;
+        if(u>=0.&&u<=1.&&h>heights[k].x&&h<heights[k].y)return true;
+    }
+    return false;
+}
 uniform vec4 projectLampPosition[16],projectLampDirection[16];
 uniform highp sampler2DArray referenceBase,referenceNormal,referenceOrm;
 uniform int gameMaterials; // 0 A, 1 P7, 2 P8, 3 P9, 4 P12, 5 P15
@@ -801,7 +820,11 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
     vec2 pixel=uv*512.-.5,base=floor(pixel),blend=fract(pixel);
     float lit=0.;
     float plane=dot(planeNormal,d);
-    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+    // Stationary receiver-plane tent. Motion retains bilinear four-tap PCF.
+    bool soft=motionShadow==0&&softWindow!=0;
+    float totalWeight=0.;
+    for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){
+        if(!soft&&(x<0||x>1||y<0||y>1))continue;
         vec2 ij=vec2(float(x),float(y));
         vec2 q=(clamp(base+ij,vec2(0.),vec2(511.))+.5)/512.;
         vec2 screen=(q-.5)/.09;
@@ -816,9 +839,14 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
         float depth=.5*(1.0011673476-.0700408572/receiverZ)+.5;
         float stored=texture(shadowAtlas,(offset+q)*.25).r;
         float weight=mix(1.-blend.x,blend.x,ij.x)*mix(1.-blend.y,blend.y,ij.y);
+        if(soft){
+            vec2 tent=max(vec2(0.),vec2(2.)-abs(ij-blend));
+            weight=tent.x*tent.y;
+        }
+        totalWeight+=weight;
         lit+=weight*step(depth-.00007,stored);
     }
-    return lit;
+    return lit/max(totalWeight,.001);
 }
 void main(){
 #ifndef PLAN_EDITOR
@@ -836,6 +864,25 @@ void main(){
 #else
     if(projectMode==1){
 #endif
+        if(projectFinish.x< -2.5){
+            vec3 view=normalize(cameraEye-p);
+            float edge=pow(1.-clamp(dot(n,view),0.,1.),5.);
+            float fresnel=.042+.958*edge;
+            float amount=clamp(projectStagger,.02,.96);
+            bool veil=projectFinish.y>.975;
+            vec3 ray=reflect(-view,n);
+            vec3 mirror=mix(vec3(.14,.125,.11),vec3(.78,.89,1.08),.5+.5*ray.y)*dayScale;
+            for(int i=0;i<8;i++){
+                if(i>=projectWindowCount)break;
+                vec3 r=projectWindowCenter[i].xyz-p;
+                float alignment=clamp(dot(ray,r*inversesqrt(max(dot(r,r),.001))),0.,1.);
+                mirror+=vec3(.92,1.,1.09)*dayScale*pow(alignment,64.);
+            }
+            float opacity=veil?amount:amount+(1.-amount)*fresnel;
+            vec3 trans=veil?a*mix(.36,.86,dayScale):mix(a*.39,mirror,fresnel/max(opacity,.01));
+            color=vec4(linearHDR==1?trans:pow(filmic(trans),vec3(1./2.2)),opacity);
+            return;
+        }
         if(projectTexturesReady==1&&projectFinish.x< -1.5)a*=texture(referenceBase,vec3(refUV,projectFinish.w)).rgb;
         float rough,relief; vec3 original=clamp(a,0.,1.); a=projectFinishColor(original,rough,relief);
         float metal=projectFinish.x<-.5?clamp(projectFinish.z,0.,1.):0.;
@@ -934,7 +981,12 @@ void main(){
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         // Approximate window irradiance in realtime; the photo path below
         // samples the same apertures with actual BVH visibility.
-        float fuzz=projectFinish.x<-.5?projectStagger:0.;
+        float fuzz=projectFinish.x<-.5?max(0.,projectStagger):0.;
+        float glow=projectFinish.x<-.5&&projectLampCount>0?max(0.,-projectStagger):0.;
+        vec3 windowColor=mix(vec3(6.,3.7,2.4),vec3(4.5,5.,5.6),smoothstep(.10,.96,dayScale));
+        vec3 reflection=reflect(-v,n);
+        vec3 windowSpec=vec3(0);
+        vec3 artificial=vec3(0);
         vec3 direct=vec3(0);float windowBounce=0.;
         for(int i=0;i<8;i++){
             if(i>=projectWindowCount)break;
@@ -950,7 +1002,16 @@ void main(){
             float areaRough=projectFinish.x<-.5?sqrt(sqrt(min(1.,rough*rough*rough*rough+.32*extent))):rough;
             vec3 responseWindow=brdf(n,v,dir,a,areaRough,metal);
             if(fuzz>0.)responseWindow+=fibreSheen(n,v,dir,a,.70,fuzz);
-            direct+=responseWindow*vec3(4.5,5.,5.6)*weight*visible;
+            direct+=responseWindow*windowColor*weight*visible;
+            if(rough<.76&&motionShadow==0&&dot(n,dir)>0.){
+                float facing=dot(reflection,wn);
+                float t=dot(delta,wn)/(abs(facing)>.001?facing:.001);
+                vec3 hit=t*reflection-delta;
+                float spread=.02+rough*rough*abs(t);
+                vec2 edgeDist=abs(vec2(dot(hit.xz,w.xy),hit.y))-w.zw;
+                float mask=1.-smoothstep(-spread,spread,max(edgeDist.x,edgeDist.y));
+                if(t>0.&&abs(facing)>.001)windowSpec+=mask*visible*(1.-rough)*windowColor*.18;
+            }
             windowBounce+=weight*mix(.18,1.,visible);
         }
         // Measured point fixtures. Realtime uses distance and directional falloff;
@@ -958,11 +1019,13 @@ void main(){
         for(int i=0;i<16;i++){
             if(i>=projectLampCount)break;
             vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
-            float d2=max(dot(delta,delta),.025);vec3 dir=normalize(delta);
+            float d2=max(dot(delta,delta),.025);
+            vec3 dir=delta*inversesqrt(d2);
+            if(dot(n,dir)<=0.||source.w/(d2+.18)<.018||lampBlocked(p,delta))continue;
             float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.4);
             vec3 lampTerm=brdf(n,v,dir,a,rough,metal);
             if(fuzz>0.)lampTerm+=fibreSheen(n,v,dir,a,.70,fuzz);
-            direct+=lampTerm*vec3(1.,.84,.66)*(source.w*beam/(d2+.18));
+            artificial+=lampTerm*vec3(1.,.79,.57)*(source.w*beam/(d2+.18))*mix(.65,1.,ao);
         }
         // Neutral diffuse fill for the realtime approximation only. The photo
         // path still integrates actual window light; the GI guide below uses
@@ -976,7 +1039,10 @@ void main(){
         // Store the very same indirect BRDF response used in the HDR base.
         // The shared SSR pass replaces only this term, never direct lighting.
         vec3 response=clamp(max(f0*br.x+br.y,vec3(0))*mix(ao,1.,1.-rough),0.,1.);
-        vec3 spec=response*.22;
+        // The SSR resolve replaces only its uniform .22 baseline.
+        vec3 spec=response*.22+response*min(windowSpec,vec3(1.2));
+        vec3 floorBounce=vec3(1.,.83,.63)*max(-geom.y,0.);
+        ambient+=a*(1.-metal)*(.029*floorBounce+.017*vec3(1.,.94,.88))*ao*min(1.,windowBounce);
         if(ssrOutput==1&&rough<.65){
             ssrNormal=vec4(octEncode(n),rough,1.);
             ssrResponse=vec4(response,1.);
@@ -990,7 +1056,7 @@ void main(){
             float packedDiffuse=q.x*32.+q.y*4.+q.z;
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
         }
-        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal));
+        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal))+artificial+glow*vec3(3.8,3.05,2.1);
 #endif
         // Presentation lighting is exclusive to the cutaway plan; the interior
         // walk and photo retain measured daylight and the actual materials.
