@@ -41,8 +41,8 @@ void main() {
   });
 
   test('object catalog contains furniture, sanitary and heating models', () {
-    expect(ObjectCatalog.items.any((e) => e.id == 'sofa-3'), isTrue);
-    expect(ObjectCatalog.items.any((e) => e.id == 'toilet'), isTrue);
-    expect(ObjectCatalog.items.any((e) => e.id == 'radiator'), isTrue);
+    expect(ObjectCatalog.items.any((e) => e.id == 'zm_l06'), isTrue);
+    expect(ObjectCatalog.items.any((e) => e.id == 'zm_b12'), isTrue);
+    expect(ObjectCatalog.items.any((e) => e.id == 'zm_eng01'), isTrue);
   });
 }

@@ -100,7 +100,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   }
 
   String _group = 'Мягкая мебель';
-  String _catalogId = 'sofa-3';
+  String _catalogId = 'zm_l06';
   PlanObjectType _engineeringType = PlanObjectType.waterPoint;
 
   String _id() => 'obj-${DateTime.now().microsecondsSinceEpoch}';
@@ -1129,6 +1129,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 .where(
                   (item) =>
                       normalizedQuery.isEmpty ||
+                      item.id.contains(normalizedQuery) ||
                       item.name.toLowerCase().contains(normalizedQuery) ||
                       item.group.toLowerCase().contains(normalizedQuery) ||
                       item.mountLabel.toLowerCase().contains(normalizedQuery),

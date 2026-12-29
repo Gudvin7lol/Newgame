@@ -203,6 +203,7 @@ class ImportedTopViewAssets extends ChangeNotifier {
   Future<void> ensureLoaded() => _loadFuture ??= _load();
 
   Future<void> _load() async {
+    if (kReleaseMode) return;
     var loadedAny = false;
 
     // Bound the eight decoded textures to less than 16 MiB total. Original PNGs

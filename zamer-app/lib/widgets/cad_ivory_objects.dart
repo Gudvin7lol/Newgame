@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../services/object_catalog.dart';
 
 /// All proportions below are local to the measured footprint.
 /// Light direction stays fixed in plan space when the user turns a piece.
@@ -23,7 +24,9 @@ class CadIvoryObjects {
     canvas.rotate(angle);
     canvas.translate(-width/2,-depth/2);
     CadIvoryObjects._(canvas,width,depth,zoom,angle)._paint(
-      (object.catalogId.isEmpty ? object.label : object.catalogId).toLowerCase());
+      (object.catalogId.startsWith('zm_')
+        ? '${ObjectCatalog.symbol(object.catalogId)} ${ObjectCatalog.byId(object.catalogId).name}'
+        : object.catalogId.isEmpty ? object.label : object.catalogId).toLowerCase());
     canvas.restore();
   }
 

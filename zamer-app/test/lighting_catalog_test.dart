@@ -11,7 +11,7 @@ void main() {
         .where((item) => item.type == PlanObjectType.lighting)
         .toList(growable: false);
 
-    expect(lights.length, greaterThanOrEqualTo(10));
+    expect(lights.length, equals(6));
     expect(lights.any((item) => item.mount == CatalogMount.ceiling), isTrue);
     expect(lights.any((item) => item.mount == CatalogMount.wall), isTrue);
     expect(lights.any((item) => item.mount == CatalogMount.floor), isTrue);

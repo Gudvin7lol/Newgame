@@ -91,7 +91,7 @@ final class ProjectGlb {
     private void node(int id,float[] parent,Set<Integer> stack)throws Exception{
         if(stack.size()>=64||!stack.add(id))throw new IOException("Node depth");
         JSONObject node=root.getJSONArray("nodes").getJSONObject(id);
-        if(node.has("skin")||node.has("weights")||node.has("extensions"))throw new IOException("Unsupported node");
+        if(node.has("skin")||node.has("weights")||(node.has("extensions") && (node.getJSONObject("extensions").length()!=1 || !node.getJSONObject("extensions").has("KHR_lights_punctual"))))throw new IOException("Unsupported node");
         float[] l=new float[16];Matrix.setIdentityM(l,0);
         JSONArray mat=node.optJSONArray("matrix");
         if(mat!=null){for(int i=0;i<16;i++)l[i]=part(mat,i,0);}
@@ -143,7 +143,10 @@ final class ProjectGlb {
         JSONArray materials=root.optJSONArray("materials");
         if(materials!=null&&p.has("material")){
             JSONObject mat=materials.getJSONObject(p.getInt("material"));
-            if(!"OPAQUE".equals(mat.optString("alphaMode","OPAQUE")))throw new IOException("Transparent model");
+            // This pass writes opaque depth. Preserve frames and interiors behind
+            // clear glass. Keep smoked panels as tinted surfaces.
+            String alpha=mat.optString("alphaMode","OPAQUE");
+            if(!"OPAQUE".equals(alpha) && !"BLEND".equals(alpha))throw new IOException("Unsupported alpha");
             JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
             if(pbr!=null){
                 roughness=factor(pbr,"roughnessFactor");
@@ -156,6 +159,7 @@ final class ProjectGlb {
                 }catch(Exception ignored){uv=null;baseLayer=-1;}
             }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
+            if("BLEND".equals(alpha) && part(factor,3,1)<0.30f) return;
             for(int i=0;i<3;i++)color[i]=Math.max(0,Math.min(1,part(factor,i,1)));
         }
         float[][] v=new float[3][3],ns=new float[3][];

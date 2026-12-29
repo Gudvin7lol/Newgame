@@ -30,8 +30,8 @@ class TopViewObjectRenderer {
     canvas.translate(center.dx, center.dy);
     canvas.rotate(object.rotationDeg * math.pi / 180);
 
-    final id = object.catalogId;
-    final item = ObjectCatalog.byId(id);
+    final id = ObjectCatalog.symbol(object.catalogId);
+    final item = ObjectCatalog.byId(object.catalogId);
 
     if (id.startsWith('bed-')) {
       _bed(canvas, rect);

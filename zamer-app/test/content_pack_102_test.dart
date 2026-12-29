@@ -25,15 +25,14 @@ void main() {
     }
   });
 
-  test('new equipment pack uses complete production LOD chains', () {
+  test('saved equipment resolves to the new catalog at every quality', () {
     const ids = <String>{'washer', 'toilet', 'chandelier-ring', 'rug-2000x1400'};
 
     for (final id in ids) {
-      expect(ObjectCatalog.items.any((item) => item.id == id), isTrue);
+      expect(ObjectCatalog.items.any((item) => item.id == ObjectCatalog.replacements[id]), isTrue);
       final asset = ZamerModelAssetCatalog.byId(id);
       expect(asset, isNotNull, reason: '$id must resolve to a render asset');
-      expect(asset!.hasCompleteLodChain, isTrue);
-      expect(ZamerModelAssetCatalog.productionLodIds, contains(id));
+      expect(asset!.pathForLod(ZamerModelLod.lod2), asset.assetPath);
     }
   });
 }

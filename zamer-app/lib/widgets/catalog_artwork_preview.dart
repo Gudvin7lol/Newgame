@@ -8,6 +8,7 @@ import '../services/imported_top_view_assets.dart';
 import '../services/object_catalog.dart';
 import '../models/models.dart';
 import 'top_view_object_renderer.dart';
+import 'zamer157_photo.dart';
 
 /// One production 2D artwork preview, used by the equipment catalogue.
 ///
@@ -50,6 +51,9 @@ class _ZamerCatalogArtworkState extends State<ZamerCatalogArtwork> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.catalogId.startsWith('zm_')) {
+      return Zamer157Photo(id: widget.catalogId, fallback: widget.fallback);
+    }
     final assets = ImportedTopViewAssets.instance;
     return AnimatedBuilder(
       animation: assets,

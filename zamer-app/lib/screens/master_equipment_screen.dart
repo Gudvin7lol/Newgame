@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../design_system/zamer_master_components.dart';
 import '../design_system/zamer_tokens.dart';
 import '../services/object_catalog.dart';
+import '../widgets/zamer157_photo.dart';
 import '../widgets/model_thumbnail.dart';
 import '../widgets/catalog_artwork_preview.dart';
 
@@ -49,7 +50,10 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     ('Освещение', Icons.lightbulb_outline_rounded),
     ('Двери и окна', Icons.door_front_door_outlined),
     ('Декор', Icons.local_florist_outlined),
-    ('Разное', Icons.apps_outlined),
+    ('Инженерия', Icons.settings_outlined),
+    ('Электрика', Icons.bolt_outlined),
+    ('Архитектура', Icons.stairs_outlined),
+
   ];
 
   @override
@@ -73,26 +77,13 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   bool _matchesTopFilter(ObjectCatalogItem item) {
     if (_filter == 'Все') return true;
     if (_filter == 'Мебель') {
-      return !item.group.contains('Сантех') &&
-          !item.group.contains('Освещ') &&
-          !item.group.contains('Электр');
+      return const {'Мягкая мебель','Кровати','Хранение','Столы и стулья','Кухня'}.contains(item.group);
     }
     return item.group.toLowerCase().contains(_filter.toLowerCase());
   }
 
   bool _matchesCategory(ObjectCatalogItem item) {
     if (_category == 'Все') return true;
-    if (_category == 'Разное') {
-      return !_categories.take(_categories.length - 1).any(
-            (entry) => item.group == entry.$1 || item.group.contains(entry.$1),
-          );
-    }
-    if (_category == 'Двери и окна') {
-      return item.group.contains('Двер') || item.group.contains('Окн');
-    }
-    if (_category == 'Хранение') {
-      return item.group.contains('Хран') || item.group.contains('Шкаф');
-    }
     return item.group == _category || item.group.contains(_category);
   }
 
@@ -103,6 +94,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
           (!_matchesTopFilter(item) || !_matchesCategory(item))) return false;
       if (_favoritesOnly && !_favorites.contains(item.id)) return false;
       return query.isEmpty ||
+          item.id.toLowerCase().contains(query) ||
           item.name.toLowerCase().contains(query) ||
           item.group.toLowerCase().contains(query);
     }).toList();
@@ -364,7 +356,9 @@ class _EquipmentCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (renderModelPreview)
+                    if (renderModelPreview && item.id.startsWith('zm_'))
+                      Zamer157Photo(id: item.id, fallback: _FallbackPreview(item: item))
+                    else if (renderModelPreview)
                       ZamerCatalogArtwork(
                         catalogId: item.id,
                         loadingFallback: ZamerCatalogVectorFallback(item: item),
@@ -384,7 +378,7 @@ class _EquipmentCard extends StatelessWidget {
                         onPressed: onFavorite,
                         icon: Icon(
                           favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          color: favorite ? ZamerColors.accent : ZamerColors.textPrimary,
+                          color: favorite ? const Color(0xff9a4123) : const Color(0xff24201e),
                           size: 19,
                         ),
                       ),

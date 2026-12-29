@@ -3,10 +3,13 @@ import 'package:zamer_app/renderer3d/model_asset_catalog.dart';
 import 'package:zamer_app/renderer3d/model_lod_policy.dart';
 
 void main() {
+  const fixture = ZamerModelAsset(catalogId: 'fixture', assetPath: 'full.glb',
+    nativeWidthMm: 800, nativeDepthMm: 800, nativeHeightMm: 850,
+    lod1AssetPath: 'mid.glb', lod2AssetPath: 'low.glb');
   test(
     'photo render uses LOD0 while dense interactive scenes use lower LODs',
     () {
-      final asset = ZamerModelAssetCatalog.byId('armchair');
+      const ZamerModelAsset? asset = fixture;
       expect(asset, isNotNull);
       final model = asset!;
       expect(model.hasCompleteLodChain, isTrue);
@@ -51,7 +54,7 @@ void main() {
   );
 
   test('walk mode never changes the realtime model path', () {
-    final asset = ZamerModelAssetCatalog.byId('armchair');
+    const ZamerModelAsset? asset = fixture;
     expect(asset, isNotNull);
     final model = asset!;
 
@@ -73,7 +76,7 @@ void main() {
   });
 
   test('performance mode always chooses LOD2 while photo still wins', () {
-    final asset = ZamerModelAssetCatalog.byId('armchair');
+    const ZamerModelAsset? asset = fixture;
     expect(asset, isNotNull);
     final model = asset!;
 

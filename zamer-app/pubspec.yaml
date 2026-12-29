@@ -32,6 +32,9 @@ flutter:
     - assets/home/cashmere-cover.webp
     - assets/electric/icons/
     - assets/models/zamer_catalog/
+    - assets/zamer157/catalog.json
+    - assets/zamer157/photo/
+    - assets/zamer157/thumb/
     - assets/textures/
     - assets/textures/generated_v1/
     - assets/textures/runtime_v4/

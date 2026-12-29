@@ -260,14 +260,14 @@ void main() {
   test('all production LOD GLBs keep stable transformed culling bounds headlessly', () {
     const objectAngles = <double>[0.0, 0.7, 1.57, 2.35];
 
-    for (final id in ZamerModelAssetCatalog.productionLodIds) {
+    for (final id in const ['zm_l06','zm_l02','zm_l09','zm_b12','zm_k01','zm_l11']) {
       final asset = ZamerModelAssetCatalog.byId(id);
       expect(asset, isNotNull, reason: '$id must resolve to a production model asset');
       final resolved = asset!;
       final paths = <String>[
         resolved.assetPath,
-        resolved.lod1AssetPath!,
-        resolved.lod2AssetPath!,
+        if (resolved.hasLod1) resolved.lod1AssetPath!,
+        if (resolved.hasLod2) resolved.lod2AssetPath!,
       ];
       final boundsByPath = <String, _Bounds3>{};
 

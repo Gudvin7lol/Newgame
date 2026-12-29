@@ -60,6 +60,9 @@ jobs:
 
           echo "Imported visual pack restored and verified."
 
+      - name: Restore and verify R3.1 model bundle
+        run: python3 zamer-app/tool/catalog_r31/restore.py
+
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
@@ -118,133 +121,8 @@ jobs:
               print('ZAMER_PREVIEW_END')
           PY
 
-      - name: Generate featured 3D models
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --quiet numpy pillow scipy
-
-          catalog_dir="zamer-app/assets/models/zamer_catalog"
-          topview_dir="zamer-app/assets/topview/imported_2026_10_02"
-          mkdir -p "$catalog_dir" "$topview_dir"
-
-          build_chain() {
-            kind="$1"
-            high_file="$2"
-            mobile_file="$3"
-            target="$4"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" 1.0
-            cp "zamer-app/tool/featured_models/$kind/high/$high_file" "$catalog_dir/$target.glb"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" .55
-            cp "zamer-app/tool/featured_models/$kind/mobile/$mobile_file" "$catalog_dir/${target}_lod1.glb"
-
-            python3 zamer-app/tool/featured_models/build_models.py "$kind" .25
-            cp "zamer-app/tool/featured_models/$kind/mobile/$mobile_file" "$catalog_dir/${target}_lod2.glb"
-          }
-
-          build_chain sofa Zamer_Sofa_v3.glb Zamer_Sofa_v3_Mobile.glb sofa-3
-          build_chain armchair Zamer_Armchair_Sand.glb Zamer_Armchair_Sand_Mobile.glb armchair
-          build_chain table Zamer_Table_Walnut.glb Zamer_Table_Walnut_Mobile.glb coffee-table
-          build_chain bed Zamer_Bed_Sand.glb Zamer_Bed_Sand_Mobile.glb bed-180
-          build_chain washer Zamer_Washer.glb Zamer_Washer_Mobile.glb washer
-          build_chain toilet Zamer_Toilet.glb Zamer_Toilet_Mobile.glb toilet
-          build_chain chandelier Zamer_Chandelier_Ring.glb Zamer_Chandelier_Ring_Mobile.glb chandelier-ring
-          build_chain rug Zamer_Rug_2000x1400.glb Zamer_Rug_2000x1400_Mobile.glb rug-2000x1400
-          build_chain sconce Zamer_Wall_Sconce_UpDown.glb Zamer_Wall_Sconce_UpDown_Mobile.glb wall-sconce-updown
-
-          # +107 kitchen, rebuilt from reference-driven HQ geometry/materials.
-          python3 zamer-app/tool/imported_2026_10_02/build_kitchen_hq.py
-          kitchen_model_dir="zamer-app/tool/imported_2026_10_02/kitchen/models_hq"
-          cp "$kitchen_model_dir/drawers.glb" "$catalog_dir/kitchen-drawers-600.glb"
-          cp "$kitchen_model_dir/sink.glb" "$catalog_dir/kitchen-sink-600-pro.glb"
-          cp "$kitchen_model_dir/cooktop.glb" "$catalog_dir/kitchen-cooktop-600.glb"
-          cp "$kitchen_model_dir/corner.glb" "$catalog_dir/kitchen-corner-900.glb"
-          cp "$kitchen_model_dir/pantry.glb" "$catalog_dir/kitchen-pantry-600.glb"
-          cp "$kitchen_model_dir/fridge.glb" "$catalog_dir/fridge-built-in-610.glb"
-
-          # +107 casework. Existing catalogue IDs stay stable, but the old
-          # placeholder TV console/wardrobe assets are replaced across all LODs.
-          build_casework_chain() {
-            kind="$1"
-            target="$2"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" 1.0 "$catalog_dir/$target.glb"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" .55 "$catalog_dir/${target}_lod1.glb"
-            python3 zamer-app/tool/imported_2026_10_02/build_casework_hq.py "$kind" .25 "$catalog_dir/${target}_lod2.glb"
-          }
-          build_casework_chain tv tv-console-1600
-          build_casework_chain wardrobe wardrobe-sliding-2000
-
-          # Render 2D from the exact same LOD0 GLB shown in 3D.
-          render_topview() {
-            model="$1"
-            output="$2"
-            python3 zamer-app/tool/featured_models/render_glb_topview.py \
-              "$catalog_dir/$model.glb" "$topview_dir/$output.webp" --size 512
-          }
-
-          render_topview sofa-3 featured_sofa_3
-          render_topview bed-180 featured_bed_180
-          render_topview armchair featured_armchair
-          render_topview coffee-table featured_coffee_table
-          render_topview tv-console-1600 featured_tv_console
-          render_topview wardrobe-sliding-2000 featured_wardrobe
-          render_topview washer featured_washer
-          render_topview toilet featured_toilet
-          render_topview chandelier-ring featured_chandelier
-          render_topview rug-2000x1400 featured_rug
-          render_topview wall-sconce-updown featured_sconce
-
-          for model in \
-            kitchen-drawers-600 \
-            kitchen-sink-600-pro \
-            kitchen-cooktop-600 \
-            kitchen-corner-900 \
-            kitchen-pantry-600 \
-            fridge-built-in-610; do
-            test -s "$catalog_dir/$model.glb"
-          done
-
-          for model in tv-console-1600 wardrobe-sliding-2000; do
-            test -s "$catalog_dir/$model.glb"
-            test -s "$catalog_dir/${model}_lod1.glb"
-            test -s "$catalog_dir/${model}_lod2.glb"
-          done
-
-          for preview in \
-            kitchen_drawers kitchen_sink kitchen_cooktop kitchen_corner kitchen_pantry kitchen_fridge \
-            featured_sofa_3 featured_bed_180 featured_armchair featured_coffee_table \
-            featured_tv_console featured_wardrobe featured_washer featured_toilet \
-            featured_chandelier featured_rug featured_sconce; do
-            test -s "$topview_dir/$preview.webp"
-          done
-
-          ls -lh \
-            "$catalog_dir"/sofa-3*.glb \
-            "$catalog_dir"/armchair*.glb \
-            "$catalog_dir"/coffee-table*.glb \
-            "$catalog_dir"/bed-180*.glb \
-            "$catalog_dir"/tv-console-1600*.glb \
-            "$catalog_dir"/wardrobe-sliding-2000*.glb \
-            "$catalog_dir"/washer*.glb \
-            "$catalog_dir"/toilet*.glb \
-            "$catalog_dir"/chandelier-ring*.glb \
-            "$catalog_dir"/rug-2000x1400*.glb \
-            "$catalog_dir"/wall-sconce-updown*.glb \
-            "$catalog_dir"/kitchen-drawers-600.glb \
-            "$catalog_dir"/kitchen-sink-600-pro.glb \
-            "$catalog_dir"/kitchen-cooktop-600.glb \
-            "$catalog_dir"/kitchen-corner-900.glb \
-            "$catalog_dir"/kitchen-pantry-600.glb \
-            "$catalog_dir"/fridge-built-in-610.glb \
-            "$topview_dir"/featured_*.webp \
-            "$topview_dir"/kitchen_*.webp
-
-      - name: Verify featured models (optional CDN, local fallback)
-        working-directory: zamer-app
-        shell: bash
-        run: bash tool/fetch_cc0_furniture.sh .
+      - name: Install material generator dependencies
+        run: python3 -m pip install --disable-pip-version-check --quiet numpy pillow scipy
 
       - name: Generate Runtime v4 material pack
         working-directory: zamer-app
@@ -355,35 +233,12 @@ jobs:
               assert (root/name).stat().st_size > 0, name
           print(f'P91 shared assets verified; omitted demo payload: {omitted/1048576:.1f} MiB uncompressed.')
           PY
-      - name: Optimize plan-view furniture thumbnails
-        if: env.ZAMER_CASHMERE_PREVIEW == 'true'
+      - name: Exclude previous CAD test artwork from Android packages
+        working-directory: zamer-app
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          root = Path('zamer-app/assets/topview/imported_2026_10_02')
-          before = after = 0
-          for path in sorted(root.glob('*.webp')):
-              old = path.stat().st_size
-              before += old
-              with Image.open(path) as src:
-                  if getattr(src, 'is_animated', False):
-                      after += old
-                      continue
-                  im = src.convert('RGBA')
-              # The 2D plan uses small furniture sprites, not photo renders.
-              im.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-              temp = path.with_suffix('.tmp.webp')
-              im.save(temp, 'WEBP', quality=90, method=6, alpha_quality=100, exact=True)
-              with Image.open(temp) as checked:
-                  assert checked.size == im.size
-              if temp.stat().st_size < old:
-                  temp.replace(path)
-              else:
-                  temp.unlink()
-              after += path.stat().st_size
-          print(f'Top-view assets: {before/1048576:.2f} -> {after/1048576:.2f} MiB')
-          PY
+          sed -i '/assets\/topview\/imported_2026_10_02/d' pubspec.yaml
+          flutter pub get
+
       # PR builds must NOT receive signing keys. Their APK is for testing.
       - name: Build test-signed APK (cannot update other runner APKs)
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.stable_release }}
@@ -547,6 +402,18 @@ jobs:
           groups = defaultdict(lambda: {'raw': 0, 'compressed': 0, 'count': 0})
           with zipfile.ZipFile(apk) as z:
               names = set(z.namelist())
+              prefix = 'assets/flutter_assets/'
+              index = json.loads(z.read(prefix+'assets/zamer157/catalog.json'))['items']
+              assert len(index) == 157
+              bundled = {n for n in names if n.startswith(prefix+'assets/models/')}
+              assert bundled == {prefix+r['assetPath'] for r in index}
+              assert not any(n.startswith(prefix+'assets/topview/') for n in names)
+              import hashlib
+              for row in index:
+                  assert hashlib.sha256(z.read(prefix+row['assetPath'])).hexdigest()==row['glbSha256']
+                  for field in ('photo','thumbnail'):
+                      assert z.read(prefix+row[field])[8:12]==b'WEBP'
+              print('Verified R3.1 APK: 157 GLB, 314 images, no previous assets')
               for name in ('room_scan.rgba','room_finishes.rgba','trace.frag','preview.frag','display.frag','ssr.frag','ssgi_gather.frag','ssgi_composite.frag'):
                   assert z.getinfo('assets/'+name).file_size > 0, name
               for name in ('scene.mesh','scene_hd.mesh','reference.mesh','reference_base.rgba','photo_gi_probes.rgba16f','environment.rgba16f'):

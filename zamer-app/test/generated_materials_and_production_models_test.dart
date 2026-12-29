@@ -35,48 +35,12 @@ void main() {
     }
   });
 
-  test(
-    'production 3D furniture is present in catalog with complete LOD chains',
-    () {
-      const expected = <String>{
-        'armchair',
-        'bed-160',
-        'bed-180',
-        'coffee-table',
-        'dining-chair-upholstered',
-        'dining-table-1800',
-        'dresser-1200',
-        'nightstand',
-        'office-desk-1400',
-        'sofa-2',
-        'sofa-3',
-        'sofa-corner',
-        'sofa-modular',
-        'table-round',
-        'tv-console-1600',
-        'wardrobe-sliding-2000',
-      };
-
-      expect(ZamerModelAssetCatalog.productionLodIds, containsAll(expected));
-      for (final id in expected) {
-        expect(
-          ObjectCatalog.items.any((item) => item.id == id),
-          isTrue,
-          reason: '$id is not exposed in Оснащение',
-        );
-        final asset = ZamerModelAssetCatalog.byId(id);
-        expect(asset, isNotNull, reason: 'No GLB mapping for $id');
-        expect(
-          asset!.hasCompleteLodChain,
-          isTrue,
-          reason: 'Incomplete LOD for $id',
-        );
-        expect(File(asset.assetPath).existsSync(), isTrue);
-        expect(File(asset.lod1AssetPath!).existsSync(), isTrue);
-        expect(File(asset.lod2AssetPath!).existsSync(), isTrue);
-      }
-    },
-  );
+  test('only the 157 R3.1 GLBs are present in the model directory', () {
+    final shipped = Directory('assets/models/zamer_catalog').listSync()
+        .whereType<File>().where((f) => f.path.endsWith('.glb')).map((f) => f.path).toSet();
+    expect(shipped, hasLength(157));
+    expect(shipped, ObjectCatalog.items.map((i) => ZamerModelAssetCatalog.byId(i.id)!.assetPath).toSet());
+  });
 
   test('production links approved 2D objects to exact production GLBs', () {
     final linked = ZamerProductionCatalog.linked2d3d.toList(growable: false);

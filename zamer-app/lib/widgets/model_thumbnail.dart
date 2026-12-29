@@ -9,6 +9,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../design_system/zamer_tokens.dart';
 import '../renderer3d/model_asset_catalog.dart';
+import 'zamer157_photo.dart';
 
 /// Cached still preview rendered from the same bundled GLB used by the room.
 ///
@@ -163,6 +164,9 @@ class ZamerModelThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (catalogId.startsWith('zm_')) {
+      return Zamer157Photo(id: catalogId, side: size, fallback: fallback);
+    }
     final future = _cache.putIfAbsent(
       catalogId,
       () => _enqueueRender(catalogId),

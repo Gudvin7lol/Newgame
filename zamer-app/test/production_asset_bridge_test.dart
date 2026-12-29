@@ -7,7 +7,7 @@ import 'package:zamer_app/services/object_catalog.dart';
 
 void main() {
   test('every production LOD model has an explicit 2D to 3D bridge', () {
-    for (final id in ZamerModelAssetCatalog.productionLodIds) {
+    for (final id in ObjectCatalog.items.map((item) => item.id)) {
       final bridge = ZamerProductionCatalog.byPlanCatalogId(id);
       expect(bridge, isNotNull, reason: 'Missing production bridge for $id');
       expect(
@@ -37,7 +37,7 @@ void main() {
   });
 
   test('renderer resolves the canonical production GLB path', () {
-    for (final id in ZamerModelAssetCatalog.productionLodIds) {
+    for (final id in ObjectCatalog.items.map((item) => item.id)) {
       final bridge = ZamerProductionCatalog.byPlanCatalogId(id)!;
       final rendererAsset = ZamerModelAssetCatalog.byId(id);
       expect(rendererAsset, isNotNull);
