@@ -18,6 +18,37 @@ uniform int projectMode,projectTexturesReady,projectNormalReady,projectOrmReady;
 uniform int projectWindowCount,projectShadowTiles;
 uniform vec4 projectWindowCenter[8],projectWindowAxis[8];
 uniform int projectLampCount;
+uniform vec3 lampTint;
+uniform int blockerCount;
+uniform vec4 shadowBox[14],shadowAxes[14];
+#ifndef PLAN_EDITOR
+uniform highp sampler2D planarMap;
+uniform int mirrorMode;
+uniform vec4 mirrorPlane;
+#endif
+// Analytic approximate penumbra against measured furniture footprints.
+float objectLight(vec3 p,vec3 ray){
+    float result=1.;
+    for(int k=0;k<14;k++){
+        if(k>=blockerCount)break;
+        vec4 b=shadowBox[k],a=shadowAxes[k];
+        vec2 d=p.xz-b.xy;
+        mat2 local=mat2(a.x,-a.y,a.y,a.x);
+        vec3 o=vec3(local*d,p.y-(b.z+b.w)*.5);
+        vec3 h=vec3(a.zw,(b.w-b.z)*.5);
+        if(all(lessThan(abs(o),h+.009)))continue;
+        vec3 v=vec3(local*ray.xz,ray.y);
+        vec3 iv=1./mix(v,vec3(.00001),lessThan(abs(v),vec3(.00001)));
+        vec3 u=(-h-o)*iv,w=(h-o)*iv;
+        vec3 lo=min(u,w),hi=max(u,w);
+        float near=max(.001,max(max(lo.x,lo.y),lo.z));
+        float far=min(.99,min(min(hi.x,hi.y),hi.z));
+        float softness=.001+.065*near;
+        result*=1.-.91*smoothstep(-softness,softness,far-near);
+        if(result<.12)break;
+    }
+    return result;
+}
 uniform int occluderCount;
 uniform vec4 occluder[32];
 uniform vec2 heights[32];
@@ -853,6 +884,20 @@ void main(){
     ssrNormal=vec4(0);ssrResponse=vec4(0);giGuide=vec4(0);
 #endif
     vec3 p=worldPos,n=normalize(worldNormal),a=albedo;
+#ifndef PLAN_EDITOR
+    if(projectMode==1&&mirrorMode==1&&dot(p.xz-mirrorPlane.xy,mirrorPlane.zw)<.006)discard;
+    if(projectMode==1&&mirrorMode==2&&projectFinish.x<-.5&&projectStagger>1.8
+       &&abs(dot(p.xz-mirrorPlane.xy,mirrorPlane.zw))<.035){
+        vec2 tc=gl_FragCoord.xy/viewportSize;
+        vec3 imageColor=texture(planarMap,vec2(1.-tc.x,tc.y)).rgb;
+        if(linearHDR==1){
+            vec3 u=pow(imageColor,vec3(2.2));
+            vec3 b=.03-.59*u;
+            imageColor=(-b+sqrt(b*b+.56*u*(2.51-2.43*u)))/(2.*(2.51-2.43*u));
+        }
+        color=vec4(.94*imageColor+vec3(.009,.011,.012),1.);return;
+    }
+#endif
     if(projectElevationView==1){
         float u=dot(p.xz-elevationFrame.xy,elevationFrame.zw);
         if(abs(u)>elevationBounds.x*.5||p.y<-.001||p.y>elevationBounds.y+.001)discard;
@@ -879,6 +924,7 @@ void main(){
                 mirror+=vec3(.92,1.,1.09)*dayScale*pow(alignment,64.);
             }
             float opacity=veil?amount:amount+(1.-amount)*fresnel;
+            mirror+=.12*vec3(.75,.82,.96)*dayScale*smoothstep(.82,.99,edge);
             vec3 trans=veil?a*mix(.36,.86,dayScale):mix(a*.39,mirror,fresnel/max(opacity,.01));
             color=vec4(linearHDR==1?trans:pow(filmic(trans),vec3(1./2.2)),opacity);
             return;
@@ -981,7 +1027,12 @@ void main(){
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         // Approximate window irradiance in realtime; the photo path below
         // samples the same apertures with actual BVH visibility.
-        float fuzz=projectFinish.x<-.5?max(0.,projectStagger):0.;
+        float fuzz=projectFinish.x<-.5&&projectStagger<=1.?max(0.,projectStagger):0.;
+        if(metal>.5)rough=clamp(rough*(.98+.055*sin(880.*p.y+13.*p.x)),.045,1.);
+        if(fuzz>0.&&motionShadow==0){
+            float weave=sin(850.*p.x+92.*p.y)*sin(910.*p.z+712.*p.y);
+            a*=1.+.037*weave*(1.-smoothstep(.0008,.004,length(dx)+length(dy)));
+        }
         float glow=0.;
         if(projectFinish.x<-.5&&projectStagger<0.){
             for(int j=0;j<16;j++){
@@ -994,6 +1045,8 @@ void main(){
         vec3 windowSpec=vec3(0);
         vec3 artificial=vec3(0);
         vec3 direct=vec3(0);float windowBounce=0.;
+        vec3 sun=normalize(vec3(-.44,dayScale>.8?.65:.28,-.85));
+        float shaft=0.;
         for(int i=0;i<8;i++){
             if(i>=projectWindowCount)break;
             vec4 c=projectWindowCenter[i],w=projectWindowAxis[i];
@@ -1009,6 +1062,14 @@ void main(){
             vec3 responseWindow=brdf(n,v,dir,a,areaRough,metal);
             if(fuzz>0.)responseWindow+=fibreSheen(n,v,dir,a,.70,fuzz);
             direct+=responseWindow*windowColor*weight*visible;
+            float denom=dot(wn,sun);
+            if(dayScale>.3&&abs(denom)>.02&&dot(n,sun)>0.){
+                float q=dot(delta,wn)/denom;
+                vec3 rel=q*sun-delta;
+                float fall=min(w.z-abs(dot(rel.xz,w.xy)),w.w-abs(rel.y));
+                if(q>.03&&fall>-.06)
+                    shaft=max(shaft,smoothstep(-.012-.008*q,.012+.008*q,fall)*visible);
+            }
             if(rough<.76&&motionShadow==0&&dot(n,dir)>0.){
                 float facing=dot(reflection,wn);
                 float t=dot(delta,wn)/(abs(facing)>.001?facing:.001);
@@ -1020,6 +1081,7 @@ void main(){
             }
             windowBounce+=weight*mix(.18,1.,visible);
         }
+        if(shaft>.001)direct+=shaft*brdf(n,v,sun,a,rough,metal)*mix(vec3(5.,2.2,1.),vec3(4.,3.55,2.77),smoothstep(.62,1.,dayScale));
         // Measured point fixtures. Realtime uses distance and directional falloff;
         // the photo integrator additionally traces occlusion rays.
         for(int i=0;i<16;i++){
@@ -1031,7 +1093,7 @@ void main(){
             float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.4);
             vec3 lampTerm=brdf(n,v,dir,a,rough,metal);
             if(fuzz>0.)lampTerm+=fibreSheen(n,v,dir,a,.70,fuzz);
-            artificial+=lampTerm*vec3(1.,.79,.57)*(source.w*beam/(d2+.18))*mix(.65,1.,ao);
+            artificial+=lampTerm*lampTint*objectLight(p,delta)*(source.w*beam/(d2+.18))*mix(.65,1.,ao);
         }
         // Neutral diffuse fill for the realtime approximation only. The photo
         // path still integrates actual window light; the GI guide below uses
@@ -1062,7 +1124,7 @@ void main(){
             float packedDiffuse=q.x*32.+q.y*4.+q.z;
             giGuide=vec4(sqrt(clamp(ambient*dayScale*.25,0.,1.)),packedDiffuse/255.);
         }
-        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal))+artificial+glow*vec3(3.8,3.05,2.1);
+        vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal))+artificial+glow*3.8*lampTint;
 #endif
         // Presentation lighting is exclusive to the cutaway plan; the interior
         // walk and photo retain measured daylight and the actual materials.

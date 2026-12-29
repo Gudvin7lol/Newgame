@@ -72,6 +72,9 @@ final class WalkActions {
     }
     static final class Action {
         int owner=-1;
+        float cap=1,yaw;
+        boolean slide;
+        int blocked;
         final ArrayList<Part> parts=new ArrayList<>();
         float t=0;
         boolean target=false;
@@ -94,7 +97,31 @@ final class WalkActions {
     private float[] work;
     private FloatBuffer upload;
     private long last;
-    int visible;
+    int visible,kelvin=3200;
+    float intensity=1;
+    boolean strip;
+    final float[] blocker=new float[56],axes=new float[56];
+    private int blockerCount;
+    private void shadow(Solid o){
+        int i=blockerCount++*4;
+        blocker[i]=o.x;blocker[i+1]=o.z;blocker[i+2]=o.lo;blocker[i+3]=o.hi;
+        axes[i]=o.c;axes[i+1]=o.s;axes[i+2]=o.w;axes[i+3]=o.d;
+    }
+    int shadows(int limit){
+        blockerCount=0;
+        for(Action a:actions)if(a.t>0&&a.key==null)for(Part p:a.parts){
+            if(blockerCount>=limit/2)break;
+            float[] b=p.bounds;
+            if((b[3]-b[0])+(b[5]-b[2])<.28f)continue;
+            shadow(new Solid(a.owner,(b[0]+b[3])*.5f,(b[2]+b[5])*.5f,0,b[3]-b[0],b[5]-b[2],b[1],b[4]));
+        }
+        for(Solid o:solids){
+            if(blockerCount>=limit)break;
+            if(o.owner<0||o.w*o.d<.03f||o.hi-o.lo<.1f)continue;
+            shadow(o);
+        }
+        return blockerCount;
+    }
     JSONObject catalog;
     WalkActions(AssetManager assets){
         if(assets!=null)try{catalog=new JSONObject(WalkCatalog.DATA);
@@ -110,7 +137,7 @@ final class WalkActions {
             float ca=(float)Math.cos(yaw),sa=(float)Math.sin(yaw);
             JSONArray groups=meta.getJSONArray(1);
             for(int j=0;j<groups.length();j++){
-                Action a=new Action();a.owner=owner;
+                Action a=new Action();a.owner=owner;a.yaw=yaw;
                 JSONArray tracks=groups.getJSONArray(j);
                 for(int k=0;k<tracks.length();k++){
                     JSONArray r=tracks.getJSONArray(k);
@@ -130,6 +157,96 @@ final class WalkActions {
                 actions.add(a);movingObjects.add(owner);
             }
         }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Bad motion "+path,e);}
+    }
+    // Swept volume in metres. SAT on oriented horizontal sections, and
+    // separate height intervals for wall-mounted cupboards and low furniture.
+    static final class Solid {
+        final float x,z,c,s,w,d,lo,hi;
+        final int owner;
+        Solid(int owner,float x,float z,float yaw,float w,float d,float lo,float hi){
+            this.x=x;this.z=z;this.owner=owner;
+            this.w=w*.5f;this.d=d*.5f;this.lo=lo;this.hi=hi;
+            c=(float)Math.cos(yaw);s=(float)Math.sin(yaw);
+        }
+        float overlap(Solid other){
+            if(hi<=other.lo+.002f||lo>=other.hi-.002f)return 0;
+            float dx=x-other.x,dz=z-other.z;
+            float a=Math.abs(c*other.c+s*other.s),b=Math.abs(s*other.c-c*other.s);
+            float e1=w+a*other.w+b*other.d-Math.abs(dx*c+dz*s);
+            float e2=d+b*other.w+a*other.d-Math.abs(dz*c-dx*s);
+            float e3=other.w+a*w+b*d-Math.abs(dx*other.c+dz*other.s);
+            float e4=other.d+b*w+a*d-Math.abs(dz*other.c-dx*other.s);
+            return Math.max(0,Math.min(Math.min(e1,e2),Math.min(e3,e4)));
+        }
+    }
+    final ArrayList<Solid> solids=new ArrayList<>();
+    final ArrayList<float[]> mirrors=new ArrayList<>(),strips=new ArrayList<>();
+    final ArrayList<float[]> rooms=new ArrayList<>();
+    float roomSide(float x,float z,float a,float wall){
+        float u=x-(float)Math.sin(a)*(wall*.5f+.18f),v=z+(float)Math.cos(a)*(wall*.5f+.18f);
+        for(float[] p:rooms){
+            boolean in=false;
+            for(int i=0,j=p.length-2;i<p.length;j=i,i+=2){
+                if((p[i+1]>v)!=(p[j+1]>v)&&u<(p[j]-p[i])*(v-p[i+1])/(p[j+1]-p[i+1])+p[i])in=!in;
+            }
+            if(in)return 1;
+        }
+        return -1;
+    }
+    int pose;private boolean wasWalking;
+    void leaf(int first,int end,float x,float z,float angle,float yaw,float dx,float dz){
+        if(end<=first)return;
+        Action a=new Action();a.owner=-2-actions.size();a.yaw=yaw;a.slide=angle==0;
+        Part p=new Part(first,end);
+        p.tracks.add(new Track(first,end,x,0,z,dx,a.slide?0:1,dz,angle));
+        a.parts.add(p);actions.add(a);
+    }
+    private Solid footprint(Action a,Part p,float value){
+        System.arraycopy(p.rest,0,work,0,p.rest.length);
+        float yaw=a.yaw;
+        for(Track tr:p.tracks){
+            tr.apply(work,p.first,value);
+            yaw-=tr.y*tr.angle*value;
+        }
+        float c=(float)Math.cos(yaw),s=(float)Math.sin(yaw);
+        float lx=1e8f,hx=-lx,lz=lx,hz=hx,low=lx,high=hx;
+        for(int i=0;i<p.rest.length;i+=STRIDE){
+            float u=c*work[i]+s*work[i+2],v=c*work[i+2]-s*work[i];
+            lx=Math.min(lx,u);hx=Math.max(hx,u);lz=Math.min(lz,v);hz=Math.max(hz,v);
+            low=Math.min(low,work[i+1]);high=Math.max(high,work[i+1]);
+        }
+        float u=(lx+hx)*.5f,v=(lz+hz)*.5f;
+        return new Solid(a.owner,c*u-s*v,s*u+c*v,yaw,hx-lx,hz-lz,low,high);
+    }
+    static float ease(float t){return t*t*t*(10+t*(-15+6*t));}
+    private void clearance(Action a){
+        a.cap=1;a.blocked=0;
+        ArrayList<Solid> others=new ArrayList<>(solids);
+        for(Action b:actions)if(b!=a&&b.key==null&&(b.owner<0||b.t>0)){
+            for(Part p:b.parts)others.add(footprint(b,p,ease(b.t)));
+        }
+        float peak=0;
+        for(Part p:a.parts){
+            Solid start=footprint(a,p,0);
+            ArrayList<Solid> close=new ArrayList<>();
+            for(Solid o:others){
+                if(o.owner==a.owner||a.slide&&o.owner==Integer.MIN_VALUE)continue;
+                if(Math.abs(o.x-start.x)+Math.abs(o.z-start.z)>6+o.w+o.d+start.w+start.d)continue;
+                // The hinge line, rails and recessed handles may already touch.
+                if(start.overlap(o)<.003f)close.add(o);
+            }
+            if(close.isEmpty())continue;
+            for(int i=1;i<=96;i++){
+                Solid now=footprint(a,p,ease(i/96f));
+                for(Solid o:close){
+                    float hit=now.overlap(o);
+                    if(hit>.0025f){
+                        peak=Math.max(peak,hit);a.cap=Math.min(a.cap,(i-1)/96f);
+                    }
+                }
+            }
+        }
+        a.blocked=Math.round(peak*1000);
     }
     void capture(FloatBuffer body){
         int capacity=0;
@@ -163,7 +280,8 @@ final class WalkActions {
         refresh(scene);
     }
     void all(ProjectSceneAdapter scene){
-        if(active.isEmpty())active.addAll(lamps);else active.clear();
+        if(active.isEmpty()&&!strip)active.addAll(lamps);
+        else{active.clear();strip=false;}
         refresh(scene);
     }
     void refresh(ProjectSceneAdapter scene){
@@ -172,6 +290,15 @@ final class WalkActions {
             System.arraycopy(scene.lampPosition,i*4,positions,visible*4,4);
             System.arraycopy(scene.lampDirection,i*4,directions,visible*4,4);
             directions[visible*4+3]=i+1;visible++;
+        }
+        if(strip)for(float[] s:strips){
+            int count=Math.min(3,16-visible);
+            for(int j=0;j<count;j++){
+                float f=(j+.5f)*2/count-1;
+                int i=visible++*4;
+                positions[i]=s[0]+s[3]*f;positions[i+1]=s[1];positions[i+2]=s[2]+s[4]*f;positions[i+3]=1.05f/count;
+                directions[i]=directions[i+2]=0;directions[i+1]=-1;directions[i+3]=64;
+            }
         }
         for(Key k:keys)k.action.target=!Collections.disjoint(active,k.lamps);
     }
@@ -226,24 +353,39 @@ final class WalkActions {
                 if(found==null)found=a;
             }
         }
-        if(found!=null){found.target=!found.target;return "";}
+        if(found!=null){
+            if(!found.target){
+                // Finish any other leaf in transit before estimating clearance.
+                for(Action b:actions)if(b.key==null&&b!=found&&b.t!=(b.target?b.cap:0))return "Дождись остановки створки";
+                clearance(found);
+                found.target=found.cap>0;
+                if(found.blocked>0)return "Препятствие · пересечение до "+found.blocked+" мм";
+            }else{
+                found.target=false;found.blocked=0;
+            }
+            return "";
+        }
         return null;
     }
     boolean tick(int vbo,long time,boolean walk){
         float seconds=last==0?0:Math.min(.08f,(time-last)*1e-9f);last=time;
-        boolean changed=false;
+        boolean changed=false,transition=walk!=wasWalking;wasWalking=walk;
         for(Action a:actions){
-            if(!walk&&a.key==null)a.target=false;
-            float end=a.target?1:0;
-            if(a.t==end)continue;
+            float end=a.target?a.cap:0;
+            if(a.t==end&&(!transition||a.blocked==0))continue;
             float step=seconds/(a.key!=null?.13f:.62f);
-            a.t=!walk?end:end>0?Math.min(1,a.t+step):Math.max(0,a.t-step);
-            float t=a.t*a.t*(3-2*a.t);
+            a.t=!walk?end:end>0?Math.min(end,a.t+step):Math.max(0,a.t-step);
+            float t=ease(a.t);pose++;
             if(!changed)GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vbo);
             changed=true;
             for(Part p:a.parts){
                 System.arraycopy(p.rest,0,work,0,p.rest.length);
                 if(t>0)for(Track tr:p.tracks)tr.apply(work,p.first,t);
+                if(walk&&a.blocked>0&&a.t==a.cap){
+                    for(int i=0;i<p.rest.length;i+=STRIDE){
+                        work[i+6]=.58f+.4f*work[i+6];work[i+7]*=.28f;work[i+8]*=.2f;
+                    }
+                }
                 if(a.key!=null&&t>0){
                     for(int i=p.rest.length-36*STRIDE;i<p.rest.length;i+=STRIDE){
                         work[i+6]+=.92f*t;work[i+7]+=.39f*t;work[i+8]+=.09f*t;

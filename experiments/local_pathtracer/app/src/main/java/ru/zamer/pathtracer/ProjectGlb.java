@@ -147,7 +147,7 @@ final class ProjectGlb {
             double crease=bell((ax-.135+.16*(z-shoulder))/.027)
                          +.72*bell((ax-.65-.23*(z-shoulder))/.033);
             double free=Math.max(0,Math.min(1,(y-seat)/.095));
-            return flattened+free*((front?.017:.009)*crest-.011*crease
+            return flattened+free*((front?.017:.009)*crest-.013*crease+.0035*Math.sin(29*x+6*z)*bell((z-shoulder)/.083)
                 +.004*left*fill*Math.sin(13*z+u*1.3));
         }
         // Broad tension at the mattress corners, localized folds along the
@@ -159,6 +159,9 @@ final class ProjectGlb {
              -.008*bell((x+.4+.23*z)/.05)*bell((z-.23)/.44)
              +.010*bell((x-.51+.29*z)/.055)*bell((z-.58)/.44)
              -.010*bell((ax-.396)/.28)*bell((z+.303)/.10);
+        double tuck=bell((z-.14-.49*ax)/.21);
+        field+=.0048*tuck*(bell((ax-.49+.34*z)/.034)-.62*bell((ax-.43+.34*z)/.026));
+        field+=.004*bell((z-.83-.09*x)/.19)*Math.sin(33*x+15*z+Math.sin(13*z));
         if(part==4)field+=.008+.015*bell((z-.36-.052*x-.027*Math.sin(6*x))/.034)
                 +.009*bell((z-.79+.06*x)/.044)+.004*Math.sin(17*x+4*z);
         return field*side*end+.007*(1.-side)*Math.sin(20*z+2*x);
@@ -222,6 +225,9 @@ final class ProjectGlb {
                     uv=new Access(root,bin,a.getInt("TEXCOORD_0"),2);
                     if(uv.count==pos.count)baseLayer=textures.material(assetPath,root,bin,mat);
                 }catch(Exception ignored){uv=null;baseLayer=-1;}
+            }
+            if(assetPath.contains("/zm_b09")&&mat.optString("name","").equals("Silver")){
+                roughness=.018f;metallic=1;sheen=2;
             }
             JSONArray factor=pbr==null?null:pbr.optJSONArray("baseColorFactor");
             JSONObject tr=ext==null?null:ext.optJSONObject("KHR_materials_transmission");

@@ -67,7 +67,7 @@ android {
         val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         versionCode = if (runNumber != null && (cashmerePreview || stableSigning))
             1000000 + runNumber else flutter.versionCode
-        versionName = if (cadPreview && !stableSigning) "${flutter.versionName}-P3126" else flutter.versionName
+        versionName = if (cadPreview && !stableSigning) "${flutter.versionName}-P3175" else flutter.versionName
     }
 
     buildTypes {

@@ -154,6 +154,11 @@ class DemoProjectFactory {
           label: 'Мойка',
         ),
         PlanObject(
+          id: 'demo-upper', type: PlanObjectType.furniture, catalogId: 'kitchen-upper',
+          xMm: 298, yMm: 4290, widthMm: 800, depthMm: 374, heightMm: 720,
+          elevationMm: 1510, rotationDeg: 270, label: 'Навесной шкаф',
+        ),
+        PlanObject(
           id: 'kitchen-oven',
           type: PlanObjectType.furniture,
           catalogId: 'kitchen-oven',

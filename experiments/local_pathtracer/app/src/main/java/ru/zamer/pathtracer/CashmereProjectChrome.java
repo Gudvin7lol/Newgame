@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void nextSwitch();void top();void daylight(int choice);
+        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void nextSwitch();void top();void daylight(int choice);void tune(int power,int kelvin,boolean strip);
     }
     private final Context context;
     private final Actions actions;
@@ -31,10 +31,56 @@ final class CashmereProjectChrome {
     private final LinearLayout photoActions;
     private String photoQuality="960 px · 32 spp";
     private int currentDay;
+    private int power=100,kelvin=3200;
+    private boolean strip;
+    void lighting(){
+        final android.app.Dialog dialog=new android.app.Dialog(context);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout sheet=new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(22),dp(22),dp(22),dp(18));
+        sheet.setBackground(shape(BACKGROUND,OUTLINE,24));
+        sheet.addView(label("Освещение",21,TEXT,true));
+        TextView hint=label("Включённые светильники и кухонная лента",13,MUTED,false);
+        hint.setPadding(0,dp(6),0,dp(12));sheet.addView(hint);
+        for(int i=0;i<2;i++){
+            boolean warm=i==1;
+            TextView value=label("",15,TEXT,true);sheet.addView(value);
+            android.widget.SeekBar bar=new android.widget.SeekBar(context);
+            bar.setMax(warm?43:39);
+            bar.setProgress(warm?(kelvin-2200)/100:power/5-1);
+            bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+            bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+            Runnable display=()->value.setText(warm?"Температура   "+kelvin+" К":"Яркость   "+power+" %");
+            display.run();
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(android.widget.SeekBar b,int v,boolean user){
+                    if(!user)return;
+                    if(warm)kelvin=2200+v*100;else power=(v+1)*5;
+                    display.run();actions.tune(power,kelvin,strip);
+                }
+                public void onStartTrackingTouch(android.widget.SeekBar b){}
+                public void onStopTrackingTouch(android.widget.SeekBar b){}
+            });
+            sheet.addView(bar,new LinearLayout.LayoutParams(-1,dp(52)));
+        }
+        android.widget.Switch toggle=new android.widget.Switch(context);
+        toggle.setText("Лента под шкафами");toggle.setTextColor(TEXT);toggle.setChecked(strip);
+        toggle.setOnCheckedChangeListener((v,on)->{strip=on;actions.tune(power,kelvin,on);});
+        sheet.addView(toggle,new LinearLayout.LayoutParams(-1,dp(48)));
+        TextView ok=label("Готово",15,INK,true);ok.setGravity(Gravity.CENTER);
+        ok.setBackground(ripple(ACCENT,ACCENT,14,false));
+        ok.setOnClickListener(v->dialog.dismiss());sheet.addView(ok,new LinearLayout.LayoutParams(-1,dp(46)));
+        dialog.setContentView(sheet);
+        android.view.Window w=dialog.getWindow();
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        w.setGravity(Gravity.BOTTOM);w.setDimAmount(.08f);
+        dialog.show();w.setLayout(-1,-2);
+    }
     private void dayPicker(){
         showQualitySheet("Свет за окном","Светильники переключаются отдельно",
-            new String[]{"День","Закат","Сумерки"},
-            new String[]{"Нейтральное небо","Тёплый боковой свет","Приглушённый свет с улицы"},
+            new String[]{"День","Закат","Сумерки","Ночь"},
+            new String[]{"Нейтральное небо","Тёплый боковой свет","Приглушённый свет с улицы","Лунный свет и окна города"},
             currentDay,i->{currentDay=i;actions.daylight(i);});
     }
     private boolean photoComplete=false,roofVisible=false;
@@ -73,14 +119,14 @@ final class CashmereProjectChrome {
         }else if(currentMode==1){
             showQualitySheet("Прогулка","Камера и освещение",
               new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",
-                lights.isSelected()?"Выключить весь свет":"Включить весь свет","Время суток","К выключателю","Вернуться к старту"},
-              new String[]{"Перемещение","Светильники квартиры","День, закат или сумерки","По очереди · нажми на клавишу","Исходная точка"},-1,
-              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else if(i==3)actions.nextSwitch();else actions.center();});
+                lights.isSelected()?"Выключить весь свет":"Включить весь свет","Время суток","К выключателю","Настроить свет","Вернуться к старту"},
+              new String[]{"Перемещение","Светильники квартиры","День, закат, сумерки или ночь","По очереди · нажми на клавишу","Яркость, температура, лента","Исходная точка"},-1,
+              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else if(i==3)actions.nextSwitch();else if(i==4)lighting();else actions.center();});
         }else if(rendering)actions.quality();
         else showQualitySheet("Настройки кадра","Фоторендер",
-            new String[]{"Качество фото","Время суток"},
-            new String[]{photoQuality,"День, закат или сумерки"},-1,
-            i->{if(i==0)actions.quality();else dayPicker();});
+            new String[]{"Качество фото","Время суток","Настроить свет"},
+            new String[]{photoQuality,"День, закат, сумерки или ночь","Яркость, температура, лента"},-1,
+            i->{if(i==0)actions.quality();else if(i==1)dayPicker();else lighting();});
     }
     CashmereProjectChrome(Context c,LinearLayout root,FrameLayout viewport,TextView status,Actions a){
         context=c;actions=a;

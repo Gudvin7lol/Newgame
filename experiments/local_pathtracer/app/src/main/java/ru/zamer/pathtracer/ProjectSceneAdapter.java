@@ -140,6 +140,10 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                 JSONObject o=items.getJSONObject(i);boolean wall=key.equals("walls");
                 JSONArray c=o.getJSONArray("center"),size=wall?null:o.getJSONArray("size");
                 double bottom=o.getDouble(wall?"bottom":"elevation"),height=wall?o.getDouble("height"):size.getDouble(1);
+                actions.solids.add(new WalkActions.Solid(wall?Integer.MIN_VALUE:i,
+                    (float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),
+                    (float)o.getDouble("angleRad"),(float)(.001*(wall?o.getDouble("length"):size.getDouble(0))),
+                    (float)(.001*(wall?o.getDouble("thickness"):size.getDouble(2))),(float)bottom*.001f,(float)(bottom+height)*.001f));
                 if(wall){
                     float cx=(float)((c.getDouble(0)-ox)*.001),cz=(float)((c.getDouble(1)-oz)*.001);
                     float a=(float)o.getDouble("angleRad"),half=(float)o.getDouble("length")*.0005f;
@@ -248,6 +252,31 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         long bytes=4L*STRIDE*(bodyCount+roofCount);
         body=roof=null;order=null;centers=null;nodes=null;
         return bytes;
+    }
+    // Only on a changed pose at capture time. Reuse GPU geometry without
+    // retaining another permanent copy of the full scene in the Java heap.
+    private FloatBuffer readPose(int id,int count){
+        if(count==0)return null;
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,id);
+        Buffer map=GLES30.glMapBufferRange(GLES30.GL_ARRAY_BUFFER,0,count*STRIDE*4,GLES30.GL_MAP_READ_BIT);
+        if(!(map instanceof ByteBuffer))throw new IllegalStateException("Scene readback");
+        return ((ByteBuffer)map).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+    private boolean unmap(int id){
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,id);
+        return GLES30.glUnmapBuffer(GLES30.GL_ARRAY_BUFFER);
+    }
+    Packed repack(int[] gpu,int[] ceiling){
+        try{
+            body=readPose(gpu[1],bodyCount);roof=readPose(ceiling[1],roofCount);
+            return pack();
+        }finally{
+            boolean ok=body==null||unmap(gpu[1]);
+            if(roof!=null)ok&=unmap(ceiling[1]);
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
+            releaseCpuGeometry();
+            if(!ok)throw new IllegalStateException("Invalid GPU geometry");
+        }
     }
     private float v(int vertex,int field){
         return vertex<bodyCount?body.get(vertex*STRIDE+field):roof.get((vertex-bodyCount)*STRIDE+field);

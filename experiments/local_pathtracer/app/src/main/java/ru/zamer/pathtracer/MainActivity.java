@@ -478,6 +478,16 @@ public final class MainActivity extends Activity {
                 public void top(){submit(()->{renderer.toggleTop();boolean top=renderer.topView();runOnUiThread(()->projectChrome.topState(top));});}
                 public void walls(){submit(()->{renderer.planWalls=!renderer.planWalls;renderer.cameraTranslated();renderer.reset();boolean show=renderer.planWalls;runOnUiThread(()->projectChrome.wallState(show));});}
                 public void freeWalk(){submit(()->{renderer.walk.freeWalk=!renderer.walk.freeWalk;boolean free=renderer.walk.freeWalk;runOnUiThread(()->projectChrome.walkState(free));});}
+                public void tune(int power,int kelvin,boolean strip){
+                    submit(()->{
+                        if(renderer.projectScene==null)return;
+                        WalkActions a=renderer.projectScene.actions;
+                        a.intensity=power*.01f;a.kelvin=kelvin;
+                        if(strip&&a.strips.isEmpty()&&!a.strip)renderer.tip("Добавь навесной шкаф Linea, Vitra или Corner");
+                        a.strip=strip;a.refresh(renderer.projectScene);
+                        renderer.syncLights();
+                    });
+                }
                 public void daylight(int choice){
                     submit(()->{renderer.lightingMode=choice;renderer.screenGiSamples=0;
                         renderer.exposureValid=false;renderer.taaValid=false;renderer.reset();});
@@ -533,7 +543,15 @@ public final class MainActivity extends Activity {
         }
         uiHandler.removeCallbacks(settle);renderer.touchActive=false;
         photoStarted=!photoStarted;paused=false;final boolean render=photoStarted;
-        submit(()->{renderer.smoothLook(true);renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
+        submit(()->{
+            if(render&&!renderer.preparePose()){
+                runOnUiThread(()->{
+                    photoStarted=false;projectChrome.photoState(false);
+                    android.widget.Toast.makeText(this,"Не удалось обновить геометрию для фото",android.widget.Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            renderer.smoothLook(true);renderer.mode=render?2:1;renderer.paused=false;renderer.moving=false;renderer.reset();});
         projectChrome.photoState(render);
         if(render)projectChrome.photoReady(false);
     }
@@ -635,7 +653,7 @@ public final class MainActivity extends Activity {
             yaw+=dx;pitch=Math.max(-1.25f,Math.min(1.25f,pitch+dy));
             reset();
         }
-        float dayScale(){return lightingMode==2?.08f:lightingMode==1?.65f:1f;}
+        float dayScale(){return lightingMode==3?.012f:lightingMode==2?.08f:lightingMode==1?.65f:1f;}
         int shadowMesh=-1;
         int shadowAtlasTex,shadowAtlasFbo,atlasMesh=-1,skyProgram;
         int previewProgram,primaryProgram,convergeProgram,hybridProgram,cacheDepthBuffer,mode=0;
@@ -850,6 +868,7 @@ public final class MainActivity extends Activity {
             adaptivePreview.resetAt(previewQuality==4?3:2);adaptiveEffects.reset();stageProfiler.invalidate();frameStats.reset();lastGameFrame=lastPreviewReport=0;previewFrames=0;
         }
         @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
+            mirrorTexture=mirrorFbo=mirrorDepth=0;
             failed=false;initialized=false;screenW=0;screenH=0;textures=new int[2];fbos=new int[2];
             // A recreated context cannot reuse any old motion history or optional program ID.
             stopWalk();walkBudget.reset();walkReduced=false;lastPreviewReport=0;previewFrames=0;
@@ -1054,7 +1073,19 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(p,"projectWindowCount"),projectScene.windowCount);
             GLES30.glUniform4fv(loc(p,"projectWindowCenter[0]"),projectScene.windowCount,projectScene.windowCenter,0);
             GLES30.glUniform4fv(loc(p,"projectWindowAxis[0]"),projectScene.windowCount,projectScene.windowAxis,0);
-            int lamps=projectLamps?projectScene.actions.visible:0;
+            WalkActions controls=projectScene.actions;
+            int lamps=projectLamps?controls.visible:0;
+            float warmth=Math.max(0,Math.min(1,(6500-controls.kelvin)/4300f));
+            float energy=controls.intensity;
+            GLES30.glUniform3f(loc(p,"lampTint"),energy,energy*(1-.35f*warmth),energy*(1-.69f*warmth));
+            if(p==previewProgram){
+                int n=lamps==0?0:controls.shadows(walkReduced?6:14);
+                GLES30.glUniform1i(loc(p,"blockerCount"),n);
+                if(n>0){
+                    GLES30.glUniform4fv(loc(p,"shadowBox[0]"),n,controls.blocker,0);
+                    GLES30.glUniform4fv(loc(p,"shadowAxes[0]"),n,controls.axes,0);
+                }
+            }
             GLES30.glUniform1i(loc(p,"projectLampCount"),lamps);
             if(p==previewProgram){
                 int walls=lamps==0?0:projectScene.occluderCount;
@@ -1066,12 +1097,108 @@ public final class MainActivity extends Activity {
             }
             if(lamps>0){GLES30.glUniform4fv(loc(p,"projectLampPosition[0]"),lamps,projectScene.actions.positions,0);GLES30.glUniform4fv(loc(p,"projectLampDirection[0]"),lamps,projectScene.actions.directions,0);}
         }
+        // One planar reflection per frame, shared by coplanar mirrors.
+        private int mirrorTexture,mirrorFbo,mirrorDepth;
+        private static final int MIRROR_SIDE=480;
+        private boolean mirrorTarget(){
+            if(mirrorFbo!=0)return mirrorFbo>0;
+            int[] id=new int[1];
+            GLES30.glGenTextures(1,id,0);mirrorTexture=id[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,mirrorTexture);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_RGBA8,MIRROR_SIDE,MIRROR_SIDE,0,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,null);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,0);
+            GLES30.glGenRenderbuffers(1,id,0);mirrorDepth=id[0];
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,mirrorDepth);
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER,GLES30.GL_DEPTH_COMPONENT16,MIRROR_SIDE,MIRROR_SIDE);
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER,0);
+            GLES30.glGenFramebuffers(1,id,0);mirrorFbo=id[0];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,mirrorFbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER,GLES30.GL_COLOR_ATTACHMENT0,GLES30.GL_TEXTURE_2D,mirrorTexture,0);
+            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER,GLES30.GL_DEPTH_ATTACHMENT,GLES30.GL_RENDERBUFFER,mirrorDepth);
+            if(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)==GLES30.GL_FRAMEBUFFER_COMPLETE)return true;
+            GLES30.glDeleteFramebuffers(1,new int[]{mirrorFbo},0);
+            GLES30.glDeleteTextures(1,new int[]{mirrorTexture},0);
+            GLES30.glDeleteRenderbuffers(1,new int[]{mirrorDepth},0);
+            mirrorFbo=-1;return false;
+        }
+        private void drawMirror(int w,int h,float jx,float jy,boolean aoReady){
+            int p=previewProgram;
+            bindUnit(p,"planarMap",0,1);
+            GLES30.glUniform1i(loc(p,"mirrorMode"),0);
+            if(!projectMode||projectScene==null||planView()||projectScene.actions.mirrors.isEmpty())return;
+            float ex=eyeX(),ez=eyeZ(),fx=(float)Math.sin(yaw),fz=-(float)Math.cos(yaw);
+            float[] m=null;float best=Float.MAX_VALUE,d=0;
+            for(float[] item:projectScene.actions.mirrors){
+                float x=ex-item[0],z=ez-item[2],dist=x*item[3]+z*item[4],r=x*x+z*z;
+                float forward=-x*fx-z*fz;
+                if(dist<.012f||forward<-.5f*item[5]||r>=best)continue;
+                if(Math.abs(x*fz-z*fx)>Math.max(0,forward)*.85f*w/h+item[5]*.76f)continue;
+                m=item;best=r;d=dist;
+            }
+            if(m==null)return;
+            if(!mirrorTarget()){
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaActive?aaFbos[0]:0);return;
+            }
+            float along=fx*m[3]+fz*m[4];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,mirrorFbo);
+            int side=MIRROR_SIDE;
+            GLES30.glViewport(0,0,side,side);
+            GLES30.glClearColor(.67f,.75f,.84f,1);
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT|GLES30.GL_DEPTH_BUFFER_BIT);
+            GLES30.glUniform4f(loc(p,"mirrorPlane"),m[0],m[2],m[3],m[4]);
+            GLES30.glUniform1i(loc(p,"mirrorMode"),1);
+            GLES30.glUniform3f(loc(p,"cameraEye"),ex-2*d*m[3],eyeY(),ez-2*d*m[4]);
+            GLES30.glUniform1f(loc(p,"yaw"),(float)Math.atan2(fx-2*along*m[3],-fz+2*along*m[4]));
+            GLES30.glUniform2f(loc(p,"jitterNdc"),0,0);
+            GLES30.glUniform1i(loc(p,"ssrOutput"),0);GLES30.glUniform1i(loc(p,"giOutput"),0);
+            GLES30.glUniform1i(loc(p,"aoEnabled"),0);GLES30.glUniform1i(loc(p,"linearHDR"),0);
+            drawGameGeometry();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaActive?aaFbos[0]:0);
+            GLES30.glViewport(0,0,w,h);
+            eyeUniform(p);GLES30.glUniform1f(loc(p,"yaw"),yaw);
+            GLES30.glUniform2f(loc(p,"jitterNdc"),jx,jy);
+            GLES30.glUniform1i(loc(p,"ssrOutput"),ssrActive?1:0);
+            GLES30.glUniform1i(loc(p,"giOutput"),screenGiActive?1:0);
+            GLES30.glUniform1i(loc(p,"aoEnabled"),aoReady?1:0);
+            GLES30.glUniform1i(loc(p,"linearHDR"),aaActive&&aaHdr?1:0);
+            bindUnit(p,"planarMap",mirrorTexture,1);GLES30.glUniform1i(loc(p,"mirrorMode"),2);
+        }
+        private int packedPose;
+        private void refreshSceneData(int id,int rows,ByteBuffer data){
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id);
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D,0,0,0,dataWidth,rows,GLES30.GL_RGBA,GLES30.GL_FLOAT,data.asFloatBuffer());
+            int err=GLES30.glGetError();
+            if(err!=0)throw new IllegalStateException("Pose update "+err);
+        }
+        boolean preparePose(){
+            if(!projectMode||projectScene==null)return true;
+            WalkActions a=projectScene.actions;
+            a.tick(projectBody[1],System.nanoTime(),false);
+            if(a.pose==packedPose)return true;
+            try{
+                GLES30.glGetError();
+                ProjectSceneAdapter.Packed p=projectScene.repack(projectBody,projectRoof);
+                if(p.nodeCount!=nodeCount)throw new IllegalStateException("BVH count");
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                refreshSceneData(bvhTexture,p.nodeRows,p.nodes);
+                refreshSceneData(triangleTexture,p.triangleRows,p.triangles);
+                packedPose=a.pose;
+                invalidateCameraReuse();
+                return true;
+            }catch(RuntimeException|OutOfMemoryError ex){
+                android.util.Log.w("ZAMER_PT","Photo pose failed",ex);return false;
+            }
+        }
         private void loadProject()throws Exception{
             java.io.File file=new java.io.File(getCacheDir(),"zamer-project-scene-v1.json");
             if(file.length()<=0||file.length()>2*1024*1024)throw new IllegalArgumentException("Project snapshot size");
             byte[] raw;try(java.io.FileInputStream in=new java.io.FileInputStream(file)){raw=in.readAllBytes();}
             ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets());
-            projectScene=scene;
+            projectScene=scene;packedPose=0;
             projectLamps=scene.actions.visible>0;
             runOnUiThread(()->{if(projectChrome!=null)projectChrome.lightState(projectLamps);});
             projectBody=scene.upload(scene.body,scene.bodyCount);projectRoof=scene.upload(scene.roof,scene.roofCount);
@@ -2701,6 +2828,7 @@ public final class MainActivity extends Activity {
             bindUnit(previewProgram,"cachedAoMap",cachedAoActive?aoCachedTex:0,15);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE7);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,shadowTex);GLES30.glUniform1i(loc(previewProgram,"shadowMap"),7);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            drawMirror(drawW,drawH,jx,jy,aoReady);
             drawCameraGeometry(jx,jy);
             if(ssrActive||screenGiActive)GLES30.glDrawBuffers(1,new int[]{GLES30.GL_COLOR_ATTACHMENT0},0);
             glassActive=false;
@@ -2794,7 +2922,7 @@ public final class MainActivity extends Activity {
                         double frameMs=(frameStart-lastGameFrame)/1e6;
                         frameStats.add(frameMs);
                         int priorTier=adaptivePreview.tier();
-                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs,autoEffects&&adaptiveEffects.stage()>=3);
+                        if(previewQuality==4&&!aaUnavailable)adaptivePreview.observe(frameMs,autoEffects&&adaptiveEffects.stage()>=3,projectMode&&walkReduced);
                         boolean tierChanged=priorTier!=adaptivePreview.tier();
                         // Start a fresh effects measurement after reallocating
                         // resolution-dependent targets; avoid two changes at once.
@@ -2847,7 +2975,7 @@ public final class MainActivity extends Activity {
                 }
                 boolean adapt=adaptive&&precision==0;
                 if(adapt)pollConvergence();
-                int batch=Math.min(limit-index,projectMode?(index<2||requestedSamples<=12?1:2):mode==2?4:2);
+                int batch=Math.min(limit-index,projectMode?(index<2?1:index<12?2:4):mode==2?4:2);
                 if(!earlyDone&&(index==0||(!paused&&index<limit))){
                     int next=1-current;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,fbos[next]);
@@ -2889,7 +3017,7 @@ public final class MainActivity extends Activity {
                 GLES30.glUniform1f(loc(trace,"dayScale"),dayScale());
                     GLES30.glUniform1i(loc(trace,"lowPrecision"),precision);
                     GLES30.glUniform1f(loc(trace,"yaw"),yaw);GLES30.glUniform1f(loc(trace,"pitch"),pitch);
-                    int rows=Math.max(1,Math.min(height,(projectMode?(24576/batch):mode==2?320000:160000)/Math.max(1,width)));
+                    int rows=Math.max(1,Math.min(height,(projectMode?(49152/batch):mode==2?320000:160000)/Math.max(1,width)));
                     int count=Math.min(rows,height-tileY);
                     GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
                     GLES30.glScissor(0,tileY,width,count);

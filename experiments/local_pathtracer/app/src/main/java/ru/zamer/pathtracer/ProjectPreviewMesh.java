@@ -254,7 +254,7 @@ final class ProjectPreviewMesh {
         float ca=(float)Math.cos(angle),sa=(float)Math.sin(angle);
         box(x+ca*u-sa*v,z+sa*u+ca*v,bottom,width,height,depth,angle,color);
     }
-    private void opening(JSONObject o,double ox,double oz)throws Exception{
+    private void opening(JSONObject o,double ox,double oz,WalkActions actions,int id)throws Exception{
         String type=o.getString("type");
         boolean window="window".equals(type);
         if(!window&&!"door".equals(type))return;
@@ -290,21 +290,43 @@ final class ProjectPreviewMesh {
             for(int i=1;i<panes;i++)localBox(x,z,a,w*((float)i/panes-.5f),0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
                 h-2*bar,Math.min(depth,Math.max(.035f,depth*.62f)),frame);
             localBox(x,z,a,0,0,bottom,w+.10f,Math.min(.028f,bar),Math.min(wall,Math.max(.025f,wall-.008f)),frame);
-            // One two-sided sheet. The measured opening remains a light portal.
-            float half=(w-2*bar)*.5f,dx=(float)Math.cos(a)*half,dz=(float)Math.sin(a)*half;
-            float[] left=p(x-dx,bottom+bar,z-dz),right=p(x+dx,bottom+bar,z+dz);
-            float[] lt=p(x-dx,bottom+h-bar,z-dz),rt=p(x+dx,bottom+h-bar,z+dz);
-            float[] axis=p(-(float)Math.sin(a),0,(float)Math.cos(a)),tint=p(.74f,.86f,.91f);
-            finish=-3;moduleX=.09f;moduleY=0;joint=-1;stagger=.065f;
-            tri(left,right,rt,axis,tint);tri(left,rt,lt,axis,tint);
-            finish=joint=stagger=0;moduleX=moduleY=1;
+            // Each sash turns independently within its measured aperture.
+            float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
+            float leaf=(w-2*bar)/panes;
+            for(int j=0;j<panes;j++){
+                float mid=leaf*(j+.5f-panes*.5f),edge=j<(panes+1)/2?-1:1;
+                float rail=Math.min(.027f,leaf*.12f),inside=leaf-.025f;
+                if(inside<.04f||h-2*bar<.08f)continue;
+                int first=count();
+                for(int dir:new int[]{-1,1}){
+                    localBox(x,z,a,mid+dir*(inside-rail)/2,0,bottom+bar,rail,h-2*bar,.038f,frame);
+                    localBox(x,z,a,mid,0,bottom+bar+(dir<0?0:h-2*bar-rail),inside-2*rail,rail,.038f,frame);
+                }
+                float grip=mid-edge*(inside-rail)/2;
+                localBox(x,z,a,grip,.033f,bottom+h*.5f,.014f,Math.min(.11f,h*.18f),.03f,rgb(0xff898781));
+                float half=(inside-rail)*.5f,dx=ca*half,dz=sa*half;
+                float mx=x+ca*mid,mz=z+sa*mid;
+                float[] left=p(mx-dx,bottom+bar,z+sa*mid-dz),right=p(mx+dx,bottom+bar,mz+dz);
+                float[] lt=p(mx-dx,bottom+h-bar,mz-dz),rt=p(mx+dx,bottom+h-bar,mz+dz);
+                float[] axis=p(-sa,0,ca),tint=p(.74f,.86f,.91f);
+                finish=-3;moduleX=.09f;moduleY=0;joint=-1;stagger=.065f;
+                tri(left,right,rt,axis,tint);tri(left,rt,lt,axis,tint);
+                finish=joint=stagger=0;moduleX=moduleY=1;
+                float hinge=mid+edge*inside*.5f;
+                // Choose the side facing the room using the floor polygons.
+                float sign=actions.roomSide(x,z,a,wall);
+                actions.leaf(first,count(),x+ca*hinge,z+sa*hinge,edge*sign*1.14f,a,0,0);
+            }
             return;
         }
         String swing=o.optString("doorSwing","leftIn");
         float sign=swing.startsWith("right")?1:-1;
         if(kind.equals("sliding")||kind.equals("pocket")){
             float offset=kind.equals("pocket")?0:(wall*.5f+.045f)*(swing.endsWith("Out")?-1:1);
-            localBox(x,z,a,sign*w*.55f,offset,bottom+.008f,w,h-bar-.008f,.042f,rgb(0xffa66e42));
+            int first=count();
+            localBox(x,z,a,0,offset,bottom+.008f,w-2*bar,h-bar-.008f,.042f,rgb(0xffa66e42));
+            float travel=sign*(w-2*bar);
+            actions.leaf(first,count(),x,z,0,a,(float)Math.cos(a)*travel,(float)Math.sin(a)*travel);
             return;
         }
         int leaves=kind.equals("pair")?2:1;
@@ -314,7 +336,7 @@ final class ProjectPreviewMesh {
         float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
         float hinge=hingeSign*(w*.5f-bar);
         float hx=x+ca*hinge,hz=z+sa*hinge;
-        float leafAngle=a-(opensIn?1:-1)*hingeSign*(float)Math.toRadians(42);
+        int first=count();float leafAngle=a;
         float leafW=(w-2*bar)/leaves,leafH=h-bar-.008f,leafD=.042f;
         if(leafW<=.01f||leafH<=.01f)return;
         float u=-hingeSign*leafW*.5f;
@@ -332,6 +354,7 @@ final class ProjectPreviewMesh {
             localBox(hx,hz,leafAngle,latch+hingeSign*Math.min(.04f,leafW*.10f),side*.058f,
                 handleY,Math.min(.105f,leafW*.25f),.018f,.018f,metal);
         }
+        actions.leaf(first,count(),hx,hz,(opensIn?1:-1)*hingeSign*1.55f,a,0,0);
         }
     }
     private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){
@@ -371,6 +394,86 @@ final class ProjectPreviewMesh {
             this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;this.floorEnd=floorEnd;this.wallEnd=wallEnd;
         }
     }
+    private void disc(float x,float y,float z,float a,float side,float radius,float height,int color){
+        float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
+        float[] n=p(-sa*side,0,ca*side),c=rgb(color);
+        float[] center=p(x+n[0]*height,y,z+n[2]*height),prev=null;
+        for(int i=0;i<=24;i++){
+            double t=i*Math.PI/12;float u=(float)Math.cos(t)*radius;
+            float[] pt=p(center[0]+ca*u,y+radius*(float)Math.sin(t),center[2]+sa*u);
+            if(i>0){if(side>0)tri(center,prev,pt,n,c);else tri(center,pt,prev,n,c);}
+            prev=pt;
+        }
+    }
+    private void details(WalkActions actions,String path,ProjectGlb glb,int start,float x,float y,float z,float w,float h,float d,float a)throws Exception{
+        String key=path.substring(path.lastIndexOf('/')+1);
+        float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
+        boolean fridge=key.equals("zm_k05.glb"),oven=key.equals("zm_k03.glb");
+        JSONArray meta=actions.catalog==null?null:actions.catalog.optJSONArray(key);
+        if(meta!=null&&glb.count()==meta.optInt(0)&&meta.length()>2){
+            JSONArray zones=meta.getJSONArray(2);
+            // Move flat shadow inserts and solid appliance infill into the rear liner.
+            for(int i=0;i<zones.length();i++){
+                JSONArray q=zones.getJSONArray(i);
+                for(int j=q.getInt(0);j<q.getInt(1);j++){
+                    int k=(start+j)*STRIDE;float px=pages.get(k),pz=pages.get(k+2);
+                    float v=ca*(pz-z)-sa*(px-x);
+                    float diff=(-.485f*d+.042f*(v+d*.5f))-v;
+                    pages.writable(k)[k%pages.size]-=sa*diff;
+                    pages.writable(k+2)[(k+2)%pages.size]+=ca*diff;
+                }
+            }
+        }
+        if(fridge||oven){
+            float bottom=y+h*(fridge?.025f:.29f),height=h*(fridge?.965f:.65f);
+            float[] trim=rgb(fridge?0xffdbdedc:0xff333534);
+            float[] lining=rgb(fridge?0xffeef0ea:0xff242629);
+            float inner=w*.858f,depth=d*.83f;
+            for(int side:new int[]{-1,1}){
+                localBox(x,z,a,side*w*.462f,-d*.044f,bottom,w*.067f,height,depth,trim);
+                localBox(x,z,a,0,-d*.044f,bottom+(side>0?height-.028f:0),inner,.028f,depth,trim);
+            }
+            localBox(x,z,a,0,-d*.424f,bottom,inner,height,.014f,lining);
+            if(fridge){
+                for(float f:new float[]{.12f,.235f,.365f,.499f,.633f,.767f,.898f}){
+                    float sy=y+h*f;
+                    localBox(x,z,a,0,-.07f*d,sy,inner,.012f,depth*.79f,lining);
+                    localBox(x,z,a,0,.26f*d,sy-.002f,inner,.017f,.012f,rgb(0xff94abae));
+                    if(f<.5f){
+                        localBox(x,z,a,0,.23f*d,sy+.015f,inner*.95f,.074f,.01f,rgb(0xffc7dadb));
+                        localBox(x,z,a,0,.24f*d,sy+.065f,inner*.3f,.013f,.02f,trim);
+                    }
+                }
+            }else{
+                localBox(x,z,a,0,.398f*d,bottom+h*.525f,inner,h*.10f,.025f,lining);
+                for(float f:new float[]{.415f,.562f,.697f}){
+                    for(int j=-7;j<=7;j++)localBox(x,z,a,j*w*.053f,-.04f*d,y+f*h,.005f,.006f,depth*.84f,rgb(0xff949799));
+                    for(int j:new int[]{-1,1})localBox(x,z,a,0,-.04f*d+j*depth*.42f,y+f*h,inner,.008f,.008f,rgb(0xffabacaa));
+                }
+            }
+        }
+        if(key.equals("zm_b04.glb")||key.equals("zm_b07.glb")||key.equals("zm_b25.glb")){
+            boolean compact=key.contains("b25");
+            float depth=d*(compact?.398f:.43f),cy=y+h*(compact?.482f:.464f);
+            for(int j=0;j<4;j++)disc(x,cy,z,a,1,w*(.325f-j*.024f),depth+j*.001f,new int[]{0xff303336,0xff888a89,0xff4b4d50,0xff15171a}[j]);
+            for(int j=0;j<42;j++){
+                float u=(float)Math.sin(j*Math.PI/21)*w*.228f;
+                disc(x+ca*u,cy+(float)Math.cos(j*Math.PI/21)*w*.228f,z+sa*u,a,1,.003f,depth+.005f,0xff515456);
+            }
+        }
+        if(key.startsWith("zm_b09")){
+            float v=.465f*d;
+            actions.mirrors.add(new float[]{x-sa*v,y+h*.5f,z+ca*v,-sa,ca,w,h});
+        }
+        if((key.equals("zm_k04.glb")||key.equals("zm_k12.glb")||key.equals("zm_k20.glb"))&&y>.8f){
+            float v=d*.29f;
+            localBox(x,z,a,0,v,y-.012f,w*.94f,.012f,.026f,rgb(0xff878780));
+            finish=-1;moduleX=.35f;moduleY=0;joint=-1;stagger=-64;
+            localBox(x,z,a,0,v,y-.015f,w*.92f,.004f,.019f,rgb(0xfffdf2d6));
+            finish=joint=stagger=0;moduleX=moduleY=1;
+            actions.strips.add(new float[]{x-sa*v,y-.035f,z+ca*v,w*.46f*ca,w*.46f*sa});
+        }
+    }
     static Scene fromJson(JSONObject root)throws Exception{return fromJson(root,null);}
     static Scene fromJson(JSONObject root,AssetManager assets)throws Exception{
         if(root.getInt("version")!=1||!"mm".equals(root.getString("units"))||
@@ -398,16 +501,24 @@ final class ProjectPreviewMesh {
             JSONObject w=walls.getJSONObject(i);
             height=Math.max(height,m(w.getDouble("bottom")+w.getDouble("height")));
         }
+        WalkActions actions=new WalkActions(assets);
+        for(int i=0;i<floors.length();i++){
+            JSONArray poly=floors.getJSONObject(i).getJSONArray("polygon");float[] points=new float[poly.length()*2];
+            for(int j=0;j<poly.length();j++){
+                JSONArray pt=poly.getJSONArray(j);points[2*j]=m(pt.getDouble(0)-ox);points[2*j+1]=m(pt.getDouble(1)-oz);
+            }
+            actions.rooms.add(points);
+        }
         JSONArray openings=root.optJSONArray("openings");
         if(openings!=null)for(int i=0;i<openings.length();i++)
-            body.opening(openings.getJSONObject(i),ox,oz);
+            body.opening(openings.getJSONObject(i),ox,oz,actions,i);
         int wallEnd=body.count();
         ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
         textures.closeUp=objects.length()<=3;
-        WalkActions actions=new WalkActions(assets);
+
         int fixtureIndex=0;
         int[] objectStarts=new int[objects.length()+1];
         for(int i=0;i<objects.length();i++){
@@ -445,6 +556,7 @@ final class ProjectPreviewMesh {
                     imported=body.addModel(model,x,z,bottom,w,h,d,yaw);
                     if(imported){
                         actions.model(i,path,model,objectStarts[i],x,bottom,z,w,h,d,yaw);
+                        body.details(actions,path,model,objectStarts[i],x,bottom,z,w,h,d,yaw);
                         // Preserve the emitter ID in the existing negative sheen tag.
                         if(lampTag>0)for(int j=objectStarts[i]*STRIDE+15;j<body.used;j+=STRIDE){
                             if(body.pages.get(j)<0)body.pages.writable(j)[j%body.pages.size]=-lampTag;
@@ -498,7 +610,14 @@ final class ProjectPreviewMesh {
                                 channels=Math.min(3,Math.max(channels,link.optInt("channel")));
                         }
                         if(channels==0){
-                            body.box(xx,zz,yy-.026f,.052f,.052f,.004f,angle,rgb(0xffd5d0c7));
+                            if(kind.equals("socket220")||type.equals("socket")&&count==1){
+                                body.disc(xx,yy,zz,angle,side,.028f,.003f,0xff9b988e);
+                                body.disc(xx,yy,zz,angle,side,.024f,.0036f,0xfff6f3eb);
+                                for(int edge:new int[]{-1,1}){
+                                    body.disc(xx+nz*.0095f*edge,yy,zz-nx*.0095f*edge,angle,side,.003f,.004f,0xff302e2a);
+                                    body.box(xx+nx*.004f,zz+nz*.004f,yy+edge*.019f-.002f,.009f,.004f,.003f,angle,rgb(0xff898982));
+                                }
+                            }else body.box(xx,zz,yy-.026f,.052f,.052f,.004f,angle,rgb(0xffd5d0c7));
                             continue;
                         }
                         body.box(xx,zz,yy-.030f,.060f,.060f,.004f,angle,rgb(0xff363433));
