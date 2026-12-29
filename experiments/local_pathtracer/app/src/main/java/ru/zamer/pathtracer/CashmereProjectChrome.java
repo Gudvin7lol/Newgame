@@ -33,6 +33,7 @@ final class CashmereProjectChrome {
     private int currentDay;
     private int power=100,kelvin=3200;
     private boolean strip;
+    void stripState(boolean value){strip=value;}
     void lighting(){
         final android.app.Dialog dialog=new android.app.Dialog(context);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);

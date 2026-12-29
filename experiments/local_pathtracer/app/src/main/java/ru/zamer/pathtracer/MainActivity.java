@@ -484,7 +484,10 @@ public final class MainActivity extends Activity {
                         WalkActions a=renderer.projectScene.actions;
                         a.intensity=power*.01f;a.kelvin=kelvin;
                         if(strip&&a.strips.isEmpty()&&!a.strip)renderer.tip("Добавь навесной шкаф Linea, Vitra или Corner");
-                        a.strip=strip;a.refresh(renderer.projectScene);
+                        a.strip=strip&&!a.strips.isEmpty();a.refresh(renderer.projectScene);
+                        if(a.strip&&a.visible==16&&a.directions[63]!=64){
+                            a.strip=false;renderer.tip("Для ленты выключи один светильник");
+                        }
                         renderer.syncLights();
                     });
                 }
@@ -1055,8 +1058,8 @@ public final class MainActivity extends Activity {
         void syncLights(){
             projectLamps=projectScene.actions.visible>0;
             screenGiSamples=0;taaValid=false;exposureValid=false;volumeKey=-1;reset();
-            boolean on=projectLamps;
-            runOnUiThread(()->{if(projectChrome!=null)projectChrome.lightState(on);});
+            boolean on=projectLamps,led=projectScene.actions.strip;
+            runOnUiThread(()->{if(projectChrome!=null){projectChrome.lightState(on);projectChrome.stripState(led);}});
         }
         void tapWalk(float u,float v){
             if(projectScene==null||projectView!=1)return;

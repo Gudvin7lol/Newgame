@@ -315,7 +315,7 @@ final class ProjectPreviewMesh {
                 float hinge=mid+edge*inside*.5f;
                 // Choose the side facing the room using the floor polygons.
                 float sign=actions.roomSide(x,z,a,wall);
-                actions.leaf(first,count(),x+ca*hinge,z+sa*hinge,edge*sign*1.14f,a,0,0);
+                actions.leaf(id,first,count(),x+ca*hinge,z+sa*hinge,edge*sign*1.14f,a,0,0);
             }
             return;
         }
@@ -326,7 +326,7 @@ final class ProjectPreviewMesh {
             int first=count();
             localBox(x,z,a,0,offset,bottom+.008f,w-2*bar,h-bar-.008f,.042f,rgb(0xffa66e42));
             float travel=sign*(w-2*bar);
-            actions.leaf(first,count(),x,z,0,a,(float)Math.cos(a)*travel,(float)Math.sin(a)*travel);
+            actions.leaf(id,first,count(),x,z,0,a,(float)Math.cos(a)*travel,(float)Math.sin(a)*travel);
             return;
         }
         int leaves=kind.equals("pair")?2:1;
@@ -354,7 +354,7 @@ final class ProjectPreviewMesh {
             localBox(hx,hz,leafAngle,latch+hingeSign*Math.min(.04f,leafW*.10f),side*.058f,
                 handleY,Math.min(.105f,leafW*.25f),.018f,.018f,metal);
         }
-        actions.leaf(first,count(),hx,hz,(opensIn?1:-1)*hingeSign*1.55f,a,0,0);
+        actions.leaf(id,first,count(),hx,hz,(opensIn?1:-1)*hingeSign*1.55f,a,0,0);
         }
     }
     private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){

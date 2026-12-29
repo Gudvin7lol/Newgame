@@ -194,9 +194,11 @@ final class WalkActions {
         return -1;
     }
     int pose;private boolean wasWalking;
-    void leaf(int first,int end,float x,float z,float angle,float yaw,float dx,float dz){
+    void leaf(int aperture,int first,int end,float x,float z,float angle,float yaw,float dx,float dz){
         if(end<=first)return;
-        Action a=new Action();a.owner=-2-actions.size();a.yaw=yaw;a.slide=angle==0;
+        // Both leaves share one measured frame. Their handle envelopes
+        // overlap briefly at the meeting stile, unlike an unrelated door.
+        Action a=new Action();a.owner=-2-aperture;a.yaw=yaw;a.slide=angle==0;
         Part p=new Part(first,end);
         p.tracks.add(new Track(first,end,x,0,z,dx,a.slide?0:1,dz,angle));
         a.parts.add(p);actions.add(a);
