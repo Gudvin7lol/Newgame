@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'equipment_placement_service.dart';
 import 'geometry_service.dart';
 
 class DemoProjectFactory {
@@ -269,6 +270,13 @@ class DemoProjectFactory {
       ],
     );
 
+    // Resolve the ceiling mount and create the linked points before the
+    // initial save. Opening the planner must leave stored projects untouched.
+    for (final object in floor.planObjects) {
+      if (object.type == PlanObjectType.lighting) {
+        EquipmentPlacementService.moveBy(object, floor: floor);
+      }
+    }
     GeometryService.syncRoomMetadata(floor);
     final faces = GeometryService.roomFaces(floor);
     for (final face in faces) {

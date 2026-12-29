@@ -14,7 +14,8 @@ void main() {
         expect(model.pathForLod(level), item.model3d, reason: item.id);
       }
     }
-    final objects = DemoProjectFactory.create().floors.single.planObjects;
+    final floor = DemoProjectFactory.create().floors.single;
+    final objects = floor.planObjects;
     for (final o in objects) {
       final model = ZamerModelAssetCatalog.byId(o.catalogId)!;
       expect([o.widthMm, o.depthMm, o.heightMm], [
@@ -25,6 +26,10 @@ void main() {
     expect(spots, hasLength(6));
     for (final s in spots) {
       expect(s.elevationMm + s.heightMm, 2700);
+      final point = floor.electricalPoints.singleWhere(
+        (p) => p.id == 'fixture:${s.id}',
+      );
+      expect([point.xMm, point.yMm, point.heightMm], [s.xMm, s.yMm, 2700]);
     }
   });
 
