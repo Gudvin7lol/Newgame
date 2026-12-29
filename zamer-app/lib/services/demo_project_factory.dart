@@ -1,5 +1,6 @@
 import '../models/models.dart';
 import 'equipment_placement_service.dart';
+import 'electrical_mechanism_edit.dart';
 import 'geometry_service.dart';
 
 class DemoProjectFactory {
@@ -277,6 +278,40 @@ class DemoProjectFactory {
         EquipmentPlacementService.moveBy(object, floor: floor);
       }
     }
+    // Station measured from each wall's first node. The switches and lamps
+    // are ordinary editable points, including the two keys in the corridor.
+    void switchAt(String wallId, double mm, int side, List<String> loads) {
+      final wall = floor.wallById(wallId)!;
+      final a = floor.nodeById(wall.startNodeId)!;
+      final b = floor.nodeById(wall.endNodeId)!;
+      final t = mm / floor.wallLengthMm(wall);
+      final point = ElectricalPoint(
+        id: 'demo-switch-${loads.first}',
+        type: ElectricalPointType.switchPoint,
+        xMm: a.xMm + (b.xMm - a.xMm) * t,
+        yMm: a.yMm + (b.yMm - a.yMm) * t,
+        heightMm: 950, wallId: wallId, wallOffsetMm: mm, wallSide: side,
+        label: 'Выключатель', circuit: 'Освещение',
+        modules: [loads.length == 1 ? ElectricalModuleType.switch1 : ElectricalModuleType.switch2],
+      );
+      ElectricalMechanismEdit.initialize(point);
+      floor.electricalPoints.add(point);
+      const names = {'bed':'Спальня','living':'Гостиная','kitchen':'Кухня',
+        'corridor':'Коридор','bath':'Ванная','hall':'Прихожая'};
+      for (var i = 0; i < loads.length; i++) {
+        final room = loads[i];
+        floor.lightGroups.add(ElectricalLightGroup(
+          id: 'demo-light-$room', name: names[room]!, pointId: point.id,
+          mechanismId: point.mechanismRecords.single.id, channel: i + 1,
+          lightIds: ['fixture:demo-spot-$room'],
+        ));
+      }
+    }
+    switchAt('w14', 1610, -1, ['bed']);
+    switchAt('w16', 340, -1, ['living']);
+    switchAt('w13', 390, 1, ['kitchen']);
+    switchAt('w17', 255, 1, ['corridor','bath']);
+    switchAt('w19', 300, 1, ['hall']);
     GeometryService.syncRoomMetadata(floor);
     final faces = GeometryService.roomFaces(floor);
     for (final face in faces) {

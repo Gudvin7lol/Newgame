@@ -982,7 +982,13 @@ void main(){
         // Approximate window irradiance in realtime; the photo path below
         // samples the same apertures with actual BVH visibility.
         float fuzz=projectFinish.x<-.5?max(0.,projectStagger):0.;
-        float glow=projectFinish.x<-.5&&projectLampCount>0?max(0.,-projectStagger):0.;
+        float glow=0.;
+        if(projectFinish.x<-.5&&projectStagger<0.){
+            for(int j=0;j<16;j++){
+                if(j>=projectLampCount)break;
+                if(abs(projectLampDirection[j].w+projectStagger)<.25)glow=1.;
+            }
+        }
         vec3 windowColor=mix(vec3(6.,3.7,2.4),vec3(4.5,5.,5.6),smoothstep(.10,.96,dayScale));
         vec3 reflection=reflect(-v,n);
         vec3 windowSpec=vec3(0);

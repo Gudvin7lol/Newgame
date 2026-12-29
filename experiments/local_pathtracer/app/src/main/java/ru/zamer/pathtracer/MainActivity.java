@@ -91,6 +91,9 @@ public final class MainActivity extends Activity {
             @Override public void move(float forward,float side){
                 submit(()->{renderer.walkForward=forward;renderer.walkSide=side;});
             }
+            @Override public void tap(float u,float v){
+                if(projectMode&&projectUiMode==1)submit(()->renderer.tapWalk(u,v));
+            }
             @Override public void look(float dx,float dy){
                 submit(()->{
                     renderer.yaw=(float)Math.IEEEremainder(renderer.yaw+dx,2*Math.PI);
@@ -479,7 +482,12 @@ public final class MainActivity extends Activity {
                     submit(()->{renderer.lightingMode=choice;renderer.screenGiSamples=0;
                         renderer.exposureValid=false;renderer.taaValid=false;renderer.reset();});
                 }
-                public void lights(){submit(()->{renderer.projectLamps=!renderer.projectLamps;renderer.screenGiSamples=0;renderer.taaValid=false;renderer.reset();boolean on=renderer.projectLamps;runOnUiThread(()->projectChrome.lightState(on));});}
+                public void lights(){submit(()->{
+                    if(renderer.projectScene==null)return;
+                    renderer.projectScene.actions.all(renderer.projectScene);
+                    renderer.syncLights();
+                });}
+                public void nextSwitch(){submit(()->renderer.nextSwitch());}
                 public void photo(){startOrEditPhoto();}
                 public void save(){submit(()->renderer.exportProjectPhoto());}
                 public void fullscreen(){projectChrome.toggleFullscreen();}
@@ -1003,12 +1011,50 @@ public final class MainActivity extends Activity {
                 initialized=true;
             }catch(Exception e){fail(e);}
         }
+        private int switchIndex;
+        private void tip(String text){
+            runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,text,android.widget.Toast.LENGTH_SHORT).show());
+        }
+        void nextSwitch(){
+            if(projectScene==null||projectView!=1)return;
+            java.util.ArrayList<WalkActions.Key> list=projectScene.actions.keys;
+            for(int i=0;i<list.size();i++){
+                WalkActions.Key k=list.get(switchIndex++%list.size());
+                for(float step:new float[]{.58f,.39f,.8f,.3f}){
+                    float x=k.x+k.nx*step,z=k.z+k.nz*step;
+                    if(!projectScene.clear(x,z))continue;
+                    stopWalk();walk.x=x;walk.z=z;pendingPan=pendingTilt=0;lastLook=0;
+                    yaw=(float)Math.atan2(-k.nx,k.nz);
+                    pitch=(float)Math.atan2(k.y-WalkCamera.HEIGHT,step);
+                    cameraTranslated();reset();
+                    tip(k.name.isEmpty()?"Нажми на клавишу":k.name+" · нажми на клавишу");
+                    return;
+                }
+            }
+            tip(list.isEmpty()?"Добавь настенный выключатель в электрике":"Нет свободного места перед выключателем");
+        }
+        void syncLights(){
+            projectLamps=projectScene.actions.visible>0;
+            screenGiSamples=0;taaValid=false;exposureValid=false;volumeKey=-1;reset();
+            boolean on=projectLamps;
+            runOnUiThread(()->{if(projectChrome!=null)projectChrome.lightState(on);});
+        }
+        void tapWalk(float u,float v){
+            if(projectScene==null||projectView!=1)return;
+            String answer=projectScene.tap(new WalkActions.Ray(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/Math.max(screenH,1),u,v));
+            if(answer==null)return;
+            if(!answer.isEmpty()){
+                syncLights();tip(answer);
+                android.util.Log.i("ZamerPlan","Walk key active="+projectScene.actions.visible);
+            }
+            else{taaValid=false;screenGiSamples=0;reset();}
+        }
         private void projectLights(int p){
             if(!projectMode||projectScene==null)return;
             GLES30.glUniform1i(loc(p,"projectWindowCount"),projectScene.windowCount);
             GLES30.glUniform4fv(loc(p,"projectWindowCenter[0]"),projectScene.windowCount,projectScene.windowCenter,0);
             GLES30.glUniform4fv(loc(p,"projectWindowAxis[0]"),projectScene.windowCount,projectScene.windowAxis,0);
-            int lamps=projectLamps?projectScene.lampCount:0;
+            int lamps=projectLamps?projectScene.actions.visible:0;
             GLES30.glUniform1i(loc(p,"projectLampCount"),lamps);
             if(p==previewProgram){
                 int walls=lamps==0?0:projectScene.occluderCount;
@@ -1018,7 +1064,7 @@ public final class MainActivity extends Activity {
                     GLES30.glUniform2fv(loc(p,"heights[0]"),walls,projectScene.heights,0);
                 }
             }
-            if(lamps>0){GLES30.glUniform4fv(loc(p,"projectLampPosition[0]"),lamps,projectScene.lampPosition,0);GLES30.glUniform4fv(loc(p,"projectLampDirection[0]"),lamps,projectScene.lampDirection,0);}
+            if(lamps>0){GLES30.glUniform4fv(loc(p,"projectLampPosition[0]"),lamps,projectScene.actions.positions,0);GLES30.glUniform4fv(loc(p,"projectLampDirection[0]"),lamps,projectScene.actions.directions,0);}
         }
         private void loadProject()throws Exception{
             java.io.File file=new java.io.File(getCacheDir(),"zamer-project-scene-v1.json");
@@ -1026,6 +1072,8 @@ public final class MainActivity extends Activity {
             byte[] raw;try(java.io.FileInputStream in=new java.io.FileInputStream(file)){raw=in.readAllBytes();}
             ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets());
             projectScene=scene;
+            projectLamps=scene.actions.visible>0;
+            runOnUiThread(()->{if(projectChrome!=null)projectChrome.lightState(projectLamps);});
             projectBody=scene.upload(scene.body,scene.bodyCount);projectRoof=scene.upload(scene.roof,scene.roofCount);
             projectMaps=scene.textures.upload();refBase=projectMaps;
             refNormal=scene.textures.uploadNormals();refOrm=scene.textures.uploadOrm();
@@ -2728,6 +2776,9 @@ public final class MainActivity extends Activity {
             if(failed||!initialized||width==0)return;
             try{
                 smoothLook(false);tickWalk();
+                if(projectMode&&projectScene!=null&&projectScene.actions.tick(projectBody[1],System.nanoTime(),projectView==1)){
+                    screenGiSamples=0;taaValid=false;projectShadowTiles=0;invalidateCameraReuse();
+                }
                 boolean reduced=walkBudget.update(walkEnabled&&walkFxAuto&&mode==1,
                     walk.x,walk.z,yaw,pitch,System.nanoTime());
                 if(reduced!=walkReduced){

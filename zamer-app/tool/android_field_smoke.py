@@ -283,6 +283,25 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(native, "Вид и слои")
     screen("view-options", "Вписать квартиру")
     print("P91 editor projection and shared tabs exercised")
+    adb("shell","input","keyevent","4")
+    tap(screen("walk-entry","Прогулка"), "Прогулка")
+    tap(screen("walk-start","Движение и свет"),"Движение и свет")
+    tap(screen("walk-tools","К выключателю"),"К выключателю")
+    view = screen("walk-focused","Движение и свет")
+    pad = next(box for label,box in view if "левый джойстик" in label)
+    l,t,r,b = map(int,re.findall(r"-?\d+",pad))
+    time.sleep(5)
+    capture("switch-off")
+    for number in [1,0]:
+        adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
+        marker = ("Walk key active="+str(number)).encode()
+        for attempt in range(35):
+            if marker in (OUT / "stream.log").read_bytes():break
+            time.sleep(1)
+        else: raise AssertionError("Walk did not toggle demo group "+str(number))
+        time.sleep(5)
+        capture("switch-on" if number else "switch-restored")
+    print("Walk switch off-on-off verified")
     raise SystemExit(0)
 if PKG.endswith(".cashmere"):
     tap(first_home, "Щит")

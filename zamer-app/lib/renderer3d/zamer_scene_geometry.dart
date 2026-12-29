@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import '../services/geometry_service.dart';
+import '../services/electrical_light_control_service.dart';
+import '../services/electrical_mechanism_edit.dart';
 import '../services/layout_service.dart';
 import '../services/floor_finish.dart';
 import 'rotated_footprint_bounds.dart';
@@ -18,6 +20,7 @@ class ZamerSceneGeometry {
     required this.objects,
     required this.openings,
     required this.electrical,
+    this.switchKeys = const [],
   });
 
   final ZamerSceneBounds bounds;
@@ -26,6 +29,7 @@ class ZamerSceneGeometry {
   final List<ZamerObjectPlacement> objects;
   final List<ZamerOpeningPlacement> openings;
   final List<ZamerElectricalPlacement> electrical;
+  final List<Map<String, dynamic>> switchKeys;
 
   factory ZamerSceneGeometry.fromFloor(FloorPlan floor) {
     GeometryService.syncRoomMetadata(floor);
@@ -358,7 +362,45 @@ class ZamerSceneGeometry {
         })
         .toList(growable: false);
 
+    // Keep mechanism IDs stable in mixed frames. Never initialize legacy
+    // records on the stored floor just to open a view.
+    final groups = ElectricalLightControlService.validGroups(floor);
+    final keys = <Map<String, dynamic>>[];
+    String lampId(String id) {
+      final lamp = floor.electricalPoints.firstWhere((p) => p.id == id);
+      if (!id.startsWith('fixture:') && isRepresentedByLightingObject(lamp)) {
+        var best = 260.0 * 260.0;
+        var match = id;
+        for (final o in floor.planObjects) {
+          if (o.type != PlanObjectType.lighting || o.layer == ProjectLayer.demolition) continue;
+          final x = o.xMm - lamp.xMm, y = o.yMm - lamp.yMm;
+          if (x*x+y*y <= best) {
+            best = x*x+y*y;
+            match = 'fixture:${o.id}';
+          }
+        }
+        return match;
+      }
+      return id;
+    }
+    for (final point in floor.electricalPoints) {
+      if (point.wallId == null || !ElectricalMechanismEdit.supported(point)) continue;
+      final opts = ElectricalLightControlService.options(point);
+      if (opts.isEmpty) continue;
+      final copy = ElectricalPoint.fromJson(point.toJson());
+      ElectricalMechanismEdit.initialize(copy);
+      for (final key in opts) {
+        final slot = copy.mechanismRecords.indexWhere((m) => m.id == key.mechanismId);
+        final group = groups.where(key.matches).firstOrNull;
+        keys.add({
+          'point': point.id, 'slot': slot, 'channel': key.channel,
+          'group': group?.id ?? '', 'name': group?.name ?? '',
+          'lamps': group?.lightIds.map(lampId).toList() ?? <String>[],
+        });
+      }
+    }
     return ZamerSceneGeometry(
+      switchKeys: keys,
       bounds: ZamerSceneBounds.fromFloor(floor),
       floors: floorSurfaces,
       walls: wallPieces,

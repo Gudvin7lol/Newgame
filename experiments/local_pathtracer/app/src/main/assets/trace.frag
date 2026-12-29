@@ -300,7 +300,7 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
         }
         // Use the last exact integer bit of the FP16 material guide for cloth.
         if(finish.x<-.5&&finish.w>0.)scalar+=1024;
-        return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),finish.x<-.5&&finish.w<0.?14:10,g,scalar);
+        return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),finish.x<-.5&&finish.w<0.?13+int(-finish.w+.5):10,g,scalar);
     }
     int m=int(material.w+.5)%10;
     return Hit(t,n,material.xyz,meshMode==2?(m==6?11:9):6,g,m);
@@ -758,9 +758,16 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             }else if(i==0)radiance+=throughput*vec3(.8,1.05,1.3)*dayScale;
             break;
         }
-        if(projectMode==1&&h.id==14&&projectLampCount>0){
-            if(i==0)radiance+=throughput*vec3(3.8,3.05,2.1);
-            break;
+        if(projectMode==1&&h.id>=14){
+            bool lit=false;
+            for(int j=0;j<16;j++){
+                if(j>=projectLampCount)break;
+                if(int(projectLampDirection[j].w+.5)==h.id-13)lit=true;
+            }
+            if(lit){
+                if(i==0)radiance+=throughput*vec3(3.8,3.05,2.1);
+                break;
+            }
         }
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
         if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}

@@ -12,13 +12,15 @@ final class WalkControls extends View {
     interface Listener {
         void move(float forward,float side);
         void look(float dx,float dy);
+        default void tap(float u,float v){}
     }
     private final Listener listener;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private int moveId=-1,lookId=-1;
     private float knobX,knobY,lastX,lastY;
-    private boolean cashmereStyle;
+    private boolean cashmereStyle,armed;
+    private float downX,downY;
     void setCashmereStyle(boolean value){cashmereStyle=value;invalidate();}
     WalkControls(Context context,Listener listener){
         super(context);this.listener=listener;density=getResources().getDisplayMetrics().density;
@@ -63,6 +65,15 @@ final class WalkControls extends View {
     }
     @Override public boolean onTouchEvent(MotionEvent event){
         int action=event.getActionMasked(),i=event.getActionIndex();
+        if(action==MotionEvent.ACTION_DOWN){
+            downX=event.getX();downY=event.getY();
+            armed=cashmereStyle&&Math.hypot(downX-centerX(),downY-centerY())>radius()*1.25f;
+        }
+        if(event.getPointerCount()>1||action==MotionEvent.ACTION_CANCEL||
+            Math.hypot(event.getX()-downX,event.getY()-downY)>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop())armed=false;
+        if(armed&&action==MotionEvent.ACTION_MOVE)return true;
+        if(armed&&action==MotionEvent.ACTION_UP&&event.getEventTime()-event.getDownTime()<500)
+            listener.tap(downX/Math.max(1,getWidth()),downY/Math.max(1,getHeight()));
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
             if(action==MotionEvent.ACTION_DOWN)cancelInput();
             float x=event.getX(i),y=event.getY(i);
@@ -90,3 +101,4 @@ final class WalkControls extends View {
     }
     @Override public boolean performClick(){super.performClick();return true;}
 }
+

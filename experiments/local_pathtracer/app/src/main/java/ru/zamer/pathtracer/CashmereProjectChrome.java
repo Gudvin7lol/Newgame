@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void top();void daylight(int choice);
+        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void nextSwitch();void top();void daylight(int choice);
     }
     private final Context context;
     private final Actions actions;
@@ -73,9 +73,9 @@ final class CashmereProjectChrome {
         }else if(currentMode==1){
             showQualitySheet("Прогулка","Камера и освещение",
               new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",
-                lights.isSelected()?"Выключить свет":"Включить свет","Время суток","Вернуться к старту"},
-              new String[]{"Перемещение","Светильники квартиры","День, закат или сумерки","Исходная точка"},-1,
-              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else actions.center();});
+                lights.isSelected()?"Выключить весь свет":"Включить весь свет","Время суток","К выключателю","Вернуться к старту"},
+              new String[]{"Перемещение","Светильники квартиры","День, закат или сумерки","По очереди · нажми на клавишу","Исходная точка"},-1,
+              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else if(i==3)actions.nextSwitch();else actions.center();});
         }else if(rendering)actions.quality();
         else showQualitySheet("Настройки кадра","Фоторендер",
             new String[]{"Качество фото","Время суток"},

@@ -105,6 +105,7 @@ class NativeProjectScene {
       'sillHeight': o.sillHeightMm, 'thickness': o.wallThicknessMm,
       'angleRad': o.rotationRad, 'doorSwing': o.doorSwing.name,'construction':o.construction.name,'panes':o.panes,
     }).toList(),
+    'switchKeys': scene.switchKeys,
     'electrical': scene.electrical.map((e) => {
       'id': e.id, 'wallId': e.wallId, 'type': e.type.name,
       'center': [e.xMm, e.yMm], 'height': e.heightMm,

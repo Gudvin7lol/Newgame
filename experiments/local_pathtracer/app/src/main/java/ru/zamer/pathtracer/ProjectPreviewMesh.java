@@ -363,6 +363,7 @@ final class ProjectPreviewMesh {
     }
     static final class Scene {
         final ProjectPreviewMesh body,roof;final float radius,height;
+        WalkActions actions;
         final int floorEnd,wallEnd;
         int[] objectStarts;
         final ProjectTextureBank textures;
@@ -406,6 +407,8 @@ final class ProjectPreviewMesh {
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
         textures.closeUp=objects.length()<=3;
+        WalkActions actions=new WalkActions(assets);
+        int fixtureIndex=0;
         int[] objectStarts=new int[objects.length()+1];
         for(int i=0;i<objects.length();i++){
             objectStarts[i]=body.count();
@@ -413,6 +416,7 @@ final class ProjectPreviewMesh {
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
             float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),w=m(s.getDouble(0)),d=m(s.getDouble(2)),angle=(float)o.getDouble("angleRad");
             String path=o.optString("modelAsset","");
+            int lampTag="lighting".equals(o.optString("type"))?++fixtureIndex:0;
             if("architecture.1".equals(o.optString("catalogId",""))){
                 float[] color=rgb(0xffb7afa4);
                 for(int j=0;j<32;j++){
@@ -437,7 +441,15 @@ final class ProjectPreviewMesh {
                         finally{textures.releaseDecoded();}
                         models.put(path,model);
                     }
-                    imported=body.addModel(model,x,z,bottom,w,h,d,angle-(float)o.optDouble("modelYaw",0));
+                    float yaw=angle-(float)o.optDouble("modelYaw",0);
+                    imported=body.addModel(model,x,z,bottom,w,h,d,yaw);
+                    if(imported){
+                        actions.model(i,path,model,objectStarts[i],x,bottom,z,w,h,d,yaw);
+                        // Preserve the emitter ID in the existing negative sheen tag.
+                        if(lampTag>0)for(int j=objectStarts[i]*STRIDE+15;j<body.used;j+=STRIDE){
+                            if(body.pages.get(j)<0)body.pages.writable(j)[j%body.pages.size]=-lampTag;
+                        }
+                    }
                 }catch(Exception e){
                     failedModels.add(path);
                     android.util.Log.w("ZAMER_PROJECT","GLB fallback: "+path,e);
@@ -447,6 +459,7 @@ final class ProjectPreviewMesh {
         }
         objectStarts[objects.length()]=body.count();
         // Electrical points not already represented by catalog fixtures.
+        JSONArray links=root.optJSONArray("switchKeys");
         JSONArray electrical=root.optJSONArray("electrical");
         if(electrical!=null)for(int i=0;i<electrical.length();i++){
             JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
@@ -469,22 +482,42 @@ final class ProjectPreviewMesh {
                     boolean vertical=e.optBoolean("frameVertical",false);
                     float span=.082f+(count-1)*pitch,w=vertical?.082f:span,h=vertical?span:.082f;
                     if(type.equals("panel")){w=.32f;h=.40f;}
-                    float depth=type.equals("panel")?.07f:.018f;
-                    float offset=m(e.optDouble("thickness",100))*.5f+depth*.5f+.006f;
+                    float depth=type.equals("panel")?.07f:.011f;
+                    float offset=m(e.optDouble("thickness",100))*.5f+depth*.5f+.001f;
                     body.box(x+nx*offset,z+nz*offset,y-h*.5f,w,h,depth,angle,rgb(0xffeeeae1));
                     if(!type.equals("panel"))for(int k=0;k<count;k++){
-                        float pos=(k-(count-1)*.5f)*pitch;
+                        float pos=(k-(count-1)*.5f)*pitch*(vertical?-1:side);
                         float xx=x+nx*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.cos(angle)*pos);
                         float zz=z+nz*(offset+depth*.5f+.002f)+(vertical?0:(float)Math.sin(angle)*pos);
                         float yy=y+(vertical?pos:0);
-                        body.box(xx,zz,yy-.026f,.052f,.052f,.004f,angle,rgb(0xffd5d0c7));
+                        String id=e.optString("id"),kind=modules==null?"":modules.optString(k);
+                        int channels=kind.equals("switch2")?2:kind.equals("switch1")||type.equals("switchPoint")&&count==1?1:0;
+                        if(links!=null)for(int j=0;j<links.length();j++){
+                            JSONObject link=links.getJSONObject(j);
+                            if(id.equals(link.optString("point"))&&k==link.optInt("slot"))
+                                channels=Math.min(3,Math.max(channels,link.optInt("channel")));
+                        }
+                        if(channels==0){
+                            body.box(xx,zz,yy-.026f,.052f,.052f,.004f,angle,rgb(0xffd5d0c7));
+                            continue;
+                        }
+                        body.box(xx,zz,yy-.030f,.060f,.060f,.004f,angle,rgb(0xff363433));
+                        float cw=.056f/channels;
+                        for(int ch=1;ch<=channels;ch++){
+                            float u=(ch-(channels+1)*.5f)*cw;
+                            float kx=xx+nz*u+nx*.005f,kz=zz-nx*u+nz*.005f;
+                            int first=body.count();
+                            body.box(kx,kz,yy-.028f,cw-.0015f,.056f,.008f,angle,rgb(0xfffaf7ef));
+                            body.box(kx+nx*.0045f,kz+nz*.0045f,yy-.018f,.010f,.0028f,.001f,angle,rgb(0xff514943));
+                            actions.key(links,id,k,ch,first,body.count(),kx,yy,kz,nx,nz);
+                        }
                     }
                 }
             }
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
         Scene result=new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
-        result.objectStarts=objectStarts;
+        result.actions=actions;result.objectStarts=objectStarts;
         return result;
     }
 }

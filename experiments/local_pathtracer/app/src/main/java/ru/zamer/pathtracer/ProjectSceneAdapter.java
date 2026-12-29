@@ -19,6 +19,8 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     }
     private final ArrayList<Sheet> panes=new ArrayList<>(),sorted=new ArrayList<>();
     private float[][] objectBoxes;
+    final WalkActions actions;
+    String tap(WalkActions.Ray ray){return actions.tap(ray,this,objectBoxes);}
     // Bounds come from the transformed vertices, including edge trim.
     private void collectPanes(){
         objectBoxes=new float[objectStarts.length-1][];
@@ -56,7 +58,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     void visibleBody(int[] gpu,FrustumCull camera){
         int start=0;
         for(int i=0;i<objectBoxes.length;i++){
-            if(objectBoxes[i]==null||camera.visible(objectBoxes[i]))continue;
+            if(objectBoxes[i]==null||actions.movingObjects.contains(i)||camera.visible(objectBoxes[i]))continue;
             if(start<objectStarts[i])opaque(gpu,start,objectStarts[i]);
             start=objectStarts[i+1];
         }
@@ -93,11 +95,12 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
-        objectStarts=scene.objectStarts;
+        actions=scene.actions;objectStarts=scene.objectStarts;
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;collectPanes();
+        actions.capture(body);
         if(triangles<1)throw new IllegalArgumentException("Empty project mesh");
         JSONArray bounds=root.getJSONArray("bounds");
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
@@ -137,13 +140,16 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                 JSONObject o=items.getJSONObject(i);boolean wall=key.equals("walls");
                 JSONArray c=o.getJSONArray("center"),size=wall?null:o.getJSONArray("size");
                 double bottom=o.getDouble(wall?"bottom":"elevation"),height=wall?o.getDouble("height"):size.getDouble(1);
-                if(wall&&occluderCount<WALL_LIMIT){
+                if(wall){
                     float cx=(float)((c.getDouble(0)-ox)*.001),cz=(float)((c.getDouble(1)-oz)*.001);
                     float a=(float)o.getDouble("angleRad"),half=(float)o.getDouble("length")*.0005f;
                     float dx=(float)Math.cos(a)*half,dz=(float)Math.sin(a)*half;
+                    actions.walls.add(new float[]{cx-dx,cz-dz,dx*2,dz*2,(float)bottom*.001f,(float)(bottom+height)*.001f});
+                    if(occluderCount<WALL_LIMIT){
                     int j=occluderCount++*4;
                     occluder[j]=cx-dx;occluder[j+1]=cz-dz;occluder[j+2]=dx*2;occluder[j+3]=dz*2;
                     heights[j/2]=(float)bottom*.001f;heights[j/2+1]=(float)(bottom+height)*.001f;
+                    }
                 }
                 if(bottom>=1700||bottom+height<=100)continue;
                 float w=(float)(.0005*(wall?o.getDouble("length"):size.getDouble(0)));
@@ -177,6 +183,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             float y=(float)(o.getDouble("elevation")*.001);
             float fx=(float)((c.getDouble(0)-ox)*.001),fz=(float)((c.getDouble(1)-oz)*.001);
             float fh=(float)s.getDouble(1)*.001f,fd=(float)s.getDouble(2)*.001f;
+            actions.lamps.add("fixture:"+o.optString("id"));
             String path=o.optString("modelAsset","");
             if(path.endsWith("zm_lt05.glb")){
                 float angle=(float)o.getDouble("angleRad"),nx=-(float)Math.sin(angle),nz=(float)Math.cos(angle);
@@ -191,6 +198,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             if(!"ceilingLight".equals(type)&&!"wallLight".equals(type))continue;
             JSONArray c=e.getJSONArray("center");
             float x=(float)((c.getDouble(0)-ox)*.001),z=(float)((c.getDouble(1)-oz)*.001),y=(float)(e.getDouble("height")*.001);
+            actions.lamps.add(e.optString("id"));
             float watts=(float)e.optDouble("powerW",0);
             float power=watts>0?Math.max(.5f,Math.min(30f,watts*.4f)):4f;
             if("ceilingLight".equals(type))addLamp(x,y-.07f,z,power,0,-1,0);
@@ -201,6 +209,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                 addLamp(x+nx*offset,y,z+nz*offset,watts>0?power:2.4f,nx,0,nz);
             }
         }
+        actions.initialize(this);
         float hx=0,hz=0;boolean found=clear(hx,hz);
         for(float[] room:rooms){
             if(found)break;
