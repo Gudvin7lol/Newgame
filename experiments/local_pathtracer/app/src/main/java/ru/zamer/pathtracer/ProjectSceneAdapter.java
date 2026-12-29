@@ -236,7 +236,8 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             t.putFloat(material+1024*(layer+1));
             // Project-only eighth texel: measured finish and actual board/tile layout.
             t.putFloat(finish);t.putFloat(v(b,12));t.putFloat(v(b,13));
-            t.putFloat(finish>1.5f?v(b,15):v(b,14));
+            // Textured geometry already stores its layer in the material code.
+            t.putFloat(finish>1.5f||finish<-.5f?v(b,15):v(b,14));
         }
         n.rewind();t.rewind();order=null;centers=null;nodes=null;
         return new Packed(n,t,nodeCount,nr,tr);

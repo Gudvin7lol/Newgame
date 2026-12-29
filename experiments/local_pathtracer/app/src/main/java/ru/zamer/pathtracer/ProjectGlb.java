@@ -47,7 +47,7 @@ final class ProjectGlb {
     final float[] min={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
     final float[] max={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
     private ProjectGlb(JSONObject r,ByteBuffer b,ProjectTextureBank textures,String assetPath){root=r;bin=b;this.textures=textures;this.assetPath=assetPath;}
-    private static final int STRIDE=14;
+    private static final int STRIDE=15;
     int count(){return used/STRIDE;}
     float get(int i,int j){return pages.get(i*STRIDE+j);}
     static ProjectGlb load(AssetManager assets,String path)throws Exception{return load(assets,path,null);}
@@ -138,13 +138,19 @@ final class ProjectGlb {
         if(!Matrix.invertM(inv,0,m,0))throw new IOException("Singular transform");
         float[] color={1,1,1};
         // glTF defaults: both PBR factors are 1 when absent.
-        float roughness=1,metallic=1;
+        float roughness=1,metallic=1,sheen=0;
         Access uv=null;int baseLayer=-1;
         JSONArray materials=root.optJSONArray("materials");
         if(materials!=null&&p.has("material")){
             JSONObject mat=materials.getJSONObject(p.getInt("material"));
             // This pass writes opaque depth. Preserve frames and interiors behind
             // clear glass. Keep smoked panels as tinted surfaces.
+            JSONObject ext=mat.optJSONObject("extensions");
+            JSONObject cloth=ext==null?null:ext.optJSONObject("KHR_materials_sheen");
+            if(cloth!=null){
+                JSONArray tint=cloth.optJSONArray("sheenColorFactor");
+                sheen=Math.max(0,Math.min(1,(part(tint,0,0)+part(tint,1,0)+part(tint,2,0))/3f));
+            }
             String alpha=mat.optString("alphaMode","OPAQUE");
             if(!"OPAQUE".equals(alpha) && !"BLEND".equals(alpha))throw new IOException("Unsupported alpha");
             JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
@@ -192,7 +198,7 @@ final class ProjectGlb {
                 int k=idx==null?i+j:idx.index(i+j);
                 data[at++]=baseLayer>=0?uv.f(k,0):0;
                 data[at++]=baseLayer>=0?uv.f(k,1):0;
-                data[at++]=baseLayer;
+                data[at++]=baseLayer;data[at++]=sheen;
             }
         }
     }

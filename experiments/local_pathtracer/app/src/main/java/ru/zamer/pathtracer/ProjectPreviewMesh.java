@@ -347,8 +347,10 @@ final class ProjectPreviewMesh {
             float layer=model.get(i,13);
             finish=layer>=0?-2:-1;moduleX=model.get(i,9);moduleY=model.get(i,10);
             modelU=model.get(i,11);modelV=model.get(i,12);joint=layer;
+            // Row stagger is unused on GLBs. Carry textile sheen in that slot.
+            stagger=model.get(i,14);
             vertex(point,normal,color);
-            finish=0;moduleX=moduleY=1;joint=0;
+            finish=0;moduleX=moduleY=1;joint=stagger=0;
         }
         return true;
     }
@@ -423,7 +425,8 @@ final class ProjectPreviewMesh {
                     ProjectGlb model=models.get(path);
                     if(model==null){
                         models.clear();
-                        model=ProjectGlb.load(assets,path,textures);
+                        try{model=ProjectGlb.load(assets,path,textures);}
+                        finally{textures.releaseDecoded();}
                         models.put(path,model);
                     }
                     imported=body.addModel(model,x,z,bottom,w,h,d,angle-(float)o.optDouble("modelYaw",0));

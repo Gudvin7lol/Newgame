@@ -114,6 +114,10 @@ void main(){
     if(projectPhotoTone==1&&guided==1&&denoise>=2&&samples>=4){
         vec2 s=1./vec2(textureSize(image,0));
         vec3 accum=c*3.;float total=3.;
+        // Albedo is a noise-free primary-hit guide. Re-inject only local
+        // material detail from matching surfaces, never raw path-tracing noise.
+        vec3 pigment=texture(guideAlbedo,uv).rgb;
+        vec3 localPigment=pigment*3.;
         float strength=clamp(sqrt(64./float(samples)),.28,1.5);
         float sigma=.085+.12*strength;
         for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
@@ -125,8 +129,12 @@ void main(){
             vec3 delta=sampleColor-c;
             float w=g*exp(-dot(delta,delta)/(2.*sigma*sigma)-.18*float(x*x+y*y));
             accum+=sampleColor*w;total+=w;
+            localPigment+=texture(guideAlbedo,q).rgb*w;
         }
         c=mix(c,accum/total,clamp(.65*strength,.22,.85));
+        vec3 meanColor=localPigment/total;
+        vec3 contrast=(pigment-meanColor)/(.09+meanColor);
+        c*=1.+clamp(contrast,vec3(-.12),vec3(.12))*.55*(1.-c);
     }
     // Conservative contrast-adaptive sharpening for converged upscaled images.
     // Experimental baseline, not AMD FSR.

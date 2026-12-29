@@ -439,7 +439,8 @@ float screenAO(vec3 p,vec3 n){
         float angle=float(i)*.78539816;
         vec2 dir=vec2(cos(angle),sin(angle));
         for(int j=1;j<=2;j++){
-            vec2 q=uv+dir*(.18*float(j)/max(z,.1)) / vec2(1.26*aspect,1.26);
+            float reach=projectMode==1&&projectFinish.x<-.5?(j==1?.047:.18):.18*float(j);
+            vec2 q=uv+dir*(reach/max(z,.1)) / vec2(1.26*aspect,1.26);
             if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
             float dep=texture(aoDepthMap,q).r;
             if(dep>=.999999)continue;
@@ -500,6 +501,7 @@ float horizonAO(vec3 p,vec3 n){
             for(int j=0;j<4;j++){
                 float s=float(j)/3.;
                 float stepM=j==0?.045:.055+radius*.80*s*s;
+                if(projectMode==1&&projectFinish.x<-.5)stepM=j==0?.033:.024+radius*.66*s*s;
                 vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
                 if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
                 ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
@@ -932,6 +934,7 @@ void main(){
         vec2 br=envBRDF(rough,max(dot(n,v),.001));
         // Approximate window irradiance in realtime; the photo path below
         // samples the same apertures with actual BVH visibility.
+        float fuzz=projectFinish.x<-.5?projectStagger:0.;
         vec3 direct=vec3(0);float windowBounce=0.;
         for(int i=0;i<8;i++){
             if(i>=projectWindowCount)break;
@@ -941,7 +944,13 @@ void main(){
             float area=4.*w.z*w.w;
             float weight=min(2.5,area*abs(dot(wn,dir))/(d2+area*.5));
             float visible=projectWindowShadow(i,p,geom,planeNormal);
-            direct+=brdf(n,v,dir,a,rough,metal)*vec3(4.5,5.,5.6)*weight*visible;
+            // A window covers a solid angle. Broaden the specular lobe
+            // instead of treating its entire radiance as one pin-point light.
+            float extent=area/(area+3.141593*d2);
+            float areaRough=projectFinish.x<-.5?sqrt(sqrt(min(1.,rough*rough*rough*rough+.32*extent))):rough;
+            vec3 responseWindow=brdf(n,v,dir,a,areaRough,metal);
+            if(fuzz>0.)responseWindow+=fibreSheen(n,v,dir,a,.70,fuzz);
+            direct+=responseWindow*vec3(4.5,5.,5.6)*weight*visible;
             windowBounce+=weight*mix(.18,1.,visible);
         }
         // Measured point fixtures. Realtime uses distance and directional falloff;
@@ -951,12 +960,19 @@ void main(){
             vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
             float d2=max(dot(delta,delta),.025);vec3 dir=normalize(delta);
             float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.4);
-            direct+=brdf(n,v,dir,a,rough,metal)*vec3(1.,.84,.66)*(source.w*beam/(d2+.18));
+            vec3 lampTerm=brdf(n,v,dir,a,rough,metal);
+            if(fuzz>0.)lampTerm+=fibreSheen(n,v,dir,a,.70,fuzz);
+            direct+=lampTerm*vec3(1.,.84,.66)*(source.w*beam/(d2+.18));
         }
         // Neutral diffuse fill for the realtime approximation only. The photo
         // path still integrates actual window light; the GI guide below uses
         // this exact baseline rather than applying a second exposure boost.
         vec3 ambient=a*(1.-metal)*(.145+.19*clamp(windowBounce,0.,1.5))*mix(.55,1.,ao)*mix(.65,1.,materialAO);
+        if(projectFinish.x<-.5){
+            float rim=1.-clamp(dot(n,v),0.,1.);
+            ambient*=mix(.48,1.,ao)*(.94+.12*geom.y);
+            ambient+=mix(a,vec3(.8),.22)*fuzz*rim*rim*.22*ao;
+        }
         // Store the very same indirect BRDF response used in the HDR base.
         // The shared SSR pass replaces only this term, never direct lighting.
         vec3 response=clamp(max(f0*br.x+br.y,vec3(0))*mix(ao,1.,1.-rough),0.,1.);

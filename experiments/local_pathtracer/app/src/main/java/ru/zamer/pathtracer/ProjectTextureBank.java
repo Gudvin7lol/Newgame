@@ -11,7 +11,10 @@ import org.json.*;
 /** Bounded sRGB texture array for the project renderer. Missing/unsupported
  * images keep the GLB scalar base color rather than breaking geometry. */
 final class ProjectTextureBank {
-    private static final int SIZE=256, MAX_LAYERS=32, LEVELS=9;
+    // 16 full 512px triplets or up to 48 compact triplets. At most
+    // 64 MiB of GPU arrays including mip levels, independent of object count.
+    private static final int MAX_LAYERS=48, FULL_LAYERS=16;
+    private int sizePx=512;
     private final Map<String,Integer> ids=new HashMap<>();
     private final ArrayList<byte[]> layers=new ArrayList<>(),normals=new ArrayList<>(),orms=new ArrayList<>();
     private final Map<String,byte[]> decoded=new HashMap<>();
@@ -42,33 +45,33 @@ final class ProjectTextureBank {
             if(options.outWidth<=0||options.outHeight<=0||options.outWidth>8192||options.outHeight>8192)return null;
             options.inJustDecodeBounds=false;options.inPreferredConfig=Bitmap.Config.ARGB_8888;
             options.inSampleSize=1;
-            while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>SIZE*2)options.inSampleSize*=2;
+            while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>sizePx*2)options.inSampleSize*=2;
             Bitmap bitmap=BitmapFactory.decodeByteArray(encoded,0,length,options);
             if(bitmap==null)return null;
             Bitmap scaled=null;
             try{
-                scaled=Bitmap.createScaledBitmap(bitmap,SIZE,SIZE,true);
-                int[] pixels=new int[SIZE*SIZE];scaled.getPixels(pixels,0,SIZE,0,0,SIZE,SIZE);
-                byte[] rgba=new byte[SIZE*SIZE*4];
+                scaled=Bitmap.createScaledBitmap(bitmap,sizePx,sizePx,true);
+                int[] pixels=new int[sizePx*sizePx];scaled.getPixels(pixels,0,sizePx,0,0,sizePx,sizePx);
+                byte[] rgba=new byte[sizePx*sizePx*4];
                 for(int i=0;i<pixels.length;i++){
                     int p=pixels[i],k=i*4;
                     rgba[k]=(byte)(p>>16);rgba[k+1]=(byte)(p>>8);rgba[k+2]=(byte)p;rgba[k+3]=(byte)255;
                 }
-                if(decoded.size()<MAX_LAYERS*3)decoded.put(key,rgba);return rgba;
+                if(decoded.size()<10)decoded.put(key,rgba);return rgba;
             }finally{if(scaled!=null&&scaled!=bitmap)scaled.recycle();bitmap.recycle();}
         }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Texture fallback",e);return null;}
     }
     // A material layer is shared across all three arrays. White and neutral
     // texels preserve scalar GLB factors when individual maps are absent.
-    private static byte[] solid(int r,int g,int b){
-        byte[] out=new byte[SIZE*SIZE*4];
+    private byte[] solid(int r,int g,int b){
+        byte[] out=new byte[sizePx*sizePx*4];
         for(int i=0;i<out.length;i+=4){out[i]=(byte)r;out[i+1]=(byte)g;out[i+2]=(byte)b;out[i+3]=(byte)255;}
         return out;
     }
     int material(String model,JSONObject root,ByteBuffer bin,JSONObject mat){
         String key=model+"#material:"+mat.toString();
         Integer existing=ids.get(key);if(existing!=null)return existing;
-        if(layers.size()>=MAX_LAYERS)return -1;
+
         JSONObject pbr=mat.optJSONObject("pbrMetallicRoughness");
         JSONObject normalInfo=mat.optJSONObject("normalTexture"),aoInfo=mat.optJSONObject("occlusionTexture");
         byte[] base=decode(model,root,bin,pbr==null?null:pbr.optJSONObject("baseColorTexture"));
@@ -99,9 +102,39 @@ final class ProjectTextureBank {
                 if(mr!=null){orm[i+1]=mr[i+1];orm[i+2]=mr[i+2];}
             }
         }
-        int id=layers.size();layers.add(base==null?solid(255,255,255):base);
-        normals.add(normal==null?solid(128,128,255):normal);orms.add(orm);ids.put(key,id);
+        // Tints, metal and roughness factors live on the vertices. Reuse
+        // identical triplets across independently exported GLBs and tints.
+        if(base==null)base=solid(255,255,255);
+        if(normal==null)normal=solid(128,128,255);
+        for(int i=0;i<layers.size();i++){
+            if(Arrays.equals(base,layers.get(i))&&Arrays.equals(normal,normals.get(i))
+                    &&Arrays.equals(orm,orms.get(i))){ids.put(key,i);return i;}
+        }
+        if(layers.size()>=MAX_LAYERS){ids.put(key,-1);return -1;}
+        if(layers.size()==FULL_LAYERS&&sizePx==512){
+            decoded.clear();
+            for(int i=0;i<layers.size();i++){
+                layers.set(i,half(layers.get(i)));
+                normals.set(i,half(normals.get(i)));
+                orms.set(i,half(orms.get(i)));
+            }
+            base=half(base);normal=half(normal);orm=half(orm);
+            sizePx=256;
+        }
+        int id=layers.size();layers.add(base);
+        normals.add(normal);orms.add(orm);ids.put(key,id);
         return id;
+    }
+    private static byte[] half(byte[] src){
+        byte[] dst=new byte[256*256*4];
+        int k=0;
+        for(int y=0;y<512;y+=2)for(int x=0;x<512;x+=2){
+            int i=(y*512+x)*4;
+            for(int c=0;c<3;c++,i++)dst[k++]=(byte)(((src[i]&255)+(src[i+4]&255)
+                +(src[i+2048]&255)+(src[i+2052]&255)+2)/4);
+            dst[k++]=(byte)255;
+        }
+        return dst;
     }
     void releaseDecoded(){decoded.clear();}
     int size(){return layers.size();}
@@ -120,11 +153,11 @@ final class ProjectTextureBank {
             if(id[0]==0)return 0;
             GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY,id[0]);
-            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,LEVELS,format,SIZE,SIZE,layers.size());
-            ByteBuffer buffer=ByteBuffer.allocateDirect(SIZE*SIZE*4);
+            GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY,(sizePx==512?10:9),format,sizePx,sizePx,layers.size());
+            ByteBuffer buffer=ByteBuffer.allocateDirect(sizePx*sizePx*4);
             for(int i=0;i<layers.size();i++){
                 buffer.clear();buffer.put(layers.get(i));buffer.flip();
-                GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY,0,0,0,i,SIZE,SIZE,1,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,buffer);
+                GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY,0,0,0,i,sizePx,sizePx,1,GLES30.GL_RGBA,GLES30.GL_UNSIGNED_BYTE,buffer);
             }
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_LINEAR_MIPMAP_LINEAR);
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_LINEAR);

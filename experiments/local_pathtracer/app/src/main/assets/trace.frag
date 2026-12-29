@@ -184,14 +184,21 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
             vec2 u1=vec2(readData(triangleData,base+2).w,readData(triangleData,base+3).w);
             vec2 u2=vec2(readData(triangleData,base+4).w,readData(triangleData,base+5).w);
             vec3 uvw=vec3(u0*(1.-uv.x-uv.y)+u1*uv.x+u2*uv.y,float(layer));
-            if(projectTexturesReady==1)baseColor*=textureLod(projectBaseMaps,uvw,1.).rgb;
+            // A pixel subtends 1.26/resolution.y at unit depth. Convert its
+            // footprint to texels via the triangle UV area and grazing angle.
+            vec2 du=u1-u0,dv=u2-u0;
+            float uvArea=abs(du.x*dv.y-du.y*dv.x);
+            float area=max(length(cross(e1,e2)),1e-12);
+            float density=sqrt(uvArea/(area*max(.15,abs(dot(g,d)))));
+            float lod=max(0.,log2(max(.001,density*1.26*t*float(textureSize(projectBaseMaps,0).x)/max(1.,resolution.y))));
+            if(projectTexturesReady==1)baseColor*=textureLod(projectBaseMaps,uvw,lod).rgb;
             if(projectOrmReady==1){
-                vec3 orm=textureLod(projectOrmMaps,uvw,1.).rgb;
+                vec3 orm=textureLod(projectOrmMaps,uvw,lod).rgb;
                 float r=clamp(float(scalar%32)/31.*orm.g,.045,1.),m=clamp(float(scalar/32)/31.*orm.b,0.,1.);
                 scalar=int(round(r*31.))+32*int(round(m*31.));
             }
             if(projectNormalReady==1){
-                vec2 du=u1-u0,dv=u2-u0;float det=du.x*dv.y-du.y*dv.x;
+                float det=du.x*dv.y-du.y*dv.x;
                 if(abs(det)>1e-10){
                     vec3 tangent=(e1*dv.y-e2*du.y)*sign(det);
                     vec3 bitangent=(e2*du.x-e1*dv.x)*sign(det);
@@ -199,7 +206,7 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                     if(dot(tangent,tangent)>1e-12){
                         tangent=normalize(tangent);
                         vec3 b=cross(n,tangent)*sign(dot(cross(n,tangent),bitangent));
-                        vec3 nm=textureLod(projectNormalMaps,uvw,1.).rgb*2.-1.;
+                        vec3 nm=textureLod(projectNormalMaps,uvw,lod).rgb*2.-1.;
                         vec3 mapped=tangent*nm.x+b*nm.y+n*nm.z;
                         if(dot(mapped,mapped)>1e-8&&dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
                     }
@@ -278,6 +285,8 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
             }
             scalar=int(round(rough*31.));
         }
+        // Use the last exact integer bit of the FP16 material guide for cloth.
+        if(finish.x<-.5&&finish.w>0.)scalar+=1024;
         return Hit(t,n,clamp(baseColor,vec3(0),vec3(.98)),10,g,scalar);
     }
     int m=int(material.w+.5)%10;
@@ -596,7 +605,14 @@ float powerMis(float a,float b){
     float scale=max(max(a,b),1e-8);
     a/=scale;b/=scale;return a*a/max(a*a+b*b,1e-8);
 }
-vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal){
+// Mobile Charlie / Neubelt approximation for the catalogue's linen and wool.
+vec3 clothBrdf(vec3 n,vec3 v,vec3 l,vec3 a){
+    float nl=max(dot(n,l),0.),nv=max(dot(n,v),.001);
+    float nh=clamp(dot(n,normalize(v+l)),0.,1.);
+    float d=(2.+2.04)*pow(max(1.-nh*nh,0.),1.02)/(2.*PI);
+    return mix(a,vec3(.8),.22)*(.12*d/max(4.*(nl+nv-nl*nv),.08));
+}
+vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal,bool cloth){
     if(projectMode==1){
         vec3 origin=p+g*.0005;
         vec3 artificial=vec3(0);
@@ -607,6 +623,7 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
             float nl=max(dot(n,dir),0.);
             if(distance>.003&&nl>0.&&dot(g,dir)>0.&&scene(origin,dir,distance-.002,true).id==0){
                 float pdf;vec3 f=evalPbr(n,v,dir,albedo,rough,metal,pdf);
+                if(cloth)f+=clothBrdf(n,v,dir,albedo);
                 float beam=.12+.88*pow(max(dot(-dir,projectLampDirection[lamp].xyz),0.),1.4);
                 artificial=f*nl*vec3(1.,.84,.66)*(source.w*beam*float(projectLampCount)/(distance*distance+.18));
             }
@@ -627,6 +644,7 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
         float lightPdf=portalPdf(origin,n,l,total);
         if(lightPdf<=1e-8)return artificial;
         float bsdfPdf;vec3 f=evalPbr(n,v,l,albedo,rough,metal,bsdfPdf);
+        if(cloth)f+=clothBrdf(n,v,l,albedo);
         return artificial+f*projectSky(l)*nl*powerMis(lightPdf,bsdfPdf)/lightPdf;
     }
     // Next-event estimation: one uniformly sampled rectangular emitter.
@@ -688,14 +706,15 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
         vec3 p=o+d*h.t,n=h.n,a=surface(h,p);
         if(h.id==11&&lampOn==1&&n.y<-.3){if(i==0)radiance+=throughput*vec3(15.,10.,6.);break;}
         float rough,metal;properties(h.material,rough,metal);
-        if(projectMode==1){rough=max(.045,float(h.material%32)/31.);metal=float(h.material/32)/31.;}
+        if(projectMode==1){rough=max(.045,float(h.material%32)/31.);metal=float((h.material/32)%32)/31.;}
         vec3 v=-d;
         if(photoPbr>=3&&projectMode==0){
             coneWidth+=h.t*coneSpread;
             float footprint=clamp(coneWidth/max(abs(dot(h.geometric,v)),.15),.0001,2.);
             photoMaterial(h,p,v,footprint,a,n,rough,metal);
         }
-        radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal);
+        bool cloth=projectMode==1&&h.material>=1024;
+        radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal,cloth);
         if(i+1>=bounceLimit)break;
         o=p+h.geometric*(projectMode==1?.0005:.002);
         if(photoPbr>=1){
@@ -703,6 +722,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             if(dot(d,h.geometric)<=0.||dot(n,d)<=0.)break;
             float pdf;
             vec3 f=evalPbr(n,v,d,a,rough,metal,pdf);
+            if(cloth)f+=clothBrdf(n,v,d,a);
             if(pdf<=1e-8)break;
             throughput*=f*(max(dot(n,d),0.)/pdf);
             previousPdf=pdf;previousNormal=n;
