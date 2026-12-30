@@ -23,6 +23,23 @@ class Test {
         if(position[1]<.483f||position[1]>.49f)throw new AssertionError("support height");
         float norm=0;for(float x:normal)norm+=x*x;
         if(!Float.isFinite(norm)||Math.abs(1-norm)>.001)throw new AssertionError("normal");
+        // The large apartment exceeds the managed heap on some phones.
+        // Include partial final pages and verify every checkpoint boundary.
+        VertexPages pages=new VertexPages(16);
+        int words=0;
+        try(VertexPages.Staging staging=new VertexPages.Staging(new File(System.getProperty("java.io.tmpdir")))){
+            for(int j=0;j<689;j++){
+                float[] page=pages.writable(words);
+                page[0]=j;
+                words+=pages.size;
+                staging.commit(pages,words);
+            }
+            pages.writable(words)[0]=689;words+=16;
+            staging.finish(pages,words);
+        }
+        FloatBuffer mapped=pages.drain(words);
+        if(!mapped.isDirect()||mapped.remaining()!=words)throw new AssertionError("mapped size");
+        for(int i=0;i<690;i++)if(mapped.get(i*pages.size)!=i)throw new AssertionError("page "+i);
         int faces=168632;
         ByteBuffer bin=ByteBuffer.allocate(faces*36).order(ByteOrder.LITTLE_ENDIAN);
         for(int i=0;i<faces;i++){
@@ -52,6 +69,18 @@ class Test {
         if(packed.triangleRows!=(2*faces+127)/128||packed.nodes.getFloat(12)!=packed.nodeCount)
             throw new AssertionError("bad BVH");
         System.out.println(scene.triangles+" triangles, "+packed.nodeCount+" BVH nodes passed");
+        int[] received=new int[2];
+        scene.pack((tree,total,offset,count,data)->{
+            int id=tree?0:1;
+            if(offset!=received[id]||count>64||data.remaining()!=count*16384)
+                throw new AssertionError("invalid upload batch");
+            ByteBuffer expected=(tree?packed.nodes:packed.triangles).duplicate();
+            expected.position(offset*16384);expected.limit((offset+count)*16384);
+            if(!expected.equals(data))throw new AssertionError("different upload payload");
+            received[id]+=count;
+        });
+        if(received[0]!=packed.nodeRows||received[1]!=packed.triangleRows)
+            throw new AssertionError("missing upload batch");
         Adapter sheet=new Adapter();
         sheet.body=FloatBuffer.allocate(16*3);
         sheet.bodyCount=3;sheet.triangles=1;

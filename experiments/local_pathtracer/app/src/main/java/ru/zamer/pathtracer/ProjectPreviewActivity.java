@@ -270,7 +270,7 @@ public final class ProjectPreviewActivity extends Activity {
                 byte[] bytes;
                 try(FileInputStream in=new FileInputStream(file)){bytes=in.readAllBytes();}
                 if(bytes.length>2*1024*1024)throw new IllegalArgumentException("Слишком большая сцена");
-                ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(new JSONObject(new String(bytes,StandardCharsets.UTF_8)),getAssets());
+                ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(new JSONObject(new String(bytes,StandardCharsets.UTF_8)),getAssets(),getCacheDir());
                 radius=scene.radius;height=scene.height;
                 p=program(asset("project_preview.vert"),asset("project_preview.frag"));
                 body=upload(scene.body);roof=upload(scene.roof);initShadow();initAo();

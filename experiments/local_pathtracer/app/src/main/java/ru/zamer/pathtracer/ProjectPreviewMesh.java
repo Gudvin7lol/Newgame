@@ -520,6 +520,16 @@ final class ProjectPreviewMesh {
     }
     static Scene fromJson(JSONObject root)throws Exception{return fromJson(root,null);}
     static Scene fromJson(JSONObject root,AssetManager assets)throws Exception{
+        return fromJson(root,assets,null);
+    }
+    static Scene fromJson(JSONObject root,AssetManager assets,java.io.File cache)throws Exception{
+        try(VertexPages.Staging staging=new VertexPages.Staging(cache)){
+            Scene result=assemble(root,assets,staging);
+            staging.finish(result.body.pages,result.body.used);
+            return result;
+        }
+    }
+    private static Scene assemble(JSONObject root,AssetManager assets,VertexPages.Staging staging)throws Exception{
         if(root.getInt("version")!=1||!"mm".equals(root.getString("units"))||
            !"planXZ_heightY".equals(root.getString("axes")))throw new IllegalArgumentException("Неверная версия сцены");
         JSONArray bounds=root.getJSONArray("bounds");
@@ -557,6 +567,7 @@ final class ProjectPreviewMesh {
         ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
         if(openings!=null)for(int i=0;i<openings.length();i++){
+            staging.commit(body.pages,body.used);
             JSONObject opening=openings.getJSONObject(i);
             try{
                 if(body.mount(opening,ox,oz,actions,i,assets,textures,models))continue;
@@ -572,6 +583,7 @@ final class ProjectPreviewMesh {
         int fixtureIndex=0;
         int[] objectStarts=new int[objects.length()+1];
         for(int i=0;i<objects.length();i++){
+            staging.commit(body.pages,body.used);
             objectStarts[i]=body.count();
             JSONObject o=objects.getJSONObject(i);JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
             float bottom=m(o.getDouble("elevation")),h=m(s.getDouble(1));height=Math.max(height,bottom+h);
@@ -621,6 +633,8 @@ final class ProjectPreviewMesh {
             }
             if(!imported)body.box(x,z,bottom,w,h,d,angle,rgb(0xffa58d76));
         }
+        models.clear();
+        staging.commit(body.pages,body.used);
         objectStarts[objects.length()]=body.count();
         // Electrical points not already represented by catalog fixtures.
         JSONArray links=root.optJSONArray("switchKeys");

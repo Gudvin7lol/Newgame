@@ -87,8 +87,18 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     final remember = preferences.getBool(_rememberLastProjectKey) ?? true;
     final showDemo = preferences.getBool(_showDemoProjectKey) ?? true;
 
-    // Opening the app is read-only. Keep actual edits to the example, and
-    // never replace the previous good backup just to refresh demo content.
+    // Seed a normal project only into a brand-new store. A saved empty
+    // list means the user deleted it and must remain empty.
+    if (result.fresh) {
+      loaded.add(Apt150.create());
+      try {
+        await _store.save(loaded);
+      } catch (error) {
+        if (mounted) _error(error);
+      }
+    }
+
+    // Keep actual edits to the demo and leave existing backups untouched.
     if (!result.unreadable && showDemo &&
         !loaded.any((p) => p.id == DemoProjectFactory.projectId)) {
       loaded.insert(0, DemoProjectFactory.create());
@@ -268,26 +278,6 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     );
     controller.dispose();
     return result;
-  }
-
-  Future<void> _testApartment() async {
-    if (_unreadable) {
-      _message('Сначала восстановите хранилище проектов.');
-      return;
-    }
-    var apartment=_projects.where((p)=>p.id==Apt150.id).firstOrNull;
-    if (apartment==null) {
-      apartment=Apt150.create();
-      _projects.add(apartment);
-      try {
-        await _save();
-      } catch (error) {
-        _projects.remove(apartment);
-        _error(error);
-        return;
-      }
-    }
-    if (mounted) await _openProject(apartment);
   }
 
   Future<MeasureProject?> _createProject({
@@ -767,12 +757,6 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       const SizedBox(height: 10),
                     ],
 
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.apartment_rounded),
-                      label: const Text('Тестовая квартира · 150 м²'),
-                      onPressed: _testApartment,
-                    ),
                     if (current != null) ...[
                       const SizedBox(height: 12),
                       _CashmereCalendar(project: current, onTap: () => _openHomePage(

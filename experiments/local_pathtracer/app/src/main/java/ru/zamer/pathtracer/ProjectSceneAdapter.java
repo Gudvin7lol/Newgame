@@ -138,13 +138,16 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     }
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
-        ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets);
+        this(root,assets,null,true);
+    }
+    ProjectSceneAdapter(JSONObject root,AssetManager assets,java.io.File cache,boolean interactive)throws Exception{
+        ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets,cache);
         actions=scene.actions;objectStarts=scene.objectStarts;
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
-        triangles=(bodyCount+roofCount)/3;textures=scene.textures;collectPanes();
-        actions.capture(body);
+        triangles=(bodyCount+roofCount)/3;textures=scene.textures;
+        if(interactive){collectPanes();actions.capture(body);}
         if(triangles<1)throw new IllegalArgumentException("Empty project mesh");
         JSONArray bounds=root.getJSONArray("bounds");
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
@@ -188,7 +191,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                     (float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),
                     (float)o.getDouble("angleRad"),(float)(.001*(wall?o.getDouble("length"):size.getDouble(0))),
                     (float)(.001*(wall?o.getDouble("thickness"):size.getDouble(2))),(float)bottom*.001f,(float)(bottom+height)*.001f));
-                if(!wall){
+                if(interactive&&!wall){
                     String label=o.optString("label","");
                     actions.labels.put(i,label.isEmpty()?"Мебель":label);
                     if("zm_dec03".equals(o.optString("catalogId")))actions.rugs.add(i);
@@ -343,9 +346,12 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         return GLES30.glUnmapBuffer(GLES30.GL_ARRAY_BUFFER);
     }
     Packed repack(int[] gpu,int[] ceiling){
+        return repack(gpu,ceiling,null);
+    }
+    Packed repack(int[] gpu,int[] ceiling,Rows sink){
         try{
             body=readPose(gpu[1],bodyCount);roof=readPose(ceiling[1],roofCount);
-            return pack();
+            return pack(sink);
         }finally{
             boolean ok=body==null||unmap(gpu[1]);
             if(roof!=null)ok&=unmap(ceiling[1]);
@@ -361,7 +367,22 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         if(count==0)return new int[3];
         int[] va=new int[1],vb=new int[1];GLES30.glGenVertexArrays(1,va,0);GLES30.glGenBuffers(1,vb,0);
         GLES30.glBindVertexArray(va[0]);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,vb[0]);data.position(0);
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,count*STRIDE*4,data,GLES30.GL_STATIC_DRAW);
+        // Avoid another full-sized driver staging allocation on mobile GPUs.
+        int bytes=count*STRIDE*4;
+        if(bytes<=4*1024*1024){
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,bytes,data,GLES30.GL_STATIC_DRAW);
+        }else{
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER,bytes,null,GLES30.GL_STATIC_DRAW);
+            int err=GLES30.glGetError();
+            if(err!=0)throw new IllegalStateException("3D buffer allocation GL "+err);
+            FloatBuffer part=data.duplicate();
+            for(int i=0;i<count*STRIDE;){
+                int n=Math.min(262144,count*STRIDE-i);
+                part.limit(i+n);part.position(i);
+                GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER,4*i,4*n,part.slice());
+                i+=n;
+            }
+        }
         int[] locations={0,1,2,5,6,7},sizes={3,3,3,2,4,1},offsets={0,12,24,36,44,60};
         for(int i=0;i<locations.length;i++){GLES30.glEnableVertexAttribArray(locations[i]);GLES30.glVertexAttribPointer(locations[i],sizes[i],GLES30.GL_FLOAT,false,STRIDE*4,offsets[i]);}
         GLES30.glBindVertexArray(0);GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER,0);
@@ -407,13 +428,37 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         return WIDTH<=maxTexture && 8L*triangles<=WIDTH*(long)maxTexture
             && 8L*triangles<=(1L<<24);
     }
-    Packed pack(){
+    // The test harness keeps a contiguous reference image. Android streams
+    // both tables into immutable textures in <=1 MiB transfers.
+    interface Rows {
+        void upload(boolean tree,int total,int offset,int count,ByteBuffer data);
+    }
+    Packed pack(){return pack(null);}
+    Packed pack(Rows sink){
         // Each split produces children with at least two triangles, so nodes <= triangles.
         order=new int[triangles];centers=new float[triangles*3];nodes=new float[triangles*8];nodeCount=0;
         for(int i=0;i<triangles;i++){order[i]=i;for(int d=0;d<3;d++)centers[i*3+d]=(v(i*3,d)+v(i*3+1,d)+v(i*3+2,d))/3;}
         build(0,triangles);
         int nr=rows(nodeCount*2),tr=rows(triangles*8);
-        ByteBuffer n=bytes(nr),t=bytes(tr);for(int i=0;i<nodeCount*8;i++)n.putFloat(nodes[i]);
+        centers=null;
+        final int batch=64;
+        ByteBuffer n=bytes(sink==null?nr:batch),t=sink==null?bytes(tr):n;
+        if(sink==null){
+            for(int i=0;i<nodeCount*8;i++)n.putFloat(nodes[i]);
+        }else{
+            for(int y=0;y<nr;y+=batch){
+                int height=Math.min(batch,nr-y),k=y*WIDTH*4;
+                n.clear();
+                FloatBuffer values=n.asFloatBuffer();
+                values.put(nodes,k,Math.min(height*WIDTH*4,nodeCount*8-k));
+                while(values.position()<height*WIDTH*4)values.put(0f);
+                n.limit(height*WIDTH*16);
+                sink.upload(true,nr,y,height,n);
+            }
+            t.clear();
+        }
+        nodes=null;
+        int offset=0;
         float[] uv=new float[6];
         for(int i=0;i<triangles;i++){
             int b=order[i]*3;
@@ -431,6 +476,12 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             t.putFloat(finish);t.putFloat(v(b,12));t.putFloat(v(b,13));
             // Textured geometry already stores its layer in the material code.
             t.putFloat(finish>1.5f||finish<-.5f?v(b,15):v(b,14));
+            if(sink!=null&&(!t.hasRemaining()||i==triangles-1)){
+                int h=Math.min(batch,tr-offset);
+                while(t.position()<h*WIDTH*16)t.putFloat(0);
+                t.flip();sink.upload(false,tr,offset,h,t);
+                offset+=h;t.clear();
+            }
         }
         n.rewind();t.rewind();order=null;centers=null;nodes=null;
         return new Packed(n,t,nodeCount,nr,tr);

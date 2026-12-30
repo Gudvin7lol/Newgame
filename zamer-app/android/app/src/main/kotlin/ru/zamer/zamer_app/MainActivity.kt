@@ -84,7 +84,7 @@ class MainActivity : FlutterActivity() {
                     val height = call.argument<Int>("height") ?: 0
                     planWorker.execute {
                         try {
-                            val pixels = ru.zamer.pathtracer.PlanProjection.render(assets, packet, width, height)
+                            val pixels = ru.zamer.pathtracer.PlanProjection.render(assets, packet, width, height, cacheDir)
                             android.util.Log.i("ZamerPlan", "P91 frame ${width}x$height")
                             runOnUiThread { result.success(pixels) }
                         } catch (e: Exception) {

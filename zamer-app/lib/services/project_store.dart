@@ -18,7 +18,7 @@ class ProjectStore {
     if (backup != null) return ProjectLoadResult(backup, recovered: true);
     final reserve=_parse(prefs.getString(_reserve));
     if(reserve!=null)return ProjectLoadResult(reserve,recovered:true);
-    if ((raw == null || raw.isEmpty)&&!prefs.containsKey(_backupKey)&&!prefs.containsKey(_reserve)) return const ProjectLoadResult([]);
+    if ((raw == null || raw.isEmpty)&&!prefs.containsKey(_backupKey)&&!prefs.containsKey(_reserve)) return const ProjectLoadResult([], fresh: true);
     return const ProjectLoadResult([], unreadable: true);
   }
 
@@ -75,8 +75,9 @@ class ProjectStore {
 }
 
 class ProjectLoadResult {
-  const ProjectLoadResult(this.projects, {this.recovered = false, this.unreadable = false});
+  const ProjectLoadResult(this.projects, {this.recovered = false, this.unreadable = false, this.fresh = false});
   final List<MeasureProject> projects;
   final bool recovered;
   final bool unreadable;
+  final bool fresh;
 }

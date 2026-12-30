@@ -761,6 +761,7 @@ public final class MainActivity extends Activity {
         void setProjectView(int selected){
             smoothLook(true);pendingPan=pendingTilt=0;lastLook=0;
             if(projectView!=0){interiorYaw=yaw;interiorPitch=pitch;}
+            if(selected!=2&&projectMode&&nodeCount>0)dropPhotoMesh();
             projectView=selected;
             if(planView()){yaw=planYaw;pitch=planPitch;}else{yaw=interiorYaw;pitch=interiorPitch;}
             taaValid=false;screenGiSamples=0;exposureValid=false;cameraTranslated();
@@ -1197,28 +1198,41 @@ public final class MainActivity extends Activity {
             bindUnit(p,"planarMap",mirrorTexture,1);GLES30.glUniform1i(loc(p,"mirrorMode"),2);
         }
         private int packedPose;
-        private void refreshSceneData(int id,int rows,ByteBuffer data){
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id);
-            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D,0,0,0,dataWidth,rows,GLES30.GL_RGBA,GLES30.GL_FLOAT,data.asFloatBuffer());
+        private void dropPhotoMesh(){
+            GLES30.glDeleteTextures(2,new int[]{bvhTexture,triangleTexture},0);
+            bvhTexture=triangleTexture=nodeCount=0;packedPose=-1;
+        }
+        private void photoRows(boolean tree,int total,int offset,int rows,ByteBuffer data){
+            if(offset==0){
+                int[] id=new int[1];
+                GLES30.glGenTextures(1,id,0);
+                if(tree)bvhTexture=id[0];else triangleTexture=id[0];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,id[0]);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_WRAP_T,GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D,1,GLES30.GL_RGBA32F,dataWidth,total);
+            }
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D,0,0,offset,dataWidth,rows,GLES30.GL_RGBA,GLES30.GL_FLOAT,data.asFloatBuffer());
             int err=GLES30.glGetError();
-            if(err!=0)throw new IllegalStateException("Pose update "+err);
+            if(err!=0)throw new IllegalStateException("Photo geometry GL "+err);
         }
         boolean preparePose(){
-            if(!projectMode||projectScene==null)return true;
+            if(!projectMode||projectScene==null)return false;
             WalkActions a=projectScene.actions;
             a.tick(projectBody[1],System.nanoTime(),false);
-            if(a.pose==packedPose)return true;
+            if(a.pose==packedPose&&nodeCount>0)return true;
             try{
                 GLES30.glGetError();
-                ProjectSceneAdapter.Packed p=projectScene.repack(projectBody,projectRoof);
-                if(p.nodeCount!=nodeCount)throw new IllegalStateException("BVH count");
+                dropPhotoMesh();
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-                refreshSceneData(bvhTexture,p.nodeRows,p.nodes);
-                refreshSceneData(triangleTexture,p.triangleRows,p.triangles);
-                packedPose=a.pose;
+                ProjectSceneAdapter.Packed p=projectScene.repack(projectBody,projectRoof,this::photoRows);
+                nodeCount=p.nodeCount;packedPose=a.pose;
                 invalidateCameraReuse();
                 return true;
             }catch(RuntimeException|OutOfMemoryError ex){
+                dropPhotoMesh();
                 android.util.Log.w("ZAMER_PT","Photo pose failed",ex);return false;
             }
         }
@@ -1226,8 +1240,9 @@ public final class MainActivity extends Activity {
             java.io.File file=new java.io.File(getCacheDir(),"zamer-project-scene-v1.json");
             if(file.length()<=0||file.length()>2*1024*1024)throw new IllegalArgumentException("Project snapshot size");
             byte[] raw;try(java.io.FileInputStream in=new java.io.FileInputStream(file)){raw=in.readAllBytes();}
-            ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets());
-            projectScene=scene;packedPose=0;
+            projectScene=null;walk.navigation=null;
+            ProjectSceneAdapter scene=new ProjectSceneAdapter(new org.json.JSONObject(new String(raw,StandardCharsets.UTF_8)),getAssets(),getCacheDir(),true);
+            projectScene=scene;
             projectLamps=scene.actions.visible>0;
             runOnUiThread(()->{if(projectChrome!=null)projectChrome.lightState(projectLamps);});
             projectBody=scene.upload(scene.body,scene.bodyCount);projectRoof=scene.upload(scene.roof,scene.roofCount);
@@ -1237,20 +1252,10 @@ public final class MainActivity extends Activity {
             dataWidth=1024;triangleCount=scene.triangles;
             nodeCount=bvhTexture=triangleTexture=0;
             int[] cap=new int[1];GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE,cap,0);
-            if(scene.fitsPhoto(cap[0])){
-                try{
-                    ProjectSceneAdapter.Packed packed=scene.pack();
-                    bvhTexture=uploadData(packed.nodes,packed.nodeRows);
-                    triangleTexture=uploadData(packed.triangles,packed.triangleRows);
-                    nodeCount=packed.nodeCount;
-                    projectPhotoAvailable=true;
-                }catch(OutOfMemoryError|IllegalStateException e){
-                    GLES30.glDeleteTextures(2,new int[]{bvhTexture,triangleTexture},0);
-                    bvhTexture=triangleTexture=0;
-                    android.util.Log.w("ZAMER_PT","Photo unavailable, retaining project preview",e);
-                }
-            }
-            if(!projectPhotoAvailable)mode=1;
+            // The plan and walk shaders never sample the photo BVH.
+            // Read the current GPU pose only when the user requests a photo.
+            projectPhotoAvailable=scene.fitsPhoto(cap[0]);
+            mode=1;packedPose=-1;
             long cpuGeometryBytes=scene.releaseCpuGeometry();
             android.util.Log.i("ZAMER_PT","Released project CPU geometry references: "+cpuGeometryBytes+" bytes");
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;

@@ -52,11 +52,11 @@ public final class PlanProjection {
         android.util.Log.i("ZamerPlan","Layer "+offset+" covered pixels: "+covered);
         check(covered>0,"empty layer "+offset);
     }
-    public static byte[] render(AssetManager assets,String packet,int w,int h)throws Exception{
+    public static byte[] render(AssetManager assets,String packet,int w,int h,java.io.File cache)throws Exception{
         check(w>0&&h>0&&w<=2560&&h<=2560&&w*h<=4200000,"size");
         JSONObject root=new JSONObject(packet);
         ProjectSceneAdapter scene;
-        try{scene=new ProjectSceneAdapter(root,assets);}catch(OutOfMemoryError e){
+        try{scene=new ProjectSceneAdapter(root,assets,cache,false);}catch(OutOfMemoryError e){
             throw new IllegalStateException("Недостаточно памяти для проекции проекта",e);
         }
         boolean wall=scene.elevation!=null;
@@ -99,7 +99,9 @@ public final class PlanProjection {
             glGetProgramiv(p,GL_LINK_STATUS,count,0);
             check(count[0]!=0,glGetProgramInfoLog(p));
             int[] body=scene.upload(scene.body,scene.bodyCount);
+            scene.releaseCpuGeometry();
             int maps=scene.textures.upload();
+            scene.textures.releasePixels();
             glUseProgram(p);
             set(p,"projectMode",1);set(p,"projectPlanView",1);set(p,"projectTopView",wall?0:1);
             set(p,"projectElevationView",wall?1:0);
