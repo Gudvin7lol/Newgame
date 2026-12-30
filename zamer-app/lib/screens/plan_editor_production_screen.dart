@@ -16,6 +16,8 @@ class PlanEditorProductionScreen extends StatelessWidget {
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
     this.onSelectionChanged,
+    this.propertyRequests,
+    this.onEditObject,
     this.nativeKitV2 = false,
     this.sharedViewport,
     this.livePlan,
@@ -41,6 +43,8 @@ class PlanEditorProductionScreen extends StatelessWidget {
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
   final ValueChanged<String?>? onSelectionChanged;
+  final ValueNotifier<int>? propertyRequests;
+  final ValueChanged<String>? onEditObject;
   final bool nativeKitV2;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
@@ -68,6 +72,7 @@ class PlanEditorProductionScreen extends StatelessWidget {
       planTool: planTool,
       preferredOpeningType: preferredOpeningType,
       onSelectionChanged: onSelectionChanged,
+      propertyRequests: propertyRequests, onEditObject: onEditObject,
       nativeKitV2: nativeKitV2,
       sharedViewport: sharedViewport,
       livePlan: livePlan,

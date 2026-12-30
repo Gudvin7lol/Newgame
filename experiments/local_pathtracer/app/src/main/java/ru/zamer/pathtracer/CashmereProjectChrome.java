@@ -273,6 +273,8 @@ final class CashmereProjectChrome {
             title.setText(mode==0?"3D-проект":mode==1?"Прогулка":"Фоторендер");
         }
         if(currentMode!=mode){
+            title.animate().cancel();title.setTranslationX(dp(mode>currentMode?15:-15));title.setAlpha(.4f);
+            title.animate().translationX(0).alpha(1).setDuration(220).start();
             tools.animate().cancel();tools.setTranslationX(dp(10));tools.setAlpha(.55f);
             tools.animate().translationX(0).alpha(1).setDuration(240).start();
         }
@@ -329,7 +331,18 @@ final class CashmereProjectChrome {
     }
     private int dp(float x){return Math.round(x*context.getResources().getDisplayMetrics().density);}
     private TextView label(String text,int sp,int color,boolean bold){
-        TextView v=new TextView(context);v.setText(text);v.setTextSize(sp);v.setTextColor(color);
+        TextView v=new TextView(context);
+        android.animation.StateListAnimator states=new android.animation.StateListAnimator();
+        for(boolean pressed:new boolean[]{true,false}){
+            float scale=pressed?.91f:1f;
+            android.animation.ObjectAnimator animation=android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+                android.animation.PropertyValuesHolder.ofFloat("scaleX",scale),
+                android.animation.PropertyValuesHolder.ofFloat("scaleY",scale));
+            animation.setDuration(pressed?85:160);
+            states.addState(pressed?new int[]{android.R.attr.state_pressed}:new int[]{},animation);
+        }
+        v.setStateListAnimator(states);
+        v.setText(text);v.setTextSize(sp);v.setTextColor(color);
         v.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));v.setIncludeFontPadding(false);
         return v;
     }

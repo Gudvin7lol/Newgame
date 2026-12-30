@@ -17,6 +17,31 @@ final class WalkCamera {
     interface Navigation {boolean clear(float x,float z);float homeX();float homeZ();default boolean freeClear(float x,float z){return clear(x,z);}}
     Navigation navigation;
     boolean freeWalk=false;
+    static float lens(float aspect) {
+        // Preserve the pixel aspect ratio, with more peripheral view on phones.
+        return Math.max(.80f,Math.min(.94f,1.08f-.28f*aspect));
+    }
+    float openHeading(){
+        if(navigation==null)return -.18f;
+        // Score the centre and both sides of the view once on entry or reset.
+        // Penalize nearby obstructions even when one ray can see down a hall.
+        float best=-1,heading=0;
+        float[] spans=new float[24];
+        for(int i=0;i<spans.length;i++){
+            double a=2*Math.PI*i/spans.length;
+            float dx=(float)Math.sin(a),dz=-(float)Math.cos(a);
+            for(float d=.18f;d<=5.4f;d+=.18f){
+                if(!navigation.clear(x+dx*d,z+dz*d))break;
+                spans[i]=d;
+            }
+        }
+        for(int i=0;i<spans.length;i++){
+            float l=spans[(i+23)%24],r=spans[(i+1)%24];
+            float score=2*spans[i]+l+r+Math.min(l,r);
+            if(score>best){best=score;heading=(float)(i*Math.PI/12);}
+        }
+        return heading;
+    }
     void home(){x=navigation==null?.65f:navigation.homeX();z=navigation==null?1.77f:navigation.homeZ();}
     private boolean canMove(float x,float z){
         if(freeWalk&&navigation!=null)return navigation.freeClear(x,z);

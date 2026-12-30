@@ -1,3 +1,4 @@
+import '../design_system/zamer_press_effect.dart';
 import 'dart:async';
 import 'dart:convert';
 import '../services/floor_history.dart';
@@ -608,7 +609,7 @@ class _RecoveredProjectWorkspaceScreenState
                 ]),
               ),
             ),
-          Expanded(child: _workspace()),
+          Expanded(child: WorkspaceMotion(index: _mode, child: _workspace())),
         ],
       ),
     );

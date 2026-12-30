@@ -14,9 +14,12 @@ final class WalkActions {
     static final class Ray {
         final float[] o,d;
         Ray(float x,float y,float z,float yaw,float pitch,float aspect,float u,float v){
+            this(x,y,z,yaw,pitch,aspect,u,v,.63f);
+        }
+        Ray(float x,float y,float z,float yaw,float pitch,float aspect,float u,float v,float tanHalf){
             o=new float[]{x,y,z};
             float c=(float)Math.cos(yaw),s=(float)Math.sin(yaw),cp=(float)Math.cos(pitch),sp=(float)Math.sin(pitch);
-            float a=(2*u-1)*.63f*aspect,b=(1-2*v)*.63f;
+            float a=(2*u-1)*tanHalf*aspect,b=(1-2*v)*tanHalf;
             float k=1f/(float)Math.sqrt(1+a*a+b*b);
             d=new float[]{(s*(cp-b*sp)+c*a)*k,(sp+cp*b)*k,(-c*(cp-b*sp)+s*a)*k};
         }

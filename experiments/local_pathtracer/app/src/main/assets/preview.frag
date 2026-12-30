@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
@@ -490,13 +491,13 @@ float screenAO(vec3 p,vec3 n){
         vec2 dir=vec2(cos(angle),sin(angle));
         for(int j=1;j<=2;j++){
             float reach=projectMode==1&&projectFinish.x<-.5?(j==1?.033:.16):.18*float(j);
-            vec2 q=uv+dir*(reach/max(z,.1)) / vec2(1.26*aspect,1.26);
+            vec2 q=uv+dir*(reach/max(z,.1)) / (2.*cameraTanHalf*vec2(aspect,1.));
             if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
             float dep=texture(aoDepthMap,q).r;
             if(dep>=.999999)continue;
             float qz=cameraDepthB()/(cameraDepthA()-(dep*2.-1.));
             vec2 ndc=q*2.-1.;
-            vec3 hit=cameraEye+qz*(f+.63*(r*ndc.x*aspect+u*ndc.y));
+            vec3 hit=cameraEye+qz*(f+cameraTanHalf*(r*ndc.x*aspect+u*ndc.y));
             vec3 d=hit-p;float dist=length(d);
             if(dist>.025&&dist<.65)occ+=max(dot(n,d/max(dist,.001))-.12,0.)*(1.-smoothstep(.15,.65,dist));
             count+=1.;
@@ -552,7 +553,7 @@ float horizonAO(vec3 p,vec3 n){
                 float s=float(j)/3.;
                 float stepM=j==0?.045:.055+radius*.80*s*s;
                 if(projectMode==1&&projectFinish.x<-.5)stepM=j==0?.033:.024+radius*.66*s*s;
-                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
+                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*(2.*cameraTanHalf*vec2(aspect,1.)));
                 if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
                 ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
                 // Quantized taps can collapse at distance. Keep unique
@@ -563,7 +564,7 @@ float horizonAO(vec3 p,vec3 n){
                 if(dep>=.999999)continue;
                 float qz=cameraDepthB()/max(cameraDepthA()-(dep*2.-1.),.000001);
                 vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
-                vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+                vec3 hit=eye+qz*(f+cameraTanHalf*(right*ndc.x*aspect+up*ndc.y));
                 vec3 delta=hit-p;
                 float dist2=dot(delta,delta);
                 if(dist2<.025*.025||dist2>=radius*radius)continue;

@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 uniform highp vec3 cameraEye;
 precision highp float;
 layout(location=0) in vec3 position;
@@ -41,7 +42,7 @@ void main(){
         // Fixed north-up plan: parallel rays, no perspective distortion.
         float halfHeight=max(.02,projectOrthoHalf);
         gl_Position=vec4(delta.x/(halfHeight*aspect),-delta.z/halfHeight,(-delta.y)*2./150.-1.,1.);
-    }else gl_Position=vec4(dot(delta,r)/(.63*aspect),dot(delta,up)/.63,depthA*z-depthB,z);
+    }else gl_Position=vec4(dot(delta,r)/(cameraTanHalf*aspect),dot(delta,up)/cameraTanHalf,depthA*z-depthB,z);
     gl_Position.xy+=jitterNdc*gl_Position.w;
     worldPos=position;worldNormal=normal;albedo=baseColor;kind=int(surfaceId+.5);materialKind=int(materialId+.5);refUV=texCoord;projectFinish=projectFinishParams;projectStagger=projectRowStagger;
 }

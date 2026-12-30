@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
@@ -38,7 +39,7 @@ void main(){
     vec3 f=normalize(vec3(sin(angles.x)*cos(angles.y),sin(angles.y),-cos(angles.x)*cos(angles.y)));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
     vec2 q=(uv*2.-1.)*vec2(aspect,1.);
-    vec3 ray=normalize(f+.63*(r*q.x+up*q.y));
+    vec3 ray=normalize(f+cameraTanHalf*(r*q.x+up*q.y));
     // Camera lies inside room. Stop at opaque depth or the room boundary.
     vec3 safe=sign(ray)*max(abs(ray),vec3(1e-5));
     safe=mix(vec3(1e-5),safe,notEqual(safe,vec3(0)));

@@ -1,3 +1,4 @@
+import '../design_system/zamer_press_effect.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
@@ -86,6 +87,7 @@ class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
 class _RecoveredMeasureWorkspaceScreenState
     extends State<RecoveredMeasureWorkspaceScreen> {
   final WorkspaceSession _session = WorkspaceSession();
+  final _propertyRequests = ValueNotifier<int>(0);
   final ValueNotifier<String?> _objectFanCommands = ValueNotifier(null);
   final ValueNotifier<String?> _floorFanCommands = ValueNotifier(null);
   late final ValueNotifier<PlanViewportSnapshot?> _sharedViewport;
@@ -166,6 +168,7 @@ class _RecoveredMeasureWorkspaceScreenState
 
   @override
   void dispose() {
+    _propertyRequests.dispose();
     _objectFanCommands.dispose();
     _floorFanCommands.dispose();
     _sharedViewport.dispose();
@@ -315,6 +318,11 @@ class _RecoveredMeasureWorkspaceScreenState
   }
 
   void _fanCommand(String id) {
+    if (id == 'properties') {
+      if (_layer == 0) _propertyRequests.value++;
+      if (_layer == 2) _objectFanCommands.value = '${++_objectCommandSerial}:edit';
+      return;
+    }
     if(id!='delete'&&_pendingDelete!=null)setState(()=>_pendingDelete=null);
     if (id=='projection') { _changePlanMode(!_livePlan);return; }
     if (id=='materials') { _selectLayer(5);return; }
@@ -512,6 +520,8 @@ class _RecoveredMeasureWorkspaceScreenState
         onLivePlanChanged: _changePlanMode,
         viewportActive: _layer == 0,
         preferredOpeningType: _preferredOpeningType,
+        propertyRequests: _propertyRequests,
+        onEditObject: (id) => _objectFanCommands.value = '${++_objectCommandSerial}:edit:$id',
         onSelectionChanged: (kind) {
           if (mounted && _layer == 0 && kind != _selectionKind) {
             setState(() => _selectionKind = kind);
@@ -634,7 +644,7 @@ class _RecoveredMeasureWorkspaceScreenState
           Expanded(child: Stack(
             children: [
               Positioned.fill(
-                child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages),
+                child: WorkspaceMotion(index: _layer, child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages)),
               ),
               Positioned(left:8,top:space.maxWidth>=350&&(_planTool==MeasurePlanTool.select||_planTool==MeasurePlanTool.overview)?8:58,child:_layer!=0?const SizedBox.shrink():Material(
                 color:_livePlan?const Color(0xe628231f):const Color(0xfffffbf4),borderRadius:BorderRadius.circular(13),
@@ -643,7 +653,7 @@ class _RecoveredMeasureWorkspaceScreenState
               if (_layer < 3)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
-                  left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
+                  left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12,
                   child: ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
                     onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
@@ -661,6 +671,9 @@ class _RecoveredMeasureWorkspaceScreenState
                       _ => fan.second,
                     },
                     outer: [
+                      if ((_layer == 0 && const {'door','window','wall','object','room'}.contains(_selectionKind)) ||
+                          (_layer == 2 && _selectionKind == 'object'))
+                        const ZamerKitCommand('properties','Свойства',Icons.tune_rounded),
                       ...fan.outer,
                       if (_layer == 0) ...[
                         fan.first, fan.second,

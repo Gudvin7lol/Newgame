@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 precision highp float;
 uniform float yaw,pitch,aspect,dayScale;
 uniform vec2 viewportSize,jitterNdc;
@@ -35,7 +36,7 @@ void main(){
     vec3 f=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
     vec3 r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
     vec2 s=(gl_FragCoord.xy/viewportSize*2.-1.-jitterNdc)*vec2(aspect,1.);
-    vec3 c=outsideView(normalize(f+.63*(s.x*r+s.y*up)),dayScale);
+    vec3 c=outsideView(normalize(f+cameraTanHalf*(s.x*r+s.y*up)),dayScale);
     if(linearHDR==0)c=pow(clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.),vec3(1./2.2));
     color=vec4(c,1.);
 }

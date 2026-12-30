@@ -4,9 +4,12 @@ package ru.zamer.pathtracer;
 final class FrustumCull {
     private final double[][] planes=new double[6][4];
     FrustumCull(float ex,float ey,float ez,float yaw,float pitch,float aspect,float jx,float jy){
+        this(ex,ey,ez,yaw,pitch,aspect,jx,jy,.63f);
+    }
+    FrustumCull(float ex,float ey,float ez,float yaw,float pitch,float aspect,float jx,float jy,float tanHalf){
         double cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
         double[] f={sy*cp,sp,-cy*cp},r={cy,0,sy},u={-sy*sp,cp,cy*sp};
-        double ax=.63*aspect,ay=.63;
+        double ax=tanHalf*aspect,ay=tanHalf;
         plane(0,r,f,1/ax,1+jx,ex,ey,ez,0);
         plane(1,r,f,-1/ax,1-jx,ex,ey,ez,0);
         plane(2,u,f,1/ay,1+jy,ex,ey,ez,0);

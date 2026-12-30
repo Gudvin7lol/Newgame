@@ -608,18 +608,27 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Future<void> _settings() async {
     var remember = _rememberLastProject;
     var demo = _showDemoProject;
-    await showModalBottomSheet<void>(
-      context: context,
+    final destination = await showModalBottomSheet<int>(
+      context: context, isScrollControlled: true, useSafeArea: true,
       backgroundColor: _surface,
       showDragHandle: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheet) => SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                for (final item in const [
+                  (0, Icons.straighten, 'Замер'),
+                  (2, Icons.map_outlined, 'Развёртки'),
+                  (3, Icons.person_outline, 'Профиль'),
+                ])
+                  ListTile(leading: Icon(item.$2, color: ZamerColors.accent),
+                    title: Text(item.$3), trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.pop(sheetContext, item.$1)),
+                const Divider(),
                 SwitchListTile(
                   title: const Text('Запоминать последний проект'),
                   subtitle: const Text('Включая этаж и слой замера'),
@@ -661,6 +670,10 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    if (destination == 0) await _openWorkspace(0);
+    if (destination == 2) await _openWorkspace(2);
+    if (destination == 3) await _openProfile();
   }
 
   void _message(String text) {
@@ -707,7 +720,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                         onMore: () => _projectMenu(current),
                         onSettings: _settings,
                         onCalendar: () => _openHomePage(WorksScreen(project: current, onChanged: _save)),
-                        on3D: () => _openProject(current, mode: 1),
+                        on3D: () => _openWorkspace(1),
                       ),
                     if (current != null) ...[
                       const SizedBox(height: 8),
@@ -818,12 +831,6 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                   ].asMap().entries.map((item) => _RevealTile(index: item.key, child: item.value)).toList(),
                 ),
               ),
-      ),
-      bottomNavigationBar: _PrimaryHomeNav(
-        onMeasure: () => _openWorkspace(0),
-        on3D: () => _openWorkspace(1),
-        onElevations: () => _openWorkspace(2),
-        onProfile: _openProfile,
       ),
     );
   }
@@ -948,7 +955,7 @@ class _ActiveProjectCard extends StatelessWidget {
               Expanded(child: Text('ЗАМЕР', style: ZamerTypography.h3.copyWith(letterSpacing: 4, fontWeight: FontWeight.w800))),
               _HeroAction(icon: Icons.calendar_month_outlined, label: 'Календарь работ', onTap: onCalendar),
               const SizedBox(width: 5),
-              _HeroAction(icon: Icons.menu_rounded, label: 'Настройки', onTap: onSettings),
+              _HeroAction(icon: Icons.menu_rounded, label: 'Меню и настройки', onTap: onSettings),
             ]),
             const SizedBox(height: 54),
             Row(children: [
@@ -1504,76 +1511,6 @@ class _SheetAction extends StatelessWidget {
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: onTap,
       );
-}
-
-class _PrimaryHomeNav extends StatelessWidget {
-  const _PrimaryHomeNav({
-    required this.onMeasure,
-    required this.on3D,
-    required this.onElevations,
-    required this.onProfile,
-  });
-
-  final VoidCallback onMeasure;
-  final VoidCallback on3D;
-  final VoidCallback onElevations;
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) {
-    final items = <(IconData, String, VoidCallback?)>[
-      (Icons.home_outlined, 'Главная', null),
-      (Icons.straighten_outlined, 'Замер', onMeasure),
-      (Icons.view_in_ar_outlined, '3D', on3D),
-      (Icons.map_outlined, 'Развёртки', onElevations),
-      (Icons.person_outline_rounded, 'Профиль', onProfile),
-    ];
-    return SafeArea(
-      top: false,
-      child: Container(
-        height: 66,
-        decoration: const BoxDecoration(
-          color: _bg,
-          border: Border(top: BorderSide(color: _outline)),
-        ),
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++)
-              Expanded(
-                child: InkWell(
-                  onTap: items[i].$3,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 44, height: 30,
-                        decoration: BoxDecoration(
-                          color: i == 0 ? ZamerColors.accent : Colors.transparent,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Icon(items[i].$1, size: 21,
-                          color: i == 0 ? ZamerColors.accentInk : ZamerColors.gray300),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        items[i].$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: i == 0 ? FontWeight.w800 : FontWeight.w600,
-                          color: i == 0 ? ZamerColors.beige : ZamerColors.gray300,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _RevealTile extends StatelessWidget {

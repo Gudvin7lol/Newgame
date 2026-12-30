@@ -5,6 +5,12 @@ import 'zamer_tokens.dart';
 
 /// Shared Cashmere theme used by the full production app.
 abstract final class ZamerMasterTheme {
+  static Widget _press(BuildContext context, Set<WidgetState> states, Widget? child) {
+    final down = states.contains(WidgetState.pressed) && !MediaQuery.disableAnimationsOf(context);
+    return AnimatedScale(scale: down ? .91 : 1, curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: down ? 80 : 155), child: child);
+  }
+
   static ThemeData get dark {
     final scheme = const ColorScheme.dark(
       primary: ZamerColors.accent,
@@ -38,7 +44,10 @@ abstract final class ZamerMasterTheme {
       scaffoldBackgroundColor: ZamerColors.background,
       canvasColor: ZamerColors.background,
       dividerColor: ZamerColors.divider,
-      splashColor: ZamerColors.accent.withValues(alpha: .07),
+      splashFactory: InkRipple.splashFactory,
+      splashColor: ZamerColors.accent.withValues(alpha: .16),
+      iconButtonTheme: IconButtonThemeData(style: ButtonStyle(foregroundBuilder: _press)),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: ButtonStyle(foregroundBuilder: _press)),
       highlightColor: ZamerColors.accent.withValues(alpha: .035),
       focusColor: ZamerColors.accent.withValues(alpha: .10),
       fontFamilyFallback: const ['Roboto', 'Arial', 'sans-serif'],
@@ -94,7 +103,7 @@ abstract final class ZamerMasterTheme {
           shape: rounded8,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        ),
+        ).copyWith(foregroundBuilder: _press),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
@@ -103,14 +112,14 @@ abstract final class ZamerMasterTheme {
           textStyle: ZamerTypography.button,
           shape: rounded8,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        ),
+        ).copyWith(foregroundBuilder: _press),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: ZamerColors.accent,
           textStyle: ZamerTypography.button,
           shape: rounded8,
-        ),
+        ).copyWith(foregroundBuilder: _press),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: ZamerColors.surface,

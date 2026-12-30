@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -110,6 +111,9 @@ class CadPlanPainterV2 extends CustomPainter {
           canvas.restore();
         }
       }
+      if (visibleCategories.contains(PlanDisplayLayer.openings)) {
+        _windowLight(canvas, faces);
+      }
       if(wallBodies!=null){
         final u=1.0/math.max(.28,zoom);
         for(final body in wallBodies.values){
@@ -214,6 +218,56 @@ class CadPlanPainterV2 extends CustomPainter {
       if (meta.faceKey == face.key) return meta;
     }
     return null;
+  }
+
+  // Work in room coordinates. Clip before furniture and dimensions are
+  // painted, so light can never bleach the symbols or cross room boundaries.
+  void _windowLight(Canvas canvas, List<RoomFace> faces) {
+    final clip = canvas.getLocalClipBounds();
+    for (final face in faces) {
+      final room = _roomPath(face);
+      final bounds = room.getBounds();
+      if (bounds.isEmpty || !bounds.overlaps(clip)) continue;
+      for (final id in face.edges.map((e) => e.wallId).toSet()) {
+        final wall = floor.wallById(id);
+        if (wall == null || wall.demolition || !visibleLayers.contains(wall.projectLayer) ||
+            wall.openings.isEmpty || wall.isCurved) continue;
+        final a = floor.nodeById(wall.startNodeId);
+        final b = floor.nodeById(wall.endNodeId);
+        if (a == null || b == null) continue;
+        final axis = _p(b) - _p(a);
+        if (axis.distance < .001) continue;
+        final along = axis / axis.distance;
+        for (final window in wall.openings) {
+          if (window.type != OpeningType.window || window.widthMm <= 0) continue;
+          final half = window.widthMm * mmToPx * .5;
+          final mid = _p(a) + along * (window.offsetFromStartMm * mmToPx + half);
+          var normal = Offset(-along.dy, along.dx);
+          final inset = (wall.thicknessMm * .5 + 15) * mmToPx;
+          if (!room.contains(mid + normal * inset)) normal = -normal;
+          if (!room.contains(mid + normal * inset)) continue;
+          final start = mid + normal * (wall.thicknessMm * .5 * mmToPx);
+          final reach = (window.heightMm * 1.8).clamp(1350.0, 3600.0).toDouble() * mmToPx;
+          final tip = start + normal * reach +
+              along * (along.dx * .32 + along.dy * .22) * reach;
+          final spread = half + reach * .12;
+          final beam = Path()..addPolygon([start - along * half, start + along * half,
+            tip + along * spread, tip - along * spread], true);
+          canvas.save();
+          canvas.clipPath(room);
+          final halo = Rect.fromCircle(center: start, radius: reach * .9 + half * .6);
+          canvas.drawRect(halo, Paint()..shader = const RadialGradient(
+            colors: [Color(0x9ffffdf2), Color(0x55ffe0a2), Color(0x00ffdfac)],
+            stops: [0, .45, 1]).createShader(halo));
+          canvas.drawPath(beam, Paint()
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.min(half * .20, 105 * mmToPx))
+            ..shader = ui.Gradient.linear(start, tip,
+              const [Color(0xccfffef9), Color(0x99ffedbe), Color(0x00ffebba)],
+              const [0, .46, 1]));
+          canvas.restore();
+        }
+      }
+    }
   }
 
   Path _roomPath(RoomFace face) {

@@ -1,3 +1,4 @@
+import '../design_system/zamer_press_effect.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
@@ -1293,12 +1294,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       return;
     }
     if (_mode == ElectricalMode.select) {
+      final repeated = _selectedId == point.id;
       setState(() {
         if(_selectedId!=point.id){_measurePoint=null;_visitedLine=null;}
         _selectedId = point.id;
         });
-      // Embedded CAD uses a persistent one-row inspector. Keep the legacy
-      // stand-alone editor interaction compatible with existing projects/tests.
+      if (_inWorkspace && repeated) await _pointWindow(point);
       if (!widget.embedded && !widget.labCompactUi) await _pointSheet(point);
       return;
     }
@@ -3286,6 +3287,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       ])));
   }
 
+  bool get _inWorkspace => widget.embedded && widget.labCompactUi && widget.sharedViewport != null;
+
   Widget _routeControls() {
     final id = _routeCircuitFilterId;
     final circuit = widget.floor.electricalNetwork?.circuits
@@ -3298,7 +3301,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         children: [
 
           if (widget.labCompactUi) TextButton.icon(key: const ValueKey('electrical-light-groups'),
-            icon: const Icon(Icons.lightbulb_outline, size: 19), label: const Text('Свет'),
+            icon: const Icon(Icons.lightbulb_outline, size: 19), label: Text(_inWorkspace ? 'Группы' : 'Свет'),
             onPressed: () => _openLightGroups()),
           TextButton.icon(
             key: const ValueKey('electrical-direct-route'),
@@ -3920,7 +3923,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           ElectricalPointType? tool,double opacity=1,bool enabled=true}){
           return Positioned(key:ValueKey('position-$key'),left:pos.dx-24,top:pos.dy-24,
             child:IgnorePointer(ignoring:!enabled,child:Opacity(opacity:opacity.clamp(0,1).toDouble(),
-              child:GestureDetector(
+              child:ZPressEffect(scale:.88,haptic:false,enabled:enabled && tap!=null,child:GestureDetector(
                 key:ValueKey(key),behavior:HitTestBehavior.opaque,
                 onTap:tap,
                 onLongPressStart:tool==null?null:(_){
@@ -3945,7 +3948,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                   )),
                 ),
               ),
-            )));
+            ))));
         }
         return SizedBox(key:_fanGeometryKey,width:side,height:side,child:Stack(children:[
           Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:CashmereFanArcPainter(center,reveal)))),
@@ -4004,10 +4007,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           Positioned(left:center.dx-22,top:center.dy-22,child:SizedBox(width:44,height:44,
             child:Material(color:ZamerColors.accent,shape:const CircleBorder(),
               child:IconButton(key:const ValueKey('electrical-lab-fan-center'),
-                tooltip:expanded?'Свернуть веер':'Открыть веер',
-                onPressed:()=>setState((){_addArcOpen=!expanded;if(_addArcOpen){_mode=ElectricalMode.add;_selectedId=null;_wireStartId=null;}}),
+                tooltip:expanded?'Свернуть веер':_inWorkspace && selected!=null?'Свойства электроточки':'Открыть веер',
+                onPressed:_inWorkspace && selected!=null && !expanded ? ()=>_pointWindow(selected) : ()=>setState((){_addArcOpen=!expanded;if(_addArcOpen){_mode=ElectricalMode.add;_selectedId=null;_wireStartId=null;}}),
                 icon:AnimatedRotation(turns:reveal*.125,duration:const Duration(milliseconds:80),
-                  child:Icon(expanded?Icons.close:Icons.apps_rounded,color:const Color(0xFF251C16),size:23)))))),
+                  child:Icon(expanded?Icons.close:_inWorkspace && selected!=null?Icons.tune:Icons.apps_rounded,color:const Color(0xFF251C16),size:23)))))),
         ]));
       },
     );
@@ -5056,7 +5059,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         IconButton(tooltip:'Завершить выбор',onPressed:_toggleLabMulti,icon:const Icon(Icons.close)),
       ])));
 
-  Widget _labSelectedSummary(ElectricalPoint point,CableTrace? trace,ElectricalLineProposal? visit,int visitIndex) {
+  Future<void> _pointWindow(ElectricalPoint point) async {
+    final action = await showModalBottomSheet<VoidCallback>(
+      context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
+      builder: (ctx) => SafeArea(child: SingleChildScrollView(
+        child: _labSelectedSummary(point, null, null, -1,
+          choose: (action) => Navigator.pop(ctx, action)),
+      )),
+    );
+    if (mounted && widget.floor.electricalPoints.contains(point)) action?.call();
+  }
+
+  Widget _labSelectedSummary(ElectricalPoint point,CableTrace? trace,ElectricalLineProposal? visit,int visitIndex,
+      {ValueChanged<VoidCallback>? choose}) {
+    VoidCallback run(VoidCallback action) => choose == null ? action : () => choose(action);
     final group = point.circuit.trim();
     final name = point.label.trim();
     final keys = ElectricalLightControlService.options(point);
@@ -5106,13 +5122,13 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           IconButton(
             key: const ValueKey('electrical-lab-selection-properties'),
             tooltip: 'Свойства электроточки',
-            onPressed: () => _editPropertiesDirect(point),
+            onPressed: run(() => _editPropertiesDirect(point)),
             icon: const Icon(Icons.tune_rounded),
           ),
           IconButton(
             key: const ValueKey('electrical-lab-selection-more'),
             tooltip: 'Действия с электроточкой',
-            onPressed: () => _showPointActions(point),
+            onPressed: run(() => _showPointActions(point)),
             icon: const Icon(Icons.more_horiz),
           ),
           ]),
@@ -5120,47 +5136,47 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             SizedBox(height:39,child:ListView(scrollDirection:Axis.horizontal,children:[
               if(point.isWallDevice || point.type==ElectricalPointType.junctionBox)
                 TextButton.icon(key:const ValueKey('point-height-quick'),icon:const Icon(Icons.height,size:16),
-                  onPressed:()=>_quickPointHeight(point),label:Text('${_mm(point.heightMm)} мм')),
+                  onPressed: run(() => _quickPointHeight(point)),label:Text('${_mm(point.heightMm)} мм')),
               if(hasLoad) TextButton.icon(key:const ValueKey('point-load-quick'),
                 icon:const Icon(Icons.bolt_outlined,size:16),
-                onPressed:()=>_editConsumerDraftDirect(point),
+                onPressed: run(() => _editConsumerDraftDirect(point)),
                 label:Text(watt==null?'Мощность':'${load?.estimated==true?"≈ ":""}${electricalWatts(watt)}')),
               if(point.wallId!=null) TextButton.icon(key:const ValueKey('point-offset-quick'),
-                icon:const Icon(Icons.straighten,size:16),onPressed:()=>_editMountingDirect(point),label:const Text('Привязка')),
+                icon:const Icon(Icons.straighten,size:16),onPressed: run(() => _editMountingDirect(point)),label:const Text('Привязка')),
             ])),
           if(trace!=null && trace.cables.isNotEmpty) _cableBar(trace,point),
           if (point.type==ElectricalPointType.junctionBox)
             SizedBox(width:double.infinity,child:FilledButton.icon(
-              key:const ValueKey('box-diagram'),onPressed:()=>_openJunction(point),
+              key:const ValueKey('box-diagram'),onPressed: run(() => _openJunction(point)),
               icon:const Icon(Icons.account_tree_outlined),label:const Text('Схема соединений'))),
           if (lamp) Row(children: [
             Expanded(child: FilledButton.icon(
               key: const ValueKey('lamp-select-switch'),
-              onPressed: () => _startLampEdit(point),
+              onPressed: run(() => _startLampEdit(point)),
               icon: const Icon(Icons.link, size: 18),
               label: Text(owner == null ? 'Выбрать выключатель' : 'Изменить связь'),
             )),
             if (owner != null) ...[
               const SizedBox(width: 4),
               TextButton.icon(key: const ValueKey('lamp-test'),
-                onPressed: () => _startLightPreview(point),
+                onPressed: run(() => _startLightPreview(point)),
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: const Text('Проверить')),
             ],
           ]),
           if (quickType && linked.isNotEmpty)
             Align(alignment:Alignment.centerLeft,child:TextButton(key: const ValueKey('light-switch-type'),
-              onPressed: () => _switchType(point), child: Text('Тип · $typeLabel ▾'))),
+              onPressed: run(() => _switchType(point)), child: Text('Тип · $typeLabel ▾'))),
           if (keys.isNotEmpty) Row(children: [
             if (quickType && linked.isEmpty)
-              TextButton(key: const ValueKey('light-switch-type'), onPressed: () => _switchType(point),
+              TextButton(key: const ValueKey('light-switch-type'), onPressed: run(() => _switchType(point)),
                 child: Text('$typeLabel ▾', style: const TextStyle(fontSize: 12))),
             if (quickType && linked.isEmpty && keys.first.kind == ElectricalLightControlKind.intermediate)
               const Expanded(child: Text('Начни с проходного', style: TextStyle(fontSize: 12)))
             else
             Expanded(child: FilledButton.icon(
               key: const ValueKey('light-connect-selected'),
-              onPressed: () => _connectSwitch(point),
+              onPressed: run(() => _connectSwitch(point)),
               icon: const Icon(Icons.link, size: 18),
               label: Text(linked.isEmpty ? 'Подключить свет' : 'Изменить связь',
                   maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -5168,7 +5184,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             if (linked.isNotEmpty) ...[
               const SizedBox(width: 4),
               TextButton.icon(key: const ValueKey('light-test-selected'),
-                onPressed: () => _startLightPreview(point),
+                onPressed: run(() => _startLightPreview(point)),
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: const Text('Проверить')),
             ],
@@ -5245,18 +5261,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               icon:const Icon(Icons.fit_screen_outlined)),
           ]),
         if (_workspaceView != ElectricalWorkspaceView.pointsRoutes)
-          Expanded(child: widget.labCompactUi ? _labAuxWorkspace() :
-              _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace()),
+          Expanded(child: WorkspaceMotion(index: _workspaceView.index, child: widget.labCompactUi ? _labAuxWorkspace() :
+              _workspaceView == ElectricalWorkspaceView.loads ? _loadWorkspace() : _boardWorkspace())),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes &&
             (!widget.embedded || widget.labCompactUi) && !_inLightMode && !_inline)
           Row(
             children: [
+              if (!_inWorkspace) ...[
               IconButton(
                 tooltip: 'Назад', onPressed: _undo.isEmpty ? null : _undoAction,
                 icon: const Icon(Icons.undo_rounded)),
               IconButton(
                 tooltip: 'Вперёд', onPressed: _redo.isEmpty ? null : _redoAction,
                 icon: const Icon(Icons.redo_rounded)),
+              ],
               if (!widget.labCompactUi) const Spacer()
               else Expanded(child: Align(alignment: Alignment.centerRight,
                 child: TextButton.icon(key: const ValueKey('electrical-light-preview'),
@@ -5546,7 +5564,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _labMulti)
           _labBatchBar(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline &&
-            selected != null)
+            selected != null && (!_inWorkspace || visit != null || (trace != null && trace.cables.isNotEmpty)))
           if (widget.labCompactUi)
              AnimatedSize(duration:const Duration(milliseconds:190),curve:Curves.easeOutCubic,
                alignment:Alignment.bottomCenter,child:SoftEntry(key:ValueKey('point-entry-${selected.id}'),

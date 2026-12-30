@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
@@ -50,7 +51,7 @@ float horizonAO(vec3 p,vec3 n){
             for(int j=0;j<4;j++){
                 float s=float(j)/3.;
                 float stepM=j==0?.045:.055+radius*.80*s*s;
-                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*vec2(1.26*aspect,1.26));
+                vec2 q=uv+signSide*axis*stepM/(max(z,.1)*(2.*cameraTanHalf*vec2(aspect,1.)));
                 if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))continue;
                 ivec2 pix=clamp(ivec2(q*sizeF),ivec2(0),size-1);
                 // Quantized taps can collapse at distance. Keep unique
@@ -61,7 +62,7 @@ float horizonAO(vec3 p,vec3 n){
                 if(dep>=.999999)continue;
                 float qz=.02002002/max(1.002002-(dep*2.-1.),.000001);
                 vec2 ndc=(vec2(pix)+.5)/sizeF*2.-1.;
-                vec3 hit=eye+qz*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+                vec3 hit=eye+qz*(f+cameraTanHalf*(right*ndc.x*aspect+up*ndc.y));
                 vec3 delta=hit-p;
                 float dist2=dot(delta,delta);
                 if(dist2<.025*.025||dist2>=radius*radius)continue;
@@ -93,7 +94,7 @@ void main(){
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     float z=.02002002/max(1.002002-(raw*2.-1.),.000001);
     vec2 ndc=gl_FragCoord.xy/viewportSize*2.-1.;
-    vec3 p=cameraEye+z*(f+.63*(right*ndc.x*aspect+up*ndc.y));
+    vec3 p=cameraEye+z*(f+cameraTanHalf*(right*ndc.x*aspect+up*ndc.y));
     vec3 n=normalize(enc*2.-1.);
     color=vec4(enc,horizonAO(p,n));
 }

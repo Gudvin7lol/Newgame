@@ -35,7 +35,7 @@ void main() {
       'Импорт плана',
       'Восстановить',
       'Недавние проекты',
-      'Главная',
+      'Меню и настройки',
       'Замер',
       '3D',
       'Развёртки',
@@ -48,6 +48,7 @@ void main() {
       );
     }
 
+    expect(source, isNot(contains('bottomNavigationBar:')));
     expect('FinanceScreen('.allMatches(source), hasLength(1),
         reason: 'Home must expose exactly one finance route');
     expect(source.contains('Смета и расходы'), isFalse);

@@ -839,7 +839,11 @@ public final class MainActivity extends Activity {
         long walkTime;
         float walkVelocityForward,walkVelocitySide;
         float taaEyeX=.65f,taaEyeZ=1.77f,giEyeX=.65f,giEyeZ=1.77f;
+        private float cameraTanHalf(){
+            return projectMode && projectView==1 ? WalkCamera.lens((float)screenW/Math.max(1,screenH)) : .63f;
+        }
         private void eyeUniform(int program){
+            GLES30.glUniform1f(loc(program,"cameraTanHalf"),cameraTanHalf());
             GLES30.glUniform3f(loc(program,"cameraEye"),eyeX(),eyeY(),eyeZ());
             GLES30.glUniform1i(loc(program,"projectMode"),projectMode?1:0);
             GLES30.glUniform1i(loc(program,"projectPlanView"),planView()?1:0);
@@ -858,7 +862,7 @@ public final class MainActivity extends Activity {
         }
         void homeCamera(){
             if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planTargetX=planTargetZ=0;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
-            pendingPan=pendingTilt=0;lastLook=0;walk.home();yaw=-.18f;pitch=-.12f;stopWalk();walkBudget.reset();
+            pendingPan=pendingTilt=0;lastLook=0;walk.home();yaw=walk.openHeading();pitch=-.12f;stopWalk();walkBudget.reset();
             taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }
         private void cameraTranslated(){
@@ -1093,7 +1097,7 @@ public final class MainActivity extends Activity {
         }
         void tapWalk(float u,float v){
             if(projectScene==null||projectView!=1)return;
-            String answer=projectScene.tap(new WalkActions.Ray(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/Math.max(screenH,1),u,v));
+            String answer=projectScene.tap(new WalkActions.Ray(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/Math.max(screenH,1),u,v,cameraTanHalf()));
             if(answer==null)return;
             if(!answer.isEmpty()){
                 syncLights();tip(answer);
@@ -1165,7 +1169,7 @@ public final class MainActivity extends Activity {
             if(!projectMode||projectScene==null||planView()||projectScene.actions.mirrors.isEmpty())return;
             float ex=eyeX(),ez=eyeZ(),fx=(float)Math.sin(yaw),fz=-(float)Math.cos(yaw);
             float[] m=null;float best=Float.MAX_VALUE,d=0;
-            FrustumCull camera=new FrustumCull(ex,eyeY(),ez,yaw,pitch,(float)screenW/screenH,jx,jy);
+            FrustumCull camera=new FrustumCull(ex,eyeY(),ez,yaw,pitch,(float)screenW/screenH,jx,jy,cameraTanHalf());
             for(float[] item:projectScene.actions.mirrors){
                 if(projectScene.mirrorHidden(item,camera,ex,eyeY(),ez))continue;
                 float x=ex-item[0],z=ez-item[2],dist=x*item[3]+z*item[4],r=x*x+z*z;
@@ -1193,7 +1197,7 @@ public final class MainActivity extends Activity {
             GLES30.glUniform1i(loc(p,"aoEnabled"),0);GLES30.glUniform1i(loc(p,"linearHDR"),0);
             float reflectedYaw=(float)Math.atan2(fx-2*along*m[3],-fz+2*along*m[4]);
             projectScene.submit(projectBody,new FrustumCull(ex-2*d*m[3],eyeY(),ez-2*d*m[4],reflectedYaw,pitch,
-                (float)screenW/screenH,0,0),0,0,0,false);
+                (float)screenW/screenH,0,0,cameraTanHalf()),0,0,0,false);
             ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaActive?aaFbos[0]:0);
             GLES30.glViewport(0,0,w,h);
@@ -1267,7 +1271,9 @@ public final class MainActivity extends Activity {
             long cpuGeometryBytes=scene.releaseCpuGeometry();
             android.util.Log.i("ZAMER_PT","Released project CPU geometry references: "+cpuGeometryBytes+" bytes");
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
-            preview=new PreviewMesh();walk.navigation=scene;walk.home();if(planView()){yaw=planYaw;pitch=planPitch;}
+            preview=new PreviewMesh();walk.navigation=scene;walk.home();
+            interiorYaw=walk.openHeading();interiorPitch=-.12f;
+            if(planView()){yaw=planYaw;pitch=planPitch;}else{yaw=interiorYaw;pitch=interiorPitch;}
             report("P91 · проект · "+triangleCount+" tri · "+nodeCount+" BVH");
         }
         private void loadMesh() throws Exception {
@@ -1881,11 +1887,11 @@ public final class MainActivity extends Activity {
         private void drawCameraGeometry(float jx,float jy){
             if(projectMode){
                 if(planView()||elevationView()){drawGameGeometry();return;}
-                projectScene.visibleBody(projectBody,new FrustumCull(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/screenH,jx,jy),eyeX(),eyeY(),eyeZ());
+                projectScene.visibleBody(projectBody,new FrustumCull(eyeX(),eyeY(),eyeZ(),yaw,pitch,(float)screenW/screenH,jx,jy,cameraTanHalf()),eyeX(),eyeY(),eyeZ());
                 ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
                 return;
             }
-            FrustumCull c=new FrustumCull(walk.x,WalkCamera.HEIGHT,walk.z,yaw,pitch,(float)screenW/screenH,jx,jy);
+            FrustumCull c=new FrustumCull(walk.x,WalkCamera.HEIGHT,walk.z,yaw,pitch,(float)screenW/screenH,jx,jy,cameraTanHalf());
             if(useReference()||useHd())preview.drawVisible(useReference(),c);
             else if(meshMode)preview.drawNormalVisible(c);
             else{preview.culledTriangles=0;preview.submittedTriangles=preview.boxCount/3;preview.drawCalls=1;preview.draw(false);}

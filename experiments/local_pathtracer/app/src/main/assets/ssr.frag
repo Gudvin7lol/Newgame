@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 uniform highp vec3 cameraEye;
 precision highp float;
 precision highp int;
@@ -58,7 +59,7 @@ vec3 octDecode(vec2 v){
 }
 float linearDepth(float d){return .02002002/max(1.002002-(d*2.-1.),.000001);}
 vec2 project(vec3 p){
-    return (p.xy/(max(p.z,.001)*vec2(.63*aspect,.63))+jitterNdc)*.5+.5;
+    return (p.xy/(max(p.z,.001)*vec2(cameraTanHalf*aspect,cameraTanHalf))+jitterNdc)*.5+.5;
 }
 bool inside(vec2 uv){return all(greaterThan(uv,vec2(.005)))&&all(lessThan(uv,vec2(.995)));}
 void main(){
@@ -85,7 +86,7 @@ void main(){
     vec3 f=normalize(vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)));
     vec3 right=normalize(cross(f,vec3(0,1,0))),up=cross(right,f);
     vec2 ndc=uv*2.-1.-jitterNdc;
-    vec3 p=z*vec3(ndc.x*.63*aspect,ndc.y*.63,1.);
+    vec3 p=z*vec3(ndc.x*cameraTanHalf*aspect,ndc.y*cameraTanHalf,1.);
     vec3 world=cameraEye+right*p.x+up*p.y+f*p.z;
     vec3 n=octDecode(mat.xy);
     vec3 nc=vec3(dot(n,right),dot(n,up),dot(n,f));

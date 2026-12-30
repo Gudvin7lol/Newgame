@@ -68,6 +68,8 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
     this.planTool = MeasurePlanTool.overview,
     this.preferredOpeningType,
     this.onSelectionChanged,
+    this.propertyRequests,
+    this.onEditObject,
     this.nativeKitV2 = false,
     this.sharedViewport,
     this.livePlan,
@@ -93,6 +95,8 @@ class PlanEditorMasterV4Screen extends StatefulWidget {
   final MeasurePlanTool planTool;
   final OpeningType? preferredOpeningType;
   final ValueChanged<String?>? onSelectionChanged;
+  final ValueNotifier<int>? propertyRequests;
+  final ValueChanged<String>? onEditObject;
   final bool nativeKitV2;
   final ValueNotifier<PlanViewportSnapshot?>? sharedViewport;
   final bool viewportActive;
@@ -274,7 +278,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   final _planTouches = <int>{};
   bool _layoutDragDirty = false;
   bool _materialsExpanded = false;
-  bool _roomSummaryHidden = false;
   String _materialCategory = 'Пол';
   bool _materialPickMode = true;
   bool _grid = true;
@@ -729,6 +732,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   @override
   void initState() {
     super.initState();
+    widget.propertyRequests?.addListener(_openSelection);
     // Includes inertial motion after InteractiveViewer.onInteractionEnd.
     _transform.addListener(_viewportTransformChanged);
     GeometryService.syncRoomMetadata(floor);
@@ -739,6 +743,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   @override
   void didUpdateWidget(covariant PlanEditorMasterV4Screen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.propertyRequests != oldWidget.propertyRequests) {
+      oldWidget.propertyRequests?.removeListener(_openSelection);
+      widget.propertyRequests?.addListener(_openSelection);
+    }
     if(!widget.viewportActive || oldWidget.planTool!=widget.planTool)_flight.stop();
     final wasProjectionTool = oldWidget.planTool == MeasurePlanTool.overview ||
         oldWidget.planTool == MeasurePlanTool.select;
@@ -804,6 +812,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   @override
   void dispose() {
+    widget.propertyRequests?.removeListener(_openSelection);
     _stopEdgePan();
     _flight.dispose();
     _transform.removeListener(_viewportTransformChanged);
@@ -1465,6 +1474,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       final face=wall==null && opening==null && object==null ? _roomAt(p):null;
       final again=opening!=null && opening.opening.id==_selectedOpeningId;
       final sameWall=wall!=null && wall.id==_selectedWallId;
+      final sameObject=object!=null && object.id==_selectedObjectId;
       final sameRoom=face != null && face.key == _selectedRoomFaceKey;
       setState((){
         _selectedOpeningWallId=opening?.wall.id;
@@ -1473,16 +1483,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         _selectedObjectId=object?.id;
         _selectedRoomFaceKey=face?.key;
         _selectedNodeId=null;
-        _roomSummaryHidden=false;
       });
       widget.onSelectionChanged?.call(opening!=null?
         (opening.opening.type==OpeningType.door?'door':'window'):
         wall!=null?'wall':object!=null?'object':face==null?null:'room');
-      if(again && opening!=null)await _editOpening(opening.wall,opening.opening);
-      if(sameWall)await _resizeSelectedWall();
-      if(sameRoom && face != null && _selectedRoomMeta != null) {
-        await _showCashmereRoomDetails(face,_selectedRoomMeta!);
-      }
+      if (again || sameWall || sameRoom || sameObject) await _openSelection();
       return;
     }
     // Direct interaction on the same production CAD viewport. A tool change
@@ -1495,7 +1500,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             _selectedNodeId = _nodeNear(p)?.id;
             _selectedRoomFaceKey = _selectedWallId == null && _selectedNodeId == null
                 ? _roomAt(p)?.key : null;
-            _roomSummaryHidden = false;
           });
           widget.onSelectionChanged?.call(_selectedWallId != null
               ? 'wall' : _selectedNodeId != null ? 'node' :
@@ -1552,7 +1556,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       setState(() {
         _selectedRoomFaceKey = face?.key;
         _selectedWallId = null;
-        _roomSummaryHidden = false;
       });
       widget.onSelectionChanged?.call(face == null ? null : 'room');
       if (face == null && mounted) {
@@ -3637,6 +3640,23 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   );
 
   // Anchored overlay rather than a permanently reserved bottom panel.
+  Future<void> _openSelection() async {
+    if (!mounted || !widget.viewportActive) return;
+    final opening = _selectedOpening;
+    final wall = _selectedWall;
+    final objectId = _selectedObjectId;
+    final face = _selectedRoomFace;
+    if (opening != null) {
+      await _editOpening(opening.wall, opening.opening);
+    } else if (wall != null) {
+      await _wallSidePanel(wall);
+    } else if (objectId != null) {
+      widget.onEditObject?.call(objectId);
+    } else if (face != null && _selectedRoomMeta != null) {
+      await _showCashmereRoomDetails(face, _selectedRoomMeta!);
+    }
+  }
+
   Future<void> _wallSidePanel(PlanWall wall)async{
     final keep=await showGeneralDialog<String>(context:context,barrierDismissible:true,
       barrierLabel:'Закрыть свойства',barrierColor:Colors.black38,transitionDuration:const Duration(milliseconds:260),
@@ -3648,6 +3668,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           child:ListView(padding:const EdgeInsets.fromLTRB(12,18,12,24),children:[
             ListTile(title:Text('Стена ${floor.walls.indexOf(wall)+1}',style:Theme.of(ctx).textTheme.titleLarge),
               trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+            ListTile(title:const Text('Длина по внутренней грани'),
+              subtitle:Text('${MeasureSpan.choices(floor,wall).first.mm.round()} мм'),
+              leading:const Icon(Icons.straighten),onTap:()=>Navigator.pop(ctx,'inner')),
             ListTile(title:const Text('Длина по оси'),subtitle:Text('${floor.wallLengthMm(wall).toStringAsFixed(1)} мм'),
               leading:const Icon(Icons.straighten),onTap:()=>Navigator.pop(ctx,'resize')),
             ListTile(title:const Text('Толщина и высота'),subtitle:Text('${wall.thicknessMm.round()} × ${(wall.heightOverrideMm??floor.defaultHeightMm).round()} мм'),
@@ -3657,12 +3680,18 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               ListTile(leading:Icon(e.$1?Icons.lock_outline:Icons.lock_open),title:Text(e.$2),
                 subtitle:Text(e.$1?'Снять фиксацию':'Зафиксировать'),onTap:()=>Navigator.pop(ctx,e.$3)),
             const Divider(),
-            for(final e in [('Ниша или эркер','profile',Icons.crop_square),
+            for(final e in [('Сдвинуть стену','shift',Icons.open_with),
+              ('Разделить стену','split',Icons.content_cut),('Параллельная стена','parallel',Icons.copy),
+              ('Ниша или эркер','profile',Icons.crop_square),
               ('Длина от центра','centre',Icons.unfold_more),('Удалить стену','delete',Icons.delete_outline)])
               ListTile(leading:Icon(e.$3),title:Text(e.$1),onTap:()=>Navigator.pop(ctx,e.$2)),
           ]))))));
     if(!mounted||keep==null||floor.wallById(wall.id)!=wall)return;
     switch(keep){
+      case 'inner':await _resizeSelectedWall();
+      case 'shift':await _shiftSelectedWall();
+      case 'split':await _precise(PlanEdit.divide);
+      case 'parallel':await _precise(PlanEdit.parallel);
       case 'resize':await _resizeSelectedWall(axis:true);
       case 'properties':await _editWall();
       case 'length':wall.lockLength=!wall.lockLength;await _changed();
@@ -3960,6 +3989,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             TextButton.icon(icon: const Icon(Icons.palette_outlined),
               onPressed: valid ? () => Navigator.pop(ctx,'materials') : null,
               label: const Text('Материалы и покрытия')),
+            TextButton.icon(icon: const Icon(Icons.calculate_outlined),
+              onPressed: valid ? () => Navigator.pop(ctx,'volumes') : null,
+              label: const Text('Объёмы комнаты')),
           ]);
         }),
       )),
@@ -3971,50 +4003,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       if (value != GeometryService.roomHeightMm(floor,face)) meta.ceilingHeightMm = value;
       await _changed();
     }
+    if (mounted && result == 'volumes') _putty();
     if (mounted && result == 'materials') widget.onOpenMaterials();
   }
-
-  Widget _cashmereRoomSummary(RoomFace face, RoomMeta meta) => Material(
-    color: ZamerColors.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: ZamerColors.outline),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Row(
-      children: [
-        Expanded(
-          child: InkWell(
-            key: const ValueKey('cashmere-room-details'),
-            onTap: () => _showCashmereRoomDetails(face, meta),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.meeting_room_outlined, color: ZamerColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(meta.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: ZamerTypography.h5)),
-                  const SizedBox(width: 8),
-                  Text('${face.areaM2.toStringAsFixed(2)} м²',
-                    style: ZamerTypography.h4.copyWith(color: ZamerColors.accent)),
-                  const SizedBox(width: 5),
-                  const Icon(Icons.tune_rounded, size: 18),
-                ],
-              ),
-            ),
-          ),
-        ),
-        IconButton(tooltip: 'Объёмы комнаты', icon: const Icon(Icons.calculate_outlined), onPressed: _putty),
-        IconButton(
-          tooltip: 'Скрыть карточку помещения',
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-          onPressed: () => setState(() => _roomSummaryHidden = true),
-        ),
-      ],
-    ),
-  );
 
   Widget _canvas() => LayoutBuilder(
         builder: (context, constraints) {
@@ -4034,11 +4025,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               }
             });
           }
-          final roomSummaryVisible = widget.nativeKitV2 && !_roomSummaryHidden &&
-              !_materialsExpanded && _selectedWall == null &&
-              (widget.planTool == MeasurePlanTool.overview ||
-               widget.planTool == MeasurePlanTool.select) &&
-              _selectedRoomFace != null && _selectedRoomMeta != null;
           final canProject = widget.nativeKitV2 && widget.viewportActive &&
               floor.walls.isNotEmpty &&
               (widget.planTool == MeasurePlanTool.overview ||
@@ -4378,13 +4364,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                       performanceMode:true,topPlanViewport:camera,topPlanHeightPx:_viewport.height,
                       deferPlanUpdates:_draggingScene,planBackdrop:true));
                   }))),
-              if (_selectedWall != null &&
+              if (!widget.nativeKitV2 && _selectedWall != null &&
                   !_drawingWall &&
                   _dragWallId == null &&
                   (widget.planTool == MeasurePlanTool.select ||
                    widget.planTool == MeasurePlanTool.overview))
                 _wallContextInspector(),
-              if ((widget.planTool == MeasurePlanTool.openings || blueprint || widget.nativeKitV2) &&
+              if (!widget.nativeKitV2 && (widget.planTool == MeasurePlanTool.openings || blueprint) &&
                   _selectedOpening != null && _dragOpeningId == null)
                 _openingContextInspector(),
               // A single compact control opens the full material picker.
@@ -4408,7 +4394,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   ),
                 Positioned(
                   left: 10,
-                  bottom: roomSummaryVisible ? 76 : 10,
+                  bottom: 10,
                   child: ZMeasureCanvasAction(
                     key: const ValueKey('floating-materials-toggle'),
                     icon: _materialsExpanded
@@ -4505,13 +4491,6 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   ],
                 ),
               ),
-              if (roomSummaryVisible)
-                if (_selectedRoomFace case final face?)
-                  if (_selectedRoomMeta case final meta?)
-                    Positioned(
-                      left: 8, right: 8, bottom: 8,
-                      child: _cashmereRoomSummary(face, meta),
-                    ),
               if(_drawingWall&&_wallPointerDragging&&_liveWallSnap!=null&&!_moveCameraInsteadOfDrawing)
                 Builder(builder:(ctx){
                   final p=_liveWallSnap!.point;
@@ -4659,8 +4638,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                     ? (widget.planTool == MeasurePlanTool.overview ? 56 : 8)
                     : null,
                 right: widget.nativeKitV2 ? null : 8,
-                bottom: roomSummaryVisible ? 76 :
-                    !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
+                bottom: !widget.nativeKitV2 && _editingGeometry ? 60 : 8,
                 child: _CanvasControls(
                   floor: floor,
                   onFit: () => _fit(animate:true),

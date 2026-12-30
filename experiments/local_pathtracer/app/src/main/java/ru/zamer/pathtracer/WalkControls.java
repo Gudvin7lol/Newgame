@@ -27,12 +27,18 @@ final class WalkControls extends View {
         setContentDescription("Прогулка: левый джойстик, справа обзор");
         setFocusable(true);setClickable(true);
     }
-    private float radius(){return Math.min(55*density,Math.min(getWidth(),getHeight())*.23f);}
+    private float radius(){return Math.min(59*density,Math.min(getWidth(),getHeight())*.22f);}
+    private float stickX,stickY;
+    private boolean inMoveArea(float x,float y){
+        float r=radius();
+        return Math.hypot(x-centerX(),y-centerY())<=1.12f*r ||
+            (cashmereStyle && x<Math.min(getWidth()*.44f,centerX()+r*1.65f) && y>centerY()-1.85f*r);
+    }
     private float centerX(){return radius()+16*density;}
     private float centerY(){return getHeight()-radius()-16*density;}
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);
-        float r=radius(),x=centerX(),y=centerY();
+        float r=radius(),x=moveId<0?centerX():stickX,y=moveId<0?centerY():stickY;
         if(r<=0)return;
         if(cashmereStyle){
             paint.setStyle(Paint.Style.FILL);paint.setColor(0xa628231f);c.drawCircle(x,y,r,paint);
@@ -50,9 +56,9 @@ final class WalkControls extends View {
         c.drawText("ДВИЖЕНИЕ",x,y-r-7*density,paint);
     }
     private void moveAt(float x,float y){
-        float r=Math.max(radius(),1),dx=(x-centerX())/r,dy=(y-centerY())/r;
+        float r=Math.max(radius()*.79f,1),dx=(x-stickX)/r,dy=(y-stickY)/r;
         float length=(float)Math.hypot(dx,dy),visual=Math.max(1f,length);
-        knobX=dx/visual;knobY=dy/visual;
+        knobX=.62f*dx/visual;knobY=.62f*dy/visual;
         float scale=WalkCamera.axisScale(length);
         listener.move(-dy*scale,dx*scale);invalidate();
     }
@@ -67,7 +73,7 @@ final class WalkControls extends View {
         int action=event.getActionMasked(),i=event.getActionIndex();
         if(action==MotionEvent.ACTION_DOWN){
             downX=event.getX();downY=event.getY();
-            armed=cashmereStyle&&Math.hypot(downX-centerX(),downY-centerY())>radius()*1.25f;
+            armed=cashmereStyle&&!inMoveArea(downX,downY);
         }
         if(event.getPointerCount()>1||action==MotionEvent.ACTION_CANCEL||
             Math.hypot(event.getX()-downX,event.getY()-downY)>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop())armed=false;
@@ -78,9 +84,12 @@ final class WalkControls extends View {
             if(action==MotionEvent.ACTION_DOWN)cancelInput();
             float x=event.getX(i),y=event.getY(i);
             int id=event.getPointerId(i);
-            // Capture only when the touch begins on the stick. Subsequent
-            // motion is routed by pointer ID, even after crossing the screen.
-            if(moveId<0&&Math.hypot(x-centerX(),y-centerY())<=radius()*1.25f){
+            if(moveId<0&&inMoveArea(x,y)){
+                stickX=centerX();stickY=centerY();
+                if(cashmereStyle && Math.hypot(x-stickX,y-stickY)>radius()){
+                    stickX=Math.max(radius(),Math.min(getWidth()-radius(),x));
+                    stickY=Math.max(radius(),Math.min(getHeight()-radius(),y));
+                }
                 moveId=id;moveAt(x,y);
             }else if(lookId<0){lookId=id;lastX=x;lastY=y;}
         }else if(action==MotionEvent.ACTION_MOVE){
@@ -89,8 +98,9 @@ final class WalkControls extends View {
             int l=event.findPointerIndex(lookId);
             if(l>=0){
                 float x=event.getX(l),y=event.getY(l);
-                float sensitivity=.0045f/Math.max(1f,density);
-                listener.look((x-lastX)*sensitivity,(y-lastY)*sensitivity);
+                float span=Math.max(1f,Math.min(getWidth(),getHeight()));
+                float sensitivity=cashmereStyle?2.55f/span:.0045f/Math.max(1f,density);
+                listener.look((x-lastX)*sensitivity,(y-lastY)*sensitivity*(cashmereStyle?.68f:1f));
                 lastX=x;lastY=y;
             }
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){

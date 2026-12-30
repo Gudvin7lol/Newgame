@@ -264,7 +264,10 @@ void main() {
       await tap(t, byKey('kit-v2-domain-2'));
       await tap(t,byKey('fan-expand'));
       await tap(t,byKey('fan-item-issues'));
-      expect(byKey('floating-object-inspector'), findsOneWidget);
+      expect(byKey('floating-object-inspector'), findsNothing);
+      await tap(t,byKey('fan-expand'));
+      await tap(t,byKey('fan-item-properties'));
+      expect(find.text('Подпись'), findsOneWidget);
       expect(find.text('Коллизии и проходы'), findsNothing);
     },
   );

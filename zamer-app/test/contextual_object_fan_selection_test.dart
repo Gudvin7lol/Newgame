@@ -56,8 +56,8 @@ void _selected(WidgetTester tester,String label){
   expect(_fan(tester).second.id,'delete');
   expect(_fan(tester).second.enabled,isTrue);
   expect(_fan(tester).outer.map((c)=>c.id),containsAll(['rotate','duplicate']));
-  expect(find.descendant(of:_key('floating-object-inspector'),
-      matching:find.text(label)),findsOneWidget);
+  expect(_key('floating-object-inspector'),findsNothing, reason: label);
+  expect(_fan(tester).outer.map((c)=>c.id),contains('properties'));
 }
 
 void main(){

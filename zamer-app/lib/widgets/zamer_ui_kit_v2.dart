@@ -1,3 +1,4 @@
+import '../design_system/zamer_press_effect.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
@@ -153,7 +154,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           final active=widget.selectedCommand==cmd.id;
           return Positioned(key:ValueKey('slot-${cmd.id}'),left:pos.dx-24,top:pos.dy-24,
             child:Opacity(opacity:cmd.enabled?(outer?reveal:1.0):.35,
-              child:GestureDetector(
+              child:ZPressEffect(enabled:cmd.enabled, scale:.88, haptic:false, child:GestureDetector(
                 key:ValueKey(cmd.id=='select'?'fan-quick-select':'fan-item-${cmd.id}'),
                 behavior:HitTestBehavior.opaque,
                 onTap:!cmd.enabled?null:(){
@@ -169,7 +170,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                       cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
                     FittedBox(fit:BoxFit.scaleDown,child:Text(cmd.label,maxLines:1,
                       style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
-                  ]))))));
+                  ])))))));
         }
         return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:side,height:side,child:Stack(children:[
           Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
@@ -202,7 +203,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
             color:ZamerColors.accent,elevation:3,shape:const CircleBorder(),
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
-            child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
+            child:ZPressEffect(scale:.9, haptic:false, child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:widget.nextArc.isEmpty?_showAll:(){
                 setState(()=>_leftHanded=!_leftHanded);
                 widget.onHandChanged?.call(_leftHanded);
@@ -211,7 +212,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 setState((){_next=false;_scroll=0;_expanded=!_expanded;});
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .25 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24))))))),
+                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24)))))))),
         ])));
       });
   }
@@ -278,7 +279,7 @@ class ZamerKitSegment extends StatelessWidget {
       final compact = limits.maxWidth < 108 || fitLabel;
       final textOnly = fitLabel && (limits.maxWidth < 94 ||
           MediaQuery.textScalerOf(context).scale(11) > 12);
-      return Material(
+      return ZPressEffect(scale:.92, haptic:false, child:Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
@@ -344,7 +345,7 @@ class ZamerKitSegment extends StatelessWidget {
             ),
           ),
         ),
-      );
+      ));
     },
   );
 }

@@ -173,6 +173,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final colon = message.indexOf(':');
     if (colon < 0) return;
     final command = message.substring(colon + 1);
+    if (command == 'edit' || command.startsWith('edit:')) {
+      final item = _objectById(command == 'edit' ? _selectedId : command.substring(5));
+      if (item != null) unawaited(_edit(item));
+      return;
+    }
     if (command=='fit') {_resetViewport();return;}
     if (command=='issues') {
       final issues=SpaceCheckService.inspect(widget.floor).where((v)=>
@@ -820,11 +825,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     );
     final existing = _near(p);
     if (existing != null) {
+      final repeated = _selectedId == existing.id;
       setState(() => _selectedId = existing.id);
       _notifySelection();
-      // Kit v2: select first, edit in the inspector instead of instantly
-      // opening a modal. Standalone editor retains old tap-to-edit.
-      if (!widget.embedded) await _edit(existing);
+      if (!widget.embedded || repeated) await _edit(existing);
       return;
     }
 
@@ -1690,7 +1694,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                     ),
                   ],
                 ])),
-                if (_objectById(_selectedId) case final selected?)
+                if (widget.fanCommand == null)
+                  if (_objectById(_selectedId) case final selected?)
                   Positioned(
                     // Follow the selected furniture, not a fixed footer.
                     left: (tx.origin.dx + selected.xMm * tx.scale - 95)

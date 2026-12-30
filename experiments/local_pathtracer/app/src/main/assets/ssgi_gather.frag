@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,depthMap,normalMap,guide,history,historyMeta;
@@ -11,8 +12,8 @@ layout(location=1) out vec4 metadata;
 const float PI=3.14159265;
 float linearZ(float d){return .02002002/max(1.002002-(d*2.-1.),1e-6);}
 bool inside(vec2 uv){return all(greaterThan(uv,vec2(.002)))&&all(lessThan(uv,vec2(.998)));}
-vec3 position(vec2 uv,float z){return z*vec3((uv*2.-1.)*vec2(.63*aspect,.63),1.);}
-vec2 project(vec3 p){return (p.xy/(max(p.z,.001)*vec2(.63*aspect,.63)))*.5+.5;}
+vec3 position(vec2 uv,float z){return z*vec3((uv*2.-1.)*vec2(cameraTanHalf*aspect,cameraTanHalf),1.);}
+vec2 project(vec3 p){return (p.xy/(max(p.z,.001)*vec2(cameraTanHalf*aspect,cameraTanHalf)))*.5+.5;}
 mat3 camera(vec2 a){
     vec3 f=normalize(vec3(sin(a.x)*cos(a.y),sin(a.y),-cos(a.x)*cos(a.y)));
     vec3 r=normalize(cross(f,vec3(0,1,0)));
@@ -75,7 +76,7 @@ void main(){
         int tap=motionBudget==1?(i/4)*8+(i%4)*2+phase%2:i;
         float angle=(float(tap%8)+.5*float(tap/8)+float(phase)*.125)*PI*.25;
         float metres=tap<8?.23:.68;
-        vec2 st=uv+vec2(cos(angle),sin(angle))*metres/(max(z,.12)*vec2(1.26*aspect,1.26));
+        vec2 st=uv+vec2(cos(angle),sin(angle))*metres/(max(z,.12)*(2.*cameraTanHalf*vec2(aspect,1.)));
         if(!inside(st))continue;
         ivec2 q=clamp(ivec2(st*vec2(dims)),ivec2(0),dims-1);
         st=(vec2(q)+.5)/vec2(dims);

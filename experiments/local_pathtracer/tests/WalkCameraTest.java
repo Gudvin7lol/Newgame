@@ -25,6 +25,15 @@ public final class WalkCameraTest {
         check(WalkCamera.angleDistance(0,.5f)>.30);
         check(WalkCamera.angleDistance(0,(float)(4*Math.PI))<.00001);
         check(WalkCamera.angleDistance(.25f,.25f)==0);
+        check(WalkCamera.lens(.45f)==.94f);
+        check(WalkCamera.lens(1.8f)==.80f);
+        c.navigation=new WalkCamera.Navigation(){
+            public float homeX(){return 0;}
+            public float homeZ(){return 0;}
+            public boolean clear(float x,float z){return Math.abs(x)<1.5f&&z>-.25f&&z<4;}
+        };
+        c.home();
+        check(Math.cos(c.openHeading())<-.90);
         System.out.println("WALK_CAMERA_OK");
     }
 }

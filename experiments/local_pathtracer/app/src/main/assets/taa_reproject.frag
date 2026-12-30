@@ -1,4 +1,5 @@
 #version 300 es
+uniform highp float cameraTanHalf;
 precision highp float;
 precision highp int;
 uniform highp sampler2D image,history,depthNow,depthPrevious;
@@ -43,7 +44,7 @@ void main(){
     if(valid==0)return;
     float raw=texelFetch(depthNow,pixel,0).r;
     vec2 ndc=uv*2.-1.-jitter;
-    vec3 ray=vec3(ndc*vec2(.63*aspect,.63),1.);
+    vec3 ray=vec3(ndc*vec2(cameraTanHalf*aspect,cameraTanHalf),1.);
     // Reproject finite geometry through world space; the sky remains at infinity.
     bool sky=raw>=.999999;
     mat3 oldCamera=transpose(camera(previousAngles));
@@ -51,7 +52,7 @@ void main(){
     vec3 oldRay=oldCamera*worldRay;
     vec3 oldPoint=sky?oldRay:oldCamera*(worldRay*zLinear(raw)+cameraEye-previousEye);
     if(oldPoint.z<.02)return;
-    vec2 oldNdc=oldPoint.xy/(oldPoint.z*vec2(.63*aspect,.63));
+    vec2 oldNdc=oldPoint.xy/(oldPoint.z*vec2(cameraTanHalf*aspect,cameraTanHalf));
     vec2 oldDepthUv=(oldNdc+previousJitter)*.5+.5;
     // History is stored on the nominal display grid, excluding jitter
     // from motion. Static views therefore average distinct subpixel samples.
