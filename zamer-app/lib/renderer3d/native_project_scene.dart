@@ -106,7 +106,7 @@ class NativeProjectScene {
         'modelAsset': ZamerModelAssetCatalog.byId(o.openingModelId)?.pathForLod(ZamerModelLod.lod2),
       'id': o.id, 'wallId': o.wallId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'width': o.widthMm, 'height': o.heightMm,
-      'sillHeight': o.sillHeightMm, 'thickness': o.wallThicknessMm,
+      'exterior': o.exterior, 'sillHeight': o.sillHeightMm, 'thickness': o.wallThicknessMm,
       'angleRad': o.rotationRad, 'doorSwing': o.doorSwing.name,'construction':o.construction.name,'panes':o.panes,
     }).toList(),
     'switchKeys': scene.switchKeys,

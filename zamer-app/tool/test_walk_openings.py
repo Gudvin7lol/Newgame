@@ -12,6 +12,33 @@ import java.io.*;
 class Doors{
  public static void main(String[] args)throws Exception{
   int checks=0;
+  for(boolean reverse:new boolean[]{false,true}){
+    WalkActions inside=new WalkActions(null);
+    float side=reverse?-1:1;
+    inside.rooms.add(new float[]{-3,0,3,0,3,3*side,-3,3*side});
+    JSONObject o=new JSONObject("");o.kind="window";o.sill=900;
+    o.link=new JSONArray();o.link.add(0.0);o.link.add(0.0);
+    ProjectPreviewMesh sill=new ProjectPreviewMesh();
+    sill.reveal(o,0,0,inside);
+    if(sill.count()!=108||inside.solids.size()!=1)throw new Error("fixed sill");
+    FloatBuffer vertices=sill.buffer();
+    float reach=0;
+    for(int k=2;k<vertices.limit();k+=16)reach=Math.max(reach,vertices.get(k)*side);
+    if(Math.abs(reach-.125f)>.0001f)throw new Error("sill projection");
+    ProjectPreviewMesh roof=new ProjectPreviewMesh();
+    o.sill=0;roof.reveal(o,0,0,inside);
+    o.kind="single";roof.landing(o,0,0,inside);
+    if(roof.count()!=0)throw new Error("interior door or floor glazing");
+    o.outside=true;roof.landing(o,0,0,inside);
+    if(roof.count()==0)throw new Error("missing exterior landing");
+    vertices=roof.buffer();
+    for(int k=2;k<vertices.limit();k+=16)
+        if(vertices.get(k)*side>=0)throw new Error("landing inside measured room");
+    inside.rooms.add(new float[]{-3,0,3,0,3,-3*side,-3,-3*side});
+    ProjectPreviewMesh internal=new ProjectPreviewMesh();
+    internal.landing(o,0,0,inside);
+    if(internal.count()!=0)throw new Error("two-sided partition");
+  }
   for(String kind:new String[]{"single","pair","sliding","pocket","concealed","window","passage","arch"})
    for(String swing:new String[]{"rightIn","leftIn","rightOut","leftOut"})
     for(double angle:new double[]{0,.73,1.5708,3.1416}){
@@ -68,18 +95,18 @@ class Doors{
  }
 }
 class JSONObject{
- String kind,swing;double angle;
+ String kind,swing;double angle,sill;boolean outside;
  String getString(String k){return kind.equals("window")?"window":"door";}
  String optString(String k,String d){return k.equals("construction")?kind:k.equals("doorSwing")?swing:d;}
- boolean optBoolean(String k,boolean b){return b;}
+ boolean optBoolean(String k,boolean b){return k.equals("exterior")?outside:b;}
  int optInt(String k,int d){return d;}
  long optLong(String k,long d){return d;}
  double getDouble(String k){return k.equals("angleRad")?angle:k.equals("width")?(kind.equals("window")?1200.:900.):k.equals("height")?2100.:900.;}
- double optDouble(String k,double d){return d;}
+ double optDouble(String k,double d){return k.equals("sillHeight")?sill:d;}
 
  JSONArray link;
  JSONObject(String raw){}
- String optString(String k){return "";}
+ String optString(String k){return k.equals("type")?getString(k):"";}
  int optInt(String k){return 0;}
  JSONArray optJSONArray(String k){return link;}
  JSONArray getJSONArray(String k){return link;}
@@ -109,7 +136,7 @@ class GLES30{
 controls=(java/'WalkActions.java').read_text()
 s+=controls[controls.index('/** All state is GL-thread'):].replace('private void clearance','void clearance')
 s+='\n'+'final class VertexPages'+(java/'VertexPages.java').read_text().split('final class VertexPages')[1]
-s+=seg('final class ProjectPreviewMesh','    private static void walls(')+seg('    int count()', '    private static boolean inside(')+seg('    private static float clamp','    private boolean addModel').replace('private void opening','void opening')+'}'
+s+=seg('final class ProjectPreviewMesh','    private static void walls(')+seg('    int count()', '    private static boolean inside(')+seg('    private static float clamp','    private boolean addModel').replace('private void opening','void opening')+seg('    private void reveal(', '    private boolean mount(').replace('private void','void')+'}'
 with tempfile.TemporaryDirectory() as folder:
     file = Path(folder) / "Doors.java"
     file.write_text(s)

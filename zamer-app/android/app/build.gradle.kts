@@ -50,7 +50,7 @@ android {
         manifestPlaceholders["zamerAppLabel"] =
             when {
                 stableSigning -> "Замер"
-                cadPreview && cashmerePreview -> "Замер • P3202"
+                cadPreview && cashmerePreview -> "Замер • P3203"
                 cashmerePreview -> "Замер • Cashmere"
                 fieldPreview -> "Замер • P18.2"
                 else -> "Замер • тест"
@@ -67,7 +67,7 @@ android {
         val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         versionCode = if (runNumber != null && (cashmerePreview || stableSigning))
             1000000 + runNumber else flutter.versionCode
-        versionName = if (cadPreview && !stableSigning) "${flutter.versionName}-P3202" else flutter.versionName
+        versionName = if (cadPreview && !stableSigning) "${flutter.versionName}-P3203" else flutter.versionName
     }
 
     buildTypes {

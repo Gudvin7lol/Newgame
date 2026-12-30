@@ -15,6 +15,14 @@ final class FrustumCull {
         plane(4,f,f,0,1,ex,ey,ez,-.02002002/2.002002);
         plane(5,f,f,0,-1,ex,ey,ez,.02002002/.002002);
     }
+    // Exact symmetric window atlas projection, independently clipped per side.
+    FrustumCull(float ex,float ey,float ez,float nx,float nz){
+        double[] f={nx,0,nz},r={-nz,0,nx},u={0,1,0};
+        plane(0,r,f,.18,1,ex,ey,ez,0);plane(1,r,f,-.18,1,ex,ey,ez,0);
+        plane(2,u,f,.18,1,ex,ey,ez,0);plane(3,u,f,-.18,1,ex,ey,ez,0);
+        plane(4,f,f,0,1,ex,ey,ez,-.035);
+        plane(5,f,f,0,-1,ex,ey,ez,60.1);
+    }
     private void plane(int i,double[] axis,double[] forward,double a,double b,float ex,float ey,float ez,double c){
         double[] p=planes[i];
         for(int k=0;k<3;k++)p[k]=a*axis[k]+b*forward[k];

@@ -477,6 +477,7 @@ class ZamerSceneGeometry {
         ZamerOpeningPlacement(
           id: opening.id,
           wallId: wall.id,
+          exterior: wall.type == WallType.exterior,
           type: opening.type,
           xMm: a.xMm + dx * t,
           yMm: a.yMm + dy * t,
@@ -672,6 +673,7 @@ class ZamerOpeningPlacement {
     required this.wallThicknessMm,
     required this.rotationRad,
     this.openingModelId = '',
+    this.exterior = false,
     required this.doorSwing,this.construction=DoorConstruction.single,this.panes=2,
   });
 
@@ -680,6 +682,7 @@ class ZamerOpeningPlacement {
   final double xMm, yMm, widthMm, heightMm, sillHeightMm;
   final double wallThicknessMm, rotationRad;
   final String openingModelId;
+  final bool exterior;
   final DoorSwing doorSwing;
   final DoorConstruction construction;
   final int panes;

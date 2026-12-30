@@ -938,7 +938,10 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){
                     convergeProgram=0;android.util.Log.w("ZAMER_PT","Convergence probe unavailable",e);
                 }
-                previewProgram=program(asset("preview.vert"),asset("preview.frag"));
+                // Let mobile drivers fold out the standalone demo BRDF and its samplers.
+                String liveFragment=asset("preview.frag");
+                if(projectMode)liveFragment=liveFragment.replace("uniform int projectMode,", "const int projectMode=1; uniform int ");
+                previewProgram=program(asset("preview.vert"),liveFragment);
                 String driver=String.valueOf(gpu).toLowerCase(java.util.Locale.ROOT);
                 softwarePlanProgram=0;
                 if(projectMode && (driver.contains("swiftshader")||driver.contains("llvmpipe")||driver.contains("softpipe")
@@ -1162,7 +1165,9 @@ public final class MainActivity extends Activity {
             if(!projectMode||projectScene==null||planView()||projectScene.actions.mirrors.isEmpty())return;
             float ex=eyeX(),ez=eyeZ(),fx=(float)Math.sin(yaw),fz=-(float)Math.cos(yaw);
             float[] m=null;float best=Float.MAX_VALUE,d=0;
+            FrustumCull camera=new FrustumCull(ex,eyeY(),ez,yaw,pitch,(float)screenW/screenH,jx,jy);
             for(float[] item:projectScene.actions.mirrors){
+                if(projectScene.mirrorHidden(item,camera,ex,eyeY(),ez))continue;
                 float x=ex-item[0],z=ez-item[2],dist=x*item[3]+z*item[4],r=x*x+z*z;
                 float forward=-x*fx-z*fz;
                 if(dist<.012f||forward<-.5f*item[5]||r>=best)continue;
@@ -1186,7 +1191,10 @@ public final class MainActivity extends Activity {
             GLES30.glUniform2f(loc(p,"jitterNdc"),0,0);
             GLES30.glUniform1i(loc(p,"ssrOutput"),0);GLES30.glUniform1i(loc(p,"giOutput"),0);
             GLES30.glUniform1i(loc(p,"aoEnabled"),0);GLES30.glUniform1i(loc(p,"linearHDR"),0);
-            drawGameGeometry();
+            float reflectedYaw=(float)Math.atan2(fx-2*along*m[3],-fz+2*along*m[4]);
+            projectScene.submit(projectBody,new FrustumCull(ex-2*d*m[3],eyeY(),ez-2*d*m[4],reflectedYaw,pitch,
+                (float)screenW/screenH,0,0),0,0,0,false);
+            ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,aaActive?aaFbos[0]:0);
             GLES30.glViewport(0,0,w,h);
             eyeUniform(p);GLES30.glUniform1f(loc(p,"yaw"),yaw);
@@ -1857,7 +1865,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.drawRange(projectRoof,0,planView()?projectScene.ceilingEnd:projectScene.roofCount);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
@@ -1867,7 +1875,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(program);
             GLES30.glDepthMask(false);GLES30.glEnable(GLES30.GL_BLEND);
             GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA,GLES30.GL_ONE_MINUS_SRC_ALPHA,GLES30.GL_ONE,GLES30.GL_ONE_MINUS_SRC_ALPHA);
-            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!planView()||planWalls);
+            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!planView()||planWalls,!planView()&&!elevationView());
             GLES30.glBindVertexArray(0);GLES30.glDisable(GLES30.GL_BLEND);GLES30.glDepthMask(true);
         }
         private void drawCameraGeometry(float jx,float jy){
@@ -2024,7 +2032,8 @@ public final class MainActivity extends Activity {
             GLES30.glUniform2f(loc(projectShadowProgram,"lightAxis"),a[k],a[k+1]);
             GLES30.glUniform1f(loc(projectShadowProgram,"side"),side);
             // Shadow atlas represents the closed apartment, not the plan cutaway.
-            projectScene.opaque(projectBody,0,projectScene.bodyCount);ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
+            projectScene.submit(projectBody,new FrustumCull(c[k]+nx*offset,c[k+1],c[k+2]+nz*offset,nx,nz),0,0,0,false);
+            ProjectSceneAdapter.draw(projectRoof);GLES30.glBindVertexArray(0);
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST);GLES30.glDisable(GLES30.GL_DEPTH_TEST);
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER,0);
             int err=GLES30.glGetError();
@@ -3000,7 +3009,7 @@ public final class MainActivity extends Activity {
                         double fps=mode==1?frameStats.fps():Double.NaN;
                         if(!Double.isFinite(fps))fps=previewFrames*1e9/Math.max(1L,now-lastPreviewReport);
                         if(projectMode){
-                            android.util.Log.d("ZAMER_PT","P3200 "+frameStats.label()+" "+gpuTimer.label()+" "+stageProfiler.label()+
+                            android.util.Log.i("ZamerPlan","P3203 "+frameStats.label()+" "+gpuTimer.label()+" "+stageProfiler.label()+
                                 " draws="+projectScene.cameraCalls+" culled="+projectScene.cameraCulled+" travel="+fastTravel);
                         }
                         if(projectMode)report(String.format(java.util.Locale.US,"P91 project · REALTIME · %.1f FPS · %dx%d · %d tri",fps,aaActive?aaW:screenW,aaActive?aaH:screenH,triangleCount)+(screenGiActive?(screenGiTracking?" · PROJECT GI TRACK":" · PROJECT GI "+screenGiSamples+"/8"):(screenGiRequested?" · GI OFF/AUTO":""))+(ssrActive?(ssrHalfActive?" · PROJECT SSR HALF":" · PROJECT SSR FULL"):(ssrRequested?" · SSR OFF/AUTO":""))+(projectShadowFailed?" · WINDOW SHADOW FALLBACK":" · WINDOW SHADOW "+projectShadowTiles+"/"+(projectScene==null?0:projectScene.windowCount*2))+previewMemoryLabel()+frameStats.label()+gpuTimer.label()+stageProfiler.label());

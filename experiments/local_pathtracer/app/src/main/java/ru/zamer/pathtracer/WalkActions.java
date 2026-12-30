@@ -218,7 +218,7 @@ final class WalkActions {
         Action a=new Action();a.owner=-2-aperture;a.yaw=yaw;a.slide=angle==0;
         Part p=new Part(first,end);
         p.tracks.add(new Track(first,end,x,0,z,dx,a.slide?0:1,dz,angle));
-        a.parts.add(p);actions.add(a);
+        a.parts.add(p);actions.add(a);movingObjects.add(a.owner);
     }
     private Solid footprint(Action a,Part p,float value){
         System.arraycopy(p.rest,0,work,0,p.rest.length);

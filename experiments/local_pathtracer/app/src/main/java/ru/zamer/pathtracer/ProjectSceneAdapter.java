@@ -11,29 +11,35 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     // CPU vertex storage is needed only during initial GPU upload and BVH packing.
     FloatBuffer body,roof;
     final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
-    final int[] objectStarts;
+    final int[] objectStarts,openingStarts;
+    final int ceilingEnd;
     // Keep the original vertex order for BVH packing and object picking.
     static final class Sheet {
-        final int first,end;final float x,y,z;float distance;
+        final int first,end;final float x,y,z;float distance;int stamp;
         Sheet(int a,int b,float x,float y,float z){first=a;end=b;this.x=x;this.y=y;this.z=z;}
     }
     private final ArrayList<Sheet> panes=new ArrayList<>(),sorted=new ArrayList<>();
-    private float[][] objectBoxes;
+    private float[][] objectBoxes,openingBoxes;
     final WalkActions actions;
     String tap(WalkActions.Ray ray){return actions.tap(ray,this,objectBoxes);}
     // Bounds come from the transformed vertices, including edge trim.
-    private void collectPanes(){
-        objectBoxes=new float[objectStarts.length-1][];
-        for(int i=0;i<objectBoxes.length;i++){
-            int first=objectStarts[i],end=objectStarts[i+1];
+    private float[][] boundsFor(int[] starts){
+        float[][] boxes=new float[starts.length-1][];
+        for(int i=0;i<boxes.length;i++){
+            int first=starts[i],end=starts[i+1];
             if(end-first<120)continue;
             float[] a={Float.MAX_VALUE,Float.MAX_VALUE,Float.MAX_VALUE,-Float.MAX_VALUE,-Float.MAX_VALUE,-Float.MAX_VALUE};
             for(int v=first;v<end;v++)for(int k=0;k<3;k++){
                 float value=body.get(v*STRIDE+k);
                 a[k]=Math.min(a[k],value);a[k+3]=Math.max(a[k+3],value);
             }
-            objectBoxes[i]=a;
+            boxes[i]=a;
         }
+        return boxes;
+    }
+    private void collectPanes(){
+        objectBoxes=boundsFor(objectStarts);
+        openingBoxes=boundsFor(openingStarts);
         for(int i=0;i<bodyCount;){
             if(body.get(i*STRIDE+11)>-2.5f){i+=3;continue;}
             int start=i;
@@ -41,11 +47,10 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
             do{
                 int k=i*STRIDE;x+=body.get(k);y+=body.get(k+1);z+=body.get(k+2);
                 i+=3;
-            }while(i<bodyCount&&body.get(i*STRIDE+11)<-2.5f&&Arrays.binarySearch(objectStarts,i)<0);
+            }while(i<bodyCount&&body.get(i*STRIDE+11)<-2.5f&&Arrays.binarySearch(objectStarts,i)<0&&Arrays.binarySearch(openingStarts,i)<0);
             float scale=3f/(i-start);
             panes.add(new Sheet(start,i,x*scale,y*scale,z*scale));
         }
-        sorted.addAll(panes);
     }
     void opaque(int[] gpu,int start,int end){
         for(Sheet p:panes){
@@ -82,39 +87,61 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         for(float[] wall:actions.walls)if(hides(box,wall,x,y,z))return true;
         return false;
     }
-    private int paneCursor;
+    private int paneCursor,stamp;
+    private final float[] mirrorBounds=new float[6];
+    boolean mirrorHidden(float[] m,FrustumCull view,float x,float y,float z){
+        float r=.5f*m[5]+.02f,h=.5f*m[6]+.02f;
+        float[] b=mirrorBounds;
+        b[0]=m[0]-r;b[1]=m[1]-h;b[2]=m[2]-r;
+        b[3]=m[0]+r;b[4]=m[1]+h;b[5]=m[2]+r;
+        return !view.visible(b)||hidden(b,x,y,z);
+    }
     private void cameraSpan(int[] gpu,int start,int end){
         while(paneCursor<panes.size()){
             Sheet p=panes.get(paneCursor);
             if(p.first>=end)break;
             paneCursor++;
             if(p.end<=start)continue;
+            p.stamp=stamp;
             if(p.first>start){drawRange(gpu,start,p.first-start);cameraCalls++;}
             start=p.end;
         }
         if(end>start){drawRange(gpu,start,end-start);cameraCalls++;}
     }
     void visibleBody(int[] gpu,FrustumCull camera,float x,float y,float z){
-        int start=0;
+        submit(gpu,camera,x,y,z,true);
+    }
+    // A mirror or light needs its own frustum. Never reuse primary visibility
+    // or test apartment walls from a virtual reflected eye.
+    void submit(int[] gpu,FrustumCull view,float x,float y,float z,boolean primary){
         cameraCalls=cameraCulled=paneCursor=0;
-        for(int i=0;i<objectBoxes.length;i++){
-            float[] box=objectBoxes[i];
-            if(box==null||actions.outsideRestPose(i)||
-                (camera.visible(box)&&!hidden(box,x,y,z)))continue;
-            cameraCulled+=(objectStarts[i+1]-objectStarts[i])/3;
-            if(start<objectStarts[i])cameraSpan(gpu,start,objectStarts[i]);
-            start=objectStarts[i+1];
+        stamp++;
+        int start=0;
+        for(int pass=0;pass<2;pass++){
+            int[] starts=pass==0?openingStarts:objectStarts;
+            float[][] boxes=pass==0?openingBoxes:objectBoxes;
+            for(int i=0;i<boxes.length;i++){
+                float[] box=boxes[i];
+                if(box==null||actions.outsideRestPose(pass==0?-2-i:i)||
+                    (view.visible(box)&&(!primary||!hidden(box,x,y,z))))continue;
+                cameraCulled+=(starts[i+1]-starts[i])/3;
+                if(start<starts[i])cameraSpan(gpu,start,starts[i]);
+                start=starts[i+1];
+            }
         }
         if(start<bodyCount)cameraSpan(gpu,start,bodyCount);
     }
     boolean hasGlass(){return !panes.isEmpty();}
-    void glass(int[] gpu,float x,float y,float z,boolean walls){
-        for(Sheet p:sorted){
+    void glass(int[] gpu,float x,float y,float z,boolean walls,boolean useVisibility){
+        sorted.clear();
+        for(Sheet p:panes){
+            if((useVisibility&&p.stamp!=stamp)||(!walls&&p.first<wallEnd))continue;
+            sorted.add(p);
             float dx=x-p.x,dy=y-p.y,dz=z-p.z;
             p.distance=dx*dx+dy*dy+dz*dz;
         }
         Collections.sort(sorted,(a,b)->Float.compare(b.distance,a.distance));
-        for(Sheet p:sorted)if(walls||p.first>=wallEnd)drawRange(gpu,p.first,p.end-p.first);
+        for(Sheet p:sorted)drawRange(gpu,p.first,p.end-p.first);
     }
     final ProjectTextureBank textures;
     final ArrayList<float[]> rooms=new ArrayList<>(),blocks=new ArrayList<>();
@@ -143,6 +170,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     ProjectSceneAdapter(JSONObject root,AssetManager assets,java.io.File cache,boolean interactive)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets,cache);
         actions=scene.actions;objectStarts=scene.objectStarts;
+        openingStarts=scene.openingStarts;ceilingEnd=scene.ceilingEnd;
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();

@@ -171,9 +171,30 @@ void projectBoard(vec2 uv,vec2 dims,float stagger,bool herringbone,out vec2 boar
 }
 vec3 projectBoardTint(vec2 id){
     float tint=projectHashCell(id+vec2(23.,71.))-.5;
-    return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+    return mix(.89,1.10,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
 }
 float materialNoise(vec2 p);
+
+// A physical-scale veneer scan, with a much lighter response on authored PBR.
+void veneer(vec2 uv, bool authored, float footprint,inout vec3 albedo,inout float rough){
+    vec2 q=uv*(authored?vec2(1.):vec2(.79,2.38));
+    float lod=clamp(log2(max(footprint*1219.,1.)),0.,9.);
+    vec4 texel=photoRoomReady==1?textureLod(photoRoom,vec3(q,0.),lod):vec4(.5,.5,.5,.57);
+    float grain=texel.b-.5;
+    float pore=(texel.a-.57);
+    albedo*=1.+grain*(authored?.19:1.06);
+    rough=clamp(rough+(authored?.08:.34)*pore-.075*grain,.19,.91);
+}
+// Desynchronise the stone pattern at each cut while preserving the joint pitch.
+vec3 ceramic(vec3 albedo,vec2 cell,vec2 local,vec2 dims,float footprint,float seam,out float rough){
+    float seed=projectHashCell(cell);
+    vec2 uv=local*dims*.82+vec2(seed,fract(19.7*seed));
+    float lod=clamp(log2(max(420.*footprint,1.)),0.,9.);
+    vec4 mineral=photoRoomReady==1?textureLod(photoRoom,vec3(uv,1.),lod):vec4(.5);
+    float body=.962+.076*seed+.24*(mineral.b-.5);
+    rough=mix(clamp(.365+.16*(mineral.a-.5)+.055*(seed-.5),.29,.53),.88,seam);
+    return mix(albedo*body,mix(albedo*.63,vec3(.55,.53,.49),.42),seam);
+}
 // Reserved GLB material tags: (0,1] fabric, 1.25 timber, 1.5 glaze.
 void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,inout float rough,float metal){
     float fade=1.-smoothstep(.0007,.0025,footprint);
@@ -186,11 +207,6 @@ void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,ino
         a*=1.+.024*mottling+.071*fibre*weft*fade;
         n=normalize(n+fade*.096*(t*fibre+b*weft));
         rough=clamp(rough+.04*weft*fade,.56,.98);
-    }else if(abs(tag-1.25)<.02){
-        float grain=785.*(p.y+.68*p.z+.21*p.x)+2.3*sin(16.*p.z+5.*p.x)+.52*sin(35.*p.x);
-        float pore=sin(grain)*(.5+.5*sin(grain*.26))*(1.-smoothstep(.002,.006,footprint));
-        a*=1.+.085*pore+.026*sin(31.*p.y+17.*p.z);
-        rough=clamp(rough-.058*pore,.22,.89);
     }else if(abs(tag-1.5)<.02){
         rough=clamp(.83*rough,.12,.32);
     }else if(metal>.5){
@@ -264,14 +280,14 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 vec2 local=fract(board),edge=min(local,1.-local)*dims;
                 float width=clamp(footprint,.0018,.035);
                 vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
-                baseColor*=projectBoardTint(id)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+                baseColor*=projectBoardTint(id)*mix(.72,1.,smoothEdge.x*smoothEdge.y);
                 if(photoRoomReady==1){
                     float lod=clamp(log2(max(footprint*max(span.x/dims.x,span.y/dims.y)*512.,1.)),0.,9.);
                     vec4 scan=textureLod(photoRoom,vec3(texUV,0.),lod);
                     baseColor*=photoRoomScanned==1?.5+scan.b:mix(.65,1.35,scan.b);
                     vec2 xy=(scan.rg*2.-1.)*flip;
                     float nz=sqrt(max(1.-dot(xy,xy),.01));
-                    scalar=int(round(clamp(scan.a+.10*(1.-nz),.28,.98)*31.));
+                    scalar=int(round(clamp(scan.a+.085*(1.-nz)+.055*(scan.b-.5),.28,.98)*31.));
                     vec2 slope=.00045*6.*bevel*(1.-bevel)/width*
                         mix(vec2(1.),vec2(-1.),greaterThan(local,vec2(.5)))*smoothEdge.yx;
                     vec2 du=u1-u0,dv=u2-u0;float det=du.x*dv.y-du.y*dv.x;
@@ -290,8 +306,20 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 float grout=max(0.,finish.w)*.5;
                 vec2 line=vec2(1.)-smoothstep(vec2(grout-footprint),vec2(grout+footprint),edge);
                 float seam=max(line.x,line.y);
-                baseColor=mix(baseColor*(.92+.16*projectHashCell(floor(board))),mix(baseColor*.60,vec3(.62,.60,.56),.48),seam);
-                scalar=int(round(mix(.46,.88,seam)*31.));
+                float tileRough;
+                baseColor=ceramic(baseColor,floor(board),local,dims,footprint,seam,tileRough);
+                scalar=int(round(tileRough*31.));
+                vec2 du=u1-u0,dv=u2-u0;
+                float det=du.x*dv.y-du.y*dv.x;
+                if(abs(det)>1e-10){
+                    vec2 border=1.-smoothstep(vec2(grout),vec2(grout+.0016+footprint),edge);
+                    vec2 slope=border*(1.-line)*mix(vec2(1.),vec2(-1.),greaterThan(local,vec2(.5)));
+                    vec3 tu=(e1*dv.y-e2*du.y)*sign(det),tv=(e2*du.x-e1*dv.x)*sign(det);
+                    if(dot(tu,tu)>1e-12&&dot(tv,tv)>1e-12){
+                        vec3 nn=normalize(g-.24*(normalize(tu)*slope.x+normalize(tv)*slope.y));
+                        if(dot(nn,d)<0.)n=nn;
+                    }
+                }
             }
         }
         if(finish.x>.1&&finish.x<.4){
@@ -313,12 +341,12 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
                 }
                 float broad=materialNoise(q*.51+vec2(7.7,11.3));
                 float grain=photoRoomScanned==1?.5+scan.b:mix(.65,1.35,scan.b);
-                baseColor*=mix(1.,grain*mix(.965,1.035,broad),strength);
-                vec2 xy=(scan.rg*2.-1.)*strength;
+                baseColor*=mix(1.,grain*mix(.976,1.024,broad),strength);
+                vec2 xy=(scan.rg*2.-1.)*strength*mix(.68,1.08,strength);
                 float nz=sqrt(max(1.-dot(xy,xy),.01));
                 vec3 mapped=g*nz+tangent*xy.x+bitangent*xy.y;
                 if(dot(mapped,g)>.1&&dot(mapped,d)<0.)n=normalize(mapped);
-                rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
+                rough=clamp(mix(.78,scan.a+.052*(broad-.5)+.16*(1.-nz)+.07*(grain-1.),strength),.28,.98);
             }
             scalar=int(round(rough*31.));
         }
@@ -328,6 +356,13 @@ Hit shadeTriangle(vec3 d,int index,float t,vec2 uv){
             vec3 wp=readData(triangleData,base).xyz+e1*uv.x+e2*uv.y;
             float rough=float(scalar%32)/31.,metal=float(scalar/32)/31.;
             vec3 nm=n;
+            if(abs(finish.w-1.25)<.02){
+                vec2 uv0=vec2(readData(triangleData,base).w,readData(triangleData,base+1).w);
+                vec2 uv1=vec2(readData(triangleData,base+2).w,readData(triangleData,base+3).w);
+                vec2 uv2=vec2(readData(triangleData,base+4).w,readData(triangleData,base+5).w);
+                veneer(uv0*(1.-uv.x-uv.y)+uv1*uv.x+uv2*uv.y,layer>=0,
+                    1.26*t/max(1.,resolution.y)/max(.2,abs(dot(g,d))),baseColor,rough);
+            }
             detailFinish(wp,finish.w,1.26*t/max(1.,resolution.y)/max(.2,abs(dot(g,d))),baseColor,nm,rough,metal);
             if(dot(nm,d)<0.&&dot(nm,g)>.1)n=nm;
             scalar=int(round(rough*31.))+32*(scalar/32);
@@ -489,7 +524,7 @@ void photoMaterial(Hit h,vec3 p,vec3 view,float footprint,inout vec3 a,inout vec
             float width=clamp(footprint,.0018,.035);
             vec2 bevel=clamp(edge/width,0.,1.);
             vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
-            a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            a*=mix(.82,1.15,variation)*mix(.72,1.,smoothEdge.x*smoothEdge.y);
             float tint=materialHash(id+vec2(23.,71.))-.5;
             a*=vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
             slope=-.00045*6.*bevel*(1.-bevel)/width*mix(vec2(1.),vec2(-1.),greaterThan(f,vec2(.5)))*smoothEdge.yx;
@@ -836,7 +871,11 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             previousPdf=0.;previousNormal=h.geometric;
             continue;
         }
-        if(projectMode==1&&h.id>=14){
+        if(projectMode==1&&h.id==79){
+            radiance+=throughput*vec3(3.2,2.65,1.93);break;
+        }
+        if(projectMode==1&&h.id==78)radiance+=throughput*h.albedo*vec3(.32,.276,.218);
+        if(projectMode==1&&h.id>=14&&h.id<78){
             bool lit=false;
             for(int j=0;j<16;j++){
                 if(j>=projectLampCount)break;

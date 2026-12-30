@@ -100,8 +100,8 @@ final class ProjectPreviewMesh {
         float[] data=pages.writable(used);int at=used%pages.size;used+=STRIDE;
         for(float x:p)data[at++]=x;for(float x:n)data[at++]=x;for(float x:c)data[at++]=x;
         double dx=p[0]-anchorX,dz=p[2]-anchorZ;
-        data[at++]=finish<-1.5f?modelU:(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
-        data[at++]=finish<-1.5f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
+        data[at++]=finish<-1.5f||stagger>1.24f&&stagger<1.27f?modelU:(float)(wallUV?wallMirror*(dx*cos+dz*sin+wallStart+offsetX):dx*cos+dz*sin-offsetX);
+        data[at++]=finish<-1.5f||stagger>1.24f&&stagger<1.27f?modelV:(float)(wallUV?p[1]-offsetZ:-dx*sin+dz*cos-offsetZ);
         data[at++]=finish;data[at++]=moduleX;data[at++]=moduleY;data[at++]=joint;data[at++]=stagger;
     }
     // Positive tag below .5 is the scanned plaster/paint family, distinct
@@ -289,7 +289,6 @@ final class ProjectPreviewMesh {
             int panes=Math.max(1,Math.min(4,o.optInt("panes",(int)Math.ceil(w/.9f))));
             for(int i=1;i<panes;i++)localBox(x,z,a,w*((float)i/panes-.5f),0,bottom+bar,Math.min(clamp(bar*.70f,.026f,.038f),w*.20f),
                 h-2*bar,Math.min(depth,Math.max(.035f,depth*.62f)),frame);
-            localBox(x,z,a,0,0,bottom,w+.10f,Math.min(.028f,bar),Math.min(wall,Math.max(.025f,wall-.008f)),frame);
             // Each sash turns independently within its measured aperture.
             float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
             float leaf=(w-2*bar)/panes;
@@ -380,6 +379,16 @@ final class ProjectPreviewMesh {
             modelU=model.get(i,11);modelV=model.get(i,12);joint=layer;
             // Row stagger is unused on GLBs. Carry textile sheen in that slot.
             stagger=model.get(i,14);
+            // Metre-based local UVs stay on an untextured drawer or leaf as it moves.
+            // Authored texture coordinates and normal maps are never overwritten.
+            if(layer<0&&stagger>1.24f&&stagger<1.27f){
+                boolean top=Math.abs(ny)>Math.max(Math.abs(nx),Math.abs(nz));
+                float along=Math.abs(nx)>Math.abs(nz)?v:u;
+                float rise=point[1]-bottom;
+                boolean horizontal=stagger>1.255f;
+                modelU=top?u:horizontal?along:rise;
+                modelV=top?v:horizontal?rise:along;
+            }
             if(model.get(i,15)<1){finish=-3;stagger=model.get(i,15);}
             vertex(point,normal,color);
             finish=0;moduleX=moduleY=1;joint=stagger=0;
@@ -390,11 +399,75 @@ final class ProjectPreviewMesh {
         final ProjectPreviewMesh body,roof;final float radius,height;
         WalkActions actions;
         final int floorEnd,wallEnd;
-        int[] objectStarts;
+        int[] objectStarts,openingStarts;
+        int ceilingEnd;
         final ProjectTextureBank textures;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures,int floorEnd,int wallEnd){
             this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;this.floorEnd=floorEnd;this.wallEnd=wallEnd;
         }
+    }
+
+    // The sill belongs to the fixed reveal, never to the animated sash.
+    private void reveal(JSONObject o,double ox,double oz,WalkActions actions)throws Exception{
+        float sill=m(o.optDouble("sillHeight",0));
+        if(!"window".equals(o.optString("type"))||sill<.07f)return;
+        JSONArray center=o.getJSONArray("center");
+        float x=m(center.getDouble(0)-ox),z=m(center.getDouble(1)-oz);
+        float a=(float)o.getDouble("angleRad"),wall=m(o.optDouble("thickness",100));
+        float w=m(o.getDouble("width")),side=actions.roomSide(x,z,a,wall);
+        if(w<.08f||wall<=0)return;
+        float reach=wall*.5f+.075f,front=reach*side;
+        // White mineral slab with 45 mm horns, a stepped edge and underside shadow line.
+        localBox(x,z,a,0,(reach-.003f)*side*.5f,sill-.022f,w+.09f,.026f,reach-.003f,rgb(0xffe6e2d9));
+        localBox(x,z,a,0,front-.002f*side,sill-.020f,w+.086f,.022f,.004f,rgb(0xffddd8cf));
+        localBox(x,z,a,0,front-.045f*side,sill-.025f,w+.07f,.003f,.052f,rgb(0xffb7afa3));
+        actions.solids.add(new WalkActions.Solid(Integer.MIN_VALUE,
+            x-(float)Math.sin(a)*front*.5f,z+(float)Math.cos(a)*front*.5f,a,w+.09f,reach,sill-.025f,sill+.004f));
+    }
+
+    // Only the walk/photographic shell extends past an exterior doorway.
+    // No floor polygon, measurement, plan object or room is added.
+    private void landing(JSONObject o,double ox,double oz,WalkActions actions)throws Exception{
+        if(!"door".equals(o.optString("type")))return;
+        boolean entry=o.optString("modelAsset","").endsWith("zm_d05.glb");
+        if(!entry&&!o.optBoolean("exterior",false))return;
+        JSONArray c=o.getJSONArray("center");
+        float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz);
+        float angle=(float)o.getDouble("angleRad"),wall=m(o.optDouble("thickness",100));
+        float w=m(o.getDouble("width")),h=m(o.getDouble("height"));
+        float inside=actions.roomSide(x,z,angle,wall);
+        // Reject internal doors even if a partition was labelled as exterior.
+        float reverse=actions.roomSide(x,z,angle+(float)Math.PI,wall);
+        if(inside==reverse&&!actions.rooms.isEmpty())return;
+        float a=angle+(inside>0?(float)Math.PI:0f);
+        float lip=wall*.5f-.004f,depth=2.40f,end=lip+depth,mid=lip+depth*.5f;
+        float width=Math.max(2.4f,w+.85f),height=Math.max(2.60f,h+.20f);
+        float[] stone=rgb(0xff807b73),paint=rgb(0xffe6ded0),trim=rgb(0xff484542);
+        // A small baked ambient term local to the landing, separate from apartment switches.
+        finish=-1;moduleX=.72f;moduleY=0;joint=-1;stagger=-65;
+        localBox(x,z,a,0,mid,-.055f,width,.046f,depth,stone);
+        for(int i=0;i<4;i++)for(int j=0;j<4;j++)
+            localBox(x,z,a,(i-1.5f)*width*.25f,lip+(j+.5f)*depth*.25f,-.009f,width*.25f-.003f,.007f,depth*.25f-.003f,
+                rgb(((i*3+j)%5<2)?0xffada89f:0xffb4aea4));
+        localBox(x,z,a,0,mid,height,width,.04f,depth,paint);
+        localBox(x,z,a,0,end+.024f,0,width,height,.05f,paint);
+        for(int s:new int[]{-1,1}){
+            localBox(x,z,a,s*(width*.5f+.023f),mid,-.012f,.05f,height+.02f,depth,paint);
+            localBox(x,z,a,s*(width*.5f-.006f),mid,-.003f,.018f,.095f,depth,trim);
+            localBox(x,z,a,s*(width+.99f)*.25f,end-.007f,0,(width-.99f)*.5f,.092f,.018f,trim);
+        }
+        localBox(x,z,a,0,end-.025f,0,1.05f,2.18f,.06f,trim);
+        localBox(x,z,a,0,end-.056f,.008f,.941f,2.11f,.018f,rgb(0xff645748));
+        for(int i=1;i<=3;i++)localBox(x,z,a,0,end-.066f,i*.525f,.94f,.005f,.003f,trim);
+        localBox(x,z,a,.348f,end-.084f,.89f,.033f,.265f,.044f,trim);
+        localBox(x,z,a,.296f,end-.115f,1.01f,.14f,.02f,.032f,rgb(0xffc7bba5));
+        localBox(x,z,a,0,end-.081f,1.47f,.025f,.025f,.04f,trim);
+        localBox(x,z,a,-.72f,end-.024f,1.41f,.105f,.215f,.052f,trim);
+        localBox(x,z,a,0,mid,height-.049f,1.28f,.05f,.115f,trim);
+        stagger=-66;
+        localBox(x,z,a,0,mid,height-.055f,1.24f,.008f,.092f,rgb(0xffffebce));
+        localBox(x,z,a,-.72f,end-.051f,1.42f,.077f,.195f,.008f,rgb(0xffffebce));
+        finish=joint=stagger=0;moduleX=moduleY=1;
     }
     private boolean mount(JSONObject o,double ox,double oz,WalkActions actions,int id,
             AssetManager assets,ProjectTextureBank textures,Map<String,ProjectGlb> models)throws Exception{
@@ -566,16 +639,21 @@ final class ProjectPreviewMesh {
         JSONArray openings=root.optJSONArray("openings");
         ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
+        int[] openingStarts=new int[1+(openings==null?0:openings.length())];
+        int ceilingEnd=roof.count();
         if(openings!=null)for(int i=0;i<openings.length();i++){
+            openingStarts[i]=body.count();
             staging.commit(body.pages,body.used);
             JSONObject opening=openings.getJSONObject(i);
+            body.reveal(opening,ox,oz,actions);
+            roof.landing(opening,ox,oz,actions);
             try{
                 if(body.mount(opening,ox,oz,actions,i,assets,textures,models))continue;
             }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Opening fallback",e);}
             body.opening(opening,ox,oz,actions,i);
             actions.labels.put(-2-i,"window".equals(opening.optString("type"))?"Окно":"Дверь");
         }
-        int wallEnd=body.count();
+        int wallEnd=body.count();openingStarts[openingStarts.length-1]=wallEnd;
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
         textures.closeUp=objects.length()<=3;
@@ -708,6 +786,7 @@ final class ProjectPreviewMesh {
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
         Scene result=new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
         result.actions=actions;result.objectStarts=objectStarts;
+        result.openingStarts=openingStarts;result.ceilingEnd=ceilingEnd;
         return result;
     }
 }

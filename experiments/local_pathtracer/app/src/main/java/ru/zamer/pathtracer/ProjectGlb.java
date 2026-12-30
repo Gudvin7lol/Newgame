@@ -238,7 +238,8 @@ final class ProjectGlb {
             String label=mat.optString("name","").toLowerCase(java.util.Locale.ROOT);
             if(sheen==0&&metallic<.5f){
                 if(label.contains("walnut")||label.contains("oak")||label.contains("wood")||
-                   label.contains("veneer")||label.contains("ash timber"))sheen=1.25f;
+                   label.contains("veneer")||label.contains("ash timber")||label.contains("birch")||label.contains("beech"))
+                    sheen=label.contains("horizontal")?1.26f:1.25f;
                 else if(label.contains("ceramic")||label.contains("porcelain")||label.contains("glaze"))sheen=1.5f;
             }
             if(assetPath.contains("/zm_b09")&&mat.optString("name","").equals("Silver")){

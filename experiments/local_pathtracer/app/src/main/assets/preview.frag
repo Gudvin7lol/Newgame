@@ -792,12 +792,13 @@ void projectBoard(vec2 uv,vec2 dims,float stagger,bool herringbone,out vec2 boar
 }
 vec3 projectBoardTint(vec2 id){
     float tint=projectHashCell(id+vec2(23.,71.))-.5;
-    return mix(.82,1.15,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
+    return mix(.89,1.10,projectHashCell(id))*vec3(1.+.075*tint,1.+.025*tint,1.-.065*tint);
 }
+vec3 ceramic(vec3 albedo,vec2 cell,vec2 local,vec2 dims,float footprint,float seam,out float rough);
 vec3 projectFinishColor(vec3 a,out float rough,out float relief){
 
     rough=projectFinish.x<-.5?clamp(projectFinish.y,.045,1.):.68;relief=0.;
-    if(projectFinish.x<.5)return a;
+    if(projectFinish.x<.5||projectFinish.x>1.5)return a;
     vec2 size=max(projectFinish.yz,vec2(.005));
     vec2 uv=refUV/size;
     uv.x-=floor(uv.y)*projectStagger;
@@ -815,19 +816,9 @@ vec3 projectFinishColor(vec3 a,out float rough,out float relief){
         seam=max((1.-smoothstep(visibleWidth*.35,visibleWidth+width,edge)).x,
                  (1.-smoothstep(visibleWidth*.35,visibleWidth+width,edge)).y);
     }
-    float variation=.92+.16*projectHashCell(cell);
-    bool tile=projectFinish.x<1.5;
-    rough=tile?.46:.57;
-    // Filter the fine wood grain by its screen footprint to avoid moire.
-    if(!tile){
-        float phase=refUV.y*1450.+sin(refUV.x*12.+projectHashCell(cell)*6.28)*1.8;
-        float fade=1.-smoothstep(.7,3.14159,fwidth(phase));
-        variation*=1.+.045*sin(phase)*fade;
-    }
-    relief=-seam*(tile?.00065:.00025);
-    rough=mix(rough,.88,seam);
-    vec3 jointColor=tile?mix(a*.60,vec3(.62,.60,.56),.48):a*.48;
-    return mix(a*variation,jointColor,seam);
+    vec2 shoulder=1.-smoothstep(vec2(grout)-width,vec2(grout+.0016)+width,edge);
+    relief=-.00052*seam-.00048*max(shoulder.x,shoulder.y);
+    return ceramic(a,cell,local,size,max(width.x,width.y),seam,rough);
 }
 // Match the CPU atlas projection exactly. Sample only completed tiles;
 // preserve a graceful fallback while the static atlas is generated.
@@ -853,14 +844,18 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
     float plane=dot(planeNormal,d);
     // Stationary receiver-plane tent. Motion retains bilinear four-tap PCF.
     bool soft=motionShadow==0&&softWindow!=0;
+    // uv is inside [0.004,0.996], so the entire 4x4 footprint lies
+    // inside this 512 tile. Fetch the exact same texel centres, no atlas bleed.
     float totalWeight=0.;
-    for(int y=-1;y<3;y++)for(int x=-1;x<3;x++){
-        if(!soft&&(x<0||x>1||y<0||y>1))continue;
+    ivec2 originPixel=ivec2(offset)*512+ivec2(base);
+    vec2 slope=vec2(dot(planeNormal,lightRight),planeNormal.y);
+    float normalF=dot(planeNormal,lightForward);
+    int lo=soft?-1:0,hi=soft?3:2;
+    for(int y=lo;y<hi;y++)for(int x=lo;x<hi;x++){
         vec2 ij=vec2(float(x),float(y));
-        vec2 q=(clamp(base+ij,vec2(0.),vec2(511.))+.5)/512.;
+        vec2 q=(base+ij+.5)/512.;
         vec2 screen=(q-.5)/.09;
-        vec3 ray=lightForward+lightRight*screen.x+vec3(0.,screen.y,0.);
-        float denominator=dot(planeNormal,ray);
+        float denominator=normalF+dot(screen,slope);
         float receiverZ=z;
         if(abs(denominator)>.0001){
             float intersection=plane/denominator;
@@ -868,7 +863,7 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
             if(intersection>.035&&abs(intersection-z)<max(.035,z*.08))receiverZ=intersection;
         }
         float depth=.5*(1.0011673476-.0700408572/receiverZ)+.5;
-        float stored=texture(shadowAtlas,(offset+q)*.25).r;
+        float stored=texelFetch(shadowAtlas,originPixel+ivec2(x,y),0).r;
         float weight=mix(1.-blend.x,blend.x,ij.x)*mix(1.-blend.y,blend.y,ij.y);
         if(soft){
             vec2 tent=max(vec2(0.),vec2(2.)-abs(ij-blend));
@@ -878,6 +873,27 @@ float projectWindowShadow(int i,vec3 p,vec3 n,vec3 planeNormal){
         lit+=weight*step(depth-.00007,stored);
     }
     return lit/max(totalWeight,.001);
+}
+
+// A physical-scale veneer scan, with a much lighter response on authored PBR.
+void veneer(vec2 uv, bool authored, float footprint,inout vec3 albedo,inout float rough){
+    vec2 q=uv*(authored?vec2(1.):vec2(.79,2.38));
+    float lod=clamp(log2(max(footprint*1219.,1.)),0.,9.);
+    vec4 texel=roomMapsReady==1?textureLod(roomMap,vec3(q,0.),lod):vec4(.5,.5,.5,.57);
+    float grain=texel.b-.5;
+    float pore=(texel.a-.57);
+    albedo*=1.+grain*(authored?.19:1.06);
+    rough=clamp(rough+(authored?.08:.34)*pore-.075*grain,.19,.91);
+}
+// Desynchronise the stone pattern at each cut while preserving the joint pitch.
+vec3 ceramic(vec3 albedo,vec2 cell,vec2 local,vec2 dims,float footprint,float seam,out float rough){
+    float seed=projectHashCell(cell);
+    vec2 uv=local*dims*.82+vec2(seed,fract(19.7*seed));
+    float lod=clamp(log2(max(420.*footprint,1.)),0.,9.);
+    vec4 mineral=roomMapsReady==1?textureLod(roomMap,vec3(uv,1.),lod):vec4(.5);
+    float body=.962+.076*seed+.24*(mineral.b-.5);
+    rough=mix(clamp(.365+.16*(mineral.a-.5)+.055*(seed-.5),.29,.53),.88,seam);
+    return mix(albedo*body,mix(albedo*.63,vec3(.55,.53,.49),.42),seam);
 }
 // Reserved GLB material tags: (0,1] fabric, 1.25 timber, 1.5 glaze.
 void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,inout float rough,float metal){
@@ -891,11 +907,6 @@ void detailFinish(vec3 p,float tag,float footprint,inout vec3 a,inout vec3 n,ino
         a*=1.+.024*mottling+.071*fibre*weft*fade;
         n=normalize(n+fade*.096*(t*fibre+b*weft));
         rough=clamp(rough+.04*weft*fade,.56,.98);
-    }else if(abs(tag-1.25)<.02){
-        float grain=785.*(p.y+.68*p.z+.21*p.x)+2.3*sin(16.*p.z+5.*p.x)+.52*sin(35.*p.x);
-        float pore=sin(grain)*(.5+.5*sin(grain*.26))*(1.-smoothstep(.002,.006,footprint));
-        a*=1.+.085*pore+.026*sin(31.*p.y+17.*p.z);
-        rough=clamp(rough-.058*pore,.22,.89);
     }else if(abs(tag-1.5)<.02){
         rough=clamp(.83*rough,.12,.32);
     }else if(metal>.5){
@@ -980,6 +991,8 @@ void main(){
                 }
             }
         }
+        if(projectFinish.x<-.5&&abs(projectStagger-1.25)<.02)
+            veneer(refUV,projectFinish.x< -1.5,max(length(dx),length(dy)),a,rough);
         float det=dot(dx,r1);
         if(projectFinish.x>.5&&projectFinish.x<1.5&&abs(det)>1e-9)n=normalize(abs(det)*n-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
         if(projectFinish.x>1.5){
@@ -990,11 +1003,11 @@ void main(){
             vec2 local=fract(board),edge=min(local,1.-local)*dims;
             vec2 width=clamp(abs(axes*ux)+abs(axes*uy),vec2(.0018),vec2(.035));
             vec2 bevel=clamp(edge/width,0.,1.),smoothEdge=bevel*bevel*(3.-2.*bevel);
-            a=original*projectBoardTint(id)*mix(.63,1.,smoothEdge.x*smoothEdge.y)*
+            a=original*projectBoardTint(id)*mix(.72,1.,smoothEdge.x*smoothEdge.y)*
                 (roomScanReady==1?.5+scan.b:mix(.65,1.35,scan.b));
             vec2 xy=(scan.rg*2.-1.)*flip;
             float nz=sqrt(max(1.-dot(xy,xy),.01));
-            rough=clamp(scan.a+.10*(1.-nz),.28,.98);
+            rough=clamp(scan.a+.085*(1.-nz)+.055*(scan.b-.5),.28,.98);
             vec2 slope=.00045*6.*bevel*(1.-bevel)/width*
                 mix(vec2(1.),vec2(-1.),greaterThan(local,vec2(.5)))*smoothEdge.yx;
             float uvDet=ux.x*uy.y-ux.y*uy.x;
@@ -1024,12 +1037,12 @@ void main(){
                 vec4 scan=variedPlaster(uv,1.,ux,uy);
                 float broad=noise2(uv*.51+vec2(7.7,11.3));
                 float grain=roomScanReady==1?.5+scan.b:mix(.65,1.35,scan.b);
-                a=original*mix(1.,grain*mix(.965,1.035,broad),strength);
-                vec2 xy=(scan.rg*2.-1.)*strength;
+                a=original*mix(1.,grain*mix(.976,1.024,broad),strength);
+                vec2 xy=(scan.rg*2.-1.)*strength*mix(.68,1.08,strength);
                 float nz=sqrt(max(1.-dot(xy,xy),.01));
                 vec3 mapped=geom*nz+tangent*xy.x+bitangent*xy.y;
                 if(dot(mapped,geom)>.1)n=normalize(mapped);
-                rough=clamp(mix(.78,scan.a+.025*(broad-.5)+.1*(1.-nz),strength),.28,.98);
+                rough=clamp(mix(.78,scan.a+.052*(broad-.5)+.16*(1.-nz)+.07*(grain-1.),strength),.28,.98);
             }
         }
         vec3 v=projectElevationView==1?vec3(elevationBounds.z,0,elevationBounds.w):projectTopView==1?vec3(0,1,0):normalize(cameraEye-p),l=normalize(vec3(-.6,1.,.4));
@@ -1111,8 +1124,8 @@ void main(){
             if(projectFinish.x<-.5&&abs(100.+projectLampDirection[i].w+projectStagger)<.25)continue;
             vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
             float d2=max(dot(delta,delta),.025);
-            vec3 dir=delta*inversesqrt(d2);
             if(source.w/(d2+.18)<.018||lampBlocked(p,delta))continue;
+            vec3 dir=delta*inversesqrt(d2);
             float beam=.085+.915*pow(max(dot(-dir,projectLampDirection[i].xyz),0.),1.85);
             indirectLamp+=source.w/(d2+1.6)*(.036+.048*beam);
             if(dot(n,dir)<=0.)continue;
@@ -1151,6 +1164,8 @@ void main(){
         }
         artificial+=min(.29,indirectLamp)*a*(1.-metal)*lampTint*mix(.47,1.,ao);
         vec3 lit=dayScale*(ambient+spec+direct+(projectWindowCount==0?.75:0.)*brdf(n,v,l,a,rough,metal))+artificial+glow*3.8*lampTint;
+        if(projectFinish.x<-.5&&projectStagger== -65.)lit+=a*vec3(.32,.276,.218);
+        if(projectFinish.x<-.5&&projectStagger== -66.)lit+=vec3(3.2,2.65,1.93);
 #endif
         // Presentation lighting is exclusive to the cutaway plan; the interior
         // walk and photo retain measured daylight and the actual materials.
@@ -1272,7 +1287,7 @@ void main(){
             vec2 width=clamp(abs(dpdx.xz)+abs(dpdy.xz),vec2(.0018),vec2(.035));
             vec2 bevel=clamp(edge/width,0.,1.);
             vec2 smoothEdge=bevel*bevel*(3.-2.*bevel);
-            a*=mix(.82,1.15,variation)*mix(.63,1.,smoothEdge.x*smoothEdge.y);
+            a*=mix(.82,1.15,variation)*mix(.72,1.,smoothEdge.x*smoothEdge.y);
             if(gameMaterials>=13){
                 // Subtle plank-to-plank color variation, in linear light.
                 float tint=hash21(id+vec2(23.,71.))-.5;
