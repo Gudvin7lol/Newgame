@@ -88,7 +88,8 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
 
   List<ObjectCatalogItem> get _items {
     final query = _search.text.trim().toLowerCase();
-    final items = ObjectCatalog.placeable.where((item) {
+    final items = ObjectCatalog.items.where((item) {
+      if (item.requiresOpening) return false;
       if (!widget.singleFurnitureView &&
           (!_matchesTopFilter(item) || !_matchesCategory(item))) return false;
       if (_favoritesOnly && !_favorites.contains(item.id)) return false;

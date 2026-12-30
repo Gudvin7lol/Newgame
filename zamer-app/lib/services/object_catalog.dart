@@ -27,6 +27,8 @@ class ObjectCatalogItem {
   final double elevationMm;
   final CatalogMount mount;
 
+  bool get requiresOpening => group == 'Двери и окна';
+
   String get mountLabel => switch (mount) {
     CatalogMount.floor => 'На пол',
     CatalogMount.wall => 'На стену',
@@ -36,9 +38,9 @@ class ObjectCatalogItem {
 
 class ObjectCatalog {
   static const items = _zamer157;
-  static final placeable = items.where((i) => i.group != 'Двери и окна').toList(growable:false);
+  static final placeable = items.where((i) => !i.requiresOpening).toList(growable:false);
   static List<ObjectCatalogItem> openings(OpeningType type) => items.where((i) =>
-      i.group == 'Двери и окна' && i.id.startsWith(type == OpeningType.door ? 'zm_d' : 'zm_w')).toList();
+      i.requiresOpening && i.id.startsWith(type == OpeningType.door ? 'zm_d' : 'zm_w')).toList();
   static bool fitsOpening(String id, OpeningType type) =>
       id.isNotEmpty && openings(type).any((m) => m.id == id);
   // Saved projects keep their old label, footprint and wall/ceiling mount.
