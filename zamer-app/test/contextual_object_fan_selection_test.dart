@@ -111,7 +111,10 @@ void main(){
     expect(catalog,findsOneWidget);
     final add=find.descendant(of:catalog,matching:find.byType(FilledButton))
         .hitTestable().first;
+    // Two callbacks in the same frame must produce one object and one undo.
+    final addItem = tester.widget<FilledButton>(add).onPressed!;
     await tester.tap(add);
+    addItem();
     await tester.pumpAndSettle();
     expect(catalog,findsNothing);
     expect(floor.planObjects,hasLength(2));

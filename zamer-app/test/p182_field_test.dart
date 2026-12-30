@@ -272,7 +272,7 @@ void main() {
   testWidgets(
     'Landscape keeps the floor drawing and elevations beside controls',
     (t) async {
-      await openWorkspace(t);
+      final project = await openWorkspace(t);
       t.view.physicalSize = const Size(844, 390);
       await t.pumpAndSettle();
       await tap(t, byKey('kit-v2-domain-1'));
@@ -280,8 +280,12 @@ void main() {
       expect(byKey('floor-properties'), findsOneWidget);
       expect(find.byType(LayoutsScreen), findsNothing);
       expect(byKey('floor-interaction'), findsOneWidget);
-      await t.pageBack();
+      await t.enterText(byKey('Сдвиг X, мм'), '147');
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
+      expect(byKey('floor-properties'), findsNothing);
+      expect(byKey('floor-interaction'), findsOneWidget);
+      expect(project.floors.single.roomMetas.single.materials.laminateOffsetXMm, 0);
       await tap(t, nav('Развёртки'));
       expect(byKey('drawing-side-controls'), findsOneWidget);
     },

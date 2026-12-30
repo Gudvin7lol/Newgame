@@ -177,9 +177,12 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(floor, "Объекты")
     objects = screen("objects", "Добавить", "Удалить")
     tap(objects,"Добавить")
-    screen("objects-full-catalog","Каталог","Оснащение")
+    catalog = screen("objects-full-catalog", "Каталог")
+    assert any("Мягкая мебель" in label for label, _ in catalog), catalog
     adb("shell","input","swipe","3","565","620","567","360")
-    objects=screen("objects-swipe-back","Объекты","Добавить")
+    objects = screen("objects-swipe-back", "Объекты")
+    assert any("Добавить" in label for label, _ in objects), objects
+    assert not any("Мягкая мебель" in label for label, _ in objects), objects
     tap(objects, "Электрика")
     electrical = screen("electrical-integrated", "Тест света")
     tap(electrical, "Инжен.")

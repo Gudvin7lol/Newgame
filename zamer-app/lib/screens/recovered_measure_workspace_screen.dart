@@ -438,11 +438,15 @@ class _RecoveredMeasureWorkspaceScreenState
   );
 
   Future<void> _openCatalogSheet() async {
+    // A second tap can arrive before the first save completes.
+    var adding = false;
     await Navigator.of(context).push<void>(CupertinoPageRoute<void>(
       builder: (sheetContext) => MasterEquipmentScreen(
           projectTitle: widget.project.name,
           singleFurnitureView: false,
           onAdd: (item) {
+            if (adding || ModalRoute.of(sheetContext)?.isCurrent != true) return;
+            adding = true;
             () async {
               final object = EquipmentPlacementService.addCatalogItem(
                 floor: widget.floor,
@@ -470,6 +474,7 @@ class _RecoveredMeasureWorkspaceScreenState
                     ),
                   );
               } catch (error) {
+                adding = false;
                 EquipmentPlacementService.removeObject(
                   floor: widget.floor,
                   object: object,
