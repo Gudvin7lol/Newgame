@@ -860,18 +860,18 @@ class _FloorFieldsState extends State<_FloorFields>{
             })),
         ]),
         if(under&&mode=='roll')
-          field('Ширина рулона, мм',s.underlayRollWidthMm,(v)=>s.underlayRollWidthMm=v,min:10)
+          field('Ширина рулона, мм',s.underlayRollWidthMm,(v)=>s.underlayRollWidthMm=v,min:20,max:10000)
         else if(under)
-          pair(field('Ширина листа, мм',s.underlaySheetWidthMm,(v)=>s.underlaySheetWidthMm=v,min:10),
-            field('Длина листа, мм',s.underlaySheetHeightMm,(v)=>s.underlaySheetHeightMm=v,min:10))
+          pair(field('Ширина листа, мм',s.underlaySheetWidthMm,(v)=>s.underlaySheetWidthMm=v,min:20,max:10000),
+            field('Длина листа, мм',s.underlaySheetHeightMm,(v)=>s.underlaySheetHeightMm=v,min:20,max:10000))
         else if(tile)...[
-          pair(field('Ширина, мм',s.tileWidthMm,(v)=>s.tileWidthMm=v,min:10),
-            field('Длина, мм',s.tileHeightMm,(v)=>s.tileHeightMm=v,min:10)),
-          pair(field('Шов, мм',s.floorTileGroutMm,(v)=>s.floorTileGroutMm=v,min:0,max:30),
+          pair(field('Ширина, мм',s.tileWidthMm,(v)=>s.tileWidthMm=v,min:20,max:10000),
+            field('Длина, мм',s.tileHeightMm,(v)=>s.tileHeightMm=v,min:20,max:10000)),
+          pair(field('Шов, мм',s.floorTileGroutMm,(v)=>s.floorTileGroutMm=v,min:0.5,max:30),
             field('Подрезка, мм',s.tileMinCutMm,(v)=>s.tileMinCutMm=v,min:0)),
         ]else
-          pair(field('Длина, мм',s.laminatePlankLengthMm,(v)=>s.laminatePlankLengthMm=v,min:30),
-            field('Ширина, мм',s.laminatePlankWidthMm,(v)=>s.laminatePlankWidthMm=v,min:10)),
+          pair(field('Длина, мм',s.laminatePlankLengthMm,(v)=>s.laminatePlankLengthMm=v,min:100,max:10000),
+            field('Ширина, мм',s.laminatePlankWidthMm,(v)=>s.laminatePlankWidthMm=v,min:40,max:10000)),
         pair(field('Сдвиг X, мм',under?s.underlayOffsetXMm:tile?s.tileOffsetXMm:s.laminateOffsetXMm,
             (v){if(under){s.underlayOffsetXMm=v;}else if(tile){s.tileOffsetXMm=v;}else{s.laminateOffsetXMm=v;}}),
           field('Сдвиг Y, мм',under?s.underlayOffsetYMm:tile?s.tileOffsetYMm:s.laminateOffsetYMm,

@@ -1122,17 +1122,28 @@ class RoomMaterialSettings {
     final laminateYModule = herringbone
         ? laminatePlankWidthMm * math.sqrt2
         : laminatePlankWidthMm;
-    laminateOffsetXMm = wrap(laminateOffsetXMm, laminateXModule);
-    laminateOffsetYMm = wrap(laminateOffsetYMm, laminateYModule);
-    tileOffsetXMm = wrap(tileOffsetXMm, tileWidthMm);
-    tileOffsetYMm = wrap(tileOffsetYMm, tileHeightMm);
+    // A user-picked start carries the signed distance from the room anchor.
+    // Reducing it to a single board loses the row index of staggered joints.
+    final anchored = floorLayoutStartXMm != null && floorLayoutStartYMm != null;
+    double phase(double offset, double period) =>
+        anchored && offset.isFinite ? offset : wrap(offset, period);
+    int repeatRows(String mode) => switch (mode) {
+      'half' => 2,
+      'third' => 3,
+      _ => 1,
+    };
+    laminateOffsetXMm = phase(laminateOffsetXMm, laminateXModule);
+    laminateOffsetYMm = phase(laminateOffsetYMm,
+        laminateYModule * (herringbone ? 1 : repeatRows(laminateOffsetMode)));
+    tileOffsetXMm = phase(tileOffsetXMm, tileWidthMm);
+    tileOffsetYMm = phase(tileOffsetYMm, tileHeightMm * repeatRows(tilePattern));
     underlayOffsetXMm = wrap(
       underlayOffsetXMm,
       underlayMode == 'sheet' ? underlaySheetWidthMm : underlayRollWidthMm,
     );
     underlayOffsetYMm = wrap(
       underlayOffsetYMm,
-      underlayMode == 'sheet' ? underlaySheetHeightMm : underlayRollWidthMm,
+      underlayMode == 'sheet' ? 2 * underlaySheetHeightMm : underlayRollWidthMm,
     );
     wallTileOffsetXMm = wrap(wallTileOffsetXMm, wallTileWidthMm);
     wallTileOffsetYMm = wrap(wallTileOffsetYMm, wallTileHeightMm);

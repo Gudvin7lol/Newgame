@@ -6,6 +6,33 @@ import 'package:zamer_app/services/plan_direct_interaction.dart';
 import 'package:zamer_app/services/layout_service.dart';
 
 void main() {
+  test('saving and restoring keeps the picked start and staggered rows', () {
+    final settings = RoomMaterialSettings(
+      floorDirectionDeg: 0,
+      laminateOffsetMode: 'half',
+      laminatePlankWidthMm: 193,
+      tilePattern: 'third',
+      tileHeightMm: 600,
+      underlayMode: 'sheet',
+      underlaySheetHeightMm: 1000,
+      underlayOffsetYMm: 1015,
+    );
+    final room = RoomMeta(id: 'r', faceKey: 'face', name: 'Пол', materials: settings);
+    LayoutService.setPatternStart(settings, const math.Point<double>(-20, 1380),
+        const math.Point<double>(1500, 750));
+    final saved = RoomMeta.fromJson(room.toJson()).materials;
+    expect(saved.floorLayoutStartXMm, -20);
+    expect(saved.floorLayoutStartYMm, 1380);
+    expect(saved.laminateOffsetXMm, -1520);
+    expect(saved.laminateOffsetYMm, 630);
+    expect(saved.tileOffsetYMm, 630);
+    expect(saved.underlayOffsetYMm, 1015);
+    settings.floorLayoutStartXMm = settings.floorLayoutStartYMm = null;
+    final unanchored = RoomMeta.fromJson(room.toJson()).materials;
+    expect(unanchored.laminateOffsetYMm, 244);
+    expect(unanchored.tileOffsetYMm, 630);
+  });
+
   test('diagonal tile and wood share the picked point after drag and rotation', () {
     const anchor = math.Point<double>(1200, -400);
     final settings = RoomMaterialSettings(
