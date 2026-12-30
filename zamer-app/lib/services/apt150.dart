@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../models/models.dart';
 import 'electrical_mechanism_edit.dart';
+import 'equipment_placement_service.dart';
 
 /// Furnished copy of the surveyed APT-150 fixture. Independent of user work.
 abstract final class Apt150 {
@@ -8,6 +9,11 @@ abstract final class Apt150 {
   static MeasureProject create() {
     final project=MeasureProject.fromJson(jsonDecode(_plan) as Map<String,dynamic>);
     final floor=project.floors.single;
+    for(final item in floor.planObjects) {
+      if(item.type==PlanObjectType.lighting) {
+        EquipmentPlacementService.moveBy(item,floor:floor);
+      }
+    }
     void connect(int i,String name,String wallId,double mm,int side){
       final wall=floor.walls.firstWhere((w)=>w.id==wallId);
       final a=floor.nodeById(wall.startNodeId)!;

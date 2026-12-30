@@ -23,6 +23,10 @@ void main() {
       expect(o['modelAsset'],endsWith('.glb'));
     }
     expect(data['switchKeys'],hasLength(9));
+    for (final k in data['switchKeys'] as List) {
+      expect(k['lamps'],hasLength(1));
+      expect(k['lamps'].single, startsWith('fixture:light'));
+    }
     for(final o in data['objects'] as List) {
       expect(o['modelAsset'],endsWith('.glb'));
       expect(ObjectCatalog.fitsOpening(o['catalogId'] as String,OpeningType.door),isFalse);

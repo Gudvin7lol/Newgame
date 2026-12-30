@@ -62,6 +62,8 @@ final class WalkActions {
         final ArrayList<Track> tracks=new ArrayList<>();
         final float[] bounds=new float[6];
         float[] rest;
+        Solid closedBox;
+        List<Solid> closedSections;
         Part(int first,int end){this.first=first;this.end=end;}
         void measure(float[] p){
             Arrays.fill(bounds,0,3,Float.MAX_VALUE);Arrays.fill(bounds,3,6,-Float.MAX_VALUE);
@@ -300,8 +302,16 @@ final class WalkActions {
         }
         for(Action b:actions)if(b!=a&&b.key==null&&(b.owner!=a.owner||a.owner>=0)){
             for(Part p:b.parts){
-                Solid box=footprint(b,p,ease(b.t));
-                others.put(box,movingSections(p,box));
+                // Cached only for the immutable closed pose. An open part
+                // always contributes its actual current position.
+                if(b.t==0&&p.closedBox!=null){
+                    others.put(p.closedBox,p.closedSections);
+                }else{
+                    Solid box=footprint(b,p,ease(b.t));
+                    List<Solid> pieces=movingSections(p,box);
+                    others.put(box,pieces);
+                    if(b.t==0){p.closedBox=box;p.closedSections=pieces;}
+                }
             }
         }
         float peak=0;
@@ -350,6 +360,7 @@ final class WalkActions {
     void capture(FloatBuffer body){
         int capacity=0;
         for(Action a:actions)for(Part p:a.parts){
+            p.closedBox=null;p.closedSections=null;
             p.rest=new float[(p.end-p.first)*STRIDE];
             body.position(p.first*STRIDE);body.get(p.rest);p.measure(p.rest);
             capacity=Math.max(capacity,p.rest.length);

@@ -51,6 +51,17 @@ class Doors{
   controls.clearance(door);
   if(door.cap>=1||door.cap==0||door.blocked==0)throw new Error("missed obstruction");
   controls.solids.clear();
+  controls.rugs.add(77);
+  controls.solids.add(new WalkActions.Solid(77,0,.68f,0,1.4f,1.2f,0,.011f));
+  controls.clearance(door);
+  if(door.blocked!=0||door.cap!=1)throw new Error("low rug");
+  controls.solids.add(new WalkActions.Solid(78,0,.68f,0,1.4f,1.2f,2.2f,2.4f));
+  controls.clearance(door);
+  if(door.blocked!=0||door.cap!=1)throw new Error("ceiling unit");
+  controls.solids.add(new WalkActions.Solid(79,0,.68f,0,1.4f,.48f,0,.035f));
+  controls.clearance(door);
+  if(door.blocked<=0||door.cap>=1)throw new Error("raised threshold");
+  controls.solids.clear();
   controls.clearance(door);
   if(door.cap!=1||door.blocked!=0)throw new Error("stale obstruction");
   System.out.println("doors and windows "+checks+" checks passed");
