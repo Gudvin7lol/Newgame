@@ -335,7 +335,7 @@ sub.levels=2;bpy.ops.object.modifier_apply(modifier=sub.name)
 for v in foamobj.data.vertices:
     x,y=v.co.x,v.co.y
     crown=max(0,1-(x/.355)**2)*max(0,1-(y/.305)**2)
-    if v.co.z>0:v.co.z+=.022*crown
+    if v.co.z>0:v.co.z+=.032*crown  # 10 mm more central foam support; seam height unchanged
 foamobj.location.z += .0035
 foamobj.data.materials.append(foam)
 for p in foamobj.data.polygons:p.use_smooth=True
@@ -611,6 +611,12 @@ for k, top_index in enumerate(top_boundary_ids):
     gusset.data.vertices[k].co = seam_co
 top.data.update()
 gusset.data.update()
+# Measure final crown after both cloth passes, not the analytic input shape.
+final_center_z = float(top.data.vertices[(nyg//2)*(nxg+1)+nxg//2].co.z)
+final_seam_mean_z = sum(top.data.vertices[i].co.z for i in top_boundary_ids)/len(top_boundary_ids)
+final_crown_m = final_center_z - final_seam_mean_z
+assert math.isfinite(final_crown_m), 'Non-finite final cushion crown'
+print('FINAL_CROWN_M', final_crown_m)
 sewing_snap_residual = max(
     (top.data.vertices[top_index].co - gusset.data.vertices[k].co).length
     for k, top_index in enumerate(top_boundary_ids)
@@ -708,6 +714,8 @@ assert boundary==0, "Unclosed shell: check seam vertex matching and face winding
 import json as _json
 geometry_report={
     "model_version":"v17",
+    "foam_crown_support_m":0.032,
+    "final_center_above_mean_seam_m":round(final_crown_m,6),
     "sewing_stitch_segments_expected":len(stcurve.splines),
     "seam_curves_refit_after_simulation":True,
     "stitch_max_surface_offset_m":max_stitch_offset,
