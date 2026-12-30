@@ -96,6 +96,17 @@ class CadPlanPainterV2 extends CustomPainter {
           colors:[Color(0xfffffdf7),Color(0xfff6f1e9),Color(0xffeae2d7)]
         ).createShader(bounds));
       }
+      if(visibleCategories.contains(PlanDisplayLayer.floorFinishes)){
+        for(final face in faces){
+          final meta=_metaFor(face);
+          if(meta==null)continue;
+          final path=_roomPath(face);
+          if(!path.getBounds().overlaps(canvas.getLocalClipBounds()))continue;
+          canvas.save();canvas.clipPath(path);
+          _ivoryJoints(canvas,face,meta.materials);
+          canvas.restore();
+        }
+      }
       if(wallBodies!=null){
         final u=1.0/math.max(.28,zoom);
         for(final body in wallBodies.values){
@@ -108,7 +119,7 @@ class CadPlanPainterV2 extends CustomPainter {
         }
       }
     }
-    if (!projectionOverlay && visibleCategories.contains(PlanDisplayLayer.floorFinishes)) {
+    if (!blueprint && !projectionOverlay && visibleCategories.contains(PlanDisplayLayer.floorFinishes)) {
       _rooms(canvas, faces);
     }
     if (showDepth && wallBodies != null) {
@@ -241,6 +252,58 @@ class CadPlanPainterV2 extends CustomPainter {
       rect.left - padX, rect.top - padY,
       rect.right + padX, rect.bottom + padY,
     );
+  }
+
+  // Keep the module in physical millimetres. Only the line weight is in
+  // screen pixels. The camera crop never becomes the origin of a new row.
+  void _ivoryJoints(Canvas canvas,RoomFace face,RoomMaterialSettings s){
+    final mode=FloorFinish.mode(s);
+    if(mode=='none'||mmToPx<=0)return;
+    final tile=mode=='tile';
+    final w=(tile?s.tileWidthMm:s.laminatePlankLengthMm)*mmToPx;
+    final h=(tile?s.tileHeightMm:s.laminatePlankWidthMm)*mmToPx;
+    final z=math.max(.04,zoom);
+    if(!w.isFinite||!h.isFinite||math.min(w,h)*z<1.6)return;
+    final anchor=_q(LayoutService.floorPatternAnchor(floor,face));
+    final a=(tile?LayoutService.tileDirection(s):s.floorDirectionDeg)*math.pi/180;
+    canvas.save();
+    canvas.translate(anchor.dx,anchor.dy);canvas.rotate(a);
+    canvas.translate(-anchor.dx,-anchor.dy);
+    final b=canvas.getLocalClipBounds();
+    if(b.isEmpty||!b.isFinite){canvas.restore();return;}
+    final tint=MaterialCatalog.byId(s.floorMaterialId).color;
+    final base=Color.lerp(const Color(0xfffaf7f1),tint,tile?.15:.19)!;
+    final shadow=Paint()..style=PaintingStyle.stroke
+      ..color=tile?const Color(0x98675e52):const Color(0x80766b59)
+      ..strokeWidth=math.max((tile?.85:.66)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
+    if(!tile&&s.laminatePattern=='herringbone'){
+      _herringbone(canvas,b,s,base,anchor);
+    }else{
+      final phase=anchor+Offset(tile?s.tileOffsetXMm:s.laminateOffsetXMm,
+          tile?s.tileOffsetYMm:s.laminateOffsetYMm)*mmToPx;
+      final pattern=tile?s.tilePattern:s.laminateOffsetMode;
+      final lines=Path(),shades=[for(final c in [base,Color.lerp(base,Colors.white,.31)!,
+        Color.lerp(base,const Color(0xffc7b69d),.105)!]) Paint()..color=c];
+      final last=((b.bottom-phase.dy)/h).ceil();
+      for(var row=((b.top-phase.dy)/h).floor();row<last;row++){
+        final y=phase.dy+row*h;
+        final ox=phase.dx+(switch(pattern){
+          'half'=>row.isOdd?w/2:0.0,'third'=>(row%3)*w/3,_=>0.0});
+        lines..moveTo(b.left,y)..lineTo(b.right,y);
+        final end=((b.right-ox)/w).ceil();
+        for(var col=((b.left-ox)/w).floor();col<end;col++){
+          final x=ox+col*w;
+          canvas.drawRect(Rect.fromLTWH(x,y,w,h),shades[((row*37)^(col*13))%3]);
+          lines..moveTo(x,y)..lineTo(x,y+h);
+        }
+      }
+      if(math.min(w,h)*z>8){
+        canvas.drawPath(lines.shift(Offset(.7/z,.7/z)),Paint()
+          ..style=PaintingStyle.stroke..strokeWidth=.66/z..color=const Color(0xbfffffff));
+      }
+      canvas.drawPath(lines,shadow);
+    }
+    canvas.restore();
   }
 
   void _rooms(Canvas canvas, List<RoomFace> faces) {
@@ -421,7 +484,7 @@ class CadPlanPainterV2 extends CustomPainter {
     final joint = Paint()
       ..color = Color.lerp(base, Colors.black, .60)!.withValues(alpha: .44)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(.07, .45 * mmToPx);
+      ..strokeWidth = blueprint ? .58/math.max(.04,zoom) : math.max(.07, .45 * mmToPx);
     final shades = <Paint>[
       Paint()..color = Color.lerp(base, Colors.white, .06)!,
       Paint()..color = Color.lerp(base, Colors.black, .035)!,
@@ -786,7 +849,9 @@ class CadPlanPainterV2 extends CustomPainter {
       // A flat rectangle here looked like a broken board at every opening.
       final settings = _metaFor(face)?.materials ?? RoomMaterialSettings();
       final preset = MaterialCatalog.byId(settings.floorMaterialId);
-      _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset, face);
+      if(blueprint){
+        if(visibleCategories.contains(PlanDisplayLayer.floorFinishes))_ivoryJoints(canvas,face,settings);
+      }else _drawFinish(canvas, _finishRenderBounds(face, settings), settings, preset, face);
     }
     canvas.restore();
   }

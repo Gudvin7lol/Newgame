@@ -52,7 +52,8 @@ void main() {
     expect(shell, isNot(contains("title: 'Работы • календарь и контроль'")));
     // Engineering is a primary tab. Materials stays reachable from the dial.
     expect(workspace, contains('const [0, 1, 2, 3, 4, 6]'));
-    expect(workspace, contains('onMore: _showMoreTools'));
+    expect(workspace, contains('nextArc:'));
+    expect(workspace, contains("ZamerKitCommand('materials'"));
     expect(workspace, contains('_selectLayer(5)'));
   });
 

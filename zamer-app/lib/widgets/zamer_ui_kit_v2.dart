@@ -54,9 +54,11 @@ class ZamerKitFan extends StatefulWidget {
     this.selectedCommand = 'select',
     this.onHandChanged,
     this.lightCad=false,
+    this.nextArc=const [],
     this.onMore,
   });
 
+  final List<ZamerKitCommand> nextArc;
   final bool lightCad;
   final VoidCallback? onMore;
   final String contextId;
@@ -72,7 +74,7 @@ class ZamerKitFan extends StatefulWidget {
 
 class _ZamerKitFanState extends State<ZamerKitFan> {
   // Keep construction canvas accessible until the dial is explicitly opened.
-  bool _expanded = false;
+  bool _expanded = false, _next=false;
   bool _leftHanded = false;
   double _scroll=0;
   static const _select = ZamerKitCommand('select','Выбрать',Icons.near_me_outlined);
@@ -81,7 +83,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     super.didUpdateWidget(oldWidget);
     if(widget.contextId!=oldWidget.contextId || widget.outer.length!=oldWidget.outer.length){
       _scroll=0;
-      _expanded=false;
+      _expanded=false;_next=false;
     }
   }
   void _showAll() {
@@ -134,7 +136,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
   }
   @override
   Widget build(BuildContext context) {
-    final extra=widget.outer.where((cmd)=>cmd.enabled).toList();
+    final extra=(_next?widget.nextArc:widget.outer).where((cmd)=>cmd.enabled).toList();
     final inlineMore=extra.isEmpty && widget.onMore!=null;
     if(inlineMore)extra.add(const ZamerKitCommand('views','Виды',Icons.layers_outlined));
     return TweenAnimationBuilder<double>(
@@ -156,7 +158,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 key:ValueKey(cmd.id=='select'?'fan-quick-select':'fan-item-${cmd.id}'),
                 behavior:HitTestBehavior.opaque,
                 onTap:!cmd.enabled?null:(){
-                  setState(()=>_expanded=false);
+                  setState((){_expanded=false;_next=false;_scroll=0;});
                   if(inlineMore && cmd.id=='views'){widget.onMore!();return;}
                   widget.onCommand(cmd.id);
                 },
@@ -192,7 +194,14 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 if(i-_scroll>=0 && i-_scroll<=4)
                   item(extra[i],108+40*reveal,i-_scroll,outer:true)
             ])))),
-          if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
+          if(_expanded && widget.nextArc.isNotEmpty) Positioned(
+            left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
+            child:Material(color:light?Colors.white:ZamerKitColors.panel,elevation:light?4:0,shape:const CircleBorder(),
+              child:IconButton(key:const ValueKey('fan-next-arc'),color:light?ink:null,
+                tooltip:_next?'Основные инструменты':'Другие инструменты',
+                icon:Icon(_next?Icons.arrow_back_rounded:Icons.more_horiz),
+                onPressed:()=>setState((){_next=!_next;_scroll=0;}))))
+          else if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
             child:Material(color:light?Colors.white:ZamerKitColors.panel,elevation:light?4:0,shape:const CircleBorder(),
               child:IconButton(color:light?ink:null,tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
@@ -202,9 +211,12 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             color:light?ink:ZamerColors.accent,elevation:light?5:0,shape:const CircleBorder(),
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
-              onLongPress:_showAll,onTap:(){
+              onLongPress:widget.nextArc.isEmpty?_showAll:(){
+                setState(()=>_leftHanded=!_leftHanded);
+                widget.onHandChanged?.call(_leftHanded);
+              },onTap:(){
                 if(extra.isEmpty && widget.onMore==null){_showAll();return;}
-                setState(()=>_expanded=!_expanded);
+                setState((){_next=false;_scroll=0;_expanded=!_expanded;});
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .25 : 0,
                 duration:const Duration(milliseconds:220),
                 child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:light?Colors.white:ZamerKitColors.ink,size:24))))))),

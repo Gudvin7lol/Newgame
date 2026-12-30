@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'ivory_projections.dart';
 
 import 'package:flutter/material.dart';
 
@@ -28,12 +29,10 @@ class CadPlanPainterV3 extends CustomPainter {
     Set<PlanCollisionKind>? collisionKinds,
   }) : visibleLayers = visibleLayers ?? ProjectLayer.values.toSet(),
        visibleCategories = (visibleCategories ?? (PlanDisplayLayer.values.toSet()
-         ..remove(PlanDisplayLayer.axisDimensions))).difference({
-           if(blueprint) PlanDisplayLayer.floorFinishes,
-         }),
+         ..remove(PlanDisplayLayer.axisDimensions))),
        collisionKinds = collisionKinds ?? <PlanCollisionKind>{},
-       super(repaint: ImportedTopViewAssets.instance) {
-    unawaited(ImportedTopViewAssets.instance.ensureLoaded());
+       super(repaint: blueprint ? IvoryProjections.instance : ImportedTopViewAssets.instance) {
+    if(!blueprint)unawaited(ImportedTopViewAssets.instance.ensureLoaded());
   }
 
   final FloorPlan floor;

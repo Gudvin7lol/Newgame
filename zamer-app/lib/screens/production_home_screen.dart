@@ -200,21 +200,14 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     if (!mounted) return;
     await Navigator.push<void>(
       context,
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 320),
-        transitionsBuilder: (_,a,_,child) {
-          final t=a.drive(CurveTween(curve:Curves.easeOutCubic));
-          return FadeTransition(opacity:t,child:SlideTransition(position:
-            Tween(begin:const Offset(0,.045),end:Offset.zero).animate(t),child:child));
-        },
-        pageBuilder: (_,_,_) => Builder(builder: (_) => RecoveredProjectWorkspaceScreen(
+      MaterialPageRoute<void>(builder: (_) => RecoveredProjectWorkspaceScreen(
           project: project,
           floor: resume?.floor(project.floors) ?? project.floors.first,
           resume: resume,
           onChanged: _save,
           initialMode: mode.clamp(0, 2),
           initialElectricalView: electricalView, initialEngineering: engineering,
-        )),
+        ),
       ),
     );
     if (mounted) setState(() {});
@@ -222,13 +215,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
 
   Future<void> _openHomePage(Widget page) async {
     await Navigator.of(context).push<void>(
-      PageRouteBuilder<void>(pageBuilder: (_, _, _) => page,
-        transitionDuration: const Duration(milliseconds: 320),
-        transitionsBuilder: (_, a, _, child) {
-          final t = a.drive(CurveTween(curve: Curves.easeOutCubic));
-          return FadeTransition(opacity:t,child:SlideTransition(position:
-            Tween(begin:const Offset(.09,0),end:Offset.zero).animate(t),child:child));
-        }),
+      MaterialPageRoute<void>(builder: (_) => page),
     );
     if (mounted) setState(() {});
   }

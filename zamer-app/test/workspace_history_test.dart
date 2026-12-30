@@ -81,29 +81,15 @@ Future<void> tapSector(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('P18 zoom controls stay reachable under an open fan', (
-    tester,
-  ) async {
-    await openWorkspace(tester, width: 360);
-    await tap(tester, byKey('fan-expand'));
-    for (final layer in [0, 2]) {
-      if (layer == 2) {
-        await tap(tester, byKey('kit-v2-domain-2'));
-        await tap(tester, byKey('fan-expand'));
-      }
-      expect(byKey('fan-expand'), findsNothing);
-      for (final icon in [
-        Icons.add_rounded,
-        Icons.remove_rounded,
-        Icons.center_focus_strong_rounded,
-      ]) {
-        final control = find.byIcon(icon).hitTestable();
-        expect(control, findsOneWidget);
-        expect(tester.getCenter(control).dx, lessThan(160));
-        await tap(tester, control);
-      }
-    }
-    expect(tester.takeException(), isNull);
+  testWidgets('Object view uses gestures and a single fan for camera controls',(t) async {
+    await openWorkspace(t,width:360);
+    await tap(t,byKey('kit-v2-domain-2'));
+    await tap(t,byKey('fan-expand'));
+    expect(byKey('fan-item-fit'),findsOneWidget);
+    expect(byKey('fan-item-projection'),findsOneWidget);
+    expect(find.byIcon(Icons.remove_rounded).hitTestable(),findsNothing);
+    await tap(t,byKey('fan-item-fit'));
+    expect(t.takeException(),isNull);
   });
 
   testWidgets('P18 rotates from the fan and supports undo/redo across layers', (
@@ -134,7 +120,10 @@ void main() {
   ) async {
     final floor = (await openWorkspace(tester)).floors.first;
     await tap(tester, byKey('kit-v2-domain-1'));
-    await tap(tester, find.byTooltip('Вписать план'));
+    expect(find.byTooltip('Вписать план'),findsNothing);
+    await tap(tester,byKey('fan-expand'));
+    await tap(tester,byKey('fan-next-arc'));
+    await tap(tester,byKey('fan-item-fit'));
     await tap(tester, byKey('fan-expand'));
     await tapSector(tester, 'Старт');
     expect(tester.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand, 'start');
@@ -155,6 +144,32 @@ void main() {
     await tap(tester, byKey('kit-v2-domain-0'));
     await tap(tester, byKey('kit-v2-domain-1'));
     expect(tester.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand, 'select');
+  });
+
+  testWidgets('CAD drag and exact phase edit stay on the same plan and undo separately',(t)async{
+    final floor=(await openWorkspace(t)).floors.first;
+    await tap(t,byKey('kit-v2-domain-1'));
+    final canvas=byKey('floor-interaction');
+    final before=t.element(canvas);
+    await tap(t,byKey('fan-expand'));
+    await tap(t,byKey('fan-item-shift'));
+    expect(t.widget<ZamerKitFan>(find.byType(ZamerKitFan)).selectedCommand,'shift');
+    await t.dragFrom(t.getCenter(canvas),const Offset(64,20));
+    await t.pumpAndSettle();
+    final dragged=floor.roomMetas.single.materials.laminateOffsetXMm;
+    expect(dragged,greaterThan(0));
+    await tap(t,byKey('fan-expand'));
+    await tap(t,byKey('fan-item-exact'));
+    await t.enterText(byKey('Сдвиг X, мм'),'213,5');
+    final save=find.descendant(of:byKey('floor-properties'),matching:find.text('Сохранить'));
+    await t.ensureVisible(save);
+    await tap(t,save);
+    expect(t.element(canvas),same(before));
+    expect(floor.roomMetas.single.materials.laminateOffsetXMm,closeTo(213.5,.001));
+    await tap(t,header('Отменить'));
+    expect(floor.roomMetas.single.materials.laminateOffsetXMm,closeTo(dragged,.001));
+    await tap(t,header('Отменить'));
+    expect(floor.roomMetas.single.materials.laminateOffsetXMm,0);
   });
 
   testWidgets('P18 empty floor never reports a successful rotation', (
@@ -213,7 +228,13 @@ void main() {
       expect(byKey('fan-item-catalog').hitTestable(),findsOneWidget);
       await tap(tester, byKey('fan-item-catalog'));
       expect(find.byType(MasterEquipmentScreen), findsOneWidget);
-      await tester.tapAt(const Offset(15, 15));
+      final page=find.byType(MasterEquipmentScreen);
+      expect(tester.getSize(page),tester.view.physicalSize/tester.view.devicePixelRatio);
+      if(attempt==0){
+        await tester.timedDragFrom(const Offset(2,340),const Offset(345,0),const Duration(milliseconds:340));
+      }else{
+        await tester.tap(find.byType(BackButton).first);
+      }
       await tester.pumpAndSettle();
       expect(find.byType(MasterEquipmentScreen), findsNothing);
     }

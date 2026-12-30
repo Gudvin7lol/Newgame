@@ -1,5 +1,6 @@
 import '../renderer3d/zamer_gpu_viewport.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 
 import '../application/workspace_action_registry.dart';
 import '../application/workspace_session.dart';
@@ -91,6 +92,10 @@ class _RecoveredMeasureWorkspaceScreenState
   late bool _livePlan;
   bool _leftFan = false;
   bool _focusPlan=false;
+  String? _pendingDelete;
+  DateTime? _deleteUntil;
+  bool get _confirmDelete=>_selectionKind=='object'&&_pendingDelete!=null&&
+      _pendingDelete==_session.selection?.id&&(_deleteUntil?.isAfter(DateTime.now())??false);
 
   void _changePlanMode(bool value) {
     if(_livePlan==value)return;
@@ -218,7 +223,7 @@ class _RecoveredMeasureWorkspaceScreenState
     setState(() {
       _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
-      _focusPlan=false;
+      _focusPlan=false;_pendingDelete=null;
       _layer = value.clamp(0, _layers.length - 1).toInt();
       _categoryIndex = 0;
       _taskActivated = false;
@@ -310,9 +315,17 @@ class _RecoveredMeasureWorkspaceScreenState
   }
 
   void _fanCommand(String id) {
+    if(id!='delete'&&_pendingDelete!=null)setState(()=>_pendingDelete=null);
+    if (id=='projection') { _changePlanMode(!_livePlan);return; }
+    if (id=='materials') { _selectLayer(5);return; }
+    if (id=='preview3d') { _selectView(ZMeasureViewMode.threeD);return; }
+    if (id=='photo') { _selectView(ZMeasureViewMode.photo);return; }
+    if (_layer==2 && const {'fit','issues','cw','ccw'}.contains(id)){
+      _objectFanCommands.value='${++_objectCommandSerial}:$id';return;
+    }
     if(_layer==0 && id=='partition'){_selectTask(1);return;}
     if(_layer==0 && id=='dimensions'){_selectTask(4);return;}
-    if(_layer==1 && const {'shift','exact'}.contains(id)){
+    if(_layer==1 && const {'shift','exact','fit','link','balance','strip'}.contains(id)){
       _floorFanCommands.value='${++_floorCommandSerial}:$id';return;
     }
     if (_layer==0 && const {'wall','opening','demolition'}.contains(id)){
@@ -325,6 +338,15 @@ class _RecoveredMeasureWorkspaceScreenState
     }
     if (_layer==2 && id=='catalog'){_openCatalogSheet();return;}
     if (_layer==2 && id=='delete' && _selectionKind=='object'){
+      if(!_confirmDelete){
+        final deadline=DateTime.now().add(const Duration(seconds:3));
+        setState((){_pendingDelete=_session.selection?.id;_deleteUntil=deadline;});
+        Future<void>.delayed(const Duration(seconds:3),(){
+          if(mounted&&_deleteUntil==deadline)setState(()=>_pendingDelete=null);
+        });
+        return;
+      }
+      setState(()=>_pendingDelete=null);
       _objectFanCommands.value='${++_objectCommandSerial}:delete';
       return;
     }
@@ -415,52 +437,10 @@ class _RecoveredMeasureWorkspaceScreenState
     ),
   );
 
-  void _showMoreTools() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: ZamerKitColors.panel,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(leading:const Icon(Icons.inventory_2_outlined),title:const Text('Материалы'),
-                onTap:(){Navigator.pop(ctx);_selectLayer(5);}),
-              ZMeasureViewTabs(
-                value: _view,
-                enabledModes: const [
-                  ZMeasureViewMode.twoD,
-                  ZMeasureViewMode.threeD,
-                  ZMeasureViewMode.photo,
-                ],
-                onChanged: (mode) {
-                  Navigator.pop(ctx);
-                  _selectView(mode);
-                },
-              ),
-
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openCatalogSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: ZamerColors.background,
-      barrierColor: Colors.black.withValues(alpha: .72),
-      builder: (sheetContext) => FractionallySizedBox(
-        heightFactor: .88,
-        child: MasterEquipmentScreen(
+    await Navigator.of(context).push<void>(CupertinoPageRoute<void>(
+      builder: (sheetContext) => MasterEquipmentScreen(
           projectTitle: widget.project.name,
-          embedded: true,
           singleFurnitureView: false,
           onAdd: (item) {
             () async {
@@ -478,7 +458,7 @@ class _RecoveredMeasureWorkspaceScreenState
                 // Select the inserted identity, not whichever object was
                 // previously selected inside the retained canvas.
                 _objectFanCommands.value = '${++_objectCommandSerial}:pick:${object.id}';
-                if (sheetContext.mounted) Navigator.pop(sheetContext);
+                if (sheetContext.mounted && ModalRoute.of(sheetContext)?.isCurrent==true) Navigator.pop(sheetContext);
                 ScaffoldMessenger.of(context)
                   ..hideCurrentSnackBar()
                   ..showSnackBar(
@@ -503,8 +483,7 @@ class _RecoveredMeasureWorkspaceScreenState
             }();
           },
         ),
-      ),
-    );
+    ));
     if (mounted) setState(() {});
   }
 
@@ -553,6 +532,9 @@ class _RecoveredMeasureWorkspaceScreenState
         onLivePlanChanged: _changePlanMode,
         viewportActive: _layer == 1,
         fanCommand: _floorFanCommands,
+        onToolChanged:(tool){
+          if(mounted && _layer==1)setState(()=>_activeFanCommand=tool);
+        },
         onStartModeChanged: (active) {
           if (!mounted || _layer != 1) return;
           setState(() => _activeFanCommand = active ? 'start' : 'select');
@@ -573,6 +555,7 @@ class _RecoveredMeasureWorkspaceScreenState
           if (kind != _selectionKind || (object != null &&
               _session.selection?.id != object.id)) {
             setState(() {
+              _pendingDelete=null;
               _session.setSelection(kind, id: object?.id);
               _activeFanCommand = 'select';
             });
@@ -657,7 +640,7 @@ class _RecoveredMeasureWorkspaceScreenState
                   // Keep the dial thumb-reachable without obscuring the drawing.
                   left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12 + (_layer == 0 && _selectionKind == 'room' ? 68 : 0),
                   child: ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
-                    lightCad:_layer==0 && !_livePlan,
+                    lightCad:!_livePlan,
                     onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
@@ -669,7 +652,7 @@ class _RecoveredMeasureWorkspaceScreenState
                     },
                     second: switch (_layer) {
                       0 => const ZamerKitCommand('opening','Проём',Icons.door_front_door_outlined),
-                      2 => ZamerKitCommand('delete','Удалить',Icons.delete_outline,
+                      2 => ZamerKitCommand('delete',_confirmDelete?'Точно?':'Удалить',Icons.delete_outline,
                         enabled: _selectionKind == 'object'),
                       _ => fan.second,
                     },
@@ -683,15 +666,36 @@ class _RecoveredMeasureWorkspaceScreenState
                       if(_layer==1)...const [
                         ZamerKitCommand('cover','Покрытие',Icons.grid_on),
                         ZamerKitCommand('shift','Сдвиг',Icons.open_with),
-                        ZamerKitCommand('exact','Точно',Icons.tune),
+                        ZamerKitCommand('exact','Свойства',Icons.tune),
                         ZamerKitCommand('underlay','Подложка',Icons.layers_outlined),
                         ZamerKitCommand('plinth','Плинтус',Icons.border_bottom),
                       ],
                       if (_layer == 2 && _selectionKind == 'object') ...[
                         fan.first, fan.second,
                       ],
+                      if(_layer==2)...[
+                        const ZamerKitCommand('issues','Коллизии',Icons.rule_rounded),
+                        const ZamerKitCommand('fit','Вписать',Icons.center_focus_strong),
+                        ZamerKitCommand('projection',_livePlan?'CAD':'Сверху',Icons.view_in_ar_outlined),
+                      ],
                     ],
-                    onMore: _showMoreTools,
+                    nextArc:[
+                      if(_layer==1)...[
+                        const ZamerKitCommand('fit','Вписать',Icons.center_focus_strong),
+                        ZamerKitCommand('projection',_livePlan?'CAD':'Сверху',Icons.view_in_ar_outlined),
+                        const ZamerKitCommand('link','Связать',Icons.link_rounded),
+                        const ZamerKitCommand('balance','По центру',Icons.align_horizontal_center),
+                        const ZamerKitCommand('strip','Снять',Icons.layers_clear_outlined),
+                      ] else ...[
+                        if(_layer==2 && _selectionKind=='object')...const [
+                          ZamerKitCommand('ccw','−15°',Icons.rotate_left),
+                          ZamerKitCommand('cw','+15°',Icons.rotate_right),
+                        ],
+                        const ZamerKitCommand('materials','Отделка',Icons.layers_outlined),
+                        const ZamerKitCommand('preview3d','3D',Icons.view_in_ar),
+                        const ZamerKitCommand('photo','Фото',Icons.photo_camera_outlined),
+                      ],
+                    ],
                     onCommand: _fanCommand,
                   )),
                 ),

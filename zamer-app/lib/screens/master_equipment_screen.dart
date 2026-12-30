@@ -179,12 +179,16 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
 
   Widget _content(List<ObjectCatalogItem> items) => Column(
         children: [
-          if (!widget.embedded)
-            ZMasterTopBar(
-              title: widget.projectTitle,
-              onBack: widget.onBack ?? () => Navigator.maybePop(context),
-              onSettings: _showFilters,
-            ),
+          if(!widget.embedded)
+            Row(children:[
+              BackButton(onPressed:widget.onBack??()=>Navigator.maybePop(context)),
+              const Expanded(child:Text('Каталог',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700))),
+              Text('${items.length} моделей',style:ZamerTypography.caption),
+              IconButton(tooltip:'Избранное',isSelected:_favoritesOnly,
+                icon:const Icon(Icons.favorite_border),selectedIcon:const Icon(Icons.favorite),
+                onPressed:()=>setState(()=>_favoritesOnly=!_favoritesOnly)),
+            ]),
+          if(widget.embedded)
           Padding(
             padding: EdgeInsets.fromLTRB(16, widget.embedded ? 10 : 0, 16, 8),
             child: Row(
@@ -205,7 +209,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                     child: TextField(
                       controller: _search,
                       decoration: InputDecoration(
-                        hintText: 'Поиск (диван, унитаз, дверь...)',
+                        hintText: 'Диван, ванна, холодильник…',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _search.text.isEmpty
                             ? null
@@ -218,8 +222,8 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
+                if(widget.embedded)const SizedBox(width: 8),
+                if(widget.embedded)SizedBox(
                   width: 46,
                   height: 46,
                   child: OutlinedButton(
@@ -235,7 +239,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          if (!widget.singleFurnitureView) SizedBox(
+          if (widget.embedded && !widget.singleFurnitureView) SizedBox(
             height: 38,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -284,9 +288,10 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                           ),
                         )
                       : GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(2, 0, 10, 12),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
+                          keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(10, 0, 10, 12+MediaQuery.viewInsetsOf(context).bottom),
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: (MediaQuery.sizeOf(context).width/184).floor().clamp(2,6).toInt(),
                             childAspectRatio: .78,
                             crossAxisSpacing: 7,
                             mainAxisSpacing: 7,
@@ -319,6 +324,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     }
     return Scaffold(
       backgroundColor: ZamerColors.background,
+      resizeToAvoidBottomInset:false,
       body: SafeArea(child: content),
     );
   }

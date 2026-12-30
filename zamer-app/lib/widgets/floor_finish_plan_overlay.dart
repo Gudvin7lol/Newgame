@@ -20,12 +20,14 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
     required this.origin,
     this.selectedFaceKey,
     this.layoutStartMm,
+    this.linking=false,this.underlay=false,
   });
 
   final FloorPlan floor;
   final double mmToPx;
   final Offset origin;
   final String? selectedFaceKey;
+  final bool linking,underlay;
   final math.Point<double>? layoutStartMm;
 
   Offset _toCanvas(math.Point<double> p) =>
@@ -48,9 +50,11 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     RoomFace? selected;
     for (final face in GeometryService.roomFaces(floor)) {
+      if(linking&&floor.carpetRoomIds.contains(floor.roomMetaByKey(face.key)?.id)){
+        canvas.drawPath(_roomPath(face),Paint()..color=const Color(0x5050a492));
+      }
       if (face.key == selectedFaceKey) {
         selected = face;
-        break;
       }
     }
     if (selected == null) return;
@@ -62,6 +66,33 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
     final bounds = path.getBounds();
     if (bounds.isEmpty) return;
 
+    if(underlay){
+      final sheet=settings.underlayMode=='sheet';
+      final dx=(sheet?settings.underlaySheetWidthMm:settings.underlayRollWidthMm)*mmToPx;
+      final dy=settings.underlaySheetHeightMm*mmToPx;
+      final a=_toCanvas(LayoutService.floorPatternAnchor(floor,selected));
+      canvas.save();canvas.clipPath(path);
+      canvas.drawPath(path,Paint()..color=const Color(0xbde2efe6));
+      canvas.translate(a.dx,a.dy);
+      canvas.rotate(settings.floorDirectionDeg*math.pi/180);
+      canvas.translate(settings.underlayOffsetXMm*mmToPx,settings.underlayOffsetYMm*mmToPx);
+      final clip=canvas.getLocalClipBounds(),grid=Path();
+      if(dx>=2&&(!sheet||dy>=2)){
+        final start=sheet?(clip.top/dy).floor():0;
+        final stop=sheet?(clip.bottom/dy).ceil():1;
+        for(var r=start;r<stop;r++){
+          final top=sheet?r*dy:clip.top,bottom=sheet?(r+1)*dy:clip.bottom;
+          final phase=sheet&&r.isOdd?dx*.5:0.0;
+          if(sheet){grid..moveTo(clip.left,top)..lineTo(clip.right,top);}
+          for(var x=((clip.left-phase)/dx).floor()*dx+phase;x<clip.right;x+=dx){
+            grid..moveTo(x,top)..lineTo(x,bottom);
+          }
+        }
+        canvas.drawPath(grid,Paint()..style=PaintingStyle.stroke..strokeWidth=1..color=const Color(0xff4b8575));
+      }
+      canvas.drawCircle(Offset.zero,4,Paint()..color=const Color(0xff236257));
+      canvas.restore();
+    }
     final preset = MaterialCatalog.byId(settings.floorMaterialId);
     canvas.drawPath(
       path,
@@ -87,12 +118,13 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
         ..color = ZamerColors.background);
     }
 
+    if(bounds.shortestSide<85||underlay||settings.floorMode=='none')return;
     final directionDeg = settings.floorTile || settings.floorMode == 'tile'
         ? LayoutService.tileDirection(settings)
         : settings.floorDirectionDeg;
     final angle = directionDeg * math.pi / 180;
     final center = bounds.center;
-    final radius = math.min(64.0, math.max(34.0, bounds.shortestSide * .24));
+    final radius = math.min(42.0, bounds.shortestSide * .18);
     final direction = Offset(math.cos(angle), math.sin(angle));
     final start = center - direction * radius;
     final end = center + direction * radius;

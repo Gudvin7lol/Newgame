@@ -62,7 +62,7 @@ void _selected(WidgetTester tester,String label){
 
 void main(){
   testWidgets('object fan stays contextual after switching to another domain '
-      'and back; destructive confirmation is unchanged',(tester)async{
+      'and back; deletion must be confirmed in the fan',(tester)async{
     final floor=await _workspace(tester);
     final object=floor.planObjects.single;
     await _select(tester,object);
@@ -87,8 +87,10 @@ void main(){
 
     await tester.tap(_key('fan-item-delete'));
     await tester.pumpAndSettle();
-    expect(find.text('Удалить предмет?'),findsOneWidget);
-    await tester.tap(find.text('Отмена'));
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(find.text('Точно?'),findsOneWidget);
+    await tester.tap(_key('fan-quick-select'));
+    await tester.pump(const Duration(seconds:4));
     await tester.pumpAndSettle();
     expect(floor.planObjects.single.id,object.id);
     _selected(tester,object.label);

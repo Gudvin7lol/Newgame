@@ -15,7 +15,7 @@ import 'package:zamer_app/services/layout_service.dart';
 import 'package:zamer_app/services/material_catalog.dart';
 import 'package:zamer_app/services/project_store.dart';
 import 'package:zamer_app/services/workspace_resume.dart';
-import 'package:zamer_app/widgets/floor_layout_painter.dart';
+import 'package:zamer_app/widgets/floor_finish_plan_overlay.dart';
 import 'package:zamer_app/widgets/zamer_ui_kit_v2.dart';
 
 import 'floor_estimate_scope_test.dart' show twoFloors;
@@ -156,18 +156,17 @@ void main() {
         await floorAction(t,'plinth');
         expect(find.textContaining('Дверные проёмы'), findsOneWidget);
         expect(find.textContaining('С запасом 5%'), findsOneWidget);
-        await tap(t, find.text('Готово'));
+        await tap(t,byKey('fan-quick-select'));
+        expect(byKey('floor-quantity-inline'),findsNothing);
       }
       await floorAction(t,'underlay');
-      await tap(t, find.text('Раскладка подложки'));
-      final layout = t.widget<LayoutsScreen>(find.byType(LayoutsScreen));
-      expect(layout.initialKind, FloorLayoutKind.underlay);
-      expect(
-        layout.initialFaceKey,
-        GeometryService.roomFaces(floor).single.key,
-      );
-      await t.pageBack();
-      await t.pumpAndSettle();
+      expect(find.byType(LayoutsScreen),findsNothing);
+      expect(byKey('floor-quantity-inline'),findsOneWidget);
+      final overlay=find.byWidgetPredicate((w)=>w is CustomPaint && w.painter is FloorFinishPlanOverlayPainter);
+      final painter=t.widget<CustomPaint>(overlay).painter as FloorFinishPlanOverlayPainter;
+      expect(painter.underlay,isTrue);
+      expect(painter.selectedFaceKey,GeometryService.roomFaces(floor).single.key);
+      await tap(t,byKey('fan-quick-select'));
       await chooseTile(t);
       expect(
         floor.roomMetas.single.materials.floorMaterialId,
@@ -178,7 +177,7 @@ void main() {
         find.textContaining('Подложка в смету не включена'),
         findsOneWidget,
       );
-      await tap(t, find.text('Готово'));
+      await t.pump(const Duration(seconds:2));
       await tap(t, header('Отменить'));
       expect(floor.roomMetas.single.materials.floorMaterialId, 'oak-natural');
     },
@@ -263,8 +262,8 @@ void main() {
       expect(page.resume, isNull);
       expect(prefs.getString('zamer_projects_v3'), before);
       await tap(t, byKey('kit-v2-domain-2'));
-      await tap(t, find.textContaining('Коллизии:').first);
-      await tap(t, find.text('Показать на плане').first);
+      await tap(t,byKey('fan-expand'));
+      await tap(t,byKey('fan-item-issues'));
       expect(byKey('floating-object-inspector'), findsOneWidget);
       expect(find.text('Коллизии и проходы'), findsNothing);
     },
@@ -278,11 +277,9 @@ void main() {
       await t.pumpAndSettle();
       await tap(t, byKey('kit-v2-domain-1'));
       await floorAction(t,'exact');
-      expect(byKey('drawing-side-controls'), findsOneWidget);
-      final drawing = find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter is FloorLayoutPainter,
-      );
-      expect(t.getSize(drawing).height, greaterThan(200));
+      expect(byKey('floor-properties'), findsOneWidget);
+      expect(find.byType(LayoutsScreen), findsNothing);
+      expect(byKey('floor-interaction'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, nav('Развёртки'));

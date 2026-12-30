@@ -1,3 +1,4 @@
+import '../widgets/ivory_projections.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -164,12 +165,28 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   void _notifySelection() =>
       widget.onSelectedObjectChanged?.call(_objectById(_selectedId));
 
+  int _issueIndex=0;
   void _handleFanCommand() {
     final message = widget.fanCommand?.value;
     if (message == null || !mounted) return;
     final colon = message.indexOf(':');
     if (colon < 0) return;
     final command = message.substring(colon + 1);
+    if (command=='fit') {_resetViewport();return;}
+    if (command=='issues') {
+      final issues=SpaceCheckService.inspect(widget.floor).where((v)=>
+        v.objectIds.any((id)=>_objectById(id)!=null)).toList();
+      if(issues.isNotEmpty){
+        final issue=issues[_issueIndex++%issues.length];
+        _focusIssue(issue);
+        ScaffoldMessenger.of(context)..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(duration:const Duration(seconds:2),content:Text(issue.description)));
+      }else{
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Нет пересечений мебели')));
+      }
+      return;
+    }
+    if(command=='cw'||command=='ccw'){unawaited(_rotateSelected(command=='cw'?15:-15));return;}
     if (command.startsWith('pick:')) {
       final object = _objectById(command.substring('pick:'.length));
       if (object == null) return;
@@ -214,7 +231,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Future<void> _deleteSelected() async {
     final object = _objectById(_selectedId);
     if (object == null) return;
-    final approved = await showDialog<bool>(
+    final approved = widget.fanCommand!=null ? true : await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Удалить предмет?'),
@@ -742,6 +759,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       if (localX.abs() > o.widthMm / 2 + 100 ||
           localY.abs() > o.depthMm / 2 + 100)
         continue;
+      if(widget.embedded && !_livePlan && o.widthMm>0 && o.depthMm>0 &&
+          !IvoryProjections.instance.contains(o.catalogId,.5-localX/o.widthMm,.5-localY/o.depthMm))continue;
       final dd = math.sqrt(dx * dx + dy * dy);
       if (dd < distance) {
         distance = dd;
@@ -1010,7 +1029,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   onPressed: () => Navigator.pop(context, 'save'),
                   child: const Text('Сохранить'),
                 ),
-                TextButton(
+                if(widget.fanCommand==null)TextButton(
                   onPressed: () => Navigator.pop(context, 'delete'),
                   style: TextButton.styleFrom(foregroundColor: Colors.red),
                   child: const Text('Удалить'),
@@ -1645,8 +1664,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                         )
                       : drawPlan(false),
                 )))),
-                // The shared tools fan occupies the lower right corner.
-                Positioned(
+                // Standalone canvases have no shared fan.
+                if(widget.fanCommand==null)Positioned(
                   left: widget.embedded ? 8 : null,
                   right: widget.embedded ? null : 9,
                   bottom: 10,
@@ -1723,25 +1742,16 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                               ),
                             ),
                           )),
-                          IconButton(
-                            tooltip: 'Повернуть −15°',
-                            constraints: const BoxConstraints.tightFor(
-                              width: 33, height: 35),
-                            padding: EdgeInsets.zero,
-                            onPressed: () => _rotateSelected(-15),
-                            icon: const Icon(Icons.rotate_left_rounded, size: 19)),
-                          IconButton(
-                            tooltip: 'Повернуть +15°',
-                            constraints: const BoxConstraints.tightFor(
-                              width: 33, height: 35),
-                            padding: EdgeInsets.zero,
-                            onPressed: () => _rotateSelected(15),
-                            icon: const Icon(Icons.rotate_right_rounded, size: 19)),
                         ]),
                       ),
                     ),
                   ),
-                if (spaceIssues.isNotEmpty)
+                if (spaceIssues.isNotEmpty && widget.fanCommand!=null)
+                  Positioned(left:8,top:8,child:IgnorePointer(child:DecoratedBox(
+                    decoration:BoxDecoration(color:const Color(0xeb492b27),borderRadius:BorderRadius.circular(9)),
+                    child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+                      child:Text('Коллизии: ${spaceIssues.length}',style:const TextStyle(color:Colors.white,fontSize:11)))))),
+                if (spaceIssues.isNotEmpty && widget.fanCommand==null)
                   Positioned(
                     left: 8, top: 8,
                     width: math.min(155.0, size.width - 16),
@@ -1855,7 +1865,7 @@ class _PlanningPainter extends CustomPainter {
     this.projectionOverlay = false,
     this.blueprint=false,
     this.collisionIssues = const <SpaceIssue>[],
-  }) : super(repaint: ImportedTopViewAssets.instance);
+  }) : super(repaint: blueprint?IvoryProjections.instance:ImportedTopViewAssets.instance);
 
   final FloorPlan floor;
   final double scale;

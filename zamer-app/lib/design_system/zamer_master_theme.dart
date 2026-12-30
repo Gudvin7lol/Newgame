@@ -26,6 +26,11 @@ abstract final class ZamerMasterTheme {
     );
 
     return ThemeData(
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      }),
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: scheme,

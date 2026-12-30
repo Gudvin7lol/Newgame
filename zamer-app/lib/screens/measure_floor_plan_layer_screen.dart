@@ -8,7 +8,7 @@ import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/estimate_service.dart';
 import '../services/work_floor_surface_service.dart';
 import '../services/material_service.dart';
-import '../widgets/floor_layout_painter.dart';
+
 import '../services/floor_finish.dart';
 import '../services/layout_service.dart';
 import '../services/plan_direct_interaction.dart';
@@ -18,7 +18,7 @@ import '../services/geometry_service.dart';
 import '../services/plan_viewport_link.dart';
 import '../widgets/cad_plan_painter.dart';
 import '../widgets/floor_finish_plan_overlay.dart';
-import 'layouts_screen.dart';
+
 
 /// Floor layout editor presented on the same measured plan used by Measure.
 class MeasureFloorPlanLayerScreen extends StatefulWidget {
@@ -33,6 +33,7 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
     this.viewportActive = true,
     this.fanCommand,
     this.onStartModeChanged,
+    this.onToolChanged,
   });
 
   final MeasureProject? project;
@@ -44,6 +45,7 @@ class MeasureFloorPlanLayerScreen extends StatefulWidget {
   final ValueChanged<bool>? onLivePlanChanged;
   final ValueNotifier<String?>? fanCommand;
   final ValueChanged<bool>? onStartModeChanged;
+  final ValueChanged<String>? onToolChanged;
 
   @override
   State<MeasureFloorPlanLayerScreen> createState() =>
@@ -59,7 +61,23 @@ class _MeasureFloorPlanLayerScreenState
   final TransformationController _transform = TransformationController();
   String? _selectedFaceKey;
   bool _placingLayoutStart = false;
-  bool _shiftLayout = false;
+  bool _shiftLayout = false, _linking=false;
+  String? _detail;
+  bool get _underlay=>_detail=='underlay';
+  void _reportTool(){
+    widget.onToolChanged?.call(_shiftLayout?'shift':_placingLayoutStart?'start':
+      _linking?'link':_detail??'select');
+  }
+  void _syncGroup(RoomMeta room){
+    final ids=widget.floor.carpetRoomIds;
+    if(!ids.contains(room.id))return;
+    for(final r in widget.floor.roomMetas){
+      if(r.id!=room.id&&ids.contains(r.id)){
+        LayoutService.copyFloorPattern(room.materials,r.materials);
+        r.materials.tileMinCutMm=room.materials.tileMinCutMm;
+      }
+    }
+  }
   bool _localLivePlan = true;
   bool get _livePlan => widget.livePlan ?? _localLivePlan;
 
@@ -113,7 +131,7 @@ class _MeasureFloorPlanLayerScreenState
       oldWidget.fanCommand?.removeListener(_handleFanCommand);
       widget.fanCommand?.addListener(_handleFanCommand);
     }
-    if (!widget.viewportActive) { _placingLayoutStart = false; _shiftLayout=false; }
+    if (!widget.viewportActive) { _placingLayoutStart = false; _shiftLayout=false;_detail=null;_linking=false; }
     if (widget.viewportActive && (!oldWidget.viewportActive ||
         oldWidget.sharedViewport != widget.sharedViewport)) {
       _adoptViewport();
@@ -147,21 +165,20 @@ class _MeasureFloorPlanLayerScreenState
     if (room == null || face == null || room.faceKey != face.key) return;
     final s = room.materials;
     setState(() {
-      PlanDirectInteraction.shiftFloorLayout(s, worldDxMm: details.delta.dx / _mmToPx,
-          worldDyMm: details.delta.dy / _mmToPx,
-          anchor: LayoutService.floorPatternAnchor(widget.floor, face));
-      if (widget.floor.carpetRoomIds.contains(room.id)) {
-        for (final other in widget.floor.roomMetas) {
-          if (other.id == room.id || !widget.floor.carpetRoomIds.contains(other.id)) continue;
-          other.materials
-            ..laminateOffsetXMm = s.laminateOffsetXMm
-            ..laminateOffsetYMm = s.laminateOffsetYMm
-            ..tileOffsetXMm = s.tileOffsetXMm
-            ..tileOffsetYMm = s.tileOffsetYMm
-            ..floorLayoutStartXMm = s.floorLayoutStartXMm
-            ..floorLayoutStartYMm = s.floorLayoutStartYMm;
+      final dx=details.delta.dx/_mmToPx,dy=details.delta.dy/_mmToPx;
+      final anchor=LayoutService.floorPatternAnchor(widget.floor,face);
+      if(_underlay){
+        final delta=LayoutService.patternLocalPoint(math.Point(dx,dy),const math.Point<double>(0,0),s.floorDirectionDeg);
+        s.underlayOffsetXMm+=delta.x;
+        s.underlayOffsetYMm+=delta.y;
+      }else{
+        // Keep the entire phase across half/third row boundaries.
+        if(s.floorLayoutStartXMm==null||s.floorLayoutStartYMm==null){
+          _setLocalStart(s,anchor);
         }
+        PlanDirectInteraction.shiftFloorLayout(s,worldDxMm:dx,worldDyMm:dy,anchor:anchor);
       }
+      _syncGroup(room);
       _dragDirty = true;
     });
   }
@@ -197,36 +214,64 @@ class _MeasureFloorPlanLayerScreenState
     if (raw == null) return;
     final separator = raw.lastIndexOf(':');
     final command = separator < 0 ? raw : raw.substring(separator + 1);
-    if(command!='shift' && _shiftLayout)setState(()=>_shiftLayout=false);
-    switch (command) {
-      case 'select':
-        _setStartMode(false);
-        break;
-      case 'start':
-        _setStartMode(!_placingLayoutStart);
-        break;
+    if(!mounted||!widget.viewportActive)return;
+    if(command=='fit'){_fit();return;}
+    if(command=='select'){
+      _setStartMode(false);
+      setState((){_detail=null;_linking=false;_shiftLayout=false;});
+      _reportTool();return;
+    }
+    final room=_selectedMeta;
+    final face=_selectedFace;
+    if(room==null||face==null){
+      _hint(_faces.isEmpty?'Сначала замкни контур помещения':'Выбери помещение на плане');return;
+    }
+    if(command!='start')_setStartMode(false);
+    setState((){
+      if(command!='shift')_shiftLayout=false;
+      if(command!='link')_linking=false;
+      if(command=='cover'||command=='strip'||command=='link')_detail=null;
+    });
+    switch(command){
+      case 'start':_setStartMode(!_placingLayoutStart);break;
       case 'shift':_toggleShift();break;
-      case 'exact':await _openAdvanced();break;
-      case 'cover':
-        _setStartMode(false);
-        await _showFinishes();
-        break;
+      case 'cover':await _showFinishes();break;
+      case 'exact':await _properties(room,face);break;
+      case 'link':setState(()=>_linking=!_linking);break;
+      case 'strip':await _setFloorMode('none');break;
       case 'underlay':
       case 'plinth':
-        _setStartMode(false);
-        await _showQuantity(command == 'underlay');
-        break;
-      case 'direction':
-        if (_selectedMeta == null) {
-          _hint(_faces.isEmpty
-              ? 'Сначала замкни контур помещения'
-              : 'Выбери помещение на плане');
-          return;
+        setState(()=>_detail=_detail==command?null:command);
+        if(_underlay&&FloorFinish.mode(room.materials)!='laminate'){
+          setState(()=>_detail=null);
+          _hint('Подложка в смету не включена');
         }
-        _setStartMode(false);
-        await _rotate(90);
-        if (mounted) _hint('Раскладка повёрнута на 90°');
+        break;
+      case 'balance':
+        final anchor=LayoutService.floorPatternAnchor(widget.floor,face);
+        final group=widget.floor.carpetRoomIds;
+        final faces=group.contains(room.id)?_faces.where((r)=>group.contains(widget.floor.roomMetaByKey(r.key)?.id)).toList():[face];
+        final s=room.materials;
+        final v=LayoutService.originForGroup(faces,s,anchor,'symmetric',_underlay?'underlay':FloorFinish.mode(s));
+        await _mutate((m){
+          if(_underlay){m.underlayOffsetXMm=v.xMm;m.underlayOffsetYMm=v.yMm;return;}
+          if(FloorFinish.mode(m)=='tile'){m.tileOffsetXMm=v.xMm;m.tileOffsetYMm=v.yMm;}
+          else{m.laminateOffsetXMm=v.xMm;m.laminateOffsetYMm=v.yMm;}
+          _setLocalStart(m,anchor);
+        });
+        break;
+      case 'direction':await _rotate(90);break;
     }
+    if(mounted)_reportTool();
+  }
+
+  void _setLocalStart(RoomMaterialSettings s,math.Point<double> anchor){
+    final tile=FloorFinish.mode(s)=='tile';
+    final a=(tile?LayoutService.tileDirection(s):s.floorDirectionDeg)*math.pi/180;
+    final x=tile?s.tileOffsetXMm:s.laminateOffsetXMm;
+    final y=tile?s.tileOffsetYMm:s.laminateOffsetYMm;
+    LayoutService.setPatternStart(s,math.Point(anchor.x+x*math.cos(a)-y*math.sin(a),
+      anchor.y+x*math.sin(a)+y*math.cos(a)),anchor);
   }
 
   math.Point<double> _toMm(Offset p) => math.Point<double>(
@@ -258,6 +303,43 @@ class _MeasureFloorPlanLayerScreenState
     final mm = _toMm(canvasPoint);
     for (final face in _faces) {
       if (!_pointInPolygon(mm, face.innerPolygon)) continue;
+      if(_linking){
+        final source=_selectedMeta,base=_selectedFace,target=widget.floor.roomMetaByKey(face.key);
+        if(source==null||base==null||target==null||source.id==target.id)return;
+        final ids=widget.floor.carpetRoomIds;
+        if(ids.isNotEmpty&&!ids.contains(source.id)){
+          _hint('Выбери комнату из существующей группы');return;
+        }
+        if(ids.contains(target.id)){
+          final old=LayoutService.floorPatternAnchor(widget.floor,face);
+          _setLocalStart(target.materials,old);
+          ids.remove(target.id);
+          if(ids.length<2){_setLocalStart(source.materials,old);ids.clear();}
+          for(final r in [target,if(ids.isEmpty)source]){
+            final m=r.materials;
+            final rFace=r==target?face:base;
+            LayoutService.setPatternStart(m,math.Point(m.floorLayoutStartXMm!,m.floorLayoutStartYMm!),rFace.centroid);
+            final delta=LayoutService.patternLocalPoint(old,rFace.centroid,m.floorDirectionDeg);
+            m.underlayOffsetXMm+=delta.x;m.underlayOffsetYMm+=delta.y;
+          }
+        }else{
+          if(ids.isEmpty){
+            widget.floor.carpetAnchorX=base.centroid.x;
+            widget.floor.carpetAnchorY=base.centroid.y;
+            ids.add(source.id);
+          }
+          ids.add(target.id);_syncGroup(source);
+        }
+        setState((){});await widget.onChanged();return;
+      }
+      if(_underlay&&_placingLayoutStart){
+        final r=widget.floor.roomMetaByKey(face.key);
+        if(r==null||FloorFinish.mode(r.materials)!='laminate')return;
+        final local=LayoutService.patternLocalPoint(mm,LayoutService.floorPatternAnchor(widget.floor,face),r.materials.floorDirectionDeg);
+        r.materials.underlayOffsetXMm=local.x;r.materials.underlayOffsetYMm=local.y;
+        _syncGroup(r);_selectedFaceKey=face.key;_setStartMode(false);_reportTool();
+        await widget.onChanged();return;
+      }
       if (_placingLayoutStart) {
         final settings = widget.floor.roomMetaByKey(face.key)?.materials;
         if (settings != null) {
@@ -277,7 +359,11 @@ class _MeasureFloorPlanLayerScreenState
           return;
         }
       }
-      setState(() => _selectedFaceKey = face.key);
+      setState((){
+        _selectedFaceKey=face.key;
+        if(_underlay&&_selectedMeta!=null&&FloorFinish.mode(_selectedMeta!.materials)!='laminate')_detail=null;
+      });
+      _reportTool();
       return;
     }
   }
@@ -340,6 +426,7 @@ class _MeasureFloorPlanLayerScreenState
     final meta = _selectedMeta;
     if (meta == null) return;
     change(meta.materials);
+    _syncGroup(meta);
     await widget.onChanged();
     if (mounted) setState(() {});
   }
@@ -395,9 +482,6 @@ class _MeasureFloorPlanLayerScreenState
               return Column(children: [
                 if (widget.fanCommand != null)
                   Wrap(alignment: WrapAlignment.center,children:[
-                    IconButton(tooltip:'Повернуть влево на 90°',
-                      icon:const Icon(Icons.rotate_left_rounded),
-                      onPressed:()=>Navigator.pop(ctx,'@left')),
                     if(!tile) ...[
                       for(final pattern in ['straight','herringbone'])
                         ChoiceChip(label:Text(pattern=='straight'?'Прямая':'Ёлочка'),
@@ -449,106 +533,49 @@ class _MeasureFloorPlanLayerScreenState
       ),
     );
     if (!mounted || selected == null || !identical(room, _selectedMeta)) return;
-    if(selected=='@left')return _rotate(-90);
     if(selected=='@straight' || selected=='@herringbone'){
       return _setPattern(selected.substring(1));
     }
     await _mutate((s) => FloorFinish.choose(s, selected));
   }
 
-  Future<void> _showQuantity(bool underlay) async {
-    final face = _selectedFace;
-    final room = _selectedMeta;
-    if (face == null || room == null) {
-      _hint(_faces.isEmpty
-          ? 'Сначала замкни контур помещения'
-          : 'Выбери помещение на плане');
-      return;
-    }
-    final project = widget.project;
-    final lines = project == null
-        ? MaterialService.roomEstimates(widget.floor, face, room)
-        : EstimateService.roomMaterials(project, widget.floor, face, room);
-    final title = underlay ? 'Подложка' : 'Плинтус';
-    final line = lines.where((item) => item.name == title).firstOrNull;
-    final net = GeometryService.roomSkirtingM(widget.floor, face);
-    final laminateArea = project == null ? face.areaM2 :
-        WorkFloorSurfaceService.areas(project.workBoard, widget.floor, face).laminateM2;
-    String number(double value) => value.toStringAsFixed(2).replaceAll('.', ',');
-    final openLayout = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            key: ValueKey('floor-quantity-$title'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('$title · ${room.name}',
-                  style: Theme.of(ctx).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              if (!underlay) ...[
-                Text('Периметр   ${number(face.perimeterM)} м'),
-                Text('Дверные проёмы   −${number(face.perimeterM - net)} м'),
-                Text('После вычета проёмов   ${number(net)} м'),
-                const SizedBox(height: 8),
-              ],
-              if (line == null)
-                Text(underlay
-                    ? 'В этой комнате нет участка ламината или SPC. Подложка в смету не включена.'
-                    : 'В смете плинтус учитывается только в комнатах с ламинатом или SPC.')
-              else ...[
-                if (underlay)
-                  Text('Ламинат / SPC   ${number(laminateArea)} м²'),
-                Text('С запасом 5%   ${number(line.quantity)} ${line.unit}',
-                    style: Theme.of(ctx).textTheme.titleMedium),
-                if (line.packages != null && line.packageSize != null)
-                  Text('На комнату   ${line.packages} ${line.packageLabel} по ${number(line.packageSize!)} м²'),
-                if (underlay)
-                  const Text('В закупках округление идёт по общей площади.'),
-              ],
-              const SizedBox(height: 16),
-              if (underlay && line != null)
-                FilledButton.icon(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  icon: const Icon(Icons.layers_outlined),
-                  label: const Text('Раскладка подложки'),
-                )
-              else
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Готово'),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (mounted && openLayout == true) {
-      await _openAdvanced(FloorLayoutKind.underlay);
-    }
+  String _quantity(RoomMeta room,RoomFace face){
+    final project=widget.project;
+    final lines=project==null?MaterialService.roomEstimates(widget.floor,face,room)
+        :EstimateService.roomMaterials(project,widget.floor,face,room);
+    final title=_underlay?'Подложка':'Плинтус';
+    final line=lines.where((item)=>item.name==title).firstOrNull;
+    final net=GeometryService.roomSkirtingM(widget.floor,face);
+    final area=project==null?face.areaM2:WorkFloorSurfaceService.areas(project.workBoard,widget.floor,face).laminateM2;
+    String n(double v)=>v.toStringAsFixed(2).replaceAll('.',',');
+    final base=_underlay?'Подложка   ${n(area)} м²':'Периметр ${n(face.perimeterM)} м   ·   Дверные проёмы −${n(face.perimeterM-net)} м';
+    return '$base\n'+(line==null?'В смете не учитывается':'С запасом 5%   ${n(line.quantity)} ${line.unit}'+
+      (line.packages==null?'':'   ·   ${line.packages} ${line.packageLabel}'));
   }
 
-  Future<void> _openAdvanced([FloorLayoutKind? kind]) async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Точная раскладка пола')),
-          body: LayoutsScreen(
-            floor: widget.floor,
-            project: widget.project,
-            initialFaceKey: _selectedFaceKey,
-            initialKind: kind,
-            onChanged: widget.onChanged,
-          ),
-        ),
-      ),
+  Future<void> _properties(RoomMeta room, RoomFace face) async {
+    _setStartMode(false);
+    final s=room.materials;
+    final under=_underlay,tile=!_underlay&&FloorFinish.mode(s)=='tile';
+    final edit=RoomMaterialSettings.fromJson(s.toJson());
+    final ok=await showModalBottomSheet<bool>(
+      context:context,isScrollControlled:true,showDragHandle:true,useSafeArea:true,
+      builder:(ctx)=>_FloorFields(edit:edit,tile:tile,under:under),
     );
-    if (mounted) setState(() {});
+    if(!mounted||ok!=true||!identical(room,_selectedMeta))return;
+    final anchor=LayoutService.floorPatternAnchor(widget.floor,face);
+    final phaseChanged=tile?edit.tileOffsetXMm!=s.tileOffsetXMm||edit.tileOffsetYMm!=s.tileOffsetYMm
+      :edit.laminateOffsetXMm!=s.laminateOffsetXMm||edit.laminateOffsetYMm!=s.laminateOffsetYMm;
+    if(!under&&phaseChanged){
+      _setLocalStart(edit,anchor);
+    }else if(edit.floorLayoutStartXMm!=null&&edit.floorLayoutStartYMm!=null){
+      LayoutService.setPatternStart(edit,math.Point(edit.floorLayoutStartXMm!,edit.floorLayoutStartYMm!),anchor);
+    }
+    await _mutate((material){
+      if(FloorFinish.mode(edit)=='none')FloorFinish.setMode(edit,'laminate');
+      LayoutService.copyFloorPattern(edit,material);
+      material.tileMinCutMm=edit.tileMinCutMm;
+    });
   }
 
   @override
@@ -556,6 +583,8 @@ class _MeasureFloorPlanLayerScreenState
     GeometryService.syncRoomMetadata(widget.floor);
     final meta = _selectedMeta;
     final settings = meta?.materials;
+    final face=_selectedFace;
+    final summary=_detail!=null&&face!=null&&meta!=null?_quantity(meta,face):null;
 
     return ColoredBox(
       color: ZamerColors.background,
@@ -567,7 +596,8 @@ class _MeasureFloorPlanLayerScreenState
               children: [
                 Expanded(
                   child: Text(
-                    _shiftLayout ? 'Сдвиг раскладки' : _placingLayoutStart
+                    _linking?'Коснись смежной комнаты   ·   В группе ${widget.floor.carpetRoomIds.length}':
+                    _shiftLayout ? (_underlay?'Двигай подложку пальцем':'Двигай раскладку пальцем') : _placingLayoutStart
                         ? 'Начало укладки'
                         : meta == null
                         ? 'Выбери комнату'
@@ -580,13 +610,6 @@ class _MeasureFloorPlanLayerScreenState
                     ),
                   ),
                 ),
-                if(widget.fanCommand!=null && widget.floor.walls.isNotEmpty)
-                  IconButton(
-                    key: const ValueKey('floor-plan-mode'),
-                    tooltip: _livePlan ? 'Перейти в CAD' : 'Показать вид сверху',
-                    onPressed: _togglePlan,
-                    icon: Icon(_livePlan ? Icons.view_in_ar : Icons.view_in_ar_outlined),
-                  ),
                 if(widget.fanCommand==null)IconButton.filledTonal(
                   tooltip: _placingLayoutStart
                       ? 'Отменить выбор начальной точки'
@@ -596,7 +619,7 @@ class _MeasureFloorPlanLayerScreenState
                     color: _placingLayoutStart
                         ? ZamerColors.accent : null, size: 19),
                 ),
-                IconButton.filledTonal(
+                if(widget.fanCommand==null)IconButton.filledTonal(
                   tooltip: 'Вписать план',
                   onPressed: _fit,
                   icon: Icon(
@@ -613,13 +636,16 @@ class _MeasureFloorPlanLayerScreenState
                   icon: Icon(Icons.open_with_rounded, color: _shiftLayout ? ZamerColors.accent : null, size: 19),
                 ),
                 if(widget.fanCommand==null)FilledButton.tonalIcon(
-                  onPressed: _openAdvanced,
+                  onPressed: meta==null||face==null?null:()=>_properties(meta,face),
                   icon: const Icon(Icons.tune_rounded, size: 18),
                   label: const Text('Точно'),
                 ),
               ],
             ),
           ),
+          if(summary!=null)Align(alignment:Alignment.centerLeft,child:Padding(
+            padding:const EdgeInsets.fromLTRB(8,0,8,4),
+            child:Text(summary,key:const ValueKey('floor-quantity-inline'),style:const TextStyle(fontSize:11)))),
           if (widget.fanCommand == null) ...[
           SizedBox(
             height: 42,
@@ -731,7 +757,7 @@ class _MeasureFloorPlanLayerScreenState
                               painter: CadPlanPainter(
                                 floor: widget.floor, mmToPx: _mmToPx,
                                 origin: _origin, showGrid: true,
-                                showDimensions: false,
+                                showDimensions: false,zoom:PlanViewportSnapshot.canvasScale(_transform.value),
                                 projectionOverlay: projected,
                                 blueprint:!_livePlan,
                               ),
@@ -745,8 +771,8 @@ class _MeasureFloorPlanLayerScreenState
                               floor: widget.floor,
                               mmToPx: camera.pixelsPerMm,
                               origin: camera.worldToScreen(Offset.zero, _viewport),
-                              selectedFaceKey: _selectedFaceKey,
-                              layoutStartMm: settings?.floorLayoutStartXMm != null &&
+                              selectedFaceKey: _selectedFaceKey,underlay:_underlay,linking:_linking,
+                              layoutStartMm: !_underlay&&settings?.floorLayoutStartXMm != null &&
                                   settings?.floorLayoutStartYMm != null
                                   ? math.Point<double>(settings!.floorLayoutStartXMm!,
                                       settings.floorLayoutStartYMm!)
@@ -776,5 +802,87 @@ class _MeasureFloorPlanLayerScreenState
         ],
       ),
     );
+  }
+}
+
+
+class _FloorFields extends StatefulWidget {
+  const _FloorFields({required this.edit,required this.tile,required this.under});
+  final RoomMaterialSettings edit;
+  final bool tile,under;
+  @override
+  State<_FloorFields> createState()=>_FloorFieldsState();
+}
+class _FloorFieldsState extends State<_FloorFields>{
+  final form=GlobalKey<FormState>();
+  Widget field(String label,double value,ValueChanged<double> save,{double? min,double? max}){
+    String fmt(double v)=>double.parse(v.toStringAsFixed(3)).toString().replaceFirst(RegExp(r'\.0$'),'');
+    final original=fmt(value);
+    double? parse(String? s)=>s==original?value:double.tryParse((s??'').trim().replaceAll(',','.'));
+    return TextFormField(
+      key:ValueKey(label),initialValue:original,
+      keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),
+      decoration:InputDecoration(labelText:label),
+      validator:(text){
+        final v=parse(text);
+        if(v==null||!v.isFinite)return 'Введи число';
+        if(min!=null&&v<min)return 'От ${fmt(min)}';
+        if(max!=null&&v>max)return 'До ${fmt(max)}';
+        return null;
+      },
+      onSaved:(text)=>save(parse(text)!),
+    );
+  }
+  Widget pair(Widget a,Widget b)=>Padding(padding:const EdgeInsets.only(top:12),
+    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:a),
+      const SizedBox(width:10),Expanded(child:b)]));
+  @override
+  Widget build(BuildContext context){
+    final s=widget.edit,tile=widget.tile,under=widget.under;
+    final modes=under?const {'roll':'Рулон','sheet':'Листы'}:
+      tile?const {'straight':'Прямая','diagonal':'Диагональ','half':'½','third':'⅓'}:
+      const {'straight':'Прямая','half':'½','third':'⅓','herringbone':'Ёлочка'};
+    final mode=under?s.underlayMode:tile?s.tilePattern:s.laminatePattern=='herringbone'?'herringbone':s.laminateOffsetMode;
+    return SafeArea(child:SingleChildScrollView(
+      key:const ValueKey('floor-properties'),
+      padding:EdgeInsets.fromLTRB(16,0,16,16+MediaQuery.viewInsetsOf(context).bottom),
+      child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(under?'Подложка':tile?'Плитка':'Ламинат',style:Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height:8),
+        Wrap(spacing:6,runSpacing:4,children:[
+          for(final m in modes.entries)ChoiceChip(label:Text(m.value),showCheckmark:false,
+            selected:mode==m.key||(m.key=='straight'&&!modes.containsKey(mode)),
+            onSelected:(_)=>setState((){
+              if(under){s.underlayMode=m.key;}
+              else if(tile){s.tilePattern=m.key;}
+              else if(m.key=='herringbone'){s.laminatePattern=m.key;}
+              else{s.laminatePattern='straight';s.laminateOffsetMode=m.key;}
+            })),
+        ]),
+        if(under&&mode=='roll')
+          field('Ширина рулона, мм',s.underlayRollWidthMm,(v)=>s.underlayRollWidthMm=v,min:10)
+        else if(under)
+          pair(field('Ширина листа, мм',s.underlaySheetWidthMm,(v)=>s.underlaySheetWidthMm=v,min:10),
+            field('Длина листа, мм',s.underlaySheetHeightMm,(v)=>s.underlaySheetHeightMm=v,min:10))
+        else if(tile)...[
+          pair(field('Ширина, мм',s.tileWidthMm,(v)=>s.tileWidthMm=v,min:10),
+            field('Длина, мм',s.tileHeightMm,(v)=>s.tileHeightMm=v,min:10)),
+          pair(field('Шов, мм',s.floorTileGroutMm,(v)=>s.floorTileGroutMm=v,min:0,max:30),
+            field('Подрезка, мм',s.tileMinCutMm,(v)=>s.tileMinCutMm=v,min:0)),
+        ]else
+          pair(field('Длина, мм',s.laminatePlankLengthMm,(v)=>s.laminatePlankLengthMm=v,min:30),
+            field('Ширина, мм',s.laminatePlankWidthMm,(v)=>s.laminatePlankWidthMm=v,min:10)),
+        pair(field('Сдвиг X, мм',under?s.underlayOffsetXMm:tile?s.tileOffsetXMm:s.laminateOffsetXMm,
+            (v){if(under){s.underlayOffsetXMm=v;}else if(tile){s.tileOffsetXMm=v;}else{s.laminateOffsetXMm=v;}}),
+          field('Сдвиг Y, мм',under?s.underlayOffsetYMm:tile?s.tileOffsetYMm:s.laminateOffsetYMm,
+            (v){if(under){s.underlayOffsetYMm=v;}else if(tile){s.tileOffsetYMm=v;}else{s.laminateOffsetYMm=v;}})),
+        const SizedBox(height:12),
+        field('Угол укладки, °',s.floorDirectionDeg,(v)=>s.floorDirectionDeg=v%360),
+        const SizedBox(height:16),
+        FilledButton(onPressed:(){
+          if(!form.currentState!.validate())return;
+          form.currentState!.save();Navigator.pop(context,true);
+        },child:const Text('Сохранить')),
+      ]))));
   }
 }

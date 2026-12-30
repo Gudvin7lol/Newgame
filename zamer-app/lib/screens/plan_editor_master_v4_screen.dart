@@ -2107,13 +2107,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   Future<String?> _pickOpeningModel(BuildContext ctx, OpeningType type, String current) {
     final models = ObjectCatalog.openings(type);
     final door = type == OpeningType.door;
-    return showModalBottomSheet<String>(
-      context: ctx, isScrollControlled: true, showDragHandle: true,
-      builder: (sheet) => SafeArea(child: SizedBox(
-        height: MediaQuery.sizeOf(sheet).height * .72,
-        child: Column(children: [
-          Text(door ? 'Двери и перегородки' : 'Окна и балконные блоки',
-            style: Theme.of(sheet).textTheme.titleLarge),
+    return Navigator.of(ctx).push<String>(MaterialPageRoute<String>(
+      builder: (sheet) => Scaffold(
+        appBar: AppBar(title: Text(door ? 'Двери и перегородки' : 'Окна и балконные блоки')),
+        body: SafeArea(child: Column(children: [
           ListTile(
             leading: Icon(door ? Icons.door_front_door_outlined : Icons.window_outlined),
             title: Text(door ? 'Стандартная дверь' : 'Стандартное окно'),
@@ -2145,9 +2142,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               );
             },
           )),
-        ]),
-      )),
-    );
+        ])),
+      ),
+    ));
   }
 
   Future<void> _editOpening(PlanWall wall, WallOpening opening) async {
@@ -4096,7 +4093,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                               visibleCategories: <PlanDisplayLayer>{
                                 for (final layer in _visibleCategories)
                                   if ((!live || !_cleanPlan || layer != PlanDisplayLayer.roomLabels) &&
-                                    (!blueprint || (layer != PlanDisplayLayer.floorFinishes &&
+                                    (!blueprint || (
                                       (layer != PlanDisplayLayer.roomLabels || _cadLabels) &&
                                       (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
                                       (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,

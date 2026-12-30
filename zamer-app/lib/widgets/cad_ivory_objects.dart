@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'ivory_projections.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/object_catalog.dart';
@@ -23,6 +24,10 @@ class CadIvoryObjects {
     canvas.translate(center.dx,center.dy);
     canvas.rotate(angle);
     canvas.translate(-width/2,-depth/2);
+    if(IvoryProjections.instance.draw(canvas,object,width,depth)){
+      canvas.restore();
+      return;
+    }
     CadIvoryObjects._(canvas,width,depth,zoom,angle)._paint(
       (object.catalogId.startsWith('zm_')
         ? '${ObjectCatalog.symbol(object.catalogId)} ${ObjectCatalog.byId(object.catalogId).name}'
