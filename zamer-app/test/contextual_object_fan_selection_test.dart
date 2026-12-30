@@ -89,8 +89,9 @@ void main(){
     for (final (command, angle) in [('ccw', 75), ('cw', 90)]) {
       await tester.tap(_key('fan-expand'));
       await tester.pumpAndSettle();
-      await tester.tap(_key('fan-next-arc'));
-      await tester.pumpAndSettle();
+      expect(_key('fan-next-arc'),findsNothing);
+      expect(_key('fan-item-photo'),findsNothing);
+      expect(_key('fan-item-preview3d'),findsNothing);
       await tester.tap(_key('fan-item-$command'));
       await tester.pumpAndSettle();
       expect(floor.planObjects.single.rotationDeg, angle);

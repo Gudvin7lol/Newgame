@@ -5,7 +5,6 @@ import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 
 import '../application/workspace_action_registry.dart';
 import '../application/workspace_session.dart';
-import '../design_system/zamer_measure_chrome.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/equipment_placement_service.dart';
@@ -51,7 +50,6 @@ class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
     required this.canRedo,
     required this.onMore,
     required this.onOpen3D,
-    required this.onOpenPhoto,
     required this.onOpenReview,
     required this.onOpenGeometry,
     required this.onOpenFloors,
@@ -70,7 +68,6 @@ class RecoveredMeasureWorkspaceScreen extends StatefulWidget {
   final bool canRedo;
   final VoidCallback onMore;
   final VoidCallback onOpen3D;
-  final VoidCallback onOpenPhoto;
   final VoidCallback onOpenReview;
   final VoidCallback onOpenGeometry;
   final VoidCallback onOpenFloors;
@@ -139,7 +136,6 @@ class _RecoveredMeasureWorkspaceScreenState
   OpeningType? _preferredOpeningType;
   ElectricalMode _electricalMode = ElectricalMode.select;
   ElectricalPointType _electricalType = ElectricalPointType.socket;
-  ZMeasureViewMode _view = ZMeasureViewMode.twoD;
 
   // Compatibility accessors let the current production canvases migrate to
   // the shared workspace state without changing their public APIs yet.
@@ -195,25 +191,6 @@ class _RecoveredMeasureWorkspaceScreenState
     ('Работы', Icons.handyman_outlined),
   ];
 
-  void _selectView(ZMeasureViewMode value) {
-    if (value == ZMeasureViewMode.twoD) {
-      if (_view != value) {
-        _session.setView(WorkspaceView.twoD);
-        setState(() => _view = value);
-      }
-      return;
-    }
-    if (value == ZMeasureViewMode.threeD) {
-      _session.setView(WorkspaceView.threeD);
-      widget.onOpen3D();
-      return;
-    }
-    if (value == ZMeasureViewMode.photo) {
-      _session.setView(WorkspaceView.photo);
-      widget.onOpenPhoto();
-    }
-  }
-
   int _switchSerial = 0;
   bool _blending = false;
 
@@ -224,7 +201,6 @@ class _RecoveredMeasureWorkspaceScreenState
     _switchSerial++;
     _blending = _layer <= 4 && value <= 4 && _livePlan && _sharedViewport.value != null;
     setState(() {
-      _view = ZMeasureViewMode.twoD;
       _session.setView(WorkspaceView.twoD);
       _focusPlan=false;_pendingDelete=null;
       _layer = value.clamp(0, _layers.length - 1).toInt();
@@ -325,9 +301,6 @@ class _RecoveredMeasureWorkspaceScreenState
     }
     if(id!='delete'&&_pendingDelete!=null)setState(()=>_pendingDelete=null);
     if (id=='projection') { _changePlanMode(!_livePlan);return; }
-    if (id=='materials') { _selectLayer(5);return; }
-    if (id=='preview3d') { _selectView(ZMeasureViewMode.threeD);return; }
-    if (id=='photo') { _selectView(ZMeasureViewMode.photo);return; }
     if (_layer==2 && const {'fit','issues','cw','ccw'}.contains(id)){
       _objectFanCommands.value='${++_objectCommandSerial}:$id';return;
     }
@@ -464,7 +437,6 @@ class _RecoveredMeasureWorkspaceScreenState
                 await _commitChanged();
                 if (!mounted) return;
                 setState(() {
-                  _view = ZMeasureViewMode.twoD;
                   _layer = 2;
                 });
                 // Select the inserted identity, not whichever object was
@@ -671,7 +643,7 @@ class _RecoveredMeasureWorkspaceScreenState
                       _ => fan.second,
                     },
                     outer: [
-                      if ((_layer == 0 && const {'door','window','wall','object','room'}.contains(_selectionKind)) ||
+                      if ((_layer == 0 && const {'door','window','wall','object','room','node'}.contains(_selectionKind)) ||
                           (_layer == 2 && _selectionKind == 'object'))
                         const ZamerKitCommand('properties','Свойства',Icons.tune_rounded),
                       ...fan.outer,
@@ -689,6 +661,8 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                       if (_layer == 2 && _selectionKind == 'object') ...[
                         fan.first, fan.second,
+                        const ZamerKitCommand('ccw','−15°',Icons.rotate_left),
+                        const ZamerKitCommand('cw','+15°',Icons.rotate_right),
                       ],
                       if(_layer==2)...[
                         const ZamerKitCommand('issues','Коллизии',Icons.rule_rounded),
@@ -703,14 +677,6 @@ class _RecoveredMeasureWorkspaceScreenState
                         const ZamerKitCommand('link','Связать',Icons.link_rounded),
                         const ZamerKitCommand('balance','По центру',Icons.align_horizontal_center),
                         const ZamerKitCommand('strip','Снять',Icons.layers_clear_outlined),
-                      ] else ...[
-                        if(_layer==2 && _selectionKind=='object')...const [
-                          ZamerKitCommand('ccw','−15°',Icons.rotate_left),
-                          ZamerKitCommand('cw','+15°',Icons.rotate_right),
-                        ],
-                        const ZamerKitCommand('materials','Отделка',Icons.layers_outlined),
-                        const ZamerKitCommand('preview3d','3D',Icons.view_in_ar),
-                        const ZamerKitCommand('photo','Фото',Icons.photo_camera_outlined),
                       ],
                     ],
                     onCommand: _fanCommand,

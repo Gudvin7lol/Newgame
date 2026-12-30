@@ -25,7 +25,7 @@ import 'procurement_screen.dart';
 import 'layered_elevations_screen.dart';
 import 'master_profile_screen.dart';
 import 'measurement_review_screen.dart';
-import 'photo_studio_screen.dart';
+import 'native_project_screen.dart';
 import 'plan_geometry_tools_screen.dart';
 import 'recovered_measure_workspace_screen.dart';
 import 'scan_plan_screen.dart';
@@ -239,21 +239,6 @@ class _RecoveredProjectWorkspaceScreenState
       ),
     );
     if (mounted) setState(() {});
-  }
-
-  Future<void> _openPhoto() async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => PhotoStudioScreen(
-          floor: widget.floor,
-          rotation: -.65,
-          tilt: .82,
-          zoom: .92,
-          pan: Offset.zero,
-        ),
-      ),
-    );
   }
 
   Future<void> _scanOrImport() async {
@@ -628,7 +613,6 @@ class _RecoveredProjectWorkspaceScreenState
         canRedo: _historyIndex < _history.length - 1,
         onMore: _showProjectActions,
         onOpen3D: () => _selectPrimaryMode(1),
-        onOpenPhoto: _openPhoto,
         onOpenReview: _openMeasurementReview,
         onOpenGeometry: _openGeometryTools,
         onOpenFloors: _showFloorPicker,
@@ -644,7 +628,10 @@ class _RecoveredProjectWorkspaceScreenState
         title: 'Пространственная модель',
         subtitle: 'Realtime-сцена, прогулка и фоторендер',
         icon: Icons.view_in_ar_outlined,
-        child: Floor3DScreen(
+        child: const bool.fromEnvironment('ZAMER_NATIVE_PROJECT')
+          ? NativeProjectScreen(floor:widget.floor,
+              onOpen2D:()=>_selectPrimaryMode(0), onClosed:()=>_selectPrimaryMode(0))
+          : Floor3DScreen(
           floor: widget.floor, embedded: true,
           onNativeClosed: () => _selectPrimaryMode(0),
           initialPlanViewport: _measureBookmark.viewport,

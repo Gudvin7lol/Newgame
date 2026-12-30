@@ -1,3 +1,4 @@
+import '../widgets/element_attachments.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -1005,9 +1006,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     _dragRemainderMm = deltaMm - Offset(object.xMm - oldX, object.yMm - oldY);
     if (SpaceCheckService.intersectsWall(floor, object)) {
       _dragRemainderMm = Offset.zero;
+      final nextX = object.xMm, nextY = object.yMm;
       object.xMm = oldX;
-      object.yMm = oldY;
-      _dragObjectBlocked = true;
+      object.yMm = nextY;
+      if (SpaceCheckService.intersectsWall(floor, object)) {
+        object.xMm = nextX;
+        object.yMm = oldY;
+        if (SpaceCheckService.intersectsWall(floor, object)) object.xMm = oldX;
+      }
+      _dragObjectBlocked = object.xMm == oldX && object.yMm == oldY;
+      _dragObjectDirty |= !_dragObjectBlocked;
     } else if (object.xMm != oldX || object.yMm != oldY) {
       _dragObjectBlocked = false;
       _dragObjectDirty = true;
@@ -1058,9 +1066,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           ? catalog.mount
           : CatalogMount.floor;
       if (mount != CatalogMount.floor) continue;
+      if (widget.planTool == MeasurePlanTool.select && object.id != _selectedObjectId) continue;
 
-      final width = math.max(28.0, object.widthMm * _mmToPx + 14);
-      final depth = math.max(28.0, object.depthMm * _mmToPx + 14);
+      final width = math.max(26.0 / _scale, object.widthMm * _mmToPx);
+      final depth = math.max(26.0 / _scale, object.depthMm * _mmToPx);
       final center = _origin + Offset(
         object.xMm * _mmToPx,
         object.yMm * _mmToPx,
@@ -1075,7 +1084,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           angle: object.rotationDeg * math.pi / 180,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: () => setState(() => _selectedObjectId = object.id),
+            onTap: () {
+              if (_selectedObjectId == object.id) {
+                widget.onEditObject?.call(object.id);
+                return;
+              }
+              setState(() => _selectedObjectId = object.id);
+              widget.onSelectionChanged?.call('object');
+            },
             onPanStart: (details) => setState(() {
               _selectedObjectId = object.id;
               if (_planTouches.length > 1) return;
@@ -1517,12 +1533,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               ? 'wall' : _selectedNodeId != null ? 'node' :
               _selectedRoomFaceKey != null ? 'room' : null);
         case MeasurePlanTool.nodes:
+          final previousNode = _selectedNodeId;
           setState(() {
             _selectedNodeId = _nodeNear(p)?.id;
             _selectedWallId = null;
           });
           widget.onSelectionChanged?.call(
               _selectedNodeId != null ? 'node' : null);
+          if (_selectedNodeId != null && previousNode == _selectedNodeId) await _editSelectedNode();
         case MeasurePlanTool.exterior:
           await _createWall(p, type: WallType.exterior, askLength:true);
         case MeasurePlanTool.partition:
@@ -2276,6 +2294,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   Text(opening.type == OpeningType.door
                       ? 'Редактирование двери' : 'Редактирование окна',
                     style: Theme.of(sheetContext).textTheme.titleMedium),
+                  ElementAttachments(floor, 'opening:${opening.id}',
+                    opening.type==OpeningType.door?'Дверь':'Окно', widget.onChanged),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: modelId.isEmpty ? const Icon(Icons.grid_view_rounded) :
@@ -2740,6 +2760,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Точные координаты узла'),
+            ElementAttachments(floor, 'node:$id', 'Узел стены', widget.onChanged),
             TextField(controller: x,
               keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
               decoration: const InputDecoration(labelText: 'X', suffixText: 'мм')),
@@ -3654,6 +3675,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   // Anchored overlay rather than a permanently reserved bottom panel.
   Future<void> _openSelection() async {
     if (!mounted || !widget.viewportActive) return;
+    if (_selectedNodeId != null && widget.planTool == MeasurePlanTool.nodes) {
+      await _editSelectedNode();
+      return;
+    }
     final opening = _selectedOpening;
     final wall = _selectedWall;
     final objectId = _selectedObjectId;
@@ -3680,6 +3705,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           child:ListView(padding:const EdgeInsets.fromLTRB(12,18,12,24),children:[
             ListTile(title:Text('Стена ${floor.walls.indexOf(wall)+1}',style:Theme.of(ctx).textTheme.titleLarge),
               trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+            ElementAttachments(floor, 'wall:${wall.id}', 'Стена ${floor.walls.indexOf(wall)+1}', widget.onChanged),
             ListTile(title:const Text('Длина по внутренней грани'),
               subtitle:Text('${MeasureSpan.choices(floor,wall).first.mm.round()} мм'),
               leading:const Icon(Icons.straighten),onTap:()=>Navigator.pop(ctx,'inner')),
@@ -3988,6 +4014,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Помещение · ${face.areaM2.toStringAsFixed(2)} м²', style: ZamerTypography.h3),
             const SizedBox(height: 12),
+            ElementAttachments(floor, 'room:${meta.id}', meta.name, widget.onChanged, room: meta),
             TextFormField(key: const ValueKey('room-edit-name'), initialValue: name,
               decoration: const InputDecoration(labelText: 'Название комнаты'),
               onChanged: (v) => refresh(() => name=v)),
@@ -4256,7 +4283,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         ),
                       if (widget.planTool == MeasurePlanTool.overview)
                         if (_layoutDragRegion() case final region?) region,
-                      if (widget.planTool == MeasurePlanTool.overview)
+                      if (widget.planTool == MeasurePlanTool.overview ||
+                          (widget.nativeKitV2 && widget.planTool == MeasurePlanTool.select && _selectedObjectId != null))
                         ..._objectDragRegions(),
                       if(_drafting)Positioned.fill(child:GestureDetector(behavior:HitTestBehavior.opaque,
                         onTapUp:(event) async{

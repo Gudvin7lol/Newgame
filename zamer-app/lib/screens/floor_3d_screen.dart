@@ -376,7 +376,7 @@ class _Floor3DScreenState extends State<Floor3DScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (NativeProjectScreen.enabled && widget.floor.walls.isNotEmpty) {
+    if (const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') || NativeProjectScreen.enabled) {
       return NativeProjectScreen(floor: widget.floor, onClosed: widget.onNativeClosed);
     }
     if (widget.floor.walls.isEmpty) {

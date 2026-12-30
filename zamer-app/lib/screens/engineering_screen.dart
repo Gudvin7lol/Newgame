@@ -1,3 +1,4 @@
+import '../widgets/element_attachments.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -319,6 +320,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
       key: const PageStorageKey<String>('engineering-ceiling'),
       padding: const EdgeInsets.fromLTRB(12,12,12,158),
       children: [
+        ElementAttachments(widget.floor,'ceiling:${meta.id}','Потолок · ${meta.name}',widget.onChanged),
         if (widget.floor.planObjects.any(
           (o) => o.type == PlanObjectType.ceilingZone,
         ))
@@ -424,6 +426,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
           Card(
             child: Column(
               children: [
+                ElementAttachments(widget.floor,'zone:${zone.id}','Зона потолка',widget.onChanged),
                 ListTile(
                   title: Text('Зона ${(spec.zones.indexOf(zone) + 1)}'),
                   subtitle: Text(
@@ -488,6 +491,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
       key: const PageStorageKey<String>('engineering-warm-floor'),
       padding: const EdgeInsets.fromLTRB(12,12,12,158),
       children: [
+        ElementAttachments(widget.floor,'heat:${meta.id}','Тёплый пол · ${meta.name}',widget.onChanged),
         SwitchListTile.adaptive(
           title: const Text('Водяной тёплый пол'),
           subtitle: const Text('Расчёт трубы и контуров для помещения'),
@@ -705,6 +709,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
         Card(
           child: Column(
             children: [
+              ElementAttachments(widget.floor,'run:${run.id}',run.type.label,widget.onChanged),
               ListTile(
                 title: Text(run.type.label),
                 subtitle: Text(

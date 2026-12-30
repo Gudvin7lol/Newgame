@@ -115,7 +115,12 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
         if name == "cad-picked-wall":
             tap(focused, "Инструменты")
             tap(screen("cad-wall-fan", "Свойства"), "Свойства")
-            screen("cad-wall-properties", "Толщина и высота")
+            props = screen("cad-wall-properties", "Толщина и высота")
+            tap(props, "Приложения")
+            files = screen("cad-wall-attachments", "Сохранить приложения")
+            assert any("Галерея" in label for label, _ in files)
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(.65)
             adb("shell", "input", "keyevent", "4")
             time.sleep(.65)
     drawing = screen("cad-focus-return", "CAD · мм")

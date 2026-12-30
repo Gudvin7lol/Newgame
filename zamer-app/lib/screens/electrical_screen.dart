@@ -1,3 +1,4 @@
+import '../widgets/element_attachments.dart';
 import '../design_system/zamer_press_effect.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -286,6 +287,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
               _measureCable=c.id;
             })),
         ]),
+        if (measuring && _inWorkspace)
+          ElementAttachments(widget.floor, 'cable:${c.id}', 'Кабель', widget.onChanged),
         if(measuring) ...[
           SizedBox(height:38,child:ListView(scrollDirection:Axis.horizontal,children:[
             for(final (n,cable) in trace.cables.indexed)
@@ -5100,6 +5103,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         radius: 21,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (choose != null) ElementAttachments(widget.floor,'point:${point.id}',
+            point.label.isEmpty ? point.type.label : point.label, widget.onChanged),
           if(visit!=null) _lineStepper(visit,visitIndex,point),
           Row(children: [
           ZamerElectricIcon(kind: electricIconKind(point.type),

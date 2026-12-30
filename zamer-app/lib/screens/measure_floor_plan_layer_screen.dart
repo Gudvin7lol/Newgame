@@ -1,3 +1,4 @@
+import '../widgets/element_attachments.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -567,7 +568,8 @@ class _MeasureFloorPlanLayerScreenState
     final edit=RoomMaterialSettings.fromJson(s.toJson());
     final ok=await showModalBottomSheet<bool>(
       context:context,isScrollControlled:true,showDragHandle:true,useSafeArea:true,
-      builder:(ctx)=>_FloorFields(edit:edit,tile:tile,under:under),
+      builder:(ctx)=>_FloorFields(edit:edit,tile:tile,under:under,
+        files:ElementAttachments(widget.floor, 'room:${room.id}', room.name, widget.onChanged, room:room)),
     );
     if(!mounted||ok!=true||!identical(room,_selectedMeta))return;
     final anchor=LayoutService.floorPatternAnchor(widget.floor,face);
@@ -822,7 +824,8 @@ class _MeasureFloorPlanLayerScreenState
 
 
 class _FloorFields extends StatefulWidget {
-  const _FloorFields({required this.edit,required this.tile,required this.under});
+  final Widget files;
+  const _FloorFields({required this.files, required this.edit,required this.tile,required this.under});
   final RoomMaterialSettings edit;
   final bool tile,under;
   @override
@@ -863,6 +866,7 @@ class _FloorFieldsState extends State<_FloorFields>{
       padding:EdgeInsets.fromLTRB(16,0,16,16+MediaQuery.viewInsetsOf(context).bottom),
       child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(under?'Подложка':tile?'Плитка':'Ламинат',style:Theme.of(context).textTheme.titleLarge),
+        widget.files,
         const SizedBox(height:8),
         Wrap(spacing:6,runSpacing:4,children:[
           for(final m in modes.entries)ChoiceChip(label:Text(m.value),showCheckmark:false,

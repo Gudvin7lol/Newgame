@@ -252,12 +252,31 @@ class DraftEntity {
     note:m['note']??'',group:m['group']??'',layer:m['layer']??'0',pattern:m['pattern']??0,frozen:m['frozen']==true,color:m['color']??0xffedc697,weight:(m['weight'] as num?)?.toDouble()??1.6);
 }
 
+/// Keyed by element type and stable ID within its floor.
+class ElementFiles {
+  ElementFiles({this.notes = '', List<String>? paths, List<String>? captions})
+      : photoPaths = paths ?? [], captions = captions ?? [];
+  String notes;
+  final List<String> photoPaths;
+  final List<String> captions;
+
+  Map<String,dynamic> toJson() => {
+    'notes': notes, 'photoPaths': photoPaths.toList(), 'captions': captions.toList(),
+  };
+  factory ElementFiles.fromJson(Map data) => ElementFiles(
+    notes: data['notes'] as String? ?? '',
+    paths: (data['photoPaths'] as List? ?? const []).whereType<String>().toList(),
+    captions: (data['captions'] as List? ?? const []).whereType<String>().toList(),
+  );
+}
+
 class FloorPlan {
   FloorPlan({
     required this.id,
     required this.name,
     this.defaultHeightMm = 2700,
     this.notes = '',
+    Map<String, ElementFiles>? attachments,
     List<PlanNode>? nodes,
     List<PlanWall>? walls,
     List<ControlMeasure>? measures,
@@ -277,7 +296,8 @@ class FloorPlan {
     this.defaultSocketHeightMm = 300,
     this.defaultSwitchHeightMm = 900,
     this.defaultWallLightHeightMm = 1800,
-  }) : nodes = nodes ?? [],
+  }) : attachments = attachments ?? {},
+       nodes = nodes ?? [],
        walls = walls ?? [],
        measures = measures ?? [],drafts=drafts??[],
        roomMetas = roomMetas ?? [],
@@ -295,6 +315,11 @@ class FloorPlan {
   String name;
   double defaultHeightMm;
   String notes;
+  final Map<String, ElementFiles> attachments;
+  Iterable<List<String>> get imageLists sync* {
+    for (final room in roomMetas) { yield room.photoPaths; }
+    for (final files in attachments.values) { yield files.photoPaths; }
+  }
   final List<PlanNode> nodes;
   final List<PlanWall> walls;
   final List<ControlMeasure> measures;
@@ -355,6 +380,8 @@ class FloorPlan {
     name = other.name;
     defaultHeightMm = other.defaultHeightMm;
     notes = other.notes;
+    attachments..clear()..addAll(other.attachments.map(
+      (id, files) => MapEntry(id, ElementFiles.fromJson(files.toJson()))));
     nodes
       ..clear()
       ..addAll(other.nodes.map((e) => PlanNode.fromJson(e.toJson())));
@@ -414,6 +441,8 @@ class FloorPlan {
     'name': name,
     'defaultHeightMm': defaultHeightMm,
     'notes': notes,
+    if (attachments.isNotEmpty)
+      'attachments': attachments.map((id,files) => MapEntry(id, files.toJson())),
     'nodes': nodes.map((e) => e.toJson()).toList(),
     'walls': walls.map((e) => e.toJson()).toList(),
     'measures': measures.map((e) => e.toJson()).toList(),
@@ -442,6 +471,11 @@ class FloorPlan {
     name: json['name'] as String? ?? 'Этаж',
     defaultHeightMm: (json['defaultHeightMm'] as num?)?.toDouble() ?? 2700,
     notes: json['notes'] as String? ?? '',
+    attachments: {
+      for (final item in (json['attachments'] as Map? ?? const {}).entries)
+        if (item.key is String && item.value is Map)
+          item.key as String: ElementFiles.fromJson(item.value as Map),
+    },
     nodes: ((json['nodes'] as List?) ?? const [])
         .map((e) => PlanNode.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList(),
@@ -1339,6 +1373,7 @@ class RoomMaterialSettings {
 }
 
 class RoomMeta {
+  final List<String> photoCaptions;
   RoomMeta({
     required this.id,
     required this.faceKey,
@@ -1350,12 +1385,14 @@ class RoomMeta {
     this.centroidY = 0,
     RoomMaterialSettings? materials,
     List<String>? photoPaths,
+    List<String>? photoCaptions,
     CeilingSpec? ceiling,
     HeatingSpec? heating,
     List<FinishLayer>? floorLayers,
     List<FinishLayer>? wallLayers,
   }) : materials = materials ?? RoomMaterialSettings(),
        photoPaths = photoPaths ?? [],
+       photoCaptions = photoCaptions ?? [],
        ceiling = ceiling ?? CeilingSpec(),
        heating = heating ?? HeatingSpec(),
        floorLayers = floorLayers ?? [],
@@ -1392,6 +1429,7 @@ class RoomMeta {
     'centroidY': centroidY,
     'materials': materials.toJson(),
     'photoPaths': photoPaths.toList(),
+    if (photoCaptions.isNotEmpty) 'photoCaptions': photoCaptions.toList(),
     'ceiling': ceiling.toJson(),
     'heating': heating.toJson(),
     'floorLayers': floorLayers.map((e) => e.toJson()).toList(),
@@ -1412,6 +1450,7 @@ class RoomMeta {
       centroidX: (json['centroidX'] as num?)?.toDouble() ?? 0,
       centroidY: (json['centroidY'] as num?)?.toDouble() ?? 0,
       materials: materials,
+      photoCaptions: (json['photoCaptions'] as List? ?? const []).whereType<String>().toList(),
       photoPaths: ((json['photoPaths'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),

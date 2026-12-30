@@ -1,3 +1,4 @@
+import '../widgets/element_attachments.dart';
 import '../widgets/cad_focus.dart';
 import '../widgets/ivory_projections.dart';
 import 'dart:math' as math;
@@ -80,11 +81,17 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   VoidCallback? _restoreDrag;
   final _contacts = <int>{};
   bool _navigationOnly = false;
+  Offset? _touchOrigin;
+  bool _panning = false;
 
   void _pointerDown(PointerDownEvent event) {
     _contacts.add(event.pointer);
     _navigationOnly = _contacts.length > 1;
-    if (!_navigationOnly) return;
+    if (!_navigationOnly) {
+      _touchOrigin = event.localPosition;
+      return;
+    }
+    _touchOrigin = null;
     // ScaleGestureRecognizer may end the one-finger segment before
     // starting the pinch. Cancel the tentative edit before that happens.
     _cancelObjectDrag();
@@ -487,8 +494,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   }
 
   void _snapObjectGuides(PlanObject o) {
-    var bestX = 120.0;
-    var bestY = 120.0;
+    final radius = _viewportSize.isEmpty ? 80.0 :
+        (5.0 / _tx(_viewportSize).scale).clamp(8.0, 90.0).toDouble();
+    var bestX = radius;
+    var bestY = radius;
     double? sx;
     double? sy;
     for (final other in widget.floor.planObjects) {
@@ -602,14 +611,24 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   void _objectScaleStart(ScaleStartDetails d, Size size) {
     _pinchCamera = null;
     _restoreDrag = null;
+    _panning = false;
     if (_navigationOnly || d.pointerCount >= 2) {
       _pinchCamera = _camera ?? _fitCamera(size);
       _pinchStartFocal = d.localFocalPoint;
       _pinchStartScale = 1;
       return;
     }
-    final o = _near(_screenToMm(d.localFocalPoint, size));
-    if (o != null) {
+    // Resolve the original hit, before the drag recognizer crosses its slop.
+    final start = _touchOrigin ?? d.localFocalPoint;
+    final o = _near(_screenToMm(start, size));
+    if (o == null) {
+      _panning = true;
+      _pinchCamera = _camera ?? _fitCamera(size);
+      _pinchStartFocal = start;
+      _pinchStartScale = 1;
+      return;
+    }
+    {
       final x = o.xMm, y = o.yMm, angle = o.rotationDeg;
       final elevation = o.elevationMm;
       _restoreDrag = () {
@@ -621,12 +640,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     final tx = _tx(size);
     setState(() {
-      _gestureObjectId = o?.id;
-      _selectedId = o?.id;
+      _gestureObjectId = o.id;
+      _selectedId = o.id;
       _gestureSnapAngleDeg = null;
-      _gestureGrabOffset = o == null
-          ? Offset.zero
-          : d.localFocalPoint - (tx.origin + Offset(o.xMm, o.yMm) * tx.scale);
+      _gestureGrabOffset = start - (tx.origin + Offset(o.xMm, o.yMm) * tx.scale);
       _gestureDirty = false;
     });
     _notifySelection();
@@ -637,7 +654,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (d.pointerCount >= 2 || _pinchCamera != null) {
       // Ignore the remaining finger until the pinch ends. Flutter resets
       // its scale and focal point when the pointer count changes.
-      if (d.pointerCount < 2) return;
+      if (d.pointerCount < 2 && !_panning) return;
+      if (d.pointerCount >= 2 && _panning) {
+        _panning = false;
+        _pinchCamera = null;
+      }
       if (_pinchCamera == null) {
         _cancelObjectDrag();
         _pinchCamera = _camera ?? _fitCamera(size);
@@ -726,6 +747,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Future<void> _objectScaleEnd(ScaleEndDetails d) async {
     _restoreDrag = null;
     if (_pinchCamera != null) {
+      _panning = false;
       _pinchCamera = null;
       return;
     }
@@ -745,13 +767,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (object != null) {
       _gestureDirty |= _syncLightingElectricalPoint(object);
     }
-    if (_gestureDirty) await widget.onChanged();
+    final changed = _gestureDirty;
     if (mounted)
       setState(() {
         _gestureObjectId = null;
         _gestureSnapAngleDeg = null;
         _gestureDirty = false;
       });
+    if (changed) await widget.onChanged();
   }
 
   PlanObject? _near(math.Point<double> p) {
@@ -762,12 +785,15 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       final a = o.rotationDeg * math.pi / 180;
       final localX = dx * math.cos(a) + dy * math.sin(a);
       final localY = -dx * math.sin(a) + dy * math.cos(a);
-      if (localX.abs() > o.widthMm / 2 + 100 ||
-          localY.abs() > o.depthMm / 2 + 100)
-        continue;
-      if(widget.embedded && !_livePlan && o.widthMm>0 && o.depthMm>0 &&
-          !IvoryProjections.instance.contains(o.catalogId,.5-localX/o.widthMm,.5-localY/o.depthMm))continue;
-      final dd = math.sqrt(dx * dx + dy * dy);
+      final extra = math.max(0.0, math.max(localX.abs()-o.widthMm/2,
+          localY.abs()-o.depthMm/2));
+      final scale = _viewportSize.isEmpty ? .08 : _tx(_viewportSize).scale;
+      final reach = math.min(250.0, (o.id == _selectedId ? 12 : 7)/scale);
+      if (extra > reach) continue;
+      if (extra == 0 && widget.embedded && !_livePlan && o.widthMm>0 && o.depthMm>0 &&
+          !IvoryProjections.instance.contains(o.catalogId,.5-localX/o.widthMm,.5-localY/o.depthMm) &&
+          o.id != _selectedId) continue;
+      final dd = (extra > 0 ? 1e9 + extra : 0.0) + math.sqrt(dx*dx+dy*dy);
       if (dd < distance) {
         distance = dd;
         best = o;
@@ -930,6 +956,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                       ?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 10),
+                ElementAttachments(widget.floor,'object:${o.id}',
+                  o.label.isEmpty?o.type.label:o.label, widget.onChanged),
                 TextField(
                   controller: label,
                   decoration: const InputDecoration(labelText: 'Подпись'),

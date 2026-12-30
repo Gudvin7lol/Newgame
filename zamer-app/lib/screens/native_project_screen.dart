@@ -33,7 +33,7 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _open();
+      if (mounted && widget.floor.walls.isNotEmpty) _open();
     });
   }
 
@@ -61,7 +61,16 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (widget.floor.walls.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Для 3D сначала начерти стены'),
+        const SizedBox(height:12),
+        FilledButton.icon(onPressed:widget.onOpen2D ?? widget.onClosed ?? () => Navigator.maybePop(context),
+          icon:const Icon(Icons.architecture),label:const Text('К плану')),
+      ]));
+    }
+    return Scaffold(
     backgroundColor:const Color(0xff181512),
     appBar: _error==null?null:AppBar(
       title: Text(widget.title),
@@ -92,4 +101,5 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
       ),
     ),
   );
+  }
 }

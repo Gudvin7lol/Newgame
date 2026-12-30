@@ -23,16 +23,16 @@ class PortableProjectBackup {
       for (final revision in copy.revisions) ...revision.floors,
     ];
     for (final floor in allFloors) {
-      for (final room in floor.roomMetas) {
-        for (var i = 0; i < room.photoPaths.length; i++) {
-          final name = room.photoPaths[i];
+      for (final paths in floor.imageLists) {
+        for (var i = 0; i < paths.length; i++) {
+          final name = paths[i];
           final data = photos[name];
           if (data == null)
             throw const FormatException('Фото отсутствует в копии');
           final ext = name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final file = File('${directory.path}/photo-${serial++}.$ext');
           await file.writeAsBytes(data, flush: true);
-          room.photoPaths[i] = file.path;
+          paths[i] = file.path;
         }
       }
     }
@@ -98,7 +98,7 @@ class ProjectBackupService {
     }
   }
 
-  /// ZIP v2 stores photos by room, so imported paths do not refer to the old
+  /// ZIP v2 stores photos by element, so imported paths do not refer to the old
   /// phone. Missing pictures stop export instead of producing a false backup.
   static Future<Uint8List> encodePortable(MeasureProject project) async {
     final data = project.toJson();
@@ -118,14 +118,20 @@ class ProjectBackupService {
     var total = 0;
     var count = 0;
     for (var f = 0; f < modelFloors.length; f++) {
-      final rooms = dataFloors[f]['roomMetas'] as List;
-      for (var r = 0; r < modelFloors[f].roomMetas.length; r++) {
-        final paths = modelFloors[f].roomMetas[r].photoPaths;
-        final savedPaths = (rooms[r] as Map)['photoPaths'] as List;
+      final dataFloor = dataFloors[f];
+      final targets = <List>[
+        for (final room in dataFloor['roomMetas'] as List) room['photoPaths'] as List,
+        for (final files in (dataFloor['attachments'] as Map? ?? const {}).values)
+          files['photoPaths'] as List,
+      ];
+      final sources = modelFloors[f].imageLists.toList();
+      for (var r = 0; r < sources.length; r++) {
+        final paths = sources[r];
+        final savedPaths = targets[r];
         for (var i = 0; i < paths.length; i++) {
           final file = File(paths[i]);
           if (!await file.exists()) {
-            throw FormatException('Не найдено фото помещения: ${paths[i]}');
+            throw FormatException('Не найдено фото элемента: ${paths[i]}');
           }
           final size = await file.length();
           total += size;
@@ -211,8 +217,8 @@ class ProjectBackupService {
         )) {
           throw const FormatException('В копии повреждены связи стен');
         }
-        for (final room in floor.roomMetas) {
-          for (final name in room.photoPaths) {
+        for (final paths in floor.imageLists) {
+          for (final name in paths) {
             if (!name.startsWith('photos/') ||
                 !expected.add(name) ||
                 !entries.containsKey(name)) {

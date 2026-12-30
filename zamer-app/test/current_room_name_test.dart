@@ -97,7 +97,9 @@ void main() {
     await tester.tapAt(tester.getTopLeft(viewer) +
         MatrixUtils.transformPoint(controller.value, scenePoint));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cashmere-room-details')));
+    expect(find.byKey(const ValueKey('room-edit-name')),findsNothing);
+    await tester.tapAt(tester.getTopLeft(viewer) +
+        MatrixUtils.transformPoint(controller.value, scenePoint));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('room-edit-name')), 'Кабинет');
     await tester.tap(find.text('Сохранить'));

@@ -192,7 +192,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             child:Material(color:ZamerKitColors.panel,elevation:3,shape:const CircleBorder(),
               child:IconButton(key:const ValueKey('fan-next-arc'),color:ZamerColors.accent,
                 tooltip:_next?'Основные инструменты':'Другие инструменты',
-                icon:Icon(_next?Icons.arrow_back_rounded:Icons.more_horiz),
+                icon:Icon(_next?Icons.arrow_back_rounded:Icons.arrow_forward_rounded),
                 onPressed:()=>setState((){_next=!_next;_scroll=0;}))))
           else if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
@@ -204,7 +204,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             color:ZamerColors.accent,elevation:3,shape:const CircleBorder(),
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:ZPressEffect(scale:.9, haptic:false, child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
-              onLongPress:widget.nextArc.isEmpty?_showAll:(){
+              onLongPress:widget.onHandChanged==null && widget.nextArc.isEmpty?_showAll:(){
                 setState(()=>_leftHanded=!_leftHanded);
                 widget.onHandChanged?.call(_leftHanded);
               },onTap:(){

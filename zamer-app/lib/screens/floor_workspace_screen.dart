@@ -19,7 +19,7 @@ import 'master_equipment_screen.dart';
 import 'master_profile_screen.dart';
 import 'measure_unified_workspace_screen.dart';
 import 'measurement_review_screen.dart';
-import 'photo_studio_screen.dart';
+import 'native_project_screen.dart';
 import 'projects_screen.dart';
 import 'rooms_screen.dart';
 import 'scan_plan_screen.dart';
@@ -164,21 +164,6 @@ class _FloorWorkspaceScreenState extends State<FloorWorkspaceScreen> {
       _planToolRequest.value = MeasurePlanTool.overview;
     }
     _planToolRequest.value = tool;
-  }
-
-  Future<void> _openPhoto() async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => PhotoStudioScreen(
-          floor: widget.floor,
-          rotation: -.65,
-          tilt: .82,
-          zoom: .92,
-          pan: Offset.zero,
-        ),
-      ),
-    );
   }
 
   Future<void> _switchFloor(FloorPlan floor) async {
@@ -497,7 +482,7 @@ class _FloorWorkspaceScreenState extends State<FloorWorkspaceScreen> {
         canRedo: _historyIndex < _history.length - 1,
         onMore: _showProjectActions,
         onOpen3D: () => _selectPrimaryMode(1),
-        onOpenPhoto: _openPhoto,
+        onOpenPhoto: () => _selectPrimaryMode(1),
         onOpenReview: _openMeasurementReview,
         planToolRequest: _planToolRequest,
         onOpenFloors: _showFloorPicker,
@@ -517,7 +502,10 @@ class _FloorWorkspaceScreenState extends State<FloorWorkspaceScreen> {
         title: 'Пространственная модель',
         subtitle: 'Realtime-сцена, прогулка, разрезы и фоторендер',
         icon: Icons.view_in_ar_outlined,
-        child: Floor3DScreen(
+        child: const bool.fromEnvironment('ZAMER_NATIVE_PROJECT')
+          ? NativeProjectScreen(floor:widget.floor,
+              onOpen2D:()=>_selectPrimaryMode(0), onClosed:()=>_selectPrimaryMode(0))
+          : Floor3DScreen(
           key: ValueKey(
             '3d-${widget.floor.nodes.length}-${widget.floor.walls.length}-'
             '${widget.floor.planObjects.length}-${widget.floor.electricalPoints.length}',

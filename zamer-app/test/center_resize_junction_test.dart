@@ -122,8 +122,11 @@ void main() {
     final point = painter.origin + Offset(start.xMm+550, start.yMm)*painter.mmToPx;
     await tester.tapAt(tester.getTopLeft(viewer) + MatrixUtils.transformPoint(controller.value,point));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Параметры стены'));
+    expect(find.byKey(const ValueKey('floating-wall-inspector')), findsNothing);
+    await tester.tapAt(tester.getTopLeft(viewer) + MatrixUtils.transformPoint(controller.value,point));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Длина от центра'), 200,
+      scrollable: find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).last);
     await tester.tap(find.text('Длина от центра'));
     await tester.pumpAndSettle();
     final input = find.byType(TextFormField);
