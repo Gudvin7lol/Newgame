@@ -175,6 +175,9 @@ jobs:
         run: |
           python3 zamer-app/tool/test_plan_joins.py
           python3 zamer-app/tool/test_large_project.py
+          lab=experiments/local_pathtracer
+          javac -d "$RUNNER_TEMP/walk" "$lab/app/src/main/java/ru/zamer/pathtracer/WalkCamera.java" "$lab/tests/WalkCameraTest.java"
+          java -cp "$RUNNER_TEMP/walk" ru.zamer.pathtracer.WalkCameraTest
 
       - name: Test app and compatible 3D renderer
         working-directory: zamer-app
@@ -216,7 +219,9 @@ jobs:
                   if dest.exists():
                       # The integration branch owns these modified P91 shaders.
                       # Never overwrite checked-in project adaptations from the demo APK.
-                      if str(rel) in {'preview.vert', 'preview.frag', 'trace.frag', 'display.frag', 'ssr.frag'}:
+                      if str(rel) in {'ao_cached.frag', 'ssgi_gather.frag', 'taa_reproject.frag', 'volume_light.frag', 'project_sky.frag'}:
+                          assert b'uniform highp float cameraTanHalf;' in dest.read_bytes(), name
+                      elif str(rel) in {'preview.vert', 'preview.frag', 'trace.frag', 'display.frag', 'ssr.frag'}:
                           assert dest.is_file(), name
                       else:
                           assert dest.read_bytes() == data, name
@@ -416,6 +421,10 @@ jobs:
               print('Verified R3.1 APK: 157 GLB, 314 images, no previous assets')
               for name in ('room_scan.rgba','room_finishes.rgba','trace.frag','preview.frag','display.frag','ssr.frag','ssgi_gather.frag','ssgi_composite.frag'):
                   assert z.getinfo('assets/'+name).file_size > 0, name
+              for name in ('preview.vert', 'preview.frag', 'project_sky.frag', 'ao_cached.frag', 'ssgi_gather.frag', 'ssr.frag', 'taa_reproject.frag', 'volume_light.frag'):
+                  shader = z.read('assets/'+name)
+                  assert b'uniform highp float cameraTanHalf;' in shader, name
+                  assert shader == (Path('experiments/local_pathtracer/app/src/main/assets')/name).read_bytes(), name
               for name in ('scene.mesh','scene_hd.mesh','reference.mesh','reference_base.rgba','photo_gi_probes.rgba16f','environment.rgba16f'):
                   assert 'assets/'+name not in names, name
               assert 'lib/arm64-v8a/libapp.so' in names
