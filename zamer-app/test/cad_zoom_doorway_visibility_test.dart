@@ -10,6 +10,8 @@ import 'package:zamer_app/services/geometry_service.dart';
 import 'package:zamer_app/services/plan_viewport_link.dart';
 import 'package:zamer_app/services/plan_visibility_service.dart';
 import 'package:zamer_app/widgets/cad_dimension_layout.dart';
+import 'package:zamer_app/widgets/cad_focus.dart';
+import 'package:zamer_app/services/room_interior_dimensions_service.dart';
 import 'package:zamer_app/widgets/cad_plan_painter.dart';
 import 'package:zamer_app/widgets/cad_plan_painter_v2.dart';
 
@@ -43,9 +45,10 @@ FloorPlan _twoRooms() {
 }
 
 Future<ByteData> _pixels(FloorPlan floor, {
-    bool showWalls = true, bool showOpenings = true,
+    CadFocus? focus, bool showWalls = true, bool showOpenings = true,
     bool grid = true, bool showConstruction = true}) async {
   final categories = <PlanDisplayLayer>{
+    PlanDisplayLayer.furniture,
     if (showWalls) PlanDisplayLayer.walls,
     if (showOpenings) PlanDisplayLayer.openings,
   };
@@ -53,7 +56,7 @@ Future<ByteData> _pixels(FloorPlan floor, {
   final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 260, 460));
   CadPlanPainterV2(
     floor: floor, mmToPx: .1, origin: const Offset(30, 30),
-    blueprint: true, showGrid: grid, showDimensions: false, showDepth: false,
+    focus: focus, blueprint: true, showGrid: grid, showDimensions: false, showDepth: false,
     visibleCategories: categories,
     visibleLayers: showConstruction ? ProjectLayer.values.toSet() : <ProjectLayer>{},
   ).paint(canvas, const Size(260, 460));
@@ -70,6 +73,44 @@ Future<ByteData> _pixels(FloorPlan floor, {
 int _pixel(ByteData data, int x, int y) => data.getUint32((y * 260 + x) * 4);
 
 void main() {
+  test('CAD dimensions follow selection on both sides of a partition', () {
+    final floor = _twoRooms();
+    final faces = GeometryService.roomFaces(floor);
+    final face = faces.first;
+    int count(CadFocus focus, double px) => faces.fold<int>(0, (total, f) =>
+      total + RoomInteriorDimensionsService.forFace(f)
+          .where((d) => focus.includes(d, f, px)).length);
+    expect(count(const CadFocus(), .15), 0);
+    expect(count(CadFocus(room: face.key), .05), 2);
+    expect(count(CadFocus(room: face.key), .15), 4);
+    expect(count(const CadFocus(wall: 'cross'), .05), 2);
+    expect(count(const CadFocus(wall: 'cross', opening: 'passage'), .05), 0);
+    expect(count(const CadFocus(object: 'chair'), .15), 0);
+    expect(count(const CadFocus(all: true), .05), 8);
+  });
+
+  test('CAD highlights the selected geometry without changing the saved plan', () async {
+    final floor = _twoRooms();
+    floor.planObjects.add(PlanObject(id: 'chair', type: PlanObjectType.furniture,
+      catalogId: 'chair', xMm: 1000, yMm: 1000, widthMm: 500, depthMm: 500,
+      heightMm: 850, rotationDeg: 35));
+    final saved = floor.toJson().toString();
+    final top = GeometryService.roomFaces(floor).firstWhere((f) => f.centroid.y < 2000);
+    final plain = await _pixels(floor);
+    for (final (focus, x, y) in [
+      (CadFocus(room: top.key), 75, 75),
+      (const CadFocus(wall: 'ab'), 130, 30),
+      (const CadFocus(wall: 'cross', opening: 'passage'), 130, 230),
+      (const CadFocus(object: 'chair'), 130, 130),
+    ]) {
+      final image = await _pixels(floor, focus: focus);
+      expect(_pixel(image, x, y), isNot(_pixel(plain, x, y)));
+      expect(_pixel(image, 130, 350), _pixel(plain, 130, 350));
+    }
+    expect(floor.toJson().toString(), saved);
+  });
+
+
   testWidgets('production CAD tracks zoom immediately without a tap or '
       'rebuilding the editor during pan', (tester) async {
     tester.view.physicalSize = const Size(480, 1100);
@@ -93,6 +134,8 @@ void main() {
     final canvas = find.byKey(const ValueKey('measure-shared-canvas'));
     CadPlanPainter painter() => tester.widget<CustomPaint>(canvas).painter! as CadPlanPainter;
     expect(painter().blueprint, isTrue);
+    expect(painter().focus!.hasDimensions, isFalse);
+    expect(painter().visibleCategories, isNot(contains(PlanDisplayLayer.dimensions)));
     expect(painter().zoom, closeTo(PlanViewportSnapshot.canvasScale(controller.value), 1e-8));
     // Select a real point on the top wall, away from inside dimension text.
     final point = MatrixUtils.transformPoint(controller.value,
@@ -100,6 +143,8 @@ void main() {
     await tester.tapAt(tester.getTopLeft(viewer) + point);
     await tester.pumpAndSettle();
     expect(painter().selectedWallId, 'ab');
+    expect(painter().focus!.wall, 'ab');
+    expect(painter().visibleCategories, contains(PlanDisplayLayer.dimensions));
 
     // The existing pinch gesture path must update the painter before either
     // finger is released, not only after another selection rebuilds the UI.

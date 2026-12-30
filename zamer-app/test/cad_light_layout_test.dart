@@ -35,6 +35,8 @@ void main(){
       outer:const [ZamerKitCommand('nodes','Узлы',Icons.edit)],
       onCommand:commands.add,
     )))));
+    final arc = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is CashmereFanArcPainter);
+    expect(arc, findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('fan-expand')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('fan-item-nodes')));

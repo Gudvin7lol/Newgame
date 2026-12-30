@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../design_system/zamer_master_components.dart';
+
 import '../design_system/zamer_tokens.dart';
 import '../services/object_catalog.dart';
 import '../widgets/zamer157_photo.dart';
@@ -177,17 +177,66 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     );
   }
 
-  Widget _content(List<ObjectCatalogItem> items) => Column(
+  String _count(int n) {
+    final tail = n % 100;
+    if (tail >= 11 && tail <= 14) return '$n моделей';
+    if (n % 10 == 1) return '$n модель';
+    if (n % 10 >= 2 && n % 10 <= 4) return '$n модели';
+    return '$n моделей';
+  }
+
+  Widget _group(String name, IconData icon) {
+    final active = _category == name;
+    final ink = active ? ZamerColors.accentInk : ZamerColors.gray300;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(button: true, selected: active, child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => setState(() { _category = name; _filter = 'Все'; }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 190),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: active ? const [ZamerColors.cream, ZamerColors.beige]
+                  : const [ZamerColors.surfaceHigh, ZamerColors.surface]),
+            border: Border.all(color: active ? ZamerColors.cream : ZamerColors.outline),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedScale(scale: active ? 1.08 : 1, duration: const Duration(milliseconds: 180),
+              child: Icon(icon, size: 18, color: ink)),
+            const SizedBox(width: 7),
+            Text(name, style: TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      )),
+    );
+  }
+
+  Widget _content(List<ObjectCatalogItem> items) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final columns = (MediaQuery.sizeOf(context).width / 177).floor().clamp(2, 6).toInt();
+    final footer = 32 + MediaQuery.textScalerOf(context).scale(30);
+    final filterKey = (_category, _filter, _favoritesOnly, _search.text.trim());
+    return Column(
         children: [
-          if(!widget.embedded)
-            Row(children:[
-              BackButton(onPressed:widget.onBack??()=>Navigator.maybePop(context)),
-              const Expanded(child:Text('Каталог',style:TextStyle(fontSize:21,fontWeight:FontWeight.w700))),
-              Text('${items.length} моделей',style:ZamerTypography.caption),
-              IconButton(tooltip:'Избранное',isSelected:_favoritesOnly,
-                icon:const Icon(Icons.favorite_border),selectedIcon:const Icon(Icons.favorite),
-                onPressed:()=>setState(()=>_favoritesOnly=!_favoritesOnly)),
-            ]),
+          if (!widget.embedded)
+            Padding(padding: const EdgeInsets.only(right: 6, top: 3, bottom: 8),
+              child: Row(children: [
+                BackButton(onPressed: widget.onBack ?? () => Navigator.maybePop(context)),
+                const Expanded(child: Text('Каталог', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 24, letterSpacing: -.7, fontWeight: FontWeight.w700))),
+                AnimatedSwitcher(duration: Duration(milliseconds: reduce ? 0 : 160),
+                  child: Text(_count(items.length), key: ValueKey(items.length),
+                    style: ZamerTypography.caption.copyWith(color: ZamerColors.beige))),
+                const SizedBox(width: 5),
+                IconButton(tooltip: 'Избранное', isSelected: _favoritesOnly,
+                  icon: const Icon(Icons.favorite_border_rounded),
+                  selectedIcon: const Icon(Icons.favorite_rounded, color: ZamerColors.accent),
+                  onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly)),
+              ])),
           if(widget.embedded)
           Padding(
             padding: EdgeInsets.fromLTRB(16, widget.embedded ? 10 : 0, 16, 8),
@@ -195,7 +244,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
               children: [
                 Expanded(child: Text(widget.singleFurnitureView
                     ? 'Мебель' : 'Оснащение', style: ZamerTypography.h2)),
-                Text('${items.length} моделей', style: ZamerTypography.caption),
+                Text(_count(items.length), style: ZamerTypography.caption),
               ],
             ),
           ),
@@ -210,6 +259,12 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                       controller: _search,
                       decoration: InputDecoration(
                         hintText: 'Диван, ванна, холодильник…',
+                        filled: true, fillColor: ZamerColors.surface,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: ZamerColors.outline)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: ZamerColors.accent)),
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _search.text.isEmpty
                             ? null
@@ -258,63 +313,75 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
           ),
           const SizedBox(height: 8),
           if (!widget.singleFurnitureView) SizedBox(
-            height: 38,
+            height: 41,
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               scrollDirection: Axis.horizontal,
               children: [
-                for (final label in ['Все', ..._categories.map((entry) => entry.$1)])
-                  Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(
-                    label: Text(label), selected: _category == label,
-                    onSelected: (_) => setState(() { _category = label; _filter = 'Все'; }),
-                  )),
+                _group('Все', Icons.grid_view_rounded),
+                for (final (label, icon) in _categories) _group(label, icon),
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: items.isEmpty
-                      ? const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(20),
-                            child: Text(
-                              'По этим фильтрам ничего не найдено',
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        )
-                      : GridView.builder(
-                          keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: EdgeInsets.fromLTRB(10, 0, 10, 12+MediaQuery.viewInsetsOf(context).bottom),
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: (MediaQuery.sizeOf(context).width/184).floor().clamp(2,6).toInt(),
-                            childAspectRatio: .78,
-                            crossAxisSpacing: 7,
-                            mainAxisSpacing: 7,
-                          ),
-                          itemCount: items.length,
-                          itemBuilder: (_, index) => _EquipmentCard(
-                            item: items[index],
-                            favorite: _favorites.contains(items[index].id),
-                            renderModelPreview: widget.renderModelPreviews,
-                            onFavorite: () => setState(() {
-                              if (!_favorites.add(items[index].id)) {
-                                _favorites.remove(items[index].id);
-                              }
-                            }),
-                            onAdd: () => _add(items[index]),
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 14),
+          Expanded(child: items.isEmpty
+            ? Center(child: SingleChildScrollView(child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(_favoritesOnly ? Icons.favorite_border : Icons.search_off,
+                    size: 36, color: ZamerColors.accent),
+                  const SizedBox(height: 10),
+                  Text(_favoritesOnly && _favorites.isEmpty
+                      ? 'Нажми на сердечко, чтобы добавить модель в избранное'
+                      : 'По этим фильтрам ничего не найдено', textAlign: TextAlign.center),
+                  TextButton(onPressed: () => setState(() {
+                    _filter = _category = 'Все';
+                    _favoritesOnly = false;
+                    _search.clear();
+                  }), child: const Text('Показать все модели')),
+                ]),
+              )))
+            : LayoutBuilder(builder: (context, box) {
+                final side = (box.maxWidth - 28 - (columns - 1) * 12) / columns;
+                return GridView.builder(
+                  key: ValueKey(filterKey),
+                  primary: false,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(14, 0, 14, 14 + MediaQuery.viewInsetsOf(context).bottom),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns, mainAxisExtent: side + footer,
+                    crossAxisSpacing: 12, mainAxisSpacing: 14,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (_, index) {
+                    final item = items[index];
+                    final card = _EquipmentCard(
+                      item: item, favorite: _favorites.contains(item.id),
+                      renderModelPreview: widget.renderModelPreviews,
+                      onFavorite: () => setState(() {
+                        if (!_favorites.add(item.id)) _favorites.remove(item.id);
+                      }),
+                      onAdd: () => _add(item),
+                    );
+                    if (reduce || index >= 3 * columns) return card;
+                    // Animate the first screen only. Scrolling never waits for a reveal.
+                    final delay = (index ~/ columns) * 36 + (index % columns) * 14;
+                    return TweenAnimationBuilder<double>(
+                      key: ValueKey('catalog-card-${item.id}'),
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: Duration(milliseconds: 240 + delay),
+                      curve: Interval(delay / (240 + delay), 1, curve: Curves.easeOutCubic),
+                      child: card,
+                      builder: (context, progress, child) => Opacity(opacity: progress,
+                        child: Transform.translate(offset: Offset(0, 13 * (1 - progress)),
+                          child: Transform.scale(scale: .975 + .025 * progress, child: child))),
+                    );
+                  },
+                );
+              })),
         ],
       );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -324,8 +391,15 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     }
     return Scaffold(
       backgroundColor: ZamerColors.background,
-      resizeToAvoidBottomInset:false,
-      body: SafeArea(child: content),
+      resizeToAvoidBottomInset: false,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xff352a22), ZamerColors.background, Color(0xff1e1a16)],
+          stops: [0, .39, 1],
+        )),
+        child: SafeArea(child: content),
+      ),
     );
   }
 }
@@ -348,20 +422,14 @@ class _EquipmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: ZamerColors.surface,
-        borderRadius: BorderRadius.circular(10),
+        elevation: 3,
+        shadowColor: const Color(0x66000000),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(19),
+          side: BorderSide(color: favorite ? ZamerColors.beige : ZamerColors.outline)),
         clipBehavior: Clip.antiAlias,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: ZamerColors.outline),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AspectRatio(aspectRatio: 1, child: Stack(fit: StackFit.expand, children: [
+                    const ColoredBox(color: Color(0xffe7dfd4)),
                     if (renderModelPreview && item.id.startsWith('zm_'))
                       Zamer157Photo(id: item.id, fallback: _FallbackPreview(item: item))
                     else if (renderModelPreview)
@@ -376,64 +444,48 @@ class _EquipmentCard extends StatelessWidget {
                       )
                     else
                       _FallbackPreview(item: item),
-                    Positioned(
-                      top: 2,
-                      right: 2,
-                      child: IconButton(
-                        tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
-                        onPressed: onFavorite,
-                        icon: Icon(
-                          favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          color: favorite ? const Color(0xff9a4123) : const Color(0xff24201e),
-                          size: 19,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 6,
-                      bottom: 6,
-                      child: SizedBox.square(
-                        dimension: 34,
-                        child: FilledButton(
-                          onPressed: onAdd,
-                          style: FilledButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            shape: const CircleBorder(),
-                          ),
-                          child: const Icon(Icons.add_rounded, size: 23),
-                        ),
-                      ),
-                    ),
-                  ],
+            Positioned(top: 2, right: 2, child: IconButton(
+              tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
+              onPressed: onFavorite,
+              icon: DecoratedBox(decoration: const BoxDecoration(
+                shape: BoxShape.circle, color: Color(0xeafffaf2)),
+                child: Padding(padding: const EdgeInsets.all(7),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 195),
+                    transitionBuilder: (child, a) => ScaleTransition(
+                      scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: child),
+                    child: Icon(favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      key: ValueKey(favorite), color: favorite ? const Color(0xffa44a27) : ZamerColors.graphite,
+                      size: 18),
+                  ),
+                )),
+            )),
+            Positioned(right: 7, bottom: 7, child: SizedBox.square(
+              dimension: 40,
+              child: FilledButton(
+                onPressed: onAdd,
+                style: FilledButton.styleFrom(
+                  backgroundColor: ZamerColors.graphite, foregroundColor: ZamerColors.cream,
+                  elevation: 3, padding: EdgeInsets.zero, shape: const CircleBorder(),
                 ),
+                child: const Icon(Icons.add_rounded, size: 24),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(7, 6, 7, 7),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZamerTypography.bodySmall.copyWith(
-                        color: ZamerColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${item.widthMm.round()} × ${item.depthMm.round()} × ${item.heightMm.round()}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZamerTypography.caption,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+            )),
+          ])),
+          Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: ZamerTypography.bodySmall.copyWith(fontSize: 14, height: 1.2,
+                    color: ZamerColors.textPrimary, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                  child: Text('${item.widthMm.round()} × ${item.depthMm.round()} × ${item.heightMm.round()} мм',
+                    maxLines: 1, style: ZamerTypography.caption.copyWith(color: ZamerColors.beige))),
+              ],
+            ),
+          )),
+        ]),
       );
 }
 

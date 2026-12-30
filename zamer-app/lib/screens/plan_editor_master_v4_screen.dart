@@ -47,6 +47,9 @@ import '../services/wall_topology_diagnostics.dart';
 import '../services/wall_topology_repair_service.dart';
 import '../services/wall_drag_touch_policy.dart';
 import '../widgets/cad_dimension_layout.dart';
+import '../widgets/cad_focus.dart';
+import '../widgets/ivory_projections.dart';
+import '../services/plan_object_paint_order.dart';
 import '../widgets/cad_plan_painter.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import '../renderer3d/scene_fingerprint.dart';
@@ -526,7 +529,44 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       ]);
   }
 
-  bool _cadFurniture=true, _cadLabels=true, _cadDimensions=true;
+  bool _cadFurniture=true, _cadLabels=true, _cadDimensions=false;
+
+  CadFocus get _focus => CadFocus(
+    room: _selectedRoomFaceKey,
+    object: _selectedObjectId,
+    wall: _selectedOpeningId == null ? _selectedWallId : _selectedOpeningWallId,
+    opening: _selectedOpeningId,
+    all: widget.planTool == MeasurePlanTool.dimensions ||
+        (!_liveProjection && _cadDimensions) ||
+        (_liveProjection && _visibleCategories.contains(PlanDisplayLayer.dimensions)),
+  );
+
+  PlanObject? _pickModel(Offset point) {
+    final world = _toMm(point);
+    for (final o in PlanObjectPaintOrder.ordered(floor.planObjects).reversed) {
+      if (!_visibleLayers.contains(o.layer) || o.widthMm <= 0 || o.depthMm <= 0 ||
+          (o.elevationMm > 2300 && !o.catalogId.startsWith('architecture.'))) continue;
+      final category = switch (o.type) {
+        PlanObjectType.furniture => PlanDisplayLayer.furniture,
+        PlanObjectType.sanitary || PlanObjectType.waterPoint ||
+        PlanObjectType.drainPoint => PlanDisplayLayer.sanitary,
+        PlanObjectType.radiator => PlanDisplayLayer.engineering,
+        PlanObjectType.lighting => PlanDisplayLayer.electrical,
+        _ => PlanDisplayLayer.structures,
+      };
+      if (!_visibleCategories.contains(category) ||
+          (!_liveProjection && category == PlanDisplayLayer.furniture && !_cadFurniture)) continue;
+      final dx = world.x - o.xMm, dy = world.y - o.yMm;
+      final angle = o.rotationDeg * math.pi / 180;
+      final u = .5 + (dx*math.cos(angle) + dy*math.sin(angle)) / o.widthMm;
+      final v = .5 + (dy*math.cos(angle) - dx*math.sin(angle)) / o.depthMm;
+      if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+      if (!_liveProjection && !IvoryProjections.instance.contains(o.catalogId, u, v)) continue;
+      return o;
+    }
+    return null;
+  }
+
   Future<void> _cadLayers() async {
     await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,
       backgroundColor:ZamerColors.surface,builder:(ctx)=>SafeArea(child:StatefulBuilder(
@@ -567,7 +607,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
             })]),
             option('Контуры мебели',_cadFurniture,(v)=>_cadFurniture=v),
             option('Названия и площади',_cadLabels,(v)=>_cadLabels=v),
-            option('Размерные цепи',_cadDimensions,(v)=>_cadDimensions=v),
+            option('Размерные цепи всей квартиры',_cadDimensions,(v)=>_cadDimensions=v),
             option('Размеры по осям',_cadAxes,(v)=>_cadAxes=v),
             option('Сетка',_grid,(v)=>_grid=v),
             option('Привязки',_snapping,(v)=>_snapping=v),
@@ -737,6 +777,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       _nodeDragChanged = false;
       _selectedNodeId = null;
       _selectedWallId = null;
+      _selectedObjectId = null;
+      _selectedRoomFaceKey = null;
       // Switching tools in the middle of a wall gesture is cancellation,
       // not approval of its last intermediate position.
       if (_dragWallStartFloor != null) {
@@ -898,7 +940,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   PlanWall? _wallNear(Offset point) {
     PlanWall? result;
-    var best = 34 / _scale;
+    final precise = widget.nativeKitV2 && widget.planTool == MeasurePlanTool.select;
+    var best = double.infinity;
     for (final wall in floor.walls) {
       if (!_visibleCategories.contains(PlanDisplayLayer.walls) ||
           !_visibleLayers.contains(
@@ -908,7 +951,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       final b = floor.nodeById(wall.endNodeId);
       if (a == null || b == null) continue;
       final d = _distanceToSegment(point, _toCanvas(a), _toCanvas(b));
-      if (d < best) {
+      final reach = precise ? math.max(7 / _scale, wall.thicknessMm * _mmToPx / 2 + 2 / _scale)
+          : 34 / _scale;
+      if (d <= reach && d < best) {
         best = d;
         result = wall;
       }
@@ -1235,6 +1280,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       floor, wallId: wall.id, offsetMm: 0,
     ).isValid) return;
     setState(() {
+      _selectedObjectId = _selectedRoomFaceKey = null;
+      _selectedOpeningWallId = _selectedOpeningId = null;
       _selectedWallId = wall.id;
       _dragWallId = wall.id;
       _dragWallStartFloor = FloorPlan.fromJson(floor.toJson());
@@ -1385,20 +1432,27 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     // A tap in the deliberate navigation mode must never create a wall.
     if (_moveCameraInsteadOfDrawing) return;
     final p = details.localPosition;
-    if(widget.nativeKitV2 && !_liveProjection &&
-        (widget.planTool==MeasurePlanTool.select || widget.planTool==MeasurePlanTool.overview)){
-      if(_cadDimensions){
+    if(widget.nativeKitV2 &&
+        (widget.planTool==MeasurePlanTool.select || (!_liveProjection && widget.planTool==MeasurePlanTool.overview))){
+      final active = _focus;
+      if(!_liveProjection && active.hasDimensions){
         final layout=CadDimensionLayout(_scale);
         for(final face in _faces){
           if(face.edges.any((edge)=>floor.wallById(edge.wallId)?.isCurved!=false))continue;
           for(final d in RoomInteriorDimensionsService.forFace(face)){
+            if (!active.includes(d, face, _mmToPx * _scale)) continue;
             final a=_origin+Offset(d.start.x,d.start.y)*_mmToPx,b=_origin+Offset(d.end.x,d.end.y)*_mmToPx;
             final rect=layout.place(a,b,d.lengthMm.round());
             if(rect==null || !rect.contains(p))continue;
             final edge=face.edges[d.startEdgeIndex];
-            final w=floor.wallById(edge.wallId);
+            final w=floor.wallById(!active.all && active.wall != null ? active.wall! : edge.wallId);
             if(w==null||w.isCurved)continue;
-            setState(()=>_selectedWallId=w.id);
+            setState(() {
+              _selectedWallId = w.id;
+              _selectedRoomFaceKey = _selectedObjectId = null;
+              _selectedOpeningWallId = _selectedOpeningId = null;
+            });
+            widget.onSelectionChanged?.call('wall');
             await _resizeSelectedWall(faceKey:face.key);
             return;
           }
@@ -1406,7 +1460,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       }
       final opening=_visibleCategories.contains(PlanDisplayLayer.openings)?_openingNear(p):null;
       final wall=opening==null?_wallNear(p):null;
-      final face=wall==null && opening==null?_roomAt(p):null;
+      final object = wall == null && opening == null && widget.planTool == MeasurePlanTool.select
+          ? _pickModel(p) : null;
+      final face=wall==null && opening==null && object==null ? _roomAt(p):null;
       final again=opening!=null && opening.opening.id==_selectedOpeningId;
       final sameWall=wall!=null && wall.id==_selectedWallId;
       final sameRoom=face != null && face.key == _selectedRoomFaceKey;
@@ -1414,13 +1470,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         _selectedOpeningWallId=opening?.wall.id;
         _selectedOpeningId=opening?.opening.id;
         _selectedWallId=wall?.id;
+        _selectedObjectId=object?.id;
         _selectedRoomFaceKey=face?.key;
         _selectedNodeId=null;
         _roomSummaryHidden=false;
       });
       widget.onSelectionChanged?.call(opening!=null?
         (opening.opening.type==OpeningType.door?'door':'window'):
-        wall!=null?'wall':face==null?null:'room');
+        wall!=null?'wall':object!=null?'object':face==null?null:'room');
       if(again && opening!=null)await _editOpening(opening.wall,opening.opening);
       if(sameWall)await _resizeSelectedWall();
       if(sameRoom && face != null && _selectedRoomMeta != null) {
@@ -1985,11 +2042,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   ({PlanWall wall, WallOpening opening, double positionMm})?
       _openingNear(Offset canvasPoint) {
-    final radius = 28 / _scale;
+    final radius = (widget.nativeKitV2 && widget.planTool == MeasurePlanTool.select ? 8 : 28) / _scale;
     ({PlanWall wall, WallOpening opening, double positionMm})? best;
     var bestDistance = double.infinity;
     for (final wall in floor.walls) {
-      if (wall.isCurved) continue;
+      if (wall.isCurved || !_visibleLayers.contains(
+          wall.demolition ? ProjectLayer.demolition : wall.projectLayer)) continue;
       final a = floor.nodeById(wall.startNodeId);
       final b = floor.nodeById(wall.endNodeId);
       if (a == null || b == null) continue;
@@ -4084,6 +4142,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                               mmToPx: _mmToPx,
                               origin: _origin,
                               selectedWallId: _selectedWallId,
+                              focus: widget.nativeKitV2 ? _focus : null,
                               showGrid: _grid,
                               blueprint: blueprint,
                               projectionOverlay: live && _projectionReady == true &&
@@ -4097,14 +4156,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                                       (layer != PlanDisplayLayer.roomLabels || _cadLabels) &&
                                       (layer != PlanDisplayLayer.furniture || _cadFurniture) &&
                                       (layer != PlanDisplayLayer.dimensions || _cadDimensions)))) layer,
-                                if (blueprint && _cadDimensions) PlanDisplayLayer.dimensions,
+                                if (blueprint && (_cadDimensions || _focus.hasDimensions))
+                                  PlanDisplayLayer.dimensions,
                                 if(blueprint && _cadAxes) PlanDisplayLayer.axisDimensions,
                                 if (widget.planTool == MeasurePlanTool.dimensions)
                                   PlanDisplayLayer.dimensions,
                               },
                               collisionKinds: live && _cleanPlan ? const <PlanCollisionKind>{} : _collisionKinds,
                               showOpeningDimensions:
-                                  widget.planTool == MeasurePlanTool.openings,
+                                  widget.planTool == MeasurePlanTool.openings ||
+                                  (blueprint && _selectedOpeningId != null),
                             ),
                             foregroundPainter: _wallPreviewPainter(),
                           ),
@@ -4323,7 +4384,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   (widget.planTool == MeasurePlanTool.select ||
                    widget.planTool == MeasurePlanTool.overview))
                 _wallContextInspector(),
-              if ((widget.planTool == MeasurePlanTool.openings || blueprint) &&
+              if ((widget.planTool == MeasurePlanTool.openings || blueprint || widget.nativeKitV2) &&
                   _selectedOpening != null && _dragOpeningId == null)
                 _openingContextInspector(),
               // A single compact control opens the full material picker.

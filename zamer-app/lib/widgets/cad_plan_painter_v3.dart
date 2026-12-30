@@ -4,6 +4,7 @@ import 'ivory_projections.dart';
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import 'cad_focus.dart';
 import '../services/plan_visibility_service.dart';
 import '../services/imported_top_view_assets.dart';
 import 'cad_plan_painter_v2.dart';
@@ -17,6 +18,7 @@ class CadPlanPainterV3 extends CustomPainter {
     required this.mmToPx,
     required this.origin,
     this.selectedWallId,
+    this.focus,
     this.showGrid = true,
     this.showDimensions = true,
     this.zoom = 1.0,
@@ -39,6 +41,7 @@ class CadPlanPainterV3 extends CustomPainter {
   final double mmToPx;
   final Offset origin;
   final String? selectedWallId;
+  final CadFocus? focus;
   final bool showGrid;
   final bool showDimensions;
   final double zoom;
@@ -57,6 +60,7 @@ class CadPlanPainterV3 extends CustomPainter {
       mmToPx: mmToPx,
       origin: origin,
       selectedWallId: selectedWallId,
+      focus: focus,
       showGrid: showGrid,
       showDimensions: showDimensions,
       zoom: zoom,

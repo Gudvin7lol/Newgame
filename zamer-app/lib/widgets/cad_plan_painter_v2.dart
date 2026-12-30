@@ -5,6 +5,7 @@ import 'cad_dimension_layout.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
+import 'cad_focus.dart';
 import '../services/doorway_floor_service.dart';
 import '../services/geometry_service.dart';
 import '../services/herringbone_layout.dart';
@@ -41,6 +42,7 @@ class CadPlanPainterV2 extends CustomPainter {
     required this.mmToPx,
     required this.origin,
     this.selectedWallId,
+    this.focus,
     this.showGrid = true,
     this.showDimensions = true,
     this.zoom = 1.0,
@@ -61,6 +63,7 @@ class CadPlanPainterV2 extends CustomPainter {
   final double mmToPx;
   final Offset origin;
   final String? selectedWallId;
+  final CadFocus? focus;
   final bool showGrid;
   final bool showDimensions;
   final double zoom;
@@ -141,6 +144,7 @@ class CadPlanPainterV2 extends CustomPainter {
     if (visibleCategories.contains(PlanDisplayLayer.electrical)) {
       _electrical(canvas);
     }
+    _highlight(canvas, faces);
     final layout = CadDimensionLayout(zoom);
     if (showDimensions) {
       if (visibleCategories.contains(PlanDisplayLayer.dimensions)) {
@@ -151,9 +155,10 @@ class CadPlanPainterV2 extends CustomPainter {
       if (visibleCategories.contains(PlanDisplayLayer.axisDimensions)) {
         _outerDimensions(canvas);
       }
-      _controlDimensions(canvas);
+      if (focus == null || focus!.all) _controlDimensions(canvas);
     }
-    if (visibleCategories.contains(PlanDisplayLayer.roomLabels)) {
+    if (visibleCategories.contains(PlanDisplayLayer.roomLabels) &&
+        (!blueprint || focus == null || focus!.all || mmToPx * zoom >= .032)) {
       _roomLabels(canvas, faces, layout);
     }
     if (collisionKinds.isNotEmpty) _collisionOverlay(canvas);
@@ -273,17 +278,18 @@ class CadPlanPainterV2 extends CustomPainter {
     if(b.isEmpty||!b.isFinite){canvas.restore();return;}
     final tint=MaterialCatalog.byId(s.floorMaterialId).color;
     final base=Color.lerp(const Color(0xfffaf7f1),tint,tile ? 0.15 : 0.19)!;
+    final detail = ((math.min(w,h)*z - 3) / 18).clamp(0.0,1.0).toDouble();
     final shadow=Paint()..style=PaintingStyle.stroke
-      ..color=tile?const Color(0x98675e52):const Color(0x80766b59)
-      ..strokeWidth=math.max((tile ? 0.85 : 0.66)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
+      ..color=const Color(0xff79684f).withValues(alpha: (tile ? .21 : .17) + .09 * detail)
+      ..strokeWidth=math.max((tile ? 0.60 : 0.48)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
     if(!tile&&s.laminatePattern=='herringbone'){
       _herringbone(canvas,b,s,base,anchor);
     }else{
       final phase=anchor+Offset(tile?s.tileOffsetXMm:s.laminateOffsetXMm,
           tile?s.tileOffsetYMm:s.laminateOffsetYMm)*mmToPx;
       final pattern=tile?s.tilePattern:s.laminateOffsetMode;
-      final lines=Path(),shades=[for(final c in [base,Color.lerp(base,Colors.white,.31)!,
-        Color.lerp(base,const Color(0xffc7b69d),.105)!]) Paint()..color=c];
+      final lines=Path(),shades=[for(final c in [base,Color.lerp(base,Colors.white,.17)!,
+        Color.lerp(base,const Color(0xffc7b69d),.055)!]) Paint()..color=c];
       final last=((b.bottom-phase.dy)/h).ceil();
       for(var row=((b.top-phase.dy)/h).floor();row<last;row++){
         final y=phase.dy+row*h;
@@ -299,7 +305,7 @@ class CadPlanPainterV2 extends CustomPainter {
       }
       if(math.min(w,h)*z>8){
         canvas.drawPath(lines.shift(Offset(.7/z,.7/z)),Paint()
-          ..style=PaintingStyle.stroke..strokeWidth=.66/z..color=const Color(0xbfffffff));
+          ..style=PaintingStyle.stroke..strokeWidth=.42/z..color=const Color(0x53ffffff));
       }
       canvas.drawPath(lines,shadow);
     }
@@ -482,12 +488,13 @@ class CadPlanPainterV2 extends CustomPainter {
       offsetY: anchor.dy + settings.laminateOffsetYMm * mmToPx,
     );
     final joint = Paint()
-      ..color = Color.lerp(base, Colors.black, .60)!.withValues(alpha: .44)
+      ..color = blueprint ? const Color(0x3679684f)
+          : Color.lerp(base, Colors.black, .60)!.withValues(alpha: .44)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = blueprint ? .58/math.max(.04,zoom) : math.max(.07, .45 * mmToPx);
+      ..strokeWidth = blueprint ? .46/math.max(.04,zoom) : math.max(.07, .45 * mmToPx);
     final shades = <Paint>[
       Paint()..color = Color.lerp(base, Colors.white, .06)!,
-      Paint()..color = Color.lerp(base, Colors.black, .035)!,
+      Paint()..color = Color.lerp(base, Colors.black, blueprint ? .014 : .035)!,
       Paint()..color = base,
     ];
 
@@ -778,7 +785,7 @@ class CadPlanPainterV2 extends CustomPainter {
     // Selection is a thin centreline highlight, not a full-width orange
     // stroke. A selected 100-mm partition should never conceal its
     // 300-mm host wall or look like an extra thick orange slab.
-    if (selectedWallId != null) {
+    if (focus == null && selectedWallId != null) {
       final wall = floor.wallById(selectedWallId!);
       if (wall != null && !wall.isCurved) {
         final a = floor.nodeById(wall.startNodeId);
@@ -793,6 +800,41 @@ class CadPlanPainterV2 extends CustomPainter {
           );
         }
       }
+    }
+  }
+
+  void _highlight(Canvas canvas, List<RoomFace> faces) {
+    final active = focus;
+    if (active == null) return;
+    final unit = 1 / math.max(.001, zoom);
+    if (active.object != null) {
+      final item = floor.planObjects.where((o) => o.id == active.object).firstOrNull;
+      if (item != null && _objectVisible(item)) {
+        CadHighlight.furniture(canvas, origin + Offset(item.xMm, item.yMm) * mmToPx,
+            item.widthMm * mmToPx, item.depthMm * mmToPx, item.rotationDeg, unit: unit);
+      }
+    } else if (active.room != null) {
+      final face = faces.where((f) => f.key == active.room).firstOrNull;
+      if (face != null) CadHighlight.shape(canvas, _roomPath(face), room: true, unit: unit);
+    } else if (active.wall != null) {
+      final wall = floor.wallById(active.wall!);
+      if (wall == null || wall.isCurved ||
+          !visibleLayers.contains(wall.demolition ? ProjectLayer.demolition : wall.projectLayer)) return;
+      final a = floor.nodeById(wall.startNodeId), b = floor.nodeById(wall.endNodeId);
+      if (a == null || b == null) return;
+      if (active.opening == null) {
+        if (visibleCategories.contains(PlanDisplayLayer.walls)) {
+          CadHighlight.span(canvas, _p(a), _p(b), unit);
+        }
+        return;
+      }
+      if (!visibleCategories.contains(PlanDisplayLayer.openings)) return;
+      final o = wall.openings.where((o) => o.id == active.opening).firstOrNull;
+      final length = floor.wallLengthMm(wall);
+      if (o == null || length <= 0) return;
+      Offset at(double mm) => _p(a) + (_p(b) - _p(a)) * (mm / length).clamp(0.0, 1.0).toDouble();
+      CadHighlight.span(canvas, at(o.offsetFromStartMm), at(o.offsetFromStartMm + o.widthMm),
+          unit, halfWidth: wall.thicknessMm * mmToPx / 2);
     }
   }
 
@@ -898,7 +940,7 @@ class CadPlanPainterV2 extends CustomPainter {
       (from: jambEnd, to: atMm(next), mm: next - endMm),
     ];
     final line = Paint()
-      ..color = const Color(0xFF9FC5D2).withValues(alpha: .62)
+      ..color = blueprint ? const Color(0x99624c3b) : const Color(0xFF9FC5D2).withValues(alpha: .62)
       ..strokeWidth = .65 * invZoom;
     for (final run in values) {
       if (run.mm < 20 || (run.to - run.from).distance * zoom < 65) continue;
@@ -914,7 +956,7 @@ class CadPlanPainterV2 extends CustomPainter {
       final label = TextPainter(
         text: TextSpan(
           text: '${run.mm.round()}',
-          style: TextStyle(color: const Color(0xFFC0D3D7),
+          style: TextStyle(color: blueprint ? const Color(0xff774222) : const Color(0xFFC0D3D7),
             fontSize: 9 * invZoom, fontWeight: FontWeight.w500),
         ),
         maxLines: 1,
@@ -953,7 +995,8 @@ class CadPlanPainterV2 extends CustomPainter {
       final left = p1 - unit * 1.4;
       final right = p2 + unit * 1.4;
       final half = wallWidth / 2 + 2.4;
-      if (showOpeningDimensions) {
+      if (showOpeningDimensions && (focus == null || (focus!.all && focus!.opening == null) ||
+          (focus!.wall == wall.id && focus!.opening == opening.id))) {
         _openingMeasurements(canvas, wall, a, b, p1, p2, normal);
       }
       if (opening.type == OpeningType.window) {
@@ -1398,9 +1441,12 @@ class CadPlanPainterV2 extends CustomPainter {
       canvas.drawLine(from,to,paint);
       if(blueprint)layout.protectRoomLine(from,to);
     }
+    if (focus != null && !focus!.hasDimensions) return;
+    final byKey = {for (final face in faces) face.key: face};
     for (final dimension in RoomInteriorDimensionsService.forFloor(
       floor, faces: faces,
     )) {
+      if (focus != null && !focus!.includes(dimension, byKey[dimension.faceKey]!, mmToPx * zoom)) continue;
       final a = _q(dimension.start);
       final b = _q(dimension.end);
       final vector = b - a;
@@ -1584,6 +1630,7 @@ class CadPlanPainterV2 extends CustomPainter {
       oldDelegate.blueprint != blueprint ||
       oldDelegate.floor != floor ||
       oldDelegate.selectedWallId != selectedWallId ||
+      oldDelegate.focus != focus ||
       oldDelegate.showGrid != showGrid ||
       oldDelegate.showDimensions != showDimensions ||
       oldDelegate.zoom != zoom ||

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'cad_focus.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
@@ -94,17 +95,7 @@ class FloorFinishPlanOverlayPainter extends CustomPainter {
       canvas.restore();
     }
     final preset = MaterialCatalog.byId(settings.floorMaterialId);
-    canvas.drawPath(
-      path,
-      Paint()..color = ZamerColors.accent.withValues(alpha: .055),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = ZamerColors.accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
+    CadHighlight.shape(canvas, path, room: true);
 
     // Show the point the installer actually touched, not a hard-coded
     // room-centre dot. Stored phase offsets are updated by the floor editor.

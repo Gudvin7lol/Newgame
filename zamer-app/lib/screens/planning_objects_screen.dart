@@ -1,3 +1,4 @@
+import '../widgets/cad_focus.dart';
 import '../widgets/ivory_projections.dart';
 import 'dart:math' as math;
 import 'dart:async';
@@ -2084,35 +2085,21 @@ class _PlanningPainter extends CustomPainter {
     final colliding = collisionIssues.any((issue) =>
       issue.objectIds.contains(selectedObjectId) &&
       issue.kind != SpaceIssueKind.doorClearance);
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(selected.rotationDeg * math.pi / 180);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset.zero, width: width, height: depth),
-        const Radius.circular(4),
-      ),
-      Paint()
-        ..color = colliding ? const Color(0xFFFF435B) : ZamerColors.accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    canvas.restore();
+    CadHighlight.furniture(canvas, center, width, depth, selected.rotationDeg,
+        error: colliding);
+    // Name and dimensions are already in the interactive properties strip.
+    if (snapAngleDeg == null) return;
 
     final name =
         selected.label.isEmpty ? selected.type.label : selected.label;
-    final snapped = snapAngleDeg != null;
-    final angle = selected.rotationDeg.round();
-    final label = snapped
-        ? '$name • $angle° • 90°'
-        : '$name • $angle°';
+    final label = '$name • ${selected.rotationDeg.round()}° • 90°';
     final tp = TextPainter(
       text: TextSpan(
         text: label,
         style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w700,
-          color: snapped ? const Color(0xFF087A5B) : const Color(0xFF30363D),
+          color: const Color(0xFF087A5B),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -2130,9 +2117,7 @@ class _PlanningPainter extends CustomPainter {
         Rect.fromLTWH(x - 4, y - 2, tp.width + 8, tp.height + 4),
         const Radius.circular(4),
       ),
-      Paint()..color = snapped
-          ? const Color(0xFFE5F7F0)
-          : const Color(0xFFF7F8FA),
+      Paint()..color = const Color(0xFFE5F7F0),
     );
     tp.paint(canvas, Offset(x, y));
   }

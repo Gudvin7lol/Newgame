@@ -95,6 +95,13 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     first_home = screen("home-after-finance", "Рабочие инструменты")
     tap(first_home, "Замер")
     drawing = screen("plan-cad", "CAD · мм")
+    # Record focus on the furnished 720 x 1560 demo without entering edit mode.
+    for name, x, y in (("cad-picked-bed", 144, 720), ("cad-picked-room", 187, 745),
+                       ("cad-picked-wall", 332, 651), ("cad-cleared", 288, 475)):
+        adb("shell", "input", "tap", str(x), str(y))
+        time.sleep(.65)
+        capture(name)
+    drawing = screen("cad-focus-return", "CAD · мм")
     tap(drawing, "Инструменты")
     expanded = screen("cad-light-fan", "Узлы")
     tap(expanded, "Свернуть")
@@ -179,6 +186,8 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     tap(objects,"Добавить")
     catalog = screen("objects-full-catalog", "Каталог")
     assert any("Мягкая мебель" in label for label, _ in catalog), catalog
+    tap(catalog, "Мягкая мебель")
+    screen("catalog-sofas", "Мягкая мебель")
     adb("shell","input","swipe","3","565","620","567","360")
     objects = screen("objects-swipe-back", "Объекты")
     assert any("Добавить" in label for label, _ in objects), objects

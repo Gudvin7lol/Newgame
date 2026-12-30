@@ -38,6 +38,26 @@ void main() {
     expect(find.text('3D ВИД'), findsOneWidget);
   });
 
+  testWidgets('catalogue category, animated favorites and empty state recover', (tester) async {
+    await _pumpPhone(tester, const MasterEquipmentScreen(
+      projectTitle: 'Квартира', renderModelPreviews: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Мягкая мебель'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ванна'), findsNothing);
+    await tester.tap(find.byTooltip('В избранное').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Избранное'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 модель'), findsOneWidget);
+    await tester.tap(find.byTooltip('Убрать из избранного'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Показать все модели'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ванна'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('equipment master fits reference phone', (tester) async {
     await _pumpPhone(
       tester,

@@ -59,6 +59,7 @@ class ZamerKitFan extends StatefulWidget {
   });
 
   final List<ZamerKitCommand> nextArc;
+  // Retained for older callers. All layers share a single Cashmere dial.
   final bool lightCad;
   final VoidCallback? onMore;
   final String contextId;
@@ -144,8 +145,6 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
       duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:(_expanded?285:175)),
       curve:_expanded?Curves.easeOutCubic:Curves.easeInCubic,
       builder:(context,reveal,_){
-        final light=widget.lightCad;
-        const ink=Color(0xff39332f);
         const side=208.0;
         final center=Offset(_leftHanded?27:side-27,side-27);
         Widget item(ZamerKitCommand cmd,double radius,double step,{bool outer=false}){
@@ -163,24 +162,17 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                   widget.onCommand(cmd.id);
                 },
                 child:AnimatedContainer(width:48,height:48,duration:const Duration(milliseconds:150),
-                  decoration:light?BoxDecoration(shape:BoxShape.circle,
-                    border:Border.all(color:active?ink:Colors.white,width:1.1),
-                    gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-                      colors:active?const [Color(0xff625a52),ink]:const [Colors.white,Color(0xfff0e7dc)]),
-                    boxShadow:const [
-                      BoxShadow(color:Color(0x29533921),blurRadius:9,offset:Offset(0,4)),
-                      BoxShadow(color:Color(0x30604832),blurRadius:2,offset:Offset(0,1.5)),
-                    ]):BoxDecoration(shape:BoxShape.circle,
+                  decoration:BoxDecoration(shape:BoxShape.circle,
                     color:active?ZamerColors.accent.withValues(alpha:.27):Colors.transparent),
                   child:AnimatedScale(scale:active?1.07:1,duration:const Duration(milliseconds:150),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                     Icon(cmd.icon,size:23,color:cmd.id=='delete'?const Color(0xffff967c):
-                      light?(active?Colors.white:ink):cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
+                      cmd.id=='select'?ZamerKitColors.text:const Color(0xffffc28c)),
                     FittedBox(fit:BoxFit.scaleDown,child:Text(cmd.label,maxLines:1,
-                      style:TextStyle(fontSize:9,color:light?(active?Colors.white:ink):const Color(0xfff4ede5)))),
+                      style:const TextStyle(fontSize:9,color:Color(0xfff4ede5)))),
                   ]))))));
         }
         return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:side,height:side,child:Stack(children:[
-          if(!light) Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
+          Positioned.fill(child:IgnorePointer(child:Transform.flip(flipX:_leftHanded,child:CustomPaint(painter:CashmereFanArcPainter(Offset(side-27,side-27),reveal))))),
           if(reveal>.001) Positioned.fill(child:IgnorePointer(ignoring:!_expanded,child:GestureDetector(
             onPanUpdate:(d){
               final v=d.localPosition-center;
@@ -196,19 +188,19 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
             ])))),
           if(_expanded && widget.nextArc.isNotEmpty) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
-            child:Material(color:light?Colors.white:ZamerKitColors.panel,elevation:light?4:0,shape:const CircleBorder(),
-              child:IconButton(key:const ValueKey('fan-next-arc'),color:light?ink:null,
+            child:Material(color:ZamerKitColors.panel,elevation:3,shape:const CircleBorder(),
+              child:IconButton(key:const ValueKey('fan-next-arc'),color:ZamerColors.accent,
                 tooltip:_next?'Основные инструменты':'Другие инструменты',
                 icon:Icon(_next?Icons.arrow_back_rounded:Icons.more_horiz),
                 onPressed:()=>setState((){_next=!_next;_scroll=0;}))))
           else if(_expanded && widget.onMore!=null && !inlineMore) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
-            child:Material(color:light?Colors.white:ZamerKitColors.panel,elevation:light?4:0,shape:const CircleBorder(),
-              child:IconButton(color:light?ink:null,tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
+            child:Material(color:ZamerKitColors.panel,elevation:3,shape:const CircleBorder(),
+              child:IconButton(color:ZamerColors.accent,tooltip:'Материалы и виды',icon:const Icon(Icons.more_horiz),
                 onPressed:(){setState(()=>_expanded=false);widget.onMore!();}))),
           item(_select,73,0),item(widget.first,73,2),item(widget.second,73,4),
           Positioned(left:center.dx-22,top:center.dy-22,child:Material(
-            color:light?ink:ZamerColors.accent,elevation:light?5:0,shape:const CircleBorder(),
+            color:ZamerColors.accent,elevation:3,shape:const CircleBorder(),
             child:Semantics(label:_expanded?'Свернуть':'Инструменты',button:true,
             child:InkWell(key:ValueKey(_expanded?'fan-collapse':'fan-expand'),customBorder:const CircleBorder(),
               onLongPress:widget.nextArc.isEmpty?_showAll:(){
@@ -219,7 +211,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 setState((){_next=false;_scroll=0;_expanded=!_expanded;});
               },child:SizedBox.square(dimension:44,child:AnimatedRotation(turns:_expanded ? .25 : 0,
                 duration:const Duration(milliseconds:220),
-                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:light?Colors.white:ZamerKitColors.ink,size:24))))))),
+                child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24))))))),
         ])));
       });
   }
@@ -233,10 +225,28 @@ class CashmereFanArcPainter extends CustomPainter {
     void band(double r,double alpha){
       final rect=Rect.fromCircle(center:center,radius:r);
       final path=Path()..addArc(rect,math.pi-.04,math.pi/2+.08);
-      canvas.drawPath(path,Paint()..color=const Color(0x99403D39).withValues(alpha:.6*alpha)
-        ..style=PaintingStyle.stroke..strokeWidth=53..strokeCap=StrokeCap.round);
-      canvas.drawPath(path,Paint()..color=const Color(0xE62B2D31).withValues(alpha:.9*alpha)
-        ..style=PaintingStyle.stroke..strokeWidth=50..strokeCap=StrokeCap.round);
+      final stroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(path.shift(const Offset(0, 3)), stroke
+        ..strokeWidth = 54
+        ..color = Colors.black.withValues(alpha: .24 * alpha)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+      canvas.drawPath(path, stroke
+        ..maskFilter = null
+        ..strokeWidth = 52
+        ..color = ZamerColors.outlineLight.withValues(alpha: .91 * alpha));
+      canvas.drawPath(path, stroke
+        ..strokeWidth = 50
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [
+            ZamerColors.surfaceHighest.withValues(alpha: alpha),
+            ZamerColors.graphite.withValues(alpha: alpha),
+            ZamerColors.surfaceLow.withValues(alpha: alpha),
+          ],
+          stops: const [0, .48, 1],
+        ).createShader(Rect.fromPoints(center - Offset(r+26,r+26), center)));
     }
     if(reveal>.001)band(108+40*reveal,reveal);
     band(73,1);
