@@ -272,10 +272,10 @@ class CadPlanPainterV2 extends CustomPainter {
     final b=canvas.getLocalClipBounds();
     if(b.isEmpty||!b.isFinite){canvas.restore();return;}
     final tint=MaterialCatalog.byId(s.floorMaterialId).color;
-    final base=Color.lerp(const Color(0xfffaf7f1),tint,tile?.15:.19)!;
+    final base=Color.lerp(const Color(0xfffaf7f1),tint,tile ? 0.15 : 0.19)!;
     final shadow=Paint()..style=PaintingStyle.stroke
       ..color=tile?const Color(0x98675e52):const Color(0x80766b59)
-      ..strokeWidth=math.max((tile?.85:.66)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
+      ..strokeWidth=math.max((tile ? 0.85 : 0.66)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
     if(!tile&&s.laminatePattern=='herringbone'){
       _herringbone(canvas,b,s,base,anchor);
     }else{
