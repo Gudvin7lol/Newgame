@@ -95,15 +95,27 @@ if os.environ.get("ZAMER_CHECK_PLAN") == "true":
     first_home = screen("home-after-finance", "Рабочие инструменты")
     tap(first_home, "Продолжить работу")
     drawing = screen("plan-cad", "CAD · мм")
-    # Record focus on the furnished 720 x 1560 demo without entering edit mode.
+    def fan_bounds(nodes):
+        return next(bounds for label, bounds in nodes if "Инструменты" in label)
+    anchor = fan_bounds(drawing)
+    # Highlight first, explicitly enter properties and check the fixed anchor.
     for name, x, y in (("cad-picked-bed", 144, 720), ("cad-picked-room", 187, 745),
                        ("cad-picked-wall", 332, 651), ("cad-cleared", 288, 475)):
         adb("shell", "input", "tap", str(x), str(y))
         time.sleep(.65)
         capture(name)
+        if name in ("cad-picked-room", "cad-picked-wall"):
+            focused = screen(name, "Инструменты")
+            assert fan_bounds(focused) == anchor, "Fan moved on selection"
         if name == "cad-picked-room":
             adb("shell", "input", "tap", str(x), str(y))
             screen("cad-room-properties", "Название комнаты", "Объёмы комнаты")
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(.65)
+        if name == "cad-picked-wall":
+            tap(focused, "Инструменты")
+            tap(screen("cad-wall-fan", "Свойства"), "Свойства")
+            screen("cad-wall-properties", "Толщина и высота")
             adb("shell", "input", "keyevent", "4")
             time.sleep(.65)
     drawing = screen("cad-focus-return", "CAD · мм")

@@ -5337,6 +5337,16 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 _wireStartId = null; _mode = ElectricalMode.select;
               }), child: const Text('Готово')),
             ])),
+        // Keep cable navigation above the drawing. Selecting a point must
+        // never insert a footer under the anchored dial.
+        if (_inWorkspace && selected != null && (visit != null || (trace != null && trace.cables.isNotEmpty)))
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .19),
+            child: SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (visit != null) _lineStepper(visit,visitIndex,selected),
+                if (trace != null && trace.cables.isNotEmpty) _cableBar(trace,selected),
+              ]))),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes)
         Expanded(
           child: PlanDrawingArea.align(context, LayoutBuilder(
@@ -5564,7 +5574,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && _labMulti)
           _labBatchBar(),
         if (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_labMulti && !_inLightMode && !_inline &&
-            selected != null && (!_inWorkspace || visit != null || (trace != null && trace.cables.isNotEmpty)))
+            selected != null && !_inWorkspace)
           if (widget.labCompactUi)
              AnimatedSize(duration:const Duration(milliseconds:190),curve:Curves.easeOutCubic,
                alignment:Alignment.bottomCenter,child:SoftEntry(key:ValueKey('point-entry-${selected.id}'),

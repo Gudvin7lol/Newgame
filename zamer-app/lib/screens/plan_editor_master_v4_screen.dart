@@ -200,6 +200,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   math.Point<double>? _dragWallStartMm;
   ProjectLayer _drawingLayer = ProjectLayer.existing;
   String? _selectedRoomFaceKey;
+  Offset? _selectionTap;
   String? _wallStartNodeId;
   String? _wallChainFirstNodeId;
   int _wallChainSegments = 0;
@@ -1444,7 +1445,14 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if(widget.nativeKitV2 &&
         (widget.planTool==MeasurePlanTool.select || (!_liveProjection && widget.planTool==MeasurePlanTool.overview))){
       final active = _focus;
-      if(!_liveProjection && active.hasDimensions){
+      // A freshly revealed dimension can appear directly under the finger.
+      // Let a repeat at that spot open the selection once before label editing.
+      final previous = _selectionTap;
+      _selectionTap = null;
+      final repeat = !active.all && previous != null &&
+          (previous - p).distance * _scale <= 8 &&
+          (active.room != null || active.wall != null);
+      if(!_liveProjection && active.hasDimensions && !repeat){
         final layout=CadDimensionLayout(_scale);
         for(final face in _faces){
           if(face.edges.any((edge)=>floor.wallById(edge.wallId)?.isCurved!=false))continue;
@@ -1487,7 +1495,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       widget.onSelectionChanged?.call(opening!=null?
         (opening.opening.type==OpeningType.door?'door':'window'):
         wall!=null?'wall':object!=null?'object':face==null?null:'room');
-      if (again || sameWall || sameRoom || sameObject) await _openSelection();
+      if (again || sameWall || sameRoom || sameObject) {
+        await _openSelection();
+      } else if (wall != null || face != null) {
+        _selectionTap = p;
+      }
       return;
     }
     // Direct interaction on the same production CAD viewport. A tool change
