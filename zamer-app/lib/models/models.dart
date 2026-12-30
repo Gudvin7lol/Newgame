@@ -696,6 +696,7 @@ class WallOpening {
     required this.offsetFromStartMm,
     this.sillHeightMm = 0,
     this.doorSwing = DoorSwing.leftIn,
+    this.openingModelId = '',
     this.construction = DoorConstruction.single, this.panes=0,
     this.electricalRevealLeft,
     this.electricalRevealRight,
@@ -708,6 +709,7 @@ class WallOpening {
   double offsetFromStartMm;
   double sillHeightMm;
   DoorSwing doorSwing;
+  String openingModelId;
   DoorConstruction construction;
   int panes;
   double get archRise=>type==OpeningType.door&&construction==DoorConstruction.arch?math.min(widthMm*.5,heightMm*.5):0.0;
@@ -722,6 +724,7 @@ class WallOpening {
     'heightMm': heightMm,
     'offsetFromStartMm': offsetFromStartMm,
     'sillHeightMm': sillHeightMm,
+    if (openingModelId.isNotEmpty) 'openingModelId': openingModelId,
     'doorSwing': doorSwing.name,'construction':construction.name,'panes':panes,
     if (electricalRevealLeft != null)
       'electricalRevealLeft': electricalRevealLeft!.toJson(),
@@ -741,6 +744,7 @@ class WallOpening {
     sillHeightMm: (json['sillHeightMm'] as num?)?.toDouble() ?? 0,
     construction:DoorConstruction.values.firstWhere((v)=>v.name==json['construction'],orElse:()=>DoorConstruction.single),
     panes:(json['panes'] as num?)?.toInt().clamp(0,4).toInt()??0,
+    openingModelId: json['openingModelId'] as String? ?? '',
     doorSwing: DoorSwing.values.firstWhere(
       (e) => e.name == json['doorSwing'],
       orElse: () => DoorSwing.leftIn,

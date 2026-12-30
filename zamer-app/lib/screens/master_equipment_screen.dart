@@ -48,7 +48,6 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     ('Сантехника', Icons.plumbing_outlined),
     ('Бытовая техника', Icons.local_laundry_service_outlined),
     ('Освещение', Icons.lightbulb_outline_rounded),
-    ('Двери и окна', Icons.door_front_door_outlined),
     ('Декор', Icons.local_florist_outlined),
     ('Инженерия', Icons.settings_outlined),
     ('Электрика', Icons.bolt_outlined),
@@ -89,7 +88,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
 
   List<ObjectCatalogItem> get _items {
     final query = _search.text.trim().toLowerCase();
-    final items = ObjectCatalog.items.where((item) {
+    final items = ObjectCatalog.placeable.where((item) {
       if (!widget.singleFurnitureView &&
           (!_matchesTopFilter(item) || !_matchesCategory(item))) return false;
       if (_favoritesOnly && !_favorites.contains(item.id)) return false;

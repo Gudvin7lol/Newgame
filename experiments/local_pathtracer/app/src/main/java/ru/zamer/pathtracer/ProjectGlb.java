@@ -113,6 +113,12 @@ final class ProjectGlb {
         if(node.has("mesh")){
             JSONArray p=root.getJSONArray("meshes").getJSONObject(node.getInt("mesh")).getJSONArray("primitives");
             partName=assetPath.endsWith("/zm_l02.glb")?node.optString("name",""):"";
+            // These GLBs put the LED behind a closed metal end cap.
+            // Move only the optical insert 4 mm along its local optical axis.
+            if((assetPath.endsWith("zm_lt03.glb")||assetPath.endsWith("zm_lt04.glb"))
+                    &&node.optString("name","").contains("LED diffuser")){
+                for(int k=0;k<3;k++)world[12+k]-=.004f*world[4+k];
+            }
             for(int i=0;i<p.length();i++)primitive(p.getJSONObject(i),world);
         }
         JSONArray children=node.optJSONArray("children");
@@ -211,7 +217,9 @@ final class ProjectGlb {
             }
             if(assetPath.contains("/zm_lt")){
                 JSONArray emission=mat.optJSONArray("emissiveFactor");
-                if(emission!=null)sheen=-Math.min(1f,part(emission,0,0));
+                String name=mat.optString("name","").toLowerCase(java.util.Locale.ROOT);
+                if(emission!=null&&(name.contains("diffuser")||name.contains("led lens")))
+                    sheen=-Math.min(1f,part(emission,0,0));
             }
             String alpha=mat.optString("alphaMode","OPAQUE");
             if(!"OPAQUE".equals(alpha) && !"BLEND".equals(alpha))throw new IOException("Unsupported alpha");

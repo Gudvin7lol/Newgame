@@ -687,7 +687,7 @@ vec3 clothBrdf(vec3 n,vec3 v,vec3 l,vec3 a){
     float d=(2.+2.04)*pow(max(1.-nh*nh,0.),1.02)/(2.*PI);
     return mix(a,vec3(.8),.22)*(.165*d/max(4.*(nl+nv-nl*nv),.08));
 }
-vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal,bool cloth){
+vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal,bool cloth,int receiver){
     if(projectMode==1){
         vec3 origin=p+g*.0005;
         vec3 artificial=vec3(0);
@@ -719,7 +719,7 @@ vec3 directLight(vec3 p,vec3 n,vec3 g,vec3 albedo,vec3 v,float rough,float metal
             vec3 delta=source.xyz+(u*disc.x+cross(axis,u)*disc.y)*.034-origin;
             float distance=length(delta);vec3 dir=delta/max(distance,.0001);
             float nl=max(dot(n,dir),0.);
-            if(distance>.003&&nl>0.&&dot(g,dir)>0.&&scene(origin,dir,distance-.002,true).id==0){
+            if(receiver!=113+int(projectLampDirection[lamp].w+.5)&&distance>.003&&nl>0.&&dot(g,dir)>0.&&scene(origin,dir,distance-.002,true).id==0){
                 float pdf;vec3 f=evalPbr(n,v,dir,albedo,rough,metal,pdf);
                 if(cloth)f+=clothBrdf(n,v,dir,albedo);
                 float beam=.085+.915*pow(max(dot(-dir,projectLampDirection[lamp].xyz),0.),1.85);
@@ -858,7 +858,7 @@ vec3 path(vec3 o,vec3 d,Hit firstHit,bool cached){
             photoMaterial(h,p,v,footprint,a,n,rough,metal);
         }
         bool cloth=projectMode==1&&h.material>=1024;
-        radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal,cloth);
+        radiance+=throughput*directLight(p,n,h.geometric,a,v,rough,metal,cloth,h.id);
         if(i+1>=bounceLimit)break;
         if(projectMode==1&&i>0){
             float survive=clamp(max(throughput.x,max(throughput.y,throughput.z))*1.65,.33,1.);

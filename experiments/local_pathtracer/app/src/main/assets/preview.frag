@@ -1108,6 +1108,7 @@ void main(){
         // the photo integrator additionally traces occlusion rays.
         for(int i=0;i<16;i++){
             if(i>=projectLampCount)break;
+            if(projectFinish.x<-.5&&abs(100.+projectLampDirection[i].w+projectStagger)<.25)continue;
             vec4 source=projectLampPosition[i];vec3 delta=source.xyz-p;
             float d2=max(dot(delta,delta),.025);
             vec3 dir=delta*inversesqrt(d2);

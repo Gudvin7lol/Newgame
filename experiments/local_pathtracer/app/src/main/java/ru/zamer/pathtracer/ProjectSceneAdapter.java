@@ -130,10 +130,11 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     static final int WALL_LIMIT=32;
     final float[] occluder=new float[WALL_LIMIT*4],heights=new float[WALL_LIMIT*2];
     int occluderCount;
+    private int fixtureTag;
     private void addLamp(float x,float y,float z,float power,float nx,float ny,float nz){
         if(lampCount>=MAX_LAMPS||!Float.isFinite(x+y+z+power))return;
         int k=lampCount++*4;lampPosition[k]=x;lampPosition[k+1]=Math.max(.05f,y);lampPosition[k+2]=z;lampPosition[k+3]=power;
-        lampDirection[k]=nx;lampDirection[k+1]=ny;lampDirection[k+2]=nz;lampDirection[k+3]=0;
+        lampDirection[k]=nx;lampDirection[k+1]=ny;lampDirection[k+2]=nz;lampDirection[k+3]=fixtureTag;
     }
     private static final int WIDTH=1024,STRIDE=ProjectPreviewMesh.STRIDE;
     ProjectSceneAdapter(JSONObject root,AssetManager assets)throws Exception{
@@ -187,6 +188,12 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
                     (float)((c.getDouble(0)-ox)*.001),(float)((c.getDouble(1)-oz)*.001),
                     (float)o.getDouble("angleRad"),(float)(.001*(wall?o.getDouble("length"):size.getDouble(0))),
                     (float)(.001*(wall?o.getDouble("thickness"):size.getDouble(2))),(float)bottom*.001f,(float)(bottom+height)*.001f));
+                if(!wall){
+                    String label=o.optString("label","");
+                    actions.labels.put(i,label.isEmpty()?"Мебель":label);
+                    if("zm_dec03".equals(o.optString("catalogId")))actions.rugs.add(i);
+                    actions.bodySections(actions.solids.get(actions.solids.size()-1),body,objectStarts[i],objectStarts[i+1]);
+                }
                 if(wall){
                     float cx=(float)((c.getDouble(0)-ox)*.001),cz=(float)((c.getDouble(1)-oz)*.001);
                     float a=(float)o.getDouble("angleRad"),half=(float)o.getDouble("length")*.0005f;
@@ -224,28 +231,54 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         // Fixture geometry and the electrical schedule share the same snapshot.
         // Flutter already removes electrical duplicates represented by objects.
         JSONArray fixtures=root.optJSONArray("objects");
+        JSONArray electrical=root.optJSONArray("electrical");
+        int spare=MAX_LAMPS;
+        if(fixtures!=null)for(int i=0;i<fixtures.length();i++)
+            if("lighting".equals(fixtures.getJSONObject(i).optString("type")))spare--;
+        if(electrical!=null)for(int i=0;i<electrical.length();i++){
+            String t=electrical.getJSONObject(i).optString("type");
+            if("ceilingLight".equals(t)||"wallLight".equals(t))spare--;
+        }
         if(fixtures!=null)for(int i=0;i<fixtures.length()&&lampCount<MAX_LAMPS;i++){
             JSONObject o=fixtures.getJSONObject(i);if(!"lighting".equals(o.optString("type")))continue;
             JSONArray c=o.getJSONArray("center"),s=o.getJSONArray("size");
             float y=(float)(o.getDouble("elevation")*.001);
             float fx=(float)((c.getDouble(0)-ox)*.001),fz=(float)((c.getDouble(1)-oz)*.001);
             float fh=(float)s.getDouble(1)*.001f,fd=(float)s.getDouble(2)*.001f;
-            actions.lamps.add("fixture:"+o.optString("id"));
+            fixtureTag++;
+            String fixture="fixture:"+o.optString("id");
+            actions.lamps.add(fixture);
             String path=o.optString("modelAsset","");
-            if(path.endsWith("zm_lt05.glb")){
+            float a=(float)(o.getDouble("angleRad")-o.optDouble("modelYaw",0));
+            float ca=(float)Math.cos(a),sa=(float)Math.sin(a),fw=(float)s.getDouble(0)*.001f;
+            if(path.endsWith("zm_lt04.glb")){
+                // Preserve capacity for other fixtures; all three optics
+                // have one stable ID even after the active list is compacted.
+                int side=spare>=2?1:0;spare-=2*side;
+                for(int head=-side;head<=side;head++){
+                    if(head>-side)actions.lamps.add(fixture);
+                    float u=head*.366f*fw,v=.061f*fd;
+                    float dx=head*.23f,dy=head==0?-.975f:-.948f,dz=.22f;
+                    float nx=ca*dx-sa*dz,nz=sa*dx+ca*dz;
+                    addLamp(fx+ca*u-sa*v+nx*.036f,y+fh*.048f+dy*.036f,
+                        fz+sa*u+ca*v+nz*.036f,5f/(side*2+1),nx,dy,nz);
+                }
+            }else if(path.endsWith("zm_lt03.glb")){
+                float u=fw*.18f+.013f;
+                addLamp(fx+ca*u,y-.026f,fz+sa*u,3,ca*.35f,-.937f,sa*.35f);
+            }else if(path.endsWith("zm_lt05.glb")){
                 float angle=(float)o.getDouble("angleRad"),nx=-(float)Math.sin(angle),nz=(float)Math.cos(angle);
-                addLamp(fx+nx*(fd*.5f+.025f),y+fh*.43f,fz+nz*(fd*.5f+.025f),2.6f,nx*.8f,-.6f,nz*.8f);
+                addLamp(fx+nx*(fd*.5f+.025f),y+fh*.675f,fz+nz*(fd*.5f+.025f),2.6f,nx*.8f,-.6f,nz*.8f);
             }else if(path.endsWith("zm_lt06.glb")){
-                addLamp(fx,y+fh*.73f,fz+fd*.55f,3.8f,0,-1,0);
+                addLamp(fx+ca*.28f*fw,y+fh*.85f,fz+sa*.28f*fw,3.8f,0,-1,0);
             }else addLamp(fx,Math.max(.075f,y-.055f),fz,path.endsWith("zm_lt03.glb")?3:5,0,-1,0);
         }
-        JSONArray electrical=root.optJSONArray("electrical");
         if(electrical!=null)for(int i=0;i<electrical.length()&&lampCount<MAX_LAMPS;i++){
             JSONObject e=electrical.getJSONObject(i);String type=e.optString("type");
             if(!"ceilingLight".equals(type)&&!"wallLight".equals(type))continue;
             JSONArray c=e.getJSONArray("center");
             float x=(float)((c.getDouble(0)-ox)*.001),z=(float)((c.getDouble(1)-oz)*.001),y=(float)(e.getDouble("height")*.001);
-            actions.lamps.add(e.optString("id"));
+            fixtureTag++;actions.lamps.add(e.optString("id"));
             float watts=(float)e.optDouble("powerW",0);
             float power=watts>0?Math.max(.5f,Math.min(30f,watts*.4f)):4f;
             if("ceilingLight".equals(type))addLamp(x,y-.07f,z,power,0,-1,0);

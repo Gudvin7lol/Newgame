@@ -5,6 +5,7 @@ import '../services/plan_viewport_link.dart';
 import 'zamer_scene_geometry.dart';
 import 'model_asset_catalog.dart';
 import '../services/material_catalog.dart';
+import '../services/object_catalog.dart';
 
 /// Versioned, engine-neutral snapshot. Plan X/Y become native X/Z;
 /// elevation is native Y. All distances in this packet are millimetres.
@@ -92,6 +93,7 @@ class NativeProjectScene {
     'objects': scene.objects.map((o) {
       final model = ZamerModelAssetCatalog.byId(o.catalogId);
       return {
+      if (ObjectCatalog.byId(o.catalogId).id == o.catalogId) 'label': ObjectCatalog.byId(o.catalogId).name,
       'id': o.id, 'catalogId': o.catalogId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
       'elevation': o.elevationMm, 'angleRad': o.rotationRad,
@@ -100,6 +102,8 @@ class NativeProjectScene {
       };
     }).toList(),
     'openings': scene.openings.map((o) => {
+      if (ObjectCatalog.fitsOpening(o.openingModelId,o.type))
+        'modelAsset': ZamerModelAssetCatalog.byId(o.openingModelId)?.pathForLod(ZamerModelLod.lod2),
       'id': o.id, 'wallId': o.wallId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'width': o.widthMm, 'height': o.heightMm,
       'sillHeight': o.sillHeightMm, 'thickness': o.wallThicknessMm,

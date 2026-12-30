@@ -1124,7 +1124,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
             final normalizedQuery = query.trim().toLowerCase();
             final sourceItems = normalizedQuery.isEmpty
                 ? ObjectCatalog.inGroup(group)
-                : ObjectCatalog.items;
+                : ObjectCatalog.placeable;
             final items = sourceItems
                 .where(
                   (item) =>

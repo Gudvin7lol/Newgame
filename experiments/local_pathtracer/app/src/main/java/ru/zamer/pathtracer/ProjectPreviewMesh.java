@@ -359,12 +359,14 @@ final class ProjectPreviewMesh {
     }
     private boolean addModel(ProjectGlb model,float x,float z,float bottom,float w,float h,float d,float a){
         float sx=w/(model.max[0]-model.min[0]),sy=h/(model.max[1]-model.min[1]),sz=d/(model.max[2]-model.min[2]);
-        if(!Float.isFinite(sx)||!Float.isFinite(sy)||!Float.isFinite(sz)||sx<=0||sy<=0||sz<=0)return false;
+        if(!Float.isFinite(sx)||!Float.isFinite(sy)||!Float.isFinite(sz)||sx==0||sy<=0||sz==0)return false;
         float cx=(model.min[0]+model.max[0])*.5f,cz=(model.min[2]+model.max[2])*.5f;
         float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
         float[] point=new float[3],normal=new float[3],color=new float[3];
         int start=used;
-        for(int i=0;i<model.count();i++){
+        for(int index=0;index<model.count();index++){
+            // Reverse reflected triangles without changing animation spans.
+            int i=sx*sz<0?index+2-2*(index%3):index;
             float u=(model.get(i,0)-cx)*sx,v=(model.get(i,2)-cz)*sz;
             point[0]=x+ca*u-sa*v;point[1]=bottom+(model.get(i,1)-model.min[1])*sy;point[2]=z+sa*u+ca*v;
             float nx=model.get(i,3)/sx,ny=model.get(i,4)/sy,nz=model.get(i,5)/sz;
@@ -393,6 +395,48 @@ final class ProjectPreviewMesh {
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures,int floorEnd,int wallEnd){
             this.body=body;this.roof=roof;this.radius=radius;this.height=height;this.textures=textures;this.floorEnd=floorEnd;this.wallEnd=wallEnd;
         }
+    }
+    private boolean mount(JSONObject o,double ox,double oz,WalkActions actions,int id,
+            AssetManager assets,ProjectTextureBank textures,Map<String,ProjectGlb> models)throws Exception{
+        String path=o.optString("modelAsset","");
+        if(assets==null||path.isEmpty())return false;
+        ProjectGlb model=models.get(path);
+        if(model==null){
+            models.clear();
+            try{model=ProjectGlb.load(assets,path,textures);}finally{textures.releaseDecoded();}
+            models.put(path,model);
+        }
+        JSONArray center=o.getJSONArray("center");
+        float x=m(center.getDouble(0)-ox),z=m(center.getDouble(1)-oz);
+        float a=(float)o.getDouble("angleRad"),wall=m(o.optDouble("thickness",100));
+        float w=m(o.getDouble("width")),h=m(o.getDouble("height"));
+        boolean window="window".equals(o.optString("type"));
+        float bottom=window?Math.max(0,m(o.getDouble("sillHeight"))):0;
+        String swing=o.optString("doorSwing","leftIn");
+        float side=window?actions.roomSide(x,z,a,wall):swing.endsWith("Out")?-1:1;
+        float hand=!window&&swing.startsWith("right")?-1:1;
+        float d=model.max[2]-model.min[2];
+        if(!window&&!path.endsWith("zm_d07.glb")){
+            float jamb=path.endsWith("zm_d05.glb")?.2f:.12f;
+            d+=wall-jamb;
+            d=Math.max(.04f,d);
+        }
+        if(path.endsWith("zm_d03.glb")){
+            // The authored pocket is outside the clear measured aperture.
+            hand=-hand;
+            float shift=hand*w*.485f;
+            x+=shift*(float)Math.cos(a);z+=shift*(float)Math.sin(a);w*=1.97f;
+        }
+        int first=count();
+        if(!addModel(model,x,z,bottom,hand*w,h,side*d,a))return false;
+        actions.model(-2-id,path,model,first,x,bottom,z,hand*w,h,side*d,a);
+        actions.labels.put(-2-id,window?"Окно":"Дверь");
+        return true;
+    }
+    private void lampBox(float x,float z,float bottom,float w,float h,float d,float a,int tag){
+        finish=-1;moduleX=.5f;moduleY=0;joint=-1;stagger=-tag;
+        box(x,z,bottom,w,h,d,a,rgb(tag>100?0xff64605b:0xffe6e2d9));
+        finish=joint=stagger=0;moduleX=moduleY=1;
     }
     private void disc(float x,float y,float z,float a,float side,float radius,float height,int color){
         float ca=(float)Math.cos(a),sa=(float)Math.sin(a);
@@ -510,11 +554,17 @@ final class ProjectPreviewMesh {
             actions.rooms.add(points);
         }
         JSONArray openings=root.optJSONArray("openings");
-        if(openings!=null)for(int i=0;i<openings.length();i++)
-            body.opening(openings.getJSONObject(i),ox,oz,actions,i);
-        int wallEnd=body.count();
         ProjectTextureBank textures=new ProjectTextureBank();
         Map<String,ProjectGlb> models=new LinkedHashMap<>();
+        if(openings!=null)for(int i=0;i<openings.length();i++){
+            JSONObject opening=openings.getJSONObject(i);
+            try{
+                if(body.mount(opening,ox,oz,actions,i,assets,textures,models))continue;
+            }catch(Exception e){android.util.Log.w("ZAMER_PROJECT","Opening fallback",e);}
+            body.opening(opening,ox,oz,actions,i);
+            actions.labels.put(-2-i,"window".equals(opening.optString("type"))?"Окно":"Дверь");
+        }
+        int wallEnd=body.count();
         Set<String> failedModels=new HashSet<>();
         JSONArray objects=root.getJSONArray("objects");
         textures.closeUp=objects.length()<=3;
@@ -559,7 +609,9 @@ final class ProjectPreviewMesh {
                         body.details(actions,path,model,objectStarts[i],x,bottom,z,w,h,d,yaw);
                         // Preserve the emitter ID in the existing negative sheen tag.
                         if(lampTag>0)for(int j=objectStarts[i]*STRIDE+15;j<body.used;j+=STRIDE){
-                            if(body.pages.get(j)<0)body.pages.writable(j)[j%body.pages.size]=-lampTag;
+                            // Lens and housing have distinct IDs. Both follow the
+                            // same switch, but only the lens emits light.
+                            body.pages.writable(j)[j%body.pages.size]=body.pages.get(j)<0?-lampTag:-100-lampTag;
                         }
                     }
                 }catch(Exception e){
@@ -578,13 +630,18 @@ final class ProjectPreviewMesh {
             if(!type.equals("ceilingLight")&&!type.equals("wallLight")&&e.isNull("wallId"))continue;
             JSONArray c=e.getJSONArray("center");float x=m(c.getDouble(0)-ox),z=m(c.getDouble(1)-oz),y=m(e.getDouble("height"));
             float angle=(float)e.optDouble("angleRad",0);
-            if(type.equals("ceilingLight"))body.box(x,z,y-.045f,.16f,.045f,.16f,0,rgb(0xfff5f1e8));
+            if(type.equals("ceilingLight")){
+                body.lampBox(x,z,y-.039f,.16f,.039f,.16f,0,100+(++fixtureIndex));
+                body.lampBox(x,z,y-.045f,.133f,.006f,.133f,0,fixtureIndex);
+            }
             else{
                 float side=e.optInt("wallSide",1)==-1?-1:1;
                 float nx=-(float)Math.sin(angle)*side,nz=(float)Math.cos(angle)*side;
                 if(type.equals("wallLight")){
                     float offset=m(e.optDouble("thickness",100))*.5f+.051f;
-                    body.box(x+nx*offset,z+nz*offset,y-.06f,.14f,.12f,.09f,angle,rgb(0xfff5f1e8));
+                    body.lampBox(x+nx*offset,z+nz*offset,y-.06f,.14f,.12f,.09f,angle,100+(++fixtureIndex));
+                    offset+=.048f;
+                    body.lampBox(x+nx*offset,z+nz*offset,y-.046f,.112f,.092f,.006f,angle,fixtureIndex);
                 }else{
                     // Keep the frame aligned with the elevation's module count
                     // and pitch. Device geometry is a simple physical proxy.

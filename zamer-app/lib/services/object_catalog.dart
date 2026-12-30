@@ -36,6 +36,11 @@ class ObjectCatalogItem {
 
 class ObjectCatalog {
   static const items = _zamer157;
+  static final placeable = items.where((i) => i.group != 'Двери и окна').toList(growable:false);
+  static List<ObjectCatalogItem> openings(OpeningType type) => items.where((i) =>
+      i.group == 'Двери и окна' && i.id.startsWith(type == OpeningType.door ? 'zm_d' : 'zm_w')).toList();
+  static bool fitsOpening(String id, OpeningType type) =>
+      id.isNotEmpty && openings(type).any((m) => m.id == id);
   // Saved projects keep their old label, footprint and wall/ceiling mount.
   // These records are never offered for insertion.
   static const _savedItems = <ObjectCatalogItem>[
@@ -1139,7 +1144,7 @@ class ObjectCatalog {
   static ObjectCatalogItem byId(String id) => _lookup[id] ?? items.first;
 
   static List<String> get groups =>
-      items.map((e) => e.group).toSet().toList(growable: false)..sort();
+      placeable.map((e) => e.group).toSet().toList(growable: false)..sort();
   static List<ObjectCatalogItem> inGroup(String group) =>
-      items.where((e) => e.group == group).toList(growable: false);
+      placeable.where((e) => e.group == group).toList(growable: false);
 }

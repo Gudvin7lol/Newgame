@@ -2090,6 +2090,66 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if (changed) unawaited(_changed());
   }
 
+  DoorConstruction _modelKind(String id) => switch (id) {
+    'zm_d02' => DoorConstruction.concealed,
+    'zm_d03' => DoorConstruction.pocket,
+    'zm_d04' => DoorConstruction.pair,
+    'zm_d07' => DoorConstruction.passage,
+    _ => DoorConstruction.single,
+  };
+
+  int _modelPanes(String id) => switch (id) {
+    'zm_w01-3' || 'zm_w02' => 3,
+    'zm_w03' => 1,
+    _ => 2,
+  };
+
+  Future<String?> _pickOpeningModel(BuildContext ctx, OpeningType type, String current) {
+    final models = ObjectCatalog.openings(type);
+    final door = type == OpeningType.door;
+    return showModalBottomSheet<String>(
+      context: ctx, isScrollControlled: true, showDragHandle: true,
+      builder: (sheet) => SafeArea(child: SizedBox(
+        height: MediaQuery.sizeOf(sheet).height * .72,
+        child: Column(children: [
+          Text(door ? 'Двери и перегородки' : 'Окна и балконные блоки',
+            style: Theme.of(sheet).textTheme.titleLarge),
+          ListTile(
+            leading: Icon(door ? Icons.door_front_door_outlined : Icons.window_outlined),
+            title: Text(door ? 'Стандартная дверь' : 'Стандартное окно'),
+            trailing: current.isEmpty ? const Icon(Icons.check_circle_outline) : null,
+            onTap: () => Navigator.pop(sheet, ''),
+          ),
+          Expanded(child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(12,0,12,16),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 195),
+            itemCount: models.length,
+            itemBuilder: (_, index) {
+              final m = models[index];
+              final width = m.id == 'zm_d03' ? 1000 : m.widthMm.round();
+              return Material(
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15),
+                  side: BorderSide(color: current == m.id ? ZamerColors.accent : ZamerColors.outlineSoft)),
+                child: InkWell(onTap: () => Navigator.pop(sheet,m.id),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Image.asset('assets/zamer157/thumb/${m.id}.webp',height:117,fit:BoxFit.contain),
+                    Padding(padding: const EdgeInsets.fromLTRB(9,6,9,0),
+                      child: Text(m.name, maxLines:2,overflow:TextOverflow.ellipsis,
+                        style:const TextStyle(fontSize:13,fontWeight:FontWeight.w600))),
+                    const Spacer(),
+                    Padding(padding:const EdgeInsets.fromLTRB(9,0,9,8),
+                      child:Text('$width × ${m.heightMm.round()} мм',style:const TextStyle(fontSize:12))),
+                  ])),
+              );
+            },
+          )),
+        ]),
+      )),
+    );
+  }
+
   Future<void> _editOpening(PlanWall wall, WallOpening opening) async {
     final positionController = TextEditingController(
         text: opening.offsetFromStartMm.round().toString());
@@ -2099,6 +2159,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     var swing = opening.doorSwing;
     var kind=opening.construction;
     var panes=opening.panes;
+    var modelId=ObjectCatalog.fitsOpening(opening.openingModelId,opening.type)
+        ? opening.openingModelId : '';
 
     void alignTo(String target, BuildContext sheetContext) {
       final width = double.tryParse(widthText.replaceAll(',', '.'));
@@ -2144,6 +2206,23 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                   Text(opening.type == OpeningType.door
                       ? 'Редактирование двери' : 'Редактирование окна',
                     style: Theme.of(sheetContext).textTheme.titleMedium),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: modelId.isEmpty ? const Icon(Icons.grid_view_rounded) :
+                      Image.asset('assets/zamer157/thumb/$modelId.webp',width:54),
+                    title: Text(modelId.isEmpty ? 'Каталог проёмов' : ObjectCatalog.byId(modelId).name),
+                    subtitle: const Text('Выбрать модель под размеры проёма'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final id=await _pickOpeningModel(sheetContext,opening.type,modelId);
+                      if (id==null || !sheetContext.mounted) return;
+                      update((){
+                        modelId=id;
+                        kind=_modelKind(id);
+                        panes=id.isEmpty?0:_modelPanes(id);
+                      });
+                    },
+                  ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: positionController,
@@ -2192,11 +2271,11 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         labelText: 'Высота подоконника, мм'),
                       onChanged: (v) => sillText = v,
                     ),
-                  if(opening.type==OpeningType.window)
+                  if(modelId.isEmpty && opening.type==OpeningType.window)
                     DropdownButtonFormField<int>(initialValue:panes,decoration:const InputDecoration(labelText:'Створки'),
                       items:[for(int n=0;n<=4;n++)DropdownMenuItem(value:n,child:Text(n==0?'По ширине':'$n'))],
                       onChanged:(v)=>update(()=>panes=v!))
-                  else
+                  else if (modelId.isEmpty)
                     DropdownButtonFormField<DoorConstruction>(initialValue:kind,decoration:const InputDecoration(labelText:'Конструкция'),
                       items:[for(final k in DoorConstruction.values)DropdownMenuItem(value:k,child:Text(const ['Распашная','Двустворчатая','Раздвижная','Пенал','Скрытая','Без двери','Арочный проём'][k.index]))],
                       onChanged:(v)=>update(()=>kind=v!)),
@@ -2257,6 +2336,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         opening.heightMm = height;
                         opening.sillHeightMm = sill;
                         opening.doorSwing = swing;
+                        opening.openingModelId=modelId;
                         opening.construction=kind;
                         opening.panes=panes;
                         Navigator.pop(sheetContext);
@@ -2304,10 +2384,20 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       if (selected == null || !mounted) return;
       kind = selected;
     }
+    final id = await _pickOpeningModel(context,kind,'');
+    if (id == null || !mounted) return;
+    final model = id.isEmpty ? null : ObjectCatalog.byId(id);
     final length = floor.wallLengthMm(wall);
-    final width = math.min(kind == OpeningType.door ? 900.0 : 1200.0,
-        math.max(600.0, length * .32));
-    if (length <= width + 160) return;
+    final width = id == 'zm_d03' ? 1000.0 : model?.widthMm ??
+        math.min(kind == OpeningType.door ? 900.0 : 1200.0, math.max(600.0, length * .32));
+    final height = model?.heightMm ?? (kind == OpeningType.door ? 2100.0 : 1300.0);
+    final wallHeight=wall.heightOverrideMm ?? floor.defaultHeightMm;
+    if (length <= width + 160 || height > wallHeight) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Мало места. Можно выбрать модель в свойствах проёма с другими размерами.')));
+      return;
+    }
+    final elevated = kind==OpeningType.window && !const {'zm_w02','zm_w04','zm_w05'}.contains(id);
     final a = floor.nodeById(wall.startNodeId);
     final b = floor.nodeById(wall.endNodeId);
     if (a == null || b == null) return;
@@ -2319,8 +2409,9 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         id: 'o-${DateTime.now().microsecondsSinceEpoch}',
         type: kind,
         widthMm: width,
-        heightMm: kind == OpeningType.door ? 2100 : 1300,
-        sillHeightMm: kind == OpeningType.door ? 0 : 900,
+        heightMm: height, openingModelId: id,
+        construction: _modelKind(id), panes: kind == OpeningType.window && id.isNotEmpty ? _modelPanes(id) : 0,
+        sillHeightMm: elevated ? math.min(900.0,wallHeight-height) : 0,
         offsetFromStartMm: (length - width) / 2,
         doorSwing: DoorSwing.leftIn,
       );

@@ -12,6 +12,7 @@ import '../models/models.dart';
 import '../services/workspace_resume.dart';
 import '../services/home_repair_summary.dart';
 import '../services/demo_project_factory.dart';
+import '../services/apt150.dart';
 import '../services/geometry_service.dart';
 import '../services/project_backup_service.dart';
 import '../services/project_store.dart';
@@ -267,6 +268,26 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     );
     controller.dispose();
     return result;
+  }
+
+  Future<void> _testApartment() async {
+    if (_unreadable) {
+      _message('Сначала восстановите хранилище проектов.');
+      return;
+    }
+    var apartment=_projects.where((p)=>p.id==Apt150.id).firstOrNull;
+    if (apartment==null) {
+      apartment=Apt150.create();
+      _projects.add(apartment);
+      try {
+        await _save();
+      } catch (error) {
+        _projects.remove(apartment);
+        _error(error);
+        return;
+      }
+    }
+    if (mounted) await _openProject(apartment);
   }
 
   Future<MeasureProject?> _createProject({
@@ -746,6 +767,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       const SizedBox(height: 10),
                     ],
 
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.apartment_rounded),
+                      label: const Text('Тестовая квартира · 150 м²'),
+                      onPressed: _testApartment,
+                    ),
                     if (current != null) ...[
                       const SizedBox(height: 12),
                       _CashmereCalendar(project: current, onTap: () => _openHomePage(

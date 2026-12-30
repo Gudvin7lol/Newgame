@@ -74,7 +74,7 @@ final class WalkActions {
         int owner=-1;
         float cap=1,yaw;
         boolean slide;
-        int blocked;
+        int blocked;String obstacle="";
         final ArrayList<Part> parts=new ArrayList<>();
         float t=0;
         boolean target=false;
@@ -158,6 +158,11 @@ final class WalkActions {
                     float cy=y+((float)r.getDouble(3)-glb.min[1])*sy;
                     float dx=(float)r.getDouble(5),dy=(float)r.getDouble(6),dz=(float)r.getDouble(7),angle=(float)r.getDouble(8);
                     if(angle==0){dx*=sx;dy*=sy;dz*=sz;}
+                    else if(sx<0||sz<0){
+                        // Under reflection the rotation axis is an axial vector.
+                        dx*=Math.signum(sz);dy*=Math.signum(sx*sz);dz*=Math.signum(sx);
+                    }
+                    if(owner<0&&path.endsWith("zm_d03.glb"))a.slide=true;
                     Part part=null;
                     for(Part p:a.parts)if(p.first<=lo&&p.end>=hi)part=p;
                     if(part==null){part=new Part(lo,hi);a.parts.add(part);}
@@ -231,31 +236,113 @@ final class WalkActions {
         return new Solid(a.owner,c*u-s*v,s*u+c*v,yaw,hx-lx,hz-lz,low,high);
     }
     static float ease(float t){return t*t*t*(10+t*(-15+6*t));}
+    // A broad box is useful for culling but bridges voids under desks,
+    // between chair legs and around handles. Keep separate occupied cells.
+    final Map<Integer,String> labels=new HashMap<>();
+    final Set<Integer> rugs=new HashSet<>();
+    final Map<Integer,List<Solid>> bodies=new HashMap<>();
+    private static int cell(float pos,float extent){
+        return Math.max(0,Math.min(7,(int)(4+4*pos/Math.max(.0001f,extent))));
+    }
+    private static List<Solid> sections(Solid box,FloatBuffer data,int first,int end,List<Part> exclude){
+        float[][] cells=new float[512][];
+        for(int i=first;i+2<end;i+=3){
+            boolean skip=false;
+            for(Part p:exclude)if(i>=p.first&&i<p.end){skip=true;break;}
+            if(skip)continue;
+            float l=1e8f,r=-l,b=l,t=-l,n=l,f=-l;
+            for(int j=i;j<i+3;j++){
+                int k=j*STRIDE;
+                float x=data.get(k)-box.x,z=data.get(k+2)-box.z,y=data.get(k+1);
+                float u=box.c*x+box.s*z,v=box.c*z-box.s*x;
+                l=Math.min(l,u);r=Math.max(r,u);n=Math.min(n,v);f=Math.max(f,v);
+                b=Math.min(b,y);t=Math.max(t,y);
+            }
+            int key=cell((l+r)*.5f,box.w)+8*cell((n+f)*.5f,box.d)+64*cell(b+t-box.hi-box.lo,box.hi-box.lo);
+            float[] q=cells[key];
+            if(q==null)cells[key]=new float[]{l,r,n,f,b,t};
+            else{
+                q[0]=Math.min(q[0],l);q[1]=Math.max(q[1],r);
+                q[2]=Math.min(q[2],n);q[3]=Math.max(q[3],f);
+                q[4]=Math.min(q[4],b);q[5]=Math.max(q[5],t);
+            }
+        }
+        List<Solid> out=new ArrayList<>();
+        float yaw=(float)Math.atan2(box.s,box.c);
+        for(float[] q:cells)if(q!=null){
+            float u=(q[0]+q[1])*.5f,v=(q[2]+q[3])*.5f;
+            out.add(new Solid(box.owner,box.x+box.c*u-box.s*v,box.z+box.s*u+box.c*v,
+                yaw,q[1]-q[0],q[3]-q[2],q[4],q[5]));
+        }
+        return out;
+    }
+    void bodySections(Solid box,FloatBuffer data,int first,int end){
+        List<Part> moving=new ArrayList<>();
+        for(Action a:actions)if(a.owner==box.owner)moving.addAll(a.parts);
+        bodies.put(box.owner,sections(box,data,first,end,moving));
+    }
+    private List<Solid> movingSections(Part part,Solid now){
+        return sections(now,FloatBuffer.wrap(work),0,part.end-part.first,Collections.emptyList());
+    }
+    private float contact(Solid box,Solid o){
+        float vertical=Math.min(box.hi-o.lo,o.hi-box.lo);
+        if(vertical<=(rugs.contains(o.owner)?.006f:.0025f))return 0;
+        return Math.min(vertical,box.overlap(o));
+    }
     private void clearance(Action a){
-        a.cap=1;a.blocked=0;
-        ArrayList<Solid> others=new ArrayList<>(solids);
-        for(Action b:actions)if(b!=a&&b.key==null&&(b.owner<0||b.t>0)){
-            for(Part p:b.parts)others.add(footprint(b,p,ease(b.t)));
+        a.cap=1;a.blocked=0;a.obstacle="";
+        // Each candidate carries its own narrow phase, including closed
+        // neighbouring leaves. Never fill in the original pose of an open one.
+        Map<Solid,List<Solid>> others=new LinkedHashMap<>();
+        for(Solid o:solids)if(o.owner!=a.owner){
+            List<Solid> parts=bodies.get(o.owner);
+            others.put(o,parts!=null?parts:Collections.singletonList(o));
+        }
+        for(Action b:actions)if(b!=a&&b.key==null&&(b.owner!=a.owner||a.owner>=0)){
+            for(Part p:b.parts){
+                Solid box=footprint(b,p,ease(b.t));
+                others.put(box,movingSections(p,box));
+            }
         }
         float peak=0;
         for(Part p:a.parts){
             Solid start=footprint(a,p,0);
+            List<Solid> rest=movingSections(p,start);
+            Map<Solid,Float> baseline=new IdentityHashMap<>();
             ArrayList<Solid> close=new ArrayList<>();
-            for(Solid o:others){
-                if(o.owner==a.owner||a.slide&&o.owner==Integer.MIN_VALUE)continue;
+            for(Solid o:others.keySet()){
+                if(a.slide&&o.owner==Integer.MIN_VALUE&&Math.abs(start.c*o.s-start.s*o.c)<.001f&&
+                   Math.abs((o.z-start.z)*o.c-(o.x-start.x)*o.s)<o.d+.06f)continue;
                 if(Math.abs(o.x-start.x)+Math.abs(o.z-start.z)>6+o.w+o.d+start.w+start.d)continue;
-                // The hinge line, rails and recessed handles may already touch.
-                if(start.overlap(o)<.003f)close.add(o);
+                close.add(o);
+                if(contact(start,o)>0)for(Solid part:others.get(o)){
+                    float overlap=0;
+                    for(Solid b:rest)overlap=Math.max(overlap,contact(b,part));
+                    if(overlap>0)baseline.put(part,overlap);
+                }
             }
-            if(close.isEmpty())continue;
-            for(int i=1;i<=96;i++){
+            for(int i=1;i<=96&&!close.isEmpty();i++){
                 Solid now=footprint(a,p,ease(i/96f));
+                List<Solid> moving=null;
                 for(Solid o:close){
-                    float hit=now.overlap(o);
-                    if(hit>.0025f){
-                        peak=Math.max(peak,hit);a.cap=Math.min(a.cap,(i-1)/96f);
+                    if(contact(now,o)<=.0025f)continue;
+                    if(moving==null)moving=movingSections(p,now);
+                    for(Solid part:others.get(o)){
+                        if(contact(now,part)<=.0025f)continue;
+                        float initial=baseline.getOrDefault(part,0f);
+                        for(Solid b:moving){
+                            float hit=contact(b,part);
+                            if(hit<=initial+.0025f)continue;
+                            float cap=(i-1)/96f;
+                            if(cap<a.cap){
+                                a.cap=cap;a.obstacle=labels.getOrDefault(o.owner,o.owner==Integer.MIN_VALUE?"Стена":o.owner<0?"Створка":"Мебель");
+                                peak=0;
+                            }
+                            if(cap==a.cap)peak=Math.max(peak,hit);
+                        }
                     }
                 }
+                if(a.cap<1&&i/96f>a.cap)break;
             }
         }
         a.blocked=Math.round(peak*1000);
@@ -301,7 +388,8 @@ final class WalkActions {
         for(int i=0;i<lamps.size();i++)if(active.contains(lamps.get(i))){
             System.arraycopy(scene.lampPosition,i*4,positions,visible*4,4);
             System.arraycopy(scene.lampDirection,i*4,directions,visible*4,4);
-            directions[visible*4+3]=i+1;visible++;
+            if(directions[visible*4+3]==0)directions[visible*4+3]=i+1;
+            visible++;
         }
         if(strip)for(float[] s:strips){
             int count=Math.min(3,16-visible);
@@ -371,7 +459,7 @@ final class WalkActions {
                 for(Action b:actions)if(b.key==null&&b!=found&&b.t!=(b.target?b.cap:0))return "Дождись остановки створки";
                 clearance(found);
                 found.target=found.cap>0;
-                if(found.blocked>0)return "Препятствие · пересечение до "+found.blocked+" мм";
+                if(found.blocked>0)return "Препятствие · "+found.obstacle+" · открыто на "+Math.round(ease(found.cap)*100)+"%";
             }else{
                 found.target=false;found.blocked=0;
             }
