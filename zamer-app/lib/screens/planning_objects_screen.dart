@@ -1742,6 +1742,22 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                               ),
                             ),
                           )),
+                          if (widget.fanCommand == null) ...[
+                            IconButton(
+                              tooltip: 'Повернуть −15°',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 33, height: 35),
+                              padding: EdgeInsets.zero,
+                              onPressed: () => _rotateSelected(-15),
+                              icon: const Icon(Icons.rotate_left_rounded, size: 19)),
+                            IconButton(
+                              tooltip: 'Повернуть +15°',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 33, height: 35),
+                              padding: EdgeInsets.zero,
+                              onPressed: () => _rotateSelected(15),
+                              icon: const Icon(Icons.rotate_right_rounded, size: 19)),
+                          ],
                         ]),
                       ),
                     ),

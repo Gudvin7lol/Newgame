@@ -46,7 +46,10 @@ void main() {
         renderModelPreviews: false,
       ),
     );
-    expect(find.text('Оснащение'), findsOneWidget);
+    expect(find.text('Каталог'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
   });
 
   testWidgets('elevations master uses real project geometry', (tester) async {

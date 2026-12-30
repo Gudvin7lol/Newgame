@@ -25,8 +25,11 @@ void main() {
     expect(equipmentPainter.contains('CadPlanPainter('), isTrue);
     expect(equipmentPainter.contains('mmToPx: scale'), isTrue);
     expect(equipmentPainter.contains('origin: origin'), isTrue);
-    expect(equipmentPainter.contains('repaint: ImportedTopViewAssets.instance'),
-        isTrue);
+    final repaint = RegExp(
+      r'repaint:\s*blueprint\s*\?\s*IvoryProjections\.instance\s*:\s*ImportedTopViewAssets\.instance',
+    );
+    expect(equipmentPainter, matches(repaint));
+    expect(raster, matches(repaint));
 
     // The equipment screen may overlay selection chrome, but it must not
     // independently invent schematic beds, sofas, toilets and kitchen units.

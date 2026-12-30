@@ -85,6 +85,17 @@ void main(){
     expect(floor.planObjects.single.rotationDeg,90);
     _selected(tester,object.label);
 
+    expect(find.byTooltip('Повернуть +15°'), findsNothing);
+    for (final (command, angle) in [('ccw', 75), ('cw', 90)]) {
+      await tester.tap(_key('fan-expand'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('fan-next-arc'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('fan-item-$command'));
+      await tester.pumpAndSettle();
+      expect(floor.planObjects.single.rotationDeg, angle);
+    }
+
     await tester.tap(_key('fan-item-delete'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog),findsNothing);

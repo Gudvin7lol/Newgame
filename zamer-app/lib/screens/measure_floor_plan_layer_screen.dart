@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
 import '../design_system/zamer_tokens.dart';
@@ -152,9 +153,12 @@ class _MeasureFloorPlanLayerScreenState
     setState(() => _shiftLayout = !_shiftLayout);
   }
 
+  Offset _lastShiftPoint = Offset.zero;
+
   void _shiftStart(DragStartDetails details) {
     final face = _selectedFace;
-    _dragRoom = face != null && _pointInPolygon(_toMm(details.localPosition), face.innerPolygon)
+    _lastShiftPoint = _transform.toScene(details.localPosition);
+    _dragRoom = face != null && _pointInPolygon(_toMm(_lastShiftPoint), face.innerPolygon)
         ? _selectedMeta : null;
     _dragDirty = false;
   }
@@ -165,7 +169,10 @@ class _MeasureFloorPlanLayerScreenState
     if (room == null || face == null || room.faceKey != face.key) return;
     final s = room.materials;
     setState(() {
-      final dx=details.delta.dx/_mmToPx,dy=details.delta.dy/_mmToPx;
+      final point = _transform.toScene(details.localPosition);
+      final deltaMm = (point - _lastShiftPoint) / _mmToPx;
+      _lastShiftPoint = point;
+      final dx = deltaMm.dx, dy = deltaMm.dy;
       final anchor=LayoutService.floorPatternAnchor(widget.floor,face);
       if(_underlay){
         final delta=LayoutService.patternLocalPoint(math.Point(dx,dy),const math.Point<double>(0,0),s.floorDirectionDeg);
@@ -748,10 +755,6 @@ class _MeasureFloorPlanLayerScreenState
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTapUp: (details) => _selectAt(details.localPosition),
-                            onPanStart: _shiftLayout ? _shiftStart : null,
-                            onPanUpdate: _shiftLayout ? _shiftUpdate : null,
-                            onPanEnd: _shiftLayout ? (_) => _shiftEnd() : null,
-                            onPanCancel: _shiftLayout ? _shiftEnd : null,
                             child: CustomPaint(
                               size: _canvasSize,
                               painter: CadPlanPainter(
@@ -764,6 +767,18 @@ class _MeasureFloorPlanLayerScreenState
                             ),
                           ),
                         ),
+                        // Isolate dragging from InteractiveViewer's scale recognizer.
+                        // Convert viewport points once, including motion before touch slop.
+                        if (_shiftLayout)
+                          Positioned.fill(child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            dragStartBehavior: DragStartBehavior.down,
+                            onTapUp: (d) => _selectAt(_transform.toScene(d.localPosition)),
+                            onPanStart: _shiftStart,
+                            onPanUpdate: _shiftUpdate,
+                            onPanEnd: (_) => _shiftEnd(),
+                            onPanCancel: _shiftEnd,
+                          )),
                         // Keep the marker and arrow in logical screen pixels.
                         if (camera != null)
                           IgnorePointer(child: CustomPaint(
@@ -772,8 +787,8 @@ class _MeasureFloorPlanLayerScreenState
                               mmToPx: camera.pixelsPerMm,
                               origin: camera.worldToScreen(Offset.zero, _viewport),
                               selectedFaceKey: _selectedFaceKey,underlay:_underlay,linking:_linking,
-                              layoutStartMm: !_underlay&&settings?.floorLayoutStartXMm != null &&
-                                  settings?.floorLayoutStartYMm != null
+                              layoutStartMm: settings?.floorLayoutStartXMm != null &&
+                                  settings?.floorLayoutStartYMm != null && !_underlay
                                   ? math.Point<double>(settings!.floorLayoutStartXMm!,
                                       settings.floorLayoutStartYMm!)
                                   : null,
