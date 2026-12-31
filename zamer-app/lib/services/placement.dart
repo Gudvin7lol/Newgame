@@ -77,7 +77,24 @@ bool turnSet(FloorPlan f,PlanObject anchor,double degrees){
 bool setGap(FloorPlan f,PlanObject o,WallGap g,double mm){
   if(!mm.isFinite||mm<0)return false;
   final shift=g.normal*(mm-g.mm);
-  return transformSet(f,members(f,o),(v)=>centerOf(v)+shift);
+  final selection=members(f,o);
+  final saved={for(final v in selection)v:centerOf(v)};
+  if(selection.any((v)=>v.pinned))return false;
+  // Do not jump across the opposite wall when a value was mistyped.
+  // Limit travel by the project extent before subdividing a long edit.
+  var span=0.0;
+  for(final v in f.nodes){
+    span=math.max(span,(Offset(v.xMm,v.yMm)-centerOf(o)).distance);
+  }
+  if(mm>span+1)return false;
+  final parts=(shift.distance/50).ceil().clamp(1,4096);
+  for(var i=1;i<=parts;i++){
+    if(!transformSet(f,selection,(v)=>saved[v]!+shift*(i/parts))){
+      for(final v in selection){v..xMm=saved[v]!.dx..yMm=saved[v]!.dy;}
+      return false;
+    }
+  }
+  return true;
 }
 
 Offset magnet(FloorPlan f,PlanObject o,double radius){

@@ -87,6 +87,7 @@ jobs:
           flutter test --timeout 2m test/electrical_ui_kit_v5_test.dart test/electrical_mobile_ui_p17_test.dart test/electrical_frame_fan_p15_test.dart test/electrical_precision_p16_test.dart test/electrical_workspace_stage1_p12_test.dart test/home_measure_ready_contract_test.dart test/work_mode_integration_test.dart
 
           flutter test test/cad_ivory_objects_test.dart
+          if [ -f test/p3240_regression_test.dart ]; then flutter test -r expanded test/precision_placement_test.dart test/p3240_regression_test.dart; fi
 
       - name: Check CAD quantities and procurement before generating assets
         if: github.ref == 'refs/heads/codex/zamer-cad-2'
@@ -238,6 +239,9 @@ jobs:
               assert (root/name).stat().st_size > 0, name
           print(f'P91 shared assets verified; omitted demo payload: {omitted/1048576:.1f} MiB uncompressed.')
           PY
+      - name: Compact normal maps for mobile CAD packages
+        if: github.ref == 'refs/heads/codex/zamer-cad-2'
+        run: python3 zamer-app/tool/mobile_normals.py
       - name: Exclude previous CAD test artwork from Android packages
         working-directory: zamer-app
         run: |

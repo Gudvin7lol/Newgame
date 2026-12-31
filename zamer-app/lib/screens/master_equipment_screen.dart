@@ -286,7 +286,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final columns = (MediaQuery.sizeOf(context).width / 177).floor().clamp(2, 6).toInt();
     final footer = 32 + MediaQuery.textScalerOf(context).scale(30);
-    final filterKey = (_category, _filter, _favoritesOnly, _search.text.trim());
+    final filterKey = (_category, _filter, _favoritesOnly,_recentOnly, _search.text.trim());
     return Column(
         children: [
           if (!widget.embedded)

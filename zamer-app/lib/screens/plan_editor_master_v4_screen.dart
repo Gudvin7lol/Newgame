@@ -1,4 +1,5 @@
 import '../services/furniture_slide.dart';
+import '../services/placement.dart';
 import '../widgets/element_attachments.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -535,6 +536,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
       ]);
   }
 
+  String? _foldKey;
+  String? get _pickedKey=>_selectedOpeningId??_selectedWallId??_selectedObjectId??_selectedRoomFaceKey;
+  String _foldTitle='';
+  Widget _foldButton(BuildContext sheet,String text)=>IconButton(
+    tooltip:'Свернуть свойства',icon:const Icon(Icons.horizontal_rule_rounded),
+    onPressed:(){setState((){_foldKey=_pickedKey;_foldTitle=text;});Navigator.pop(sheet);});
   bool _cadFurniture=true, _cadLabels=true, _cadDimensions=false;
 
   CadFocus get _focus => CadFocus(
@@ -987,7 +994,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   }
 
   void _movePlanObject(PlanObject object, DragUpdateDetails details) {
-    if (_dragObjectId != object.id||object.pinned||object.bundle.isNotEmpty) return;
+    if (_dragObjectId != object.id||object.pinned) return;
     final previousGlobal = _lastObjectDragGlobal;
     _lastObjectDragGlobal = details.globalPosition;
     if (previousGlobal == null) return;
@@ -995,6 +1002,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     final deltaMm = screenDelta / (_mmToPx * _scale) + _dragRemainderMm;
     final oldX = object.xMm;
     final oldY = object.yMm;
+    if(object.bundle.isNotEmpty){
+      if(transformSet(floor,members(floor,object),(v)=>centerOf(v)+deltaMm)){
+        _dragObjectDirty=true;
+        setState((){});
+      }
+      return;
+    }
     PlanDirectInteraction.moveObjectByMm(
       object,
       // Local delta is rotated by the hit target and affected by zoom.
@@ -1005,6 +1019,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     );
     // Retain sub-grid movement so slow drags at high zoom still advance.
     _dragRemainderMm = deltaMm - Offset(object.xMm - oldX, object.yMm - oldY);
+    if(_snapping){
+      final d=magnet(floor,object,(5/(_mmToPx*_scale)).clamp(8.0,65.0).toDouble());
+      if(d.distance>.01){
+        object.xMm+=d.dx;object.yMm+=d.dy;
+        _dragRemainderMm-=d;
+      }
+    }
     if (SpaceCheckService.intersectsWall(floor, object)) {
       _dragRemainderMm = Offset.zero;
       slideToWall(floor, object, oldX, oldY, object.xMm, object.yMm);
@@ -1022,8 +1043,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     if (_dragObjectId == null || start == null) return;
     for (final item in floor.planObjects) {
       if (item.id != _dragObjectId) continue;
-      item.xMm = start.dx;
-      item.yMm = start.dy;
+      final back=start-centerOf(item);
+      for(final v in members(floor,item)){v..xMm+=back.dx..yMm+=back.dy;}
       break;
     }
     _dragObjectDirty = false;
@@ -3698,7 +3719,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
         clipBehavior:Clip.antiAlias,child:SafeArea(child:SizedBox(width:math.min(320.0,MediaQuery.sizeOf(ctx).width*.85),
           child:ListView(padding:const EdgeInsets.fromLTRB(12,18,12,24),children:[
             ListTile(title:Text('Стена ${floor.walls.indexOf(wall)+1}',style:Theme.of(ctx).textTheme.titleLarge),
-              trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))),
+              trailing:Wrap(children:[_foldButton(ctx,'Стена ${floor.walls.indexOf(wall)+1}'),
+                IconButton(icon:const Icon(Icons.close),onPressed:()=>Navigator.pop(ctx))])),
             ElementAttachments(floor, 'wall:${wall.id}', 'Стена ${floor.walls.indexOf(wall)+1}', widget.onChanged),
             ListTile(title:const Text('Длина по внутренней грани'),
               subtitle:Text('${MeasureSpan.choices(floor,wall).first.mm.round()} мм'),
@@ -4006,7 +4028,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
           final h = double.tryParse(height.trim().replaceAll(',', '.'));
           final valid = name.trim().isNotEmpty && h != null && h.isFinite && h > 0 && h <= 100000;
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Помещение · ${face.areaM2.toStringAsFixed(2)} м²', style: ZamerTypography.h3),
+            Row(children:[Expanded(child:Text('Помещение · ${face.areaM2.toStringAsFixed(2)} м²', style: ZamerTypography.h3)),
+              if(name==meta.name&&height==GeometryService.roomHeightMm(floor,face).toString())_foldButton(ctx,meta.name)]),
             const SizedBox(height: 12),
             ElementAttachments(floor, 'room:${meta.id}', meta.name, widget.onChanged, room: meta),
             TextFormField(key: const ValueKey('room-edit-name'), initialValue: name,
@@ -4191,6 +4214,12 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                         ),
                       ),
                       ),
+                      if(blueprint&&_selectedRoomFace!=null)Positioned.fill(child:IgnorePointer(
+                        child:TweenAnimationBuilder<double>(
+                          key:ValueKey(_selectedRoomFaceKey),tween:Tween(begin:1.0,end:0.0),
+                          duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:360),
+                          builder:(_,v,child)=>v<=0?const SizedBox.shrink():CustomPaint(
+                            painter:_RoomFlash(_selectedRoomFace!,_origin,_mmToPx,v))))),
                       if(blueprint)Positioned.fill(child:IgnorePointer(child:CustomPaint(
                         painter:AnnotationPainter(floor.drafts,_draft,_origin,_mmToPx,_scale)))),
                       // Overlay only diagnostics, never infer or auto-create
@@ -4293,6 +4322,10 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
                 ))),
               ),
 
+              if(_foldKey!=null&&_foldKey==_pickedKey&&!_drafting)
+                Positioned(left:12,top:82,child:InputChip(avatar:const Icon(Icons.tune,size:18),
+                  label:ConstrainedBox(constraints:const BoxConstraints(maxWidth:145),child:Text(_foldTitle,maxLines:1,overflow:TextOverflow.ellipsis)),
+                  onDeleted:()=>setState(()=>_foldKey=null),onPressed:(){setState(()=>_foldKey=null);_openSelection();})),
               if(_drafting)Positioned(left:64,top:58,child:InputChip(
                 label:Text('${_draft.tool} · ${_draft.tool=="Выбор"?_draft.selected.length:_draft.pending.length+1}'),
                 onPressed:_cadLayers,onDeleted:()=>setState(_draft.finish))),
@@ -5683,4 +5716,17 @@ class _SideEntryState extends State<_SideEntry> {
       ]),
     ));
   }
+}
+
+class _RoomFlash extends CustomPainter{
+  const _RoomFlash(this.face,this.origin,this.scale,this.amount);
+  final RoomFace face;final Offset origin;final double scale,amount;
+  @override
+  void paint(Canvas canvas,Size size){
+    if(face.innerPolygon.isEmpty)return;
+    canvas.drawPath(Path()..addPolygon([for(final pt in face.innerPolygon)origin+Offset(pt.x,pt.y)*scale],true),
+      Paint()..color=const Color(0xffefb16b).withValues(alpha:.28*amount));
+  }
+  @override
+  bool shouldRepaint(_RoomFlash old)=>true;
 }

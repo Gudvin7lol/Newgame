@@ -591,10 +591,40 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
     );
   }
 
+  double _allowance=10;
+  Widget _pipes(){
+    final totals=<(ServiceRunType,int),double>{};
+    final corners=<(ServiceRunType,int),int>{};
+    for(final run in widget.floor.serviceRuns){
+      final key=(run.type,run.diameterMm.round());
+      totals[key]=(totals[key]??0)+run.lengthM;
+      final p=run.points;
+      for(var i=1;i+1<p.length;i++){
+        final a=Offset(p[i].xMm-p[i-1].xMm,p[i].yMm-p[i-1].yMm);
+        final b=Offset(p[i+1].xMm-p[i].xMm,p[i+1].yMm-p[i].yMm);
+        if((a.dx*b.dy-a.dy*b.dx).abs()>.001*a.distance*b.distance)corners[key]=(corners[key]??0)+1;
+      }
+    }
+    return Card(child:ExpansionTile(leading:const Icon(Icons.format_list_numbered),title:const Text('Ведомость труб'),
+      subtitle:Text('Все трассы этажа · ${totals.values.fold<double>(0,(a,b)=>a+b).toStringAsFixed(1)} м'),
+      children:[
+        Row(children:[const SizedBox(width:16),Text('Запас ${_allowance.round()} %'),Expanded(child:Slider(
+          min:0,max:25,divisions:25,value:_allowance,onChanged:(v)=>setState(()=>_allowance=v)))]),
+        for(final e in totals.entries)ListTile(title:Text('${e.key.$1.label} · Ø${e.key.$2}'),
+          subtitle:Text('${e.value.toStringAsFixed(2)} м по плану · поворотов ${corners[e.key]??0}'),
+          trailing:Text('${(e.value*(100+_allowance)).ceil()/100} м')),
+        const Padding(padding:EdgeInsets.all(12),child:Text('В метрах по плану с запасом. Вертикальные участки и фитинги посчитай отдельно.')),
+      ]));
+  }
   Widget _routes(RoomFace face, RoomMeta meta) => ListView(
     key: const PageStorageKey<String>('engineering-routes'),
     padding: const EdgeInsets.fromLTRB(12,12,12,158),
     children: [
+      if(widget.floor.serviceRuns.isNotEmpty)_pipes(),
+      if(_draft.length>1)ListTile(contentPadding:EdgeInsets.zero,
+        title:Text('Черновик · ${ServiceRun(id:'draft',type:_routeType,points:_draft).lengthM.toStringAsFixed(2)} м'),
+        trailing:IconButton(tooltip:'Развернуть трассу',icon:const Icon(Icons.swap_horiz),
+          onPressed:()=>setState((){final reversed=_draft.reversed.toList();_draft..clear()..addAll(reversed);}))),
       Row(
         children: [
           Expanded(

@@ -11,18 +11,20 @@ extension _Precision on _PlanningObjectsScreenState {
   }
   Future<void> _distance(PlanObject o,WallGap gap)async{
     var value=gap.mm.round().toString();
+    final edit=TextEditingController(text:value)..selection=TextSelection(baseOffset:0,extentOffset:value.length);
     final mm=await showDialog<double>(context:context,builder:(ctx){
       void apply(String input){
         final n=double.tryParse(input.replaceAll(',','.'));
         if(n!=null&&n.isFinite&&n>=0)Navigator.pop(ctx,n);
       }
       return AlertDialog(title:const Text('Отступ от стены'),content:TextFormField(
-        initialValue:value,autofocus:true,onChanged:(s)=>value=s,
+        controller:edit,autofocus:true,onChanged:(s)=>value=s,
         onFieldSubmitted:apply,
         keyboardType:TextInputType.number,decoration:const InputDecoration(suffixText:'мм',labelText:'До грани предмета')),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Отмена')),
           FilledButton(onPressed:()=>apply(value),child:const Text('Применить'))]);
     });
+    Future<void>.delayed(const Duration(milliseconds:500),edit.dispose);
     if(!mounted||mm==null||!widget.floor.planObjects.contains(o))return;
     if(!setGap(widget.floor,o,gap,mm)){_hint('На пути стена или предмет закреплён');return;}
     await _commitSet(o);

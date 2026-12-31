@@ -65,10 +65,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   _ObjectMode _mode = _ObjectMode.add;
   _AddSource _source = _AddSource.catalog;
   ProjectLayer _layer = ProjectLayer.proposed;
-  String? _selectedId;
+  String? _selectedId,_collapsedId;
   Offset _dialStart=Offset.zero,_dialOffset=Offset.zero;
   double _dialAngle=0;
   bool _onMagnet=false;
+  List<SpaceIssue> _issues=const [];
   String? _gestureObjectId;
   double? _gestureSnapAngleDeg;
   Offset _gestureGrabOffset = Offset.zero;
@@ -932,6 +933,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   }
 
   Future<void> _edit(PlanObject o) async {
+    if(_collapsedId!=null)setState(()=>_collapsedId=null);
     final width = TextEditingController(text: o.widthMm.round().toString());
     final depth = TextEditingController(text: o.depthMm.round().toString());
     final height = TextEditingController(text: o.heightMm.round().toString());
@@ -962,13 +964,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                Row(children:[Expanded(child:Text(
                   o.catalogId.isEmpty
                       ? o.type.label
                       : ObjectCatalog.byId(o.catalogId).name,
                   style: Theme.of(context).textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.w800),
-                ),
+                )),if(widget.viewportActive)IconButton(icon:const Icon(Icons.horizontal_rule),tooltip:'Свернуть с сохранением',
+                  onPressed:()=>Navigator.pop(context,o.pinned?'fold':'keep'))]),
                 const SizedBox(height: 10),
                 ElementAttachments(widget.floor,'object:${o.id}',
                   o.label.isEmpty?o.type.label:o.label, widget.onChanged),
@@ -1119,10 +1122,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       o..catalogId=item.id..label=item.name..widthMm=item.widthMm..depthMm=item.depthMm..heightMm=item.heightMm;
       await _commitSet(o);return;
     }
+    if(result=='fold'){setState(()=>_collapsedId=o.id);return;}
     if (result == 'delete') {
       _removeLightingElectricalPoint(o);
       widget.floor.planObjects.removeWhere((e) => e.id == o.id);
-    } else if (result == 'save') {
+    } else if (result == 'save'||result=='keep') {
       final proposed=PlanObject.fromJson(o.toJson());
       double val(TextEditingController c)=>double.tryParse(c.text.replaceAll(',','.'))??double.nan;
       proposed..widthMm=val(width)..heightMm=val(height)..depthMm=val(depth)..rotationDeg=val(rotation)..elevationMm=val(elevation);
@@ -1151,7 +1155,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     await widget.onChanged();
     if (mounted) {
-      setState(() => _selectedId = null);
+      setState(() {
+        _selectedId=result=='keep'?o.id:null;
+        _collapsedId=_selectedId;
+      });
       _notifySelection();
     }
   }
@@ -1559,7 +1566,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   @override
   Widget build(BuildContext context) {
     final groupItems = ObjectCatalog.inGroup(_group);
-    final spaceIssues = SpaceCheckService.inspect(widget.floor);
+    // Only the active, idle canvas needs a complete pairwise collision pass.
+    final idle=_gestureObjectId==null&&_gestureSnapAngleDeg==null&&_pinchCamera==null;
+    if(widget.viewportActive&&idle)_issues=SpaceCheckService.inspect(widget.floor);
+    final spaceIssues=idle?_issues:const <SpaceIssue>[];
     if (!groupItems.any((e) => e.id == _catalogId) && groupItems.isNotEmpty)
       _catalogId = groupItems.first.id;
     return Column(
@@ -1754,6 +1764,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 )))),
                 if(widget.embedded&&_objectById(_selectedId)!=null)
                   ..._handles(size,_objectById(_selectedId)!),
+                if(_collapsedId!=null&&_collapsedId==_selectedId)
+                  if(_objectById(_collapsedId) case final item?)
+                    Positioned(left:10,top:62,child:InputChip(avatar:const Icon(Icons.tune,size:18),
+                      label:Text('${item.widthMm.round()} × ${item.depthMm.round()} мм'),
+                      onPressed:()=>_edit(item),onDeleted:()=>setState(()=>_collapsedId=null))),
                 // Standalone canvases have no shared fan.
                 if(widget.fanCommand==null)Positioned(
                   left: widget.embedded ? 8 : null,
@@ -1854,7 +1869,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                     ),
                   ),
                 if (spaceIssues.isNotEmpty && widget.fanCommand!=null)
-                  Positioned(left:8,top:8,child:IgnorePointer(child:DecoratedBox(
+                  Positioned(left:60,top:8,child:IgnorePointer(child:DecoratedBox(
                     decoration:BoxDecoration(color:const Color(0xeb492b27),borderRadius:BorderRadius.circular(9)),
                     child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
                       child:Text('Коллизии: ${spaceIssues.length}',style:const TextStyle(color:Colors.white,fontSize:11)))))),
@@ -2171,6 +2186,12 @@ class _PlanningPainter extends CustomPainter {
 
     // The highlight is intentionally separate from the model. Selection
     // never changes its physical footprint, rotation or raster appearance.
+    if(selected.bundle.isNotEmpty){
+      for(final v in members(floor,selected)){
+        if(v==selected)continue;
+        CadHighlight.furniture(canvas,origin+centerOf(v)*scale,v.widthMm*scale,v.depthMm*scale,v.rotationDeg);
+      }
+    }
     final selectedObjectId = selected.id;
     final colliding = collisionIssues.any((issue) =>
       issue.objectIds.contains(selectedObjectId) &&

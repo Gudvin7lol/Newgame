@@ -56,10 +56,11 @@ class ProjectStore {
     if (old == snapshot) return;
     try {
       final backup=prefs.getString(_backupKey);
-      if(_parse(old)!=null&&_parse(backup)!=null&&!await prefs.setString(_reserve,backup!)){
+      final validOld=_parse(old)!=null;
+      if(validOld&&_parse(backup)!=null&&!await prefs.setString(_reserve,backup!)){
         throw StateError('Ошибка сохранения второй резервной копии');
       }
-      if (_parse(old) != null && !await prefs.setString(_backupKey, old!)) {
+      if (validOld && !await prefs.setString(_backupKey, old!)) {
         throw StateError('Не удалось создать резервную копию проектов');
       }
       if (!await prefs.setString(_key, snapshot)) {

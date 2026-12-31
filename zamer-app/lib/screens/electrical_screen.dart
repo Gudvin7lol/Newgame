@@ -133,7 +133,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
       _measurePoint=_measureCable=_wireStartId=_routeCircuitFilterId=null;
       _labMulti=_addArcOpen=false;
       _labSelection.clear();
-      _camera=null;
+      final pin=widget.floor.electricalPoints.where((v)=>v.id==id).firstOrNull;
+      _camera=pin==null?null:PlanViewportSnapshot(centerXMm:pin.xMm,centerYMm:pin.yMm,pixelsPerMm:.065);
       _mode=ElectricalMode.select;
       _workspaceView=ElectricalWorkspaceView.pointsRoutes;
       for(final point in widget.floor.electricalPoints){
@@ -154,6 +155,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final n=ids.indexOf(point.id);
     void step(int by)=>setState((){
       _selectedId=ids[(n+by)%ids.length];
+      final next=widget.floor.electricalPoints.where((v)=>v.id==_selectedId).firstOrNull;
+      if(next!=null)_camera=PlanViewportSnapshot(centerXMm:next.xMm,centerYMm:next.yMm,pixelsPerMm:_camera?.pixelsPerMm??.065);
       _measurePoint=_measureCable=null;
     });
     return Row(children:[
@@ -4578,6 +4581,12 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 OutlinedButton.icon(key:const ValueKey('din-locate'),icon:const Icon(Icons.map_outlined,size:18),
                   onPressed:(){Navigator.pop(sheet);_locateLine(panel,i,panel.lines[i].pointIds.first);},
                   label:const Text('Показать группу на плане')),
+                ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('Точки линии · ${panel.lines[i].pointIds.length}'),
+                  children:[for(final v in widget.floor.electricalPoints.where((v)=>panel.lines[i].pointIds.contains(v.id)))
+                    ListTile(title:Text(v.label.trim().isEmpty?v.type.label:v.label),
+                      subtitle:Text('${v.type.label} · ${v.heightMm.round()} мм'),
+                      trailing:const Icon(Icons.location_searching),
+                      onTap:(){Navigator.pop(sheet);_locateLine(panel,i,v.id);})]),
                 Text('Защита · ${panel.label(i)}',style:ZamerTypography.body),
                 FilledButton.icon(key:const ValueKey('open-rating'),
                   onPressed:(){Navigator.pop(sheet);_editDevice(panel,i);},
@@ -5105,6 +5114,25 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (choose != null) ElementAttachments(widget.floor,'point:${point.id}',
             point.label.isEmpty ? point.type.label : point.label, widget.onChanged),
+          if(choose!=null&&([...linked,if(owner!=null)owner]).isNotEmpty)
+            for(final network in {...linked,if(owner!=null)owner})
+              ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(network.name.isEmpty?'Связанные точки':network.name),
+                subtitle:Text('Клавиши · ${network.controllers.length}     Свет · ${network.lightIds.length}'),
+                children:[
+                  for(final v in widget.floor.electricalPoints.where((v)=>v.id!=point.id&&(network.usesPoint(v.id)||network.lightIds.contains(v.id))))
+                    ListTile(leading:Icon(network.usesPoint(v.id)?Icons.toggle_on_outlined:Icons.lightbulb_outline),
+                      title:Text(v.label.isEmpty?v.type.label:v.label),subtitle:Text('Высота ${v.heightMm.round()} мм'),
+                      trailing:const Icon(Icons.my_location),onTap:run((){
+                        setState((){
+                          _selectedId=v.id;_revealLabType(v.type);
+                          _camera=PlanViewportSnapshot(centerXMm:v.xMm,centerYMm:v.yMm,pixelsPerMm:.085);
+                          _measurePoint=_measureCable=null;
+                        });
+                        widget.sharedViewport?.value=_camera;
+                      })),
+                  TextButton.icon(icon:const Icon(Icons.edit_outlined),label:const Text('Состав группы'),
+                    onPressed:run(()=>_beginLightEdit(network,sourceId:point.id))),
+                ]),
           if(visit!=null) _lineStepper(visit,visitIndex,point),
           Row(children: [
           ZamerElectricIcon(kind: electricIconKind(point.type),
@@ -5446,6 +5474,8 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     draftChannels: _keys?.channels ?? const <String, int>{},
                     logicalLightGroup: _lightDraft?.withLights(_lightTargets),
                     previewFocus: [
+                      if (widget.labCompactUi&&!_inline&&!_inLightMode&&!_labMulti&&selected!=null&&!_lightPreview&&_lightDraft==null)
+                        ...widget.floor.lightGroups.where((g)=>g.usesPoint(selected.id)),
                       if (testingDraft && _keys != null)
                         for (final i in _keys!.lit)
                           if (i != _keys!.index) _keys!.groups[i].withLights(_keys!.slots[i]),
