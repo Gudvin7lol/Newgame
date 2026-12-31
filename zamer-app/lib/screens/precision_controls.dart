@@ -28,7 +28,7 @@ extension _Precision on _PlanningObjectsScreenState {
     await _commitSet(o);
   }
 
-  Future<void> _group(PlanObject o)async{
+  Future<void> _editGroup(PlanObject o)async{
     final floor=widget.floor;
     final chosen=members(floor,o).toSet();
     final items=floor.planObjects.where((v)=>v!=o&&!v.pinned&&(v.bundle.isEmpty||v.bundle==o.bundle)).toList()

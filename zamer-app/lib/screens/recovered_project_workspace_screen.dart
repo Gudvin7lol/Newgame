@@ -93,9 +93,13 @@ class _RecoveredProjectWorkspaceScreenState
     _trackFloor();
   }
 
+  DateTime _lastCheckpoint=DateTime.now();
   void _recordHistory() {
     final snapshot = jsonEncode(widget.floor.toJson());
-    if((_lastWalls-widget.floor.walls.length).abs()>=2){
+    if(snapshot!=_history.current&&DateTime.now().difference(_lastCheckpoint).inMinutes>=10){
+      FloorHistory.checkpoint(widget.project,widget.floor,_history.current,'Перед правкой',automatic:true);
+      _lastCheckpoint=DateTime.now();
+    }else if((_lastWalls-widget.floor.walls.length).abs()>=2){
       FloorHistory.checkpoint(widget.project,widget.floor,_history.current,'До изменения стен',automatic:true);
     }
     _trackFloor();

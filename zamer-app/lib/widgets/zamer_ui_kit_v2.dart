@@ -182,11 +182,15 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
               setState(()=>_scroll=(_scroll-delta/58).clamp(0,extra.length-5).toDouble());
             },
             onPanEnd:(_)=>setState(()=>_scroll=_scroll.roundToDouble()),
-            child:Stack(children:[
+            child:TweenAnimationBuilder<double>(
+              key:ValueKey(_next),tween:Tween(begin:0.0,end:1.0),
+              duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:185),
+              builder:(_,v,child)=>Opacity(opacity:v,child:Transform.scale(scale:.91+.09*v,alignment:_leftHanded?Alignment.bottomLeft:Alignment.bottomRight,child:child)),
+              child:Stack(children:[
               for(int i=0;i<extra.length;i++)
                 if(i-_scroll>=0 && i-_scroll<=4)
                   item(extra[i],108+40*reveal,i-_scroll,outer:true)
-            ])))),
+            ]))))),
           if(_expanded && widget.nextArc.isNotEmpty) Positioned(
             left:_leftHanded?null:0,right:_leftHanded?0:null,top:0,
             child:Material(color:ZamerKitColors.panel,elevation:3,shape:const CircleBorder(),

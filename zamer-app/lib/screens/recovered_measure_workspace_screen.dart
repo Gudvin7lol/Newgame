@@ -91,6 +91,15 @@ class _RecoveredMeasureWorkspaceScreenState
   late bool _livePlan;
   bool _leftFan = false;
   bool _focusPlan=false;
+  final _fingers=<int>{};
+  bool _pinching=false;
+  void _finger(int id,bool down){
+    if(down){_fingers.add(id);}else{_fingers.remove(id);}
+    if(_pinching!=(_fingers.length>1))setState(()=>_pinching=_fingers.length>1);
+  }
+  Widget _chrome(Widget child)=>IgnorePointer(ignoring:_pinching,child:AnimatedOpacity(
+    duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:150),
+    opacity:_pinching?0:1,child:child));
   String? _pendingDelete;
   DateTime? _deleteUntil;
   bool get _confirmDelete=>_selectionKind=='object'&&_pendingDelete!=null&&
@@ -594,7 +603,7 @@ class _RecoveredMeasureWorkspaceScreenState
       body: Column(
         children: [
           if(_focusPlan)SizedBox(height:MediaQuery.paddingOf(context).top),
-          if(!_focusPlan)_kitDomains(),
+          if(!_focusPlan)_chrome(_kitDomains()),
           Expanded(key: const ValueKey('measure-viewport'), child: LayoutBuilder(builder:(context, space) => Stack(children:[
           Positioned.fill(child: PlanDrawingArea(
             height: space.maxHeight, child: Column(children:[
@@ -616,17 +625,19 @@ class _RecoveredMeasureWorkspaceScreenState
           Expanded(child: Stack(
             children: [
               Positioned.fill(
-                child: WorkspaceMotion(index: _layer, child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages)),
+                child: Listener(onPointerDown:(e)=>_finger(e.pointer,true),onPointerUp:(e)=>_finger(e.pointer,false),
+                  onPointerCancel:(e)=>_finger(e.pointer,false),
+                  child:WorkspaceMotion(index: _layer, child: IndexedStack(key:ValueKey(widget.floor.id),index: _layer, children: pages))),
               ),
-              Positioned(left:8,top:space.maxWidth>=350&&(_planTool==MeasurePlanTool.select||_planTool==MeasurePlanTool.overview)?8:58,child:_layer!=0?const SizedBox.shrink():Material(
+              Positioned(left:8,top:space.maxWidth>=350&&(_planTool==MeasurePlanTool.select||_planTool==MeasurePlanTool.overview)?8:58,child:!const [0,2].contains(_layer)||_pinching?const SizedBox.shrink():Material(
                 color:_livePlan?const Color(0xe628231f):const Color(0xfffffbf4),borderRadius:BorderRadius.circular(13),
                 child:IconButton(color:_livePlan?null:const Color(0xff39332f),tooltip:_focusPlan?'Вернуть панели':'План во весь экран',icon:Icon(_focusPlan?Icons.fullscreen_exit:Icons.fullscreen),
                   onPressed:()=>setState(()=>_focusPlan=!_focusPlan)))),
-              if (_layer < 3)
+              if (_layer < 3 && !_focusPlan)
                 Positioned(
                   // Keep the dial thumb-reachable without obscuring the drawing.
                   left: _leftFan ? 12 : null, right: _leftFan ? null : 12, bottom: 12,
-                  child: ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
+                  child: _chrome(ConstrainedBox(constraints:BoxConstraints(maxHeight:(space.maxHeight - 16).clamp(0.0,208.0).toDouble()),child: ZamerKitFan(
                     onHandChanged:(left)=>setState(()=>_leftFan=left),
                     key: const ValueKey('zamer-native-v2-fan'),
                     contextId: '${_fanContext}:${_categoryIndex}',
@@ -682,7 +693,7 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                     ],
                     onCommand: _fanCommand,
-                  )),
+                  ))),
                 ),
             ],
           )),
@@ -697,12 +708,12 @@ class _RecoveredMeasureWorkspaceScreenState
                 child:ZamerGpuViewportState.transitionFrame(widget.floor,_sharedViewport.value),
               ))),
           ]))),
-          if(!_focusPlan)ZRecoveredWorkspacePrimaryNav(
+          if(!_focusPlan)_chrome(ZRecoveredWorkspacePrimaryNav(
             selectedIndex: 0,
             onSelected: widget.onPrimaryMode,
             onHome: widget.onHome,
             onProfile: widget.onProfile,
-          ),
+          )),
         ],
       ),
     );

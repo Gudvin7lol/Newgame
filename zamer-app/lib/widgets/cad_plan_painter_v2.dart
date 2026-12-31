@@ -148,6 +148,14 @@ class CadPlanPainterV2 extends CustomPainter {
     if (visibleCategories.contains(PlanDisplayLayer.electrical)) {
       _electrical(canvas);
     }
+    if(blueprint&&!projectionOverlay){
+      if(focus?.room!=null){
+        for(final face in faces){
+          if(face.key!=focus!.room)canvas.drawPath(_roomPath(face),Paint()..color=const Color(0x28574232));
+        }
+      }
+      if(mmToPx*zoom>=.045)_journalDots(canvas,faces);
+    }
     _highlight(canvas, faces);
     final layout = CadDimensionLayout(zoom);
     if (showDimensions) {
@@ -259,6 +267,11 @@ class CadPlanPainterV2 extends CustomPainter {
           canvas.drawRect(halo, Paint()..shader = const RadialGradient(
             colors: [Color(0x9ffffdf2), Color(0x55ffe0a2), Color(0x00ffdfac)],
             stops: [0, .45, 1]).createShader(halo));
+          if(half*zoom>16){
+            canvas.drawLine(start,tip,Paint()..strokeWidth=math.max(.6/zoom,half*.04)
+              ..maskFilter=MaskFilter.blur(BlurStyle.normal,half*.055)
+              ..shader=ui.Gradient.linear(start,tip,const [Color(0x53432e14),Color(0x00432e14)]));
+          }
           canvas.drawPath(beam, Paint()
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.min(half * .20, 105 * mmToPx))
             ..shader = ui.Gradient.linear(start, tip,
@@ -334,7 +347,7 @@ class CadPlanPainterV2 extends CustomPainter {
     final base=Color.lerp(const Color(0xfffaf7f1),tint,tile ? 0.15 : 0.19)!;
     final detail = ((math.min(w,h)*z - 3) / 18).clamp(0.0,1.0).toDouble();
     final shadow=Paint()..style=PaintingStyle.stroke
-      ..color=const Color(0xff79684f).withValues(alpha: (tile ? .21 : .17) + .09 * detail)
+      ..color=const Color(0xff79684f).withValues(alpha: (tile ? .115 : .085) + .085 * detail)
       ..strokeWidth=math.max((tile ? 0.60 : 0.48)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
     if(!tile&&s.laminatePattern=='herringbone'){
       _herringbone(canvas,b,s,base,anchor);
@@ -853,6 +866,42 @@ class CadPlanPainterV2 extends CustomPainter {
               ..strokeCap = StrokeCap.butt,
           );
         }
+      }
+    }
+  }
+
+  void _journalDots(Canvas canvas,List<RoomFace> faces){
+    final r=5.0/zoom;
+    final drawn=<Offset>[];
+    void dot(Offset p){
+      if(drawn.any((q)=>(p-q).distance<r*3))return;
+      drawn.add(p);
+      canvas.drawCircle(p,r,Paint()..color=const Color(0xfffffaf2));
+      canvas.drawCircle(p,r*.75,Paint()..color=const Color(0xff9a5c2e));
+      canvas.drawCircle(p,r*.29,Paint()..color=Colors.white);
+    }
+    final files=floor.attachments;
+    for(final f in faces){
+      final room=_metaFor(f);
+      if(room!=null&&(room.photoPaths.isNotEmpty||room.notes.trim().isNotEmpty)){
+        dot(_q(f.centroid)-Offset(0,4*r));
+      }
+    }
+    if(files.isEmpty)return;
+    for(final o in floor.planObjects){
+      if(files.containsKey('object:${o.id}')&&_objectVisible(o))dot(origin+Offset(o.xMm,o.yMm)*mmToPx);
+    }
+    for(final n in floor.nodes){
+      if(files.containsKey('node:${n.id}'))dot(_p(n));
+    }
+    for(final w in floor.walls){
+      final a=floor.nodeById(w.startNodeId),b=floor.nodeById(w.endNodeId);
+      if(a==null||b==null)continue;
+      final v=_p(b)-_p(a);
+      if(files.containsKey('wall:${w.id}'))dot(_p(a)+v*.5);
+      if(v.distance<.001)continue;
+      for(final o in w.openings){
+        if(files.containsKey('opening:${o.id}'))dot(_p(a)+v*((o.offsetFromStartMm+o.widthMm/2)*mmToPx/v.distance));
       }
     }
   }

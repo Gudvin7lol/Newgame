@@ -196,7 +196,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final chosen=_objectById(_selectedId);
     if(chosen!=null){
       if(command=='pin'){_pin(chosen);return;}
-      if(command=='group'&&!chosen.pinned){_group(chosen);return;}
+      if(command=='group'&&!chosen.pinned){_editGroup(chosen);return;}
       if(chosen.pinned&&const {'group','cw','ccw','rotate','delete'}.contains(command)){
         _hint('Сначала сними фиксацию');return;
       }
@@ -974,7 +974,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   ActionChip(avatar:Icon(o.pinned?Icons.lock_open:Icons.lock_outline),label:Text(o.pinned?'Открепить':'Закрепить'),
                     onPressed:(){Navigator.pop(context);_pin(o);}),
                   if(!o.pinned)ActionChip(avatar:const Icon(Icons.group_work_outlined),label:const Text('Группа'),
-                    onPressed:(){Navigator.pop(context);_group(o);}),
+                    onPressed:(){Navigator.pop(context);_editGroup(o);}),
                 ]),
                 if(!o.pinned)Wrap(spacing:6,children:[
                   for(final g in clearances(widget.floor,o)) ActionChip(

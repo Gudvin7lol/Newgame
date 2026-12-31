@@ -24,6 +24,12 @@ class CadIvoryObjects {
     canvas.translate(center.dx,center.dy);
     canvas.rotate(angle);
     canvas.translate(-width/2,-depth/2);
+    if(width*zoom>14&&depth*zoom>14&&object.elevationMm<100){
+      final d=Offset.fromDirection(2.15-angle,2.4/zoom);
+      final box=Rect.fromLTWH(0,0,width,depth).deflate(math.min(width,depth)*.08);
+      canvas.drawRRect(RRect.fromRectAndRadius(box.shift(d),Radius.circular(math.min(width,depth)*.11)),
+        Paint()..color=const Color(0x50463020)..maskFilter=MaskFilter.blur(BlurStyle.normal,3.8/zoom));
+    }
     if(IvoryProjections.instance.draw(canvas,object,width,depth)){
       canvas.restore();
       return;
