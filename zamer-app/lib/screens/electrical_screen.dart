@@ -5128,7 +5128,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                           _camera=PlanViewportSnapshot(centerXMm:v.xMm,centerYMm:v.yMm,pixelsPerMm:.085);
                           _measurePoint=_measureCable=null;
                         });
-                        widget.sharedViewport?.value=_camera;
+                        _publishCamera();
                       })),
                   TextButton.icon(icon:const Icon(Icons.edit_outlined),label:const Text('Состав группы'),
                     onPressed:run(()=>_beginLightEdit(network,sourceId:point.id))),

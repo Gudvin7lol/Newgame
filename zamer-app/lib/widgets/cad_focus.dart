@@ -5,9 +5,9 @@ import '../services/room_interior_dimensions_service.dart';
 
 /// The painter and tap handler use the same subset, in the same order.
 class CadFocus {
-  const CadFocus({this.room, this.wall, this.opening, this.object, this.all = false});
+  const CadFocus({this.room, this.wall, this.opening, this.object, this.dimOthers=false,this.all = false});
   final String? room, wall, opening, object;
-  final bool all;
+  final bool all,dimOthers;
 
   bool get hasDimensions => all || room != null || (wall != null && opening == null);
 

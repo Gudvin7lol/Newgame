@@ -149,7 +149,7 @@ class CadPlanPainterV2 extends CustomPainter {
       _electrical(canvas);
     }
     if(blueprint&&!projectionOverlay){
-      if(focus?.room!=null){
+      if(focus?.room!=null&&focus!.dimOthers){
         for(final face in faces){
           if(face.key!=focus!.room)canvas.drawPath(_roomPath(face),Paint()..color=const Color(0x28574232));
         }

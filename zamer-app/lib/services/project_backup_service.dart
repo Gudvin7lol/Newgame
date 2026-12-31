@@ -16,7 +16,7 @@ class PortableProjectBackup {
     final directory = Directory('${documents.path}/zamer_photos/$newId');
     await directory.create(recursive: true);
     var serial = 0;
-    final restored=<String,String>{};
+
     // Revision snapshots can also contain room photo references.
     // Restore their files too, not just the newest live floor.
     final allFloors = <FloorPlan>[
@@ -27,14 +27,14 @@ class PortableProjectBackup {
       for (final paths in floor.mediaLists) {
         for (var i = 0; i < paths.length; i++) {
           final name = paths[i];
-          if(restored.containsKey(name)){paths[i]=restored[name]!;continue;}
+
           final data = photos[name];
           if (data == null)
             throw const FormatException('Фото отсутствует в копии');
           final ext = name.endsWith('.m4a')?'m4a':name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final file = File('${directory.path}/photo-${serial++}.$ext');
           await file.writeAsBytes(data, flush: true);
-          paths[i] = file.path;restored[name]=file.path;
+          paths[i] = file.path;
         }
       }
     }
@@ -119,6 +119,7 @@ class ProjectBackupService {
     final archive = Archive();
     var total = 0;
     var count = 0;
+    int uncompressed=0;
     final packed=<String,String>{};
     for (var f = 0; f < modelFloors.length; f++) {
       final dataFloor = dataFloors[f];
@@ -134,13 +135,14 @@ class ProjectBackupService {
         final paths = sources[r];
         final savedPaths = targets[r];
         for (var i = 0; i < paths.length; i++) {
+          final file = File(paths[i]);
+          if(!await file.exists())throw FormatException('Не найдено вложение: ${paths[i]}');
+          final size=await file.length();
+          uncompressed+=size;
+          if(uncompressed>maxPortableBytes)throw const FormatException('Превышен размер восстановления');
           final cached=packed[paths[i]];
           if(cached!=null){savedPaths[i]=cached;continue;}
-          final file = File(paths[i]);
-          if (!await file.exists()) {
-            throw FormatException('Не найдено фото элемента: ${paths[i]}');
-          }
-          final size = await file.length();
+
           total += size;
           if (size > 16 * 1024 * 1024 ||
               total > 75 * 1024 * 1024 ||
@@ -213,6 +215,7 @@ class ProjectBackupService {
       );
       final photos = <String, Uint8List>{};
       final expected = <String>{};
+      int bytesToRestore=0;
       final allFloors = <FloorPlan>[
         ...project.floors,
         for (final revision in project.revisions) ...revision.floors,
@@ -230,6 +233,8 @@ class ProjectBackupService {
                 !entries.containsKey(name)) {
               throw const FormatException('Нарушены привязки фотографий');
             }
+            bytesToRestore+=entries[name]!.size;
+            if(bytesToRestore>maxPortableBytes)throw const FormatException('Превышен размер восстановления');
             if(expected.add(name))photos[name] = entries[name]!.readBytes()!;
           }
         }

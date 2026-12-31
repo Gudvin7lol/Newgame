@@ -545,6 +545,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   bool _cadFurniture=true, _cadLabels=true, _cadDimensions=false;
 
   CadFocus get _focus => CadFocus(
+    dimOthers: !_liveProjection&&widget.planTool!=MeasurePlanTool.dimensions,
     room: _selectedRoomFaceKey,
     object: _selectedObjectId,
     wall: _selectedOpeningId == null ? _selectedWallId : _selectedOpeningWallId,

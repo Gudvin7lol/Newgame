@@ -477,7 +477,7 @@ class _RecoveredMeasureWorkspaceScreenState
     }
     await Navigator.of(context).push<void>(CupertinoPageRoute<void>(
       builder:(sheetContext)=>MasterEquipmentScreen(
-        projectTitle:widget.project.name,singleFurnitureView:false,floor:widget.floor,
+        projectTitle:widget.project.name,singleFurnitureView: false,floor:widget.floor,
         onDrop:(item,point)=>add(sheetContext,item,point),
         onAdd:(item)=>add(sheetContext,item,null),
       ),
@@ -676,10 +676,10 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                       if (_layer == 2 && _selectionKind == 'object') ...[
                         fan.first, fan.second,
-                        const ZamerKitCommand('group','Группа',Icons.group_work_outlined),
-                        const ZamerKitCommand('pin','Фикс.',Icons.lock_outline),
                         const ZamerKitCommand('ccw','−15°',Icons.rotate_left),
                         const ZamerKitCommand('cw','+15°',Icons.rotate_right),
+                        const ZamerKitCommand('group','Группа',Icons.group_work_outlined),
+                        const ZamerKitCommand('pin','Фикс.',Icons.lock_outline),
                       ],
                       if(_layer==2)...[
                         const ZamerKitCommand('issues','Коллизии',Icons.rule_rounded),
@@ -688,6 +688,7 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                     ],
                     nextArc:[
+
                       if(_layer==1)...[
                         const ZamerKitCommand('fit','Вписать',Icons.center_focus_strong),
                         ZamerKitCommand('projection',_livePlan?'CAD':'Сверху',Icons.view_in_ar_outlined),
