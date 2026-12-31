@@ -254,16 +254,18 @@ class DraftEntity {
 
 /// Keyed by element type and stable ID within its floor.
 class ElementFiles {
-  ElementFiles({this.notes = '', List<String>? paths, List<String>? captions})
-      : photoPaths = paths ?? [], captions = captions ?? [];
+  ElementFiles({List<String>? audio,this.notes = '', List<String>? paths, List<String>? captions})
+      : audio=audio??[], photoPaths = paths ?? [], captions = captions ?? [];
+  final List<String> audio;
   String notes;
   final List<String> photoPaths;
   final List<String> captions;
 
   Map<String,dynamic> toJson() => {
-    'notes': notes, 'photoPaths': photoPaths.toList(), 'captions': captions.toList(),
+    if(audio.isNotEmpty)'audio':audio.toList(), 'notes': notes, 'photoPaths': photoPaths.toList(), 'captions': captions.toList(),
   };
   factory ElementFiles.fromJson(Map data) => ElementFiles(
+    audio:(data['audio'] as List? ?? const []).whereType<String>().toList(),
     notes: data['notes'] as String? ?? '',
     paths: (data['photoPaths'] as List? ?? const []).whereType<String>().toList(),
     captions: (data['captions'] as List? ?? const []).whereType<String>().toList(),
@@ -316,6 +318,7 @@ class FloorPlan {
   double defaultHeightMm;
   String notes;
   final Map<String, ElementFiles> attachments;
+  Iterable<List<String>> get mediaLists sync* {yield* imageLists;for(final files in attachments.values){if(files.audio.isNotEmpty)yield files.audio;}}
   Iterable<List<String>> get imageLists sync* {
     for (final room in roomMetas) { yield room.photoPaths; }
     for (final files in attachments.values) { yield files.photoPaths; }

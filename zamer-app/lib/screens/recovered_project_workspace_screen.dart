@@ -1,5 +1,6 @@
 import '../design_system/zamer_press_effect.dart';
 import 'dart:async';
+import '../widgets/element_attachments.dart';
 import 'dart:convert';
 import '../services/floor_history.dart';
 import '../services/survey_geometry.dart';
@@ -402,6 +403,8 @@ class _RecoveredProjectWorkspaceScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(leading:const Icon(Icons.collections_bookmark_outlined),title:const Text('Журнал объекта'),
+              onTap:(){Navigator.pop(sheetContext);Navigator.push(context,MaterialPageRoute(builder:(_)=>SiteJournal(widget.project,()=>_changed())));}),
             ListTile(leading:const Icon(Icons.history),title:const Text('Версии этажа'),
               onTap:(){Navigator.pop(sheetContext);_versions();}),
             ListTile(leading:const Icon(Icons.print_outlined),title:const Text('Комплект чертежей'),

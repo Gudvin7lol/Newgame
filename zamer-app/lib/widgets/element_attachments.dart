@@ -1,9 +1,15 @@
 import 'dart:io';
+import 'dart:ui' as ui;
+import 'dart:math' as math;
+import 'package:flutter/services.dart';
+import '../services/geometry_service.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/models.dart';
 import '../design_system/zamer_tokens.dart';
+
+part 'site_journal.dart';
 
 class ElementAttachments extends StatefulWidget {
   const ElementAttachments(this.floor, this.target, this.label, this.onChanged,
@@ -21,7 +27,7 @@ class _ElementAttachmentsState extends State<ElementAttachments> {
   ElementFiles get files {
     final room = widget.room;
     return room == null ? widget.floor.attachments[widget.target] ?? ElementFiles()
-        : ElementFiles(notes: room.notes, paths: room.photoPaths, captions: room.photoCaptions);
+        : ElementFiles(audio:widget.floor.attachments[widget.target]?.audio,notes: room.notes, paths: room.photoPaths, captions: room.photoCaptions);
   }
 
   Future<void> _open() async {
@@ -34,10 +40,15 @@ class _ElementAttachmentsState extends State<ElementAttachments> {
     if (!mounted || result == null) return;
     final room = widget.room;
     if (room != null) {
+      if(result.audio.isEmpty){
+        widget.floor.attachments.remove(widget.target);
+      }else{
+        widget.floor.attachments[widget.target]=ElementFiles(audio:result.audio);
+      }
       room.notes = result.notes;
       room.photoPaths..clear()..addAll(result.photoPaths);
       room.photoCaptions..clear()..addAll(result.captions);
-    } else if (result.notes.isEmpty && result.photoPaths.isEmpty) {
+    } else if (result.audio.isEmpty && result.notes.isEmpty && result.photoPaths.isEmpty) {
       widget.floor.attachments.remove(widget.target);
     } else {
       widget.floor.attachments[widget.target] = result;
@@ -49,7 +60,7 @@ class _ElementAttachmentsState extends State<ElementAttachments> {
   @override
   Widget build(BuildContext context) {
     final value = files;
-    final count = value.photoPaths.length + (value.notes.trim().isEmpty ? 0 : 1);
+    final count = value.audio.length + value.photoPaths.length + (value.notes.trim().isEmpty ? 0 : 1);
     return Padding(padding: const EdgeInsets.symmetric(vertical: 5),
       child: Material(color: ZamerColors.accent.withValues(alpha:.09),
         borderRadius: BorderRadius.circular(15), clipBehavior: Clip.antiAlias,
@@ -90,7 +101,42 @@ class _JournalState extends State<_Journal> {
       _Shot(widget.files.photoPaths[i],
         i<widget.files.captions.length ? widget.files.captions[i] : ''),
   ];
+  static const channel=MethodChannel('ru.zamer/journal');
+  late final audio=widget.files.audio.toList();
+  bool recording=false;
   bool busy = false;
+  Future<void> voice()async{
+    if(busy)return;
+    setState((){busy=true;error=null;});
+    try{
+      if(recording){
+        final path=await channel.invokeMethod<String>('stop');
+        if(path!=null){
+          final root=await getApplicationDocumentsDirectory();
+          final dir=await Directory('${root.path}/zamer_photos/elements').create(recursive:true);
+          final saved=await File(path).copy('${dir.path}/${DateTime.now().microsecondsSinceEpoch}.m4a');
+          audio.add(saved.path);
+          await File(path).delete();
+        }
+        recording=false;
+      }else{
+        if(await channel.invokeMethod<bool>('permit')!=true)throw StateError('mic');
+        if(mounted){await channel.invokeMethod('start');recording=true;}
+      }
+    }catch(_){recording=false;error='Запись не получена. Проверь микрофон и доступ к нему.';}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override
+  void dispose(){
+    if(recording||audio.isNotEmpty)channel.invokeMethod<void>('release').catchError((Object _){});
+    super.dispose();
+  }
+  Future<void> mark(_Shot shot)async{
+    try{
+      final annotated=await _annotate(context,shot.path);
+      if(annotated!=null&&mounted)setState(()=>shots.insert(0,_Shot(annotated,shot.caption,pending:true)));
+    }catch(_){if(mounted)setState(()=>error='Не удалось открыть снимок');}
+  }
   String? error;
 
   Future<void> pick(ImageSource source) async {
@@ -100,7 +146,7 @@ class _JournalState extends State<_Journal> {
     try {
       final image = await ImagePicker().pickImage(source: source, maxWidth:2048,
         maxHeight:2048, imageQuality:85, requestFullMetadata:false);
-      if (image != null && mounted) shots.insert(0, _Shot(image.path, '', pending:true));
+      if (image != null && mounted) shots.insert(0, _Shot(image.path, _date(DateTime.now()), pending:true));
     } catch (_) {
       error = 'Не удалось получить фото. Проверь доступ к камере или галерее.';
     } finally {
@@ -124,7 +170,7 @@ class _JournalState extends State<_Journal> {
         }
       }
       if (!mounted) return;
-      final data = ElementFiles(notes:note.trim(), paths:[for(final s in shots)s.path],
+      final data = ElementFiles(audio:audio,notes:note.trim(), paths:[for(final s in shots)s.path],
         captions:[for(final s in shots)s.caption.trim()]);
       setState(() => busy=false);
       Navigator.pop(context, data);
@@ -147,7 +193,7 @@ class _JournalState extends State<_Journal> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
+    canPop: !busy&&!recording,
     child:SafeArea(top:false,child:Padding(
       padding:EdgeInsets.fromLTRB(18,0,18,14+MediaQuery.viewInsetsOf(context).bottom),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -168,9 +214,18 @@ class _JournalState extends State<_Journal> {
                 (ImageSource.gallery,Icons.photo_library_outlined,'Галерея')]) ...[
               if(item.$1==ImageSource.gallery)const SizedBox(width:10),
               Expanded(child:OutlinedButton.icon(icon:Icon(item.$2,size:19),
-                onPressed:busy?null:()=>pick(item.$1),label:Text(item.$3))),
+                onPressed:busy||recording?null:()=>pick(item.$1),label:Text(item.$3))),
             ]
           ]),
+          TextButton.icon(onPressed:busy?null:voice,icon:Icon(recording?Icons.stop_circle:Icons.mic_none),
+            label:Text(recording?'Остановить запись':'Голосовая заметка')),
+          for(final clip in audio)ListTile(contentPadding:EdgeInsets.zero,title:Text('Запись ${audio.indexOf(clip)+1}'),
+            leading:IconButton(icon:const Icon(Icons.play_arrow),onPressed:busy||recording?null:()async{
+              try{await channel.invokeMethod('play',clip);}catch(_){if(mounted)setState(()=>error='Запись недоступна');}
+            }),trailing:Wrap(children:[
+              IconButton(icon:const Icon(Icons.stop),onPressed:recording?null:()=>channel.invokeMethod('release')),
+              IconButton(icon:const Icon(Icons.close),onPressed:busy?null:()=>setState(()=>audio.remove(clip)))
+            ])),
           if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
           for(final shot in shots)
             Padding(key:ObjectKey(shot),padding:const EdgeInsets.only(top:12),
@@ -182,12 +237,13 @@ class _JournalState extends State<_Journal> {
                 Expanded(child:TextFormField(initialValue:shot.caption,enabled:!busy,
                   decoration:const InputDecoration(labelText:'Подпись к фото'),
                   minLines:1,maxLines:3,onChanged:(v)=>shot.caption=v)),
+                IconButton(tooltip:'Разметить копию',onPressed:busy||recording?null:()=>mark(shot),icon:const Icon(Icons.draw_outlined,size:19)),
                 IconButton(tooltip:'Убрать снимок',onPressed:busy?null:()=>setState(()=>shots.remove(shot)),
                   icon:const Icon(Icons.close_rounded,size:19)),
               ])),
         ]))),
         const SizedBox(height:14),
-        FilledButton(key:const ValueKey('save-attachments'),onPressed:busy?null:save,
+        FilledButton(key:const ValueKey('save-attachments'),onPressed:busy||recording?null:save,
           child:Text(busy?'Подождите…':'Сохранить приложения')),
       ]),
     )));

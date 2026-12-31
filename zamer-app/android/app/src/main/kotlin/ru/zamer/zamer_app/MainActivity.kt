@@ -12,6 +12,89 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val planWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
+    private var recorder: android.media.MediaRecorder? = null
+    private var playback: android.media.MediaPlayer? = null
+    private var clip: java.io.File? = null
+    private var permission: MethodChannel.Result? = null
+
+    private fun releaseAudio() {
+        playback?.release()
+        playback = null
+        recorder?.release()
+        recorder = null
+        clip?.delete()
+        clip = null
+    }
+
+    override fun onStop() {
+        releaseAudio()
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, names, results)
+        if (code == 9144) {
+            permission?.success(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            permission = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun audio(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "permit" -> {
+                    val mic = android.Manifest.permission.RECORD_AUDIO
+                    if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(mic) == android.content.pm.PackageManager.PERMISSION_GRANTED) result.success(true)
+                    else if (permission != null) result.success(false)
+                    else {
+                        permission = result
+                        requestPermissions(arrayOf(mic), 9144)
+                    }
+                }
+                "start" -> {
+                    releaseAudio()
+                    clip = java.io.File.createTempFile("voice", ".m4a", cacheDir)
+                    val rec = android.media.MediaRecorder()
+                    recorder = rec
+                    rec.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                    rec.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                    rec.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                    rec.setAudioSamplingRate(44100)
+                    rec.setAudioEncodingBitRate(64000)
+                    rec.setOutputFile(clip!!.absolutePath)
+                    rec.prepare()
+                    rec.start()
+                    result.success(true)
+                }
+                "stop" -> {
+                    checkNotNull(recorder).stop()
+                    val path = checkNotNull(clip).absolutePath
+                    clip = null
+                    releaseAudio()
+                    result.success(path)
+                }
+                "play" -> {
+                    releaseAudio()
+                    val path = java.io.File(call.arguments as String).canonicalFile
+                    require(path.path.startsWith(applicationInfo.dataDir + "/") && path.extension == "m4a")
+                    val player = android.media.MediaPlayer()
+                    playback = player
+                    player.setDataSource(path.path)
+                    player.setOnPreparedListener { it.start() }
+                    player.setOnCompletionListener { releaseAudio() }
+                    player.setOnErrorListener { _, _, _ -> releaseAudio(); true }
+                    player.prepareAsync()
+                    result.success(true)
+                }
+                else -> { releaseAudio(); result.success(true) }
+            }
+        } catch (_: Exception) {
+            releaseAudio()
+            result.error("AUDIO", "Запись недоступна", null)
+        }
+    }
+
     override fun onDestroy() {
         voiceResult?.success(null)
         voiceResult = null
@@ -72,6 +155,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/journal").setMethodCallHandler(::audio)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/measure_voice")
             .setMethodCallHandler { call, result ->
                 if (call.method == "dictateLength") dictate(result) else result.notImplemented()

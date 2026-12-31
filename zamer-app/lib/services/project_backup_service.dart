@@ -23,13 +23,13 @@ class PortableProjectBackup {
       for (final revision in copy.revisions) ...revision.floors,
     ];
     for (final floor in allFloors) {
-      for (final paths in floor.imageLists) {
+      for (final paths in floor.mediaLists) {
         for (var i = 0; i < paths.length; i++) {
           final name = paths[i];
           final data = photos[name];
           if (data == null)
             throw const FormatException('Фото отсутствует в копии');
-          final ext = name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+          final ext = name.endsWith('.m4a')?'m4a':name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final file = File('${directory.path}/photo-${serial++}.$ext');
           await file.writeAsBytes(data, flush: true);
           paths[i] = file.path;
@@ -123,8 +123,10 @@ class ProjectBackupService {
         for (final room in dataFloor['roomMetas'] as List) room['photoPaths'] as List,
         for (final files in (dataFloor['attachments'] as Map? ?? const {}).values)
           files['photoPaths'] as List,
+        for (final files in (dataFloor['attachments'] as Map? ?? const {}).values)
+          if(files['audio']!=null)files['audio'] as List,
       ];
-      final sources = modelFloors[f].imageLists.toList();
+      final sources = modelFloors[f].mediaLists.toList();
       for (var r = 0; r < sources.length; r++) {
         final paths = sources[r];
         final savedPaths = targets[r];
@@ -140,7 +142,7 @@ class ProjectBackupService {
               ++count > 300) {
             throw const FormatException('Для копии слишком много фотографий');
           }
-          final ext = paths[i].toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+          final ext = paths[i].endsWith('.m4a')?'m4a':paths[i].toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final name = 'photos/$f-$r-$i.$ext';
           archive.add(ArchiveFile.bytes(name, await file.readAsBytes()));
           savedPaths[i] = name;
@@ -181,7 +183,7 @@ class ProjectBackupService {
             file.isSymbolicLink ||
             (file.name != 'project.json' &&
                 !RegExp(
-                  r'^photos/[0-9]+-[0-9]+-[0-9]+\.(jpg|png)$',
+                  r'^photos/[0-9]+-[0-9]+-[0-9]+\.(jpg|png|m4a)$',
                 ).hasMatch(file.name))) {
           throw const FormatException('Недопустимый файл в копии');
         }
@@ -217,7 +219,7 @@ class ProjectBackupService {
         )) {
           throw const FormatException('В копии повреждены связи стен');
         }
-        for (final paths in floor.imageLists) {
+        for (final paths in floor.mediaLists) {
           for (final name in paths) {
             if (!name.startsWith('photos/') ||
                 !expected.add(name) ||
