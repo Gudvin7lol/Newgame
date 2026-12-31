@@ -171,7 +171,8 @@ class ZamerGpuViewport extends StatefulWidget {
   final Widget Function(bool sceneCurrent)? planForeground;
 
   @override
-  State<ZamerGpuViewport> createState() => ZamerGpuViewportState();
+  State<ZamerGpuViewport> createState() => const bool.fromEnvironment('ZAMER_NATIVE_PROJECT')
+      ? _NativePlanState() : ZamerGpuViewportState();
 }
 
 /// Only shown before the first projected frame. Controls outside the
@@ -195,10 +196,11 @@ class PlanSceneLoading extends StatelessWidget {
   );
 }
 
-class ZamerGpuViewportState extends State<ZamerGpuViewport>
-    with WidgetsBindingObserver {
-  bool get _nativePlan => const bool.fromEnvironment('ZAMER_NATIVE_PROJECT') &&
-      widget.planBackdrop && widget.topPlanViewport != null;
+// Only this state is constructed in the native Android build. No legacy
+// GPU scene, materials, surface observers or fallback initialization.
+class _NativePlanState extends State<ZamerGpuViewport> {
+  int? _renderedFingerprint;
+  bool? _reportedProjectionReady;
   // A single retained image for tab handoff. Each viewport owns a clone.
   static ({FloorPlan floor,int key,P91PlanFrame frame,ui.Image image})? _lastPlan;
   // Composite the existing floor and object atlas. Never capture the
@@ -295,6 +297,35 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
     ]);
   }
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.topPlanViewport != null) _updatePlan();
+  }
+
+  @override
+  void didUpdateWidget(covariant ZamerGpuViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.deferPlanUpdates && widget.topPlanViewport != null) _updatePlan();
+  }
+
+  @override
+  void dispose() {
+    _redraw?.cancel();
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.topPlanViewport != null
+      ? _buildPlan()
+      : widget.planForeground?.call(false) ?? const SizedBox.shrink();
+}
+
+class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingObserver {
+  static Widget transitionFrame(FloorPlan floor,PlanViewportSnapshot? camera) =>
+      _NativePlanState.transitionFrame(floor,camera);
+
   Scene? _scene;
   final Map<String, Node> _modelTemplates = <String, Node>{};
   final List<_WallVisual> _wallVisuals = <_WallVisual>[];
@@ -323,10 +354,6 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void initState() {
     super.initState();
-    if (_nativePlan) {
-      _updatePlan();
-      return;
-    }
     // In this Flutter SDK, shader filters and Flutter GPU both require
     // Impeller. Starting flutter_scene on a different backend launches
     // multiple failing async resource loads before the first can be caught.
@@ -375,10 +402,6 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
   @override
   void didUpdateWidget(covariant ZamerGpuViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_nativePlan) {
-      if (!widget.deferPlanUpdates) _updatePlan();
-      return;
-    }
     if (!ui.ImageFilter.isShaderFilterSupported) return;
     if (widget.planBackdrop && widget.deferPlanUpdates) return;
     final fingerprint = _floorFingerprint();
@@ -2885,8 +2908,6 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   void dispose() {
-    _redraw?.cancel();
-    _image?.dispose();
     _firstFrameTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _retryTimer?.cancel();
@@ -2903,7 +2924,6 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport>
 
   @override
   Widget build(BuildContext context) {
-    if (_nativePlan) return _buildPlan();
     final usable = _ready && _loadError == null && _scene != null &&
         (!widget.planBackdrop || (!widget.deferPlanUpdates &&
             _renderedFingerprint == _lastFloorFingerprint));

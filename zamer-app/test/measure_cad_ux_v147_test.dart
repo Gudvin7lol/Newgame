@@ -100,7 +100,7 @@ void main() {
       home: RecoveredMeasureWorkspaceScreen(
         project: project, floor: floor, onChanged: () async {},
         onUndo: null, onRedo: null, canUndo: false, canRedo: false,
-        onMore: () {}, onOpen3D: () {}, onOpenPhoto: () {},
+        onMore: () {}, onOpen3D: () {},
         onOpenReview: () {}, onOpenGeometry: () {},
         onOpenFloors: () {}, onHome: () {}, onProfile: () {},
         onPrimaryMode: (_) {},
@@ -131,7 +131,7 @@ void main() {
         bookmark: MeasureBookmark(),
         project: project, floor: floor, onChanged: () async {},
         onUndo: null, onRedo: null, canUndo: false, canRedo: false,
-        onMore: () {}, onOpen3D: () {}, onOpenPhoto: () {},
+        onMore: () {}, onOpen3D: () {},
         onOpenReview: () {}, onOpenGeometry: () {},
         onOpenFloors: () {}, onHome: () {}, onProfile: () {},
         onPrimaryMode: (_) {},

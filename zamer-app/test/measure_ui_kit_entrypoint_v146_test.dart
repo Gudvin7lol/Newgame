@@ -67,7 +67,6 @@ void main() {
         canRedo: false,
         onMore: () {},
         onOpen3D: () {},
-        onOpenPhoto: () {},
         onOpenReview: () {},
         onOpenGeometry: () {},
         onOpenFloors: () {},
