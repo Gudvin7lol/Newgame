@@ -30,8 +30,9 @@ void main() {
         isTrue);
     expect(measure.contains('onUndo: widget.onUndo'), isTrue);
     expect(measure.contains('onRedo: widget.onRedo'), isTrue);
-    expect(measure,contains("ZamerKitCommand('preview3d'"));
-    expect(measure,contains("ZamerKitCommand('photo'"));
+    expect(measure,isNot(contains("ZamerKitCommand('preview3d'")));
+    expect(measure,isNot(contains("ZamerKitCommand('photo'")));
+    expect(measure,contains("ZamerKitCommand('properties'"));
     expect(measure,contains('nextArc:'));
     expect(measure.contains('ZamerKitSegment('), isTrue);
     expect(measure.contains('ZamerKitFan('), isTrue);

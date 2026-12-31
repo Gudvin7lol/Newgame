@@ -1,3 +1,4 @@
+import '../services/furniture_slide.dart';
 import '../widgets/element_attachments.dart';
 import '../widgets/cad_focus.dart';
 import '../widgets/ivory_projections.dart';
@@ -692,23 +693,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
         : ObjectCatalog.byId(o.catalogId).mount;
     if (SpaceCheckService.intersectsWall(widget.floor, o) &&
         mount != CatalogMount.wall) {
-      // A snap must not glue an object to a wall. Retry at the finger,
-      // then slide along either axis when a corner blocks the diagonal.
+      o.rotationDeg = previousAngle;
       o.xMm = target.x;
       o.yMm = target.y;
       if (SpaceCheckService.intersectsWall(widget.floor, o)) {
-        o.yMm = previousY;
-        if (SpaceCheckService.intersectsWall(widget.floor, o)) {
-          o.xMm = previousX;
-          o.yMm = target.y;
-          if (SpaceCheckService.intersectsWall(widget.floor, o)) {
-            o.xMm = previousX;
-            o.yMm = previousY;
-          }
-        }
-      }
-      if (SpaceCheckService.intersectsWall(widget.floor, o)) {
-        o.rotationDeg = previousAngle;
+        slideToWall(widget.floor, o, previousX, previousY, target.x, target.y);
       }
     }
     _gestureDirty |=

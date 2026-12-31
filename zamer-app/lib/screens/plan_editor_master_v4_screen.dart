@@ -1,3 +1,4 @@
+import '../services/furniture_slide.dart';
 import '../widgets/element_attachments.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1006,14 +1007,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
     _dragRemainderMm = deltaMm - Offset(object.xMm - oldX, object.yMm - oldY);
     if (SpaceCheckService.intersectsWall(floor, object)) {
       _dragRemainderMm = Offset.zero;
-      final nextX = object.xMm, nextY = object.yMm;
-      object.xMm = oldX;
-      object.yMm = nextY;
-      if (SpaceCheckService.intersectsWall(floor, object)) {
-        object.xMm = nextX;
-        object.yMm = oldY;
-        if (SpaceCheckService.intersectsWall(floor, object)) object.xMm = oldX;
-      }
+      slideToWall(floor, object, oldX, oldY, object.xMm, object.yMm);
       _dragObjectBlocked = object.xMm == oldX && object.yMm == oldY;
       _dragObjectDirty |= !_dragObjectBlocked;
     } else if (object.xMm != oldX || object.yMm != oldY) {
