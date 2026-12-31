@@ -1,0 +1,106 @@
+import 'dart:math' as math;
+import 'dart:ui';
+import '../models/models.dart';
+import 'space_check_service.dart';
+
+class WallGap {
+  const WallGap(this.id,this.normal,this.mm,this.face);
+  final String id;
+  final Offset normal,face;
+  final double mm;
+}
+
+Offset centerOf(PlanObject o)=>Offset(o.xMm,o.yMm);
+double dot(Offset a,Offset b)=>a.dx*b.dx+a.dy*b.dy;
+double reach(PlanObject o,Offset n){
+  final a=o.rotationDeg*math.pi/180;
+  final x=Offset(math.cos(a),math.sin(a));
+  return (dot(x,n).abs()*o.widthMm+dot(Offset(-x.dy,x.dx),n).abs()*o.depthMm)/2;
+}
+
+List<WallGap> clearances(FloorPlan f,PlanObject o){
+  final nodes={for(final n in f.nodes)n.id:Offset(n.xMm,n.yMm)};
+  final nearest=<int,WallGap>{};
+  for(final w in f.walls){
+    if(w.demolition||w.projectLayer==ProjectLayer.demolition||
+       o.elevationMm>=(w.heightOverrideMm??f.defaultHeightMm))continue;
+    final a=nodes[w.startNodeId],b=nodes[w.endNodeId];
+    if(a==null||b==null||(b-a).distance<.1)continue;
+    final axis=(b-a)/(b-a).distance;
+    final at=dot(centerOf(o)-a,axis);
+    if(at<0||at>(b-a).distance)continue;
+    if(w.openings.any((v)=>at>v.offsetFromStartMm&&at<v.offsetFromStartMm+v.widthMm&&
+      v.sillHeightMm<=o.elevationMm&&v.heightMm+v.sillHeightMm>=o.elevationMm+o.heightMm))continue;
+    var n=Offset(-axis.dy,axis.dx);
+    if(dot(centerOf(o)-a,n)<0)n=-n;
+    final face=a+axis*at+n*(w.thicknessMm/2);
+    final gap=dot(centerOf(o)-face,n)-reach(o,n);
+    if(gap<-.51)continue;
+    final key=(n.direction*2/math.pi).round()%4;
+    if(gap<(nearest[key]?.mm??double.infinity)){
+      nearest[key]=WallGap(w.id,n,math.max(0.0,gap),face);
+    }
+  }
+  return nearest.values.toList()..sort((a,b)=>a.mm.compareTo(b.mm));
+}
+
+List<PlanObject> members(FloorPlan f,PlanObject o)=>o.bundle.isEmpty?[o]:
+  f.planObjects.where((v)=>v.bundle==o.bundle).toList();
+
+/// Commit rigid transformations together, rolling back all members on a collision.
+bool transformSet(FloorPlan f,List<PlanObject> items,Offset Function(PlanObject) to,
+    {double degrees=0}){
+  if(items.any((o)=>o.pinned))return false;
+  final old={for(final o in items)o:(centerOf(o),o.rotationDeg)};
+  final next={for(final o in items)o:to(o)};
+  for(final o in items){
+    final p=next[o]!;
+    o..xMm=p.dx..yMm=p.dy..rotationDeg=(o.rotationDeg+degrees)%360;
+    if(!p.dx.isFinite||!p.dy.isFinite||SpaceCheckService.intersectsWall(f,o)){
+      for(final v in items){
+        final (pos,angle)=old[v]!;
+        v..xMm=pos.dx..yMm=pos.dy..rotationDeg=angle;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+bool turnSet(FloorPlan f,PlanObject anchor,double degrees){
+  final origin=centerOf(anchor),a=degrees*math.pi/180;
+  return transformSet(f,members(f,anchor),(o){
+    final p=centerOf(o)-origin;
+    return origin+Offset(p.dx*math.cos(a)-p.dy*math.sin(a),p.dx*math.sin(a)+p.dy*math.cos(a));
+  },degrees:degrees);
+}
+bool setGap(FloorPlan f,PlanObject o,WallGap g,double mm){
+  if(!mm.isFinite||mm<0)return false;
+  final shift=g.normal*(mm-g.mm);
+  return transformSet(f,members(f,o),(v)=>centerOf(v)+shift);
+}
+
+Offset magnet(FloorPlan f,PlanObject o,double radius){
+  final pos=centerOf(o);
+  double correction(Offset axis){
+    final edge=reach(o,axis);
+    var best=radius;
+    for(final v in f.planObjects){
+      if(o==v||v.layer==ProjectLayer.demolition||(o.bundle.isNotEmpty&&v.bundle==o.bundle))continue;
+      final d=centerOf(v)-pos;
+      if(d.distance>math.max(o.widthMm,o.depthMm)+math.max(v.widthMm,v.depthMm)+750)continue;
+      final along=dot(d,axis),other=reach(v,axis);
+      for(final dx in [along,along+other-edge,along-other+edge,along+other+edge,along-other-edge]){
+        if(dx.abs()<best.abs())best=dx;
+      }
+    }
+    return best==radius?0:best;
+  }
+  var shift=Offset(correction(const Offset(1,0)),correction(const Offset(0,1)));
+  for(final g in clearances(f,o)){
+    if(g.mm>radius)break;
+    shift-=g.normal*(dot(shift,g.normal)+g.mm);
+  }
+  return shift;
+}
+

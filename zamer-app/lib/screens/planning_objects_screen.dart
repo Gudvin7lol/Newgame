@@ -22,6 +22,10 @@ import '../services/plan_viewport_link.dart';
 import '../widgets/model_thumbnail.dart';
 import '../widgets/cad_plan_painter.dart';
 
+import '../services/placement.dart';
+import 'package:flutter/services.dart';
+part 'precision_controls.dart';
+
 enum _ObjectMode { add, select }
 
 enum _AddSource { catalog, engineering }
@@ -61,6 +65,9 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   _AddSource _source = _AddSource.catalog;
   ProjectLayer _layer = ProjectLayer.proposed;
   String? _selectedId;
+  Offset _dialStart=Offset.zero,_dialOffset=Offset.zero;
+  double _dialAngle=0;
+  bool _onMagnet=false;
   String? _gestureObjectId;
   double? _gestureSnapAngleDeg;
   Offset _gestureGrabOffset = Offset.zero;
@@ -186,6 +193,14 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       if (item != null) unawaited(_edit(item));
       return;
     }
+    final chosen=_objectById(_selectedId);
+    if(chosen!=null){
+      if(command=='pin'){_pin(chosen);return;}
+      if(command=='group'&&!chosen.pinned){_group(chosen);return;}
+      if(chosen.pinned&&const {'group','cw','ccw','rotate','delete'}.contains(command)){
+        _hint('Сначала сними фиксацию');return;
+      }
+    }
     if (command=='fit') {_resetViewport();return;}
     if (command=='issues') {
       final issues=SpaceCheckService.inspect(widget.floor).where((v)=>
@@ -225,7 +240,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (original == null) return;
     final copy = PlanObject.fromJson({
       ...original.toJson(),
-      'id': _id(),
+      'id': _id(),'pinned':false,'bundle':'',
       'xMm': original.xMm + 180,
       'yMm': original.yMm + 180,
     });
@@ -497,33 +512,24 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   void _snapObjectGuides(PlanObject o) {
     final radius = _viewportSize.isEmpty ? 80.0 :
         (5.0 / _tx(_viewportSize).scale).clamp(8.0, 90.0).toDouble();
-    var bestX = radius;
-    var bestY = radius;
-    double? sx;
-    double? sy;
-    for (final other in widget.floor.planObjects) {
-      if (other.id == o.id) continue;
-      final dx = (other.xMm - o.xMm).abs();
-      final dy = (other.yMm - o.yMm).abs();
-      if (dx < bestX) {
-        bestX = dx;
-        sx = other.xMm;
-      }
-      if (dy < bestY) {
-        bestY = dy;
-        sy = other.yMm;
-      }
-    }
-    if (sx != null) o.xMm = sx;
-    if (sy != null) o.yMm = sy;
+    final delta=magnet(widget.floor,o,radius);
+    final hit=delta.distance>.01;
+    if(hit&&!_onMagnet)HapticFeedback.selectionClick();
+    _onMagnet=hit;
+    o.xMm+=delta.dx;
+    o.yMm+=delta.dy;
   }
 
+  bool _kitchen(PlanObject o)=>o.catalogId.startsWith('kitchen-')||
+    (o.catalogId.isNotEmpty&&ObjectCatalog.byId(o.catalogId).group.toLowerCase().contains('кух')&&
+    ObjectCatalog.byId(o.catalogId).mount==CatalogMount.floor);
+
   void _alignKitchenPlane(PlanObject o) {
-    if (!o.catalogId.startsWith('kitchen-')) return;
+    if (!_kitchen(o)) return;
     PlanObject? best;
     var bestDistance = 1500.0;
     for (final other in widget.floor.planObjects) {
-      if (other.id == o.id || !other.catalogId.startsWith('kitchen-')) continue;
+      if (other.id == o.id || !_kitchen(other)) continue;
       final dx = other.xMm - o.xMm;
       final dy = other.yMm - o.yMm;
       final d = math.sqrt(dx * dx + dy * dy);
@@ -622,7 +628,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     // Resolve the original hit, before the drag recognizer crosses its slop.
     final start = _touchOrigin ?? d.localFocalPoint;
     final o = _near(_screenToMm(start, size));
-    if (o == null) {
+    if (o == null||o.pinned) {
       _panning = true;
       _pinchCamera = _camera ?? _fitCamera(size);
       _pinchStartFocal = start;
@@ -632,7 +638,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     {
       final x = o.xMm, y = o.yMm, angle = o.rotationDeg;
       final elevation = o.elevationMm;
+      _onMagnet=false;
+      final saved={for(final v in members(widget.floor,o))v:centerOf(v)};
       _restoreDrag = () {
+        for(final v in saved.keys){v..xMm=saved[v]!.dx..yMm=saved[v]!.dy;}
         o.xMm = x;
         o.yMm = y;
         o.rotationDeg = angle;
@@ -686,6 +695,15 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     o.yMm = target.y;
     _gestureSnapAngleDeg = null;
     _snapObjectGuides(o);
+    if(o.bundle.isNotEmpty){
+      final shift=centerOf(o)-Offset(previousX,previousY);
+      o..xMm=previousX..yMm=previousY;
+      if(transformSet(widget.floor,members(widget.floor,o),(v)=>centerOf(v)+shift)){
+        _gestureDirty|=shift.distance>.001;
+        setState((){});
+      }
+      return;
+    }
     _snapRadiatorToWall(o);
     _snapCatalogMount(o);
     final mount = o.catalogId.isEmpty
@@ -710,6 +728,11 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Future<void> _rotateSelected(double deltaDeg) async {
     final object = _objectById(_selectedId);
     if (object == null) return;
+    if(object.pinned)return;
+    if(object.bundle.isNotEmpty){
+      if(turnSet(widget.floor,object,deltaDeg)){await _commitSet(object);}else{_hint('Группа упирается в стену');}
+      return;
+    }
     final previous = object.rotationDeg;
     object.rotationDeg = (object.rotationDeg + deltaDeg) % 360;
     if (object.rotationDeg < 0) object.rotationDeg += 360;
@@ -742,7 +765,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     if (_gestureObjectId == null) return;
     final object = _objectById(_gestureObjectId);
-    if (object != null && object.catalogId.startsWith('kitchen-')) {
+    if (object != null && object.bundle.isEmpty && _kitchen(object)) {
       final x = object.xMm, y = object.yMm, angle = object.rotationDeg;
       _alignKitchenPlane(object);
       if (SpaceCheckService.intersectsWall(widget.floor, object)) {
@@ -754,7 +777,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
           object.xMm != x || object.yMm != y || object.rotationDeg != angle;
     }
     if (object != null) {
-      _gestureDirty |= _syncLightingElectricalPoint(object);
+      for(final v in members(widget.floor,object)){_gestureDirty |= _syncLightingElectricalPoint(v);}
     }
     final changed = _gestureDirty;
     if (mounted)
@@ -947,6 +970,18 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 const SizedBox(height: 10),
                 ElementAttachments(widget.floor,'object:${o.id}',
                   o.label.isEmpty?o.type.label:o.label, widget.onChanged),
+                Wrap(spacing:6,children:[
+                  ActionChip(avatar:Icon(o.pinned?Icons.lock_open:Icons.lock_outline),label:Text(o.pinned?'Открепить':'Закрепить'),
+                    onPressed:(){Navigator.pop(context);_pin(o);}),
+                  if(!o.pinned)ActionChip(avatar:const Icon(Icons.group_work_outlined),label:const Text('Группа'),
+                    onPressed:(){Navigator.pop(context);_group(o);}),
+                ]),
+                if(!o.pinned)Wrap(spacing:6,children:[
+                  for(final g in clearances(widget.floor,o)) ActionChip(
+                    avatar:Transform.rotate(angle:(-g.normal).direction,child:const Icon(Icons.arrow_forward,size:16)),
+                    label:Text('${g.mm.round()} мм'),onPressed:(){Navigator.pop(context);_distance(o,g);}),
+                ]),
+                if(!o.pinned)...[
                 TextField(
                   controller: label,
                   decoration: const InputDecoration(labelText: 'Подпись'),
@@ -1056,6 +1091,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   style: TextButton.styleFrom(foregroundColor: Colors.red),
                   child: const Text('Удалить'),
                 ),
+                ],
               ],
             ),
           ),
@@ -1686,6 +1722,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                         )
                       : drawPlan(false),
                 )))),
+                if(widget.embedded&&_objectById(_selectedId)!=null)
+                  ..._handles(size,_objectById(_selectedId)!),
                 // Standalone canvases have no shared fan.
                 if(widget.fanCommand==null)Positioned(
                   left: widget.embedded ? 8 : null,
@@ -2114,7 +2152,7 @@ class _PlanningPainter extends CustomPainter {
 
     final name =
         selected.label.isEmpty ? selected.type.label : selected.label;
-    final label = '$name • ${selected.rotationDeg.round()}° • 90°';
+    final label = '$name • ${selected.rotationDeg.round()}°';
     final tp = TextPainter(
       text: TextSpan(
         text: label,

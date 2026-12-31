@@ -987,7 +987,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   }
 
   void _movePlanObject(PlanObject object, DragUpdateDetails details) {
-    if (_dragObjectId != object.id) return;
+    if (_dragObjectId != object.id||object.pinned||object.bundle.isNotEmpty) return;
     final previousGlobal = _lastObjectDragGlobal;
     _lastObjectDragGlobal = details.globalPosition;
     if (previousGlobal == null) return;

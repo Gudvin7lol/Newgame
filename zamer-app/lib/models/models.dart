@@ -2010,8 +2010,10 @@ extension PlanObjectTypeLabel on PlanObjectType {
   };
 }
 
+
 class PlanObject {
   PlanObject({
+    this.pinned=false, this.bundle='', this.finish='',
     required this.id,
     required this.type,
     required this.xMm,
@@ -2027,6 +2029,8 @@ class PlanObject {
     this.catalogId = '',
   });
 
+  bool pinned;
+  String bundle,finish;
   final String id;
   PlanObjectType type;
   double xMm;
@@ -2055,9 +2059,13 @@ class PlanObject {
     'layer': layer.name,
     'slopePct': slopePct,
     'catalogId': catalogId,
+    if(pinned)'pinned':true,
+    if(bundle.isNotEmpty)'bundle':bundle,
+    if(finish.isNotEmpty)'finish':finish,
   };
 
   factory PlanObject.fromJson(Map<String, dynamic> json) => PlanObject(
+    pinned:json['pinned']==true, bundle:json['bundle'] as String? ?? '', finish:json['finish'] as String? ?? '', 
     id: json['id'] as String,
     type: PlanObjectType.values.firstWhere(
       (e) => e.name == json['type'],

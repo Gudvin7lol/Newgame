@@ -301,7 +301,7 @@ class _RecoveredMeasureWorkspaceScreenState
     }
     if(id!='delete'&&_pendingDelete!=null)setState(()=>_pendingDelete=null);
     if (id=='projection') { _changePlanMode(!_livePlan);return; }
-    if (_layer==2 && const {'fit','issues','cw','ccw'}.contains(id)){
+    if (_layer==2 && const {'fit','issues','cw','ccw','pin','group'}.contains(id)){
       _objectFanCommands.value='${++_objectCommandSerial}:$id';return;
     }
     if(_layer==0 && id=='partition'){_selectTask(1);return;}
@@ -661,6 +661,8 @@ class _RecoveredMeasureWorkspaceScreenState
                       ],
                       if (_layer == 2 && _selectionKind == 'object') ...[
                         fan.first, fan.second,
+                        const ZamerKitCommand('group','Группа',Icons.group_work_outlined),
+                        const ZamerKitCommand('pin','Фикс.',Icons.lock_outline),
                         const ZamerKitCommand('ccw','−15°',Icons.rotate_left),
                         const ZamerKitCommand('cw','+15°',Icons.rotate_right),
                       ],
