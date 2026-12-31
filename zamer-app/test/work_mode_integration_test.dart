@@ -50,10 +50,14 @@ void main() {
     final shell = File('lib/screens/recovered_project_workspace_screen.dart')
         .readAsStringSync();
     expect(shell, isNot(contains("title: 'Работы • календарь и контроль'")));
-    // Engineering is a primary tab. Materials stays reachable from the dial.
+    // Engineering is a primary tab. Materials is a room action.
     expect(workspace, contains('const [0, 1, 2, 3, 4, 6]'));
     expect(workspace, contains('nextArc:'));
-    expect(workspace, contains("ZamerKitCommand('materials'"));
+    expect(workspace, contains("onOpenMaterials: () => _selectLayer(5)"));
+    for (final id in ['materials','preview3d','photo']) {
+      expect(workspace, isNot(contains("ZamerKitCommand('$id'")));
+    }
+    expect(workspace, contains("ZamerKitCommand('properties'"));
     expect(workspace, contains('_selectLayer(5)'));
   });
 
