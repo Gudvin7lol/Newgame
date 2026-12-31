@@ -124,7 +124,7 @@ class ZamerSceneFingerprint {
     for (final object in floor.planObjects) {
       values.addAll(<Object?>[
         object.id,
-        object.catalogId,
+        object.catalogId,object.finish,
         object.type,
         object.layer,
         if (!plan || !movable(object)) ...[

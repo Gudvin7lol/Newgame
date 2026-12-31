@@ -23,6 +23,7 @@ import '../widgets/model_thumbnail.dart';
 import '../widgets/cad_plan_painter.dart';
 
 import '../services/placement.dart';
+import 'master_equipment_screen.dart';
 import 'package:flutter/services.dart';
 part 'precision_controls.dart';
 
@@ -943,6 +944,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final slope = TextEditingController(text: o.slopePct.toStringAsFixed(1));
     final label = TextEditingController(text: o.label);
     var layer = o.layer;
+    var finish=o.finish;
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -982,6 +984,12 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                     label:Text('${g.mm.round()} мм'),onPressed:(){Navigator.pop(context);_distance(o,g);}),
                 ]),
                 if(!o.pinned)...[
+                  if(o.type==PlanObjectType.furniture)...[
+                    OutlinedButton.icon(icon:const Icon(Icons.swap_horiz),label:const Text('Заменить модель'),
+                      onPressed:()=>Navigator.pop(context,'replace')),
+                    Wrap(spacing:6,children:[for(final f in const {'':'Оригинал','oak':'Дуб','linen':'Лён','slate':'Графит'}.entries)
+                      ChoiceChip(label:Text(f.value),selected:finish==f.key,onSelected:(_)=>setModal(()=>finish=f.key))]),
+                  ],
                 TextField(
                   controller: label,
                   decoration: const InputDecoration(labelText: 'Подпись'),
@@ -1098,10 +1106,32 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
         ),
       ),
     );
+    if(result=='replace'&&mounted){
+      final item=await Navigator.push<ObjectCatalogItem>(context,MaterialPageRoute(builder:(ctx)=>MasterEquipmentScreen(
+        projectTitle:'Замена модели',onAdd:(v){
+          if(v.type!=o.type||v.mount!=CatalogMount.floor){
+            ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Выбери напольную мебель')));
+          }else{Navigator.pop(ctx,v);}
+        })));
+      if(item==null||!mounted)return;
+      final proposal=PlanObject.fromJson(o.toJson())..widthMm=item.widthMm..depthMm=item.depthMm..heightMm=item.heightMm..catalogId=item.id;
+      if(SpaceCheckService.intersectsWall(widget.floor,proposal)){_hint('Модель не помещается у стены');return;}
+      o..catalogId=item.id..label=item.name..widthMm=item.widthMm..depthMm=item.depthMm..heightMm=item.heightMm;
+      await _commitSet(o);return;
+    }
     if (result == 'delete') {
       _removeLightingElectricalPoint(o);
       widget.floor.planObjects.removeWhere((e) => e.id == o.id);
     } else if (result == 'save') {
+      final proposed=PlanObject.fromJson(o.toJson());
+      double val(TextEditingController c)=>double.tryParse(c.text.replaceAll(',','.'))??double.nan;
+      proposed..widthMm=val(width)..heightMm=val(height)..depthMm=val(depth)..rotationDeg=val(rotation)..elevationMm=val(elevation);
+      if([proposed.widthMm,proposed.heightMm,proposed.depthMm].any((v)=>!v.isFinite||v<=0)||
+         !proposed.rotationDeg.isFinite||!proposed.elevationMm.isFinite||!val(slope).isFinite||
+         SpaceCheckService.intersectsWall(widget.floor,proposed)&&!SpaceCheckService.intersectsWall(widget.floor,o)){
+        _hint('Проверь размеры и пересечения со стеной');return;
+      }
+      o.finish=finish;
       o.label = label.text.trim();
       o.widthMm = double.tryParse(width.text.replaceAll(',', '.')) ?? o.widthMm;
       o.depthMm = double.tryParse(depth.text.replaceAll(',', '.')) ?? o.depthMm;

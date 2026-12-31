@@ -131,6 +131,21 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         }
         if(start<bodyCount)cameraSpan(gpu,start,bodyCount);
     }
+    boolean coversTarget(float x,float y,float z,float tx,float tz){
+        // Segment from the eye to the orbit pivot. A wall behind the pivot
+        // cannot obstruct the selected room.
+        float dx=tx-x,dz=tz-z;
+        for(float[] w:actions.walls){
+            float denom=dx*w[3]-dz*w[2];
+            if(Math.abs(denom)<.00001f)continue;
+            float u=w[0]-x,v=w[1]-z;
+            float t=(u*w[3]-v*w[2])/denom;
+            float s=(u*dz-v*dx)/denom;
+            float at=y+t*(height*.4f-y);
+            if(t>0&&t<.98f&&s>=0&&s<=1&&at>w[4]&&at<w[5])return true;
+        }
+        return false;
+    }
     boolean hasGlass(){return !panes.isEmpty();}
     void glass(int[] gpu,float x,float y,float z,boolean walls,boolean useVisibility){
         sorted.clear();
@@ -175,6 +190,25 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         body=scene.body.buffer();roof=scene.roof.buffer();
         bodyCount=scene.body.count();roofCount=scene.roof.count();
         triangles=(bodyCount+roofCount)/3;textures=scene.textures;
+        // Tint only the non-metallic, opaque body panels. Leave fittings, glass
+        // and the underside in their authored finish, including animated parts.
+        JSONArray models=root.getJSONArray("objects");
+        for(int i=0;i<models.length()&&i+1<objectStarts.length;i++){
+            JSONObject obj=models.getJSONObject(i);
+            String finish=obj.optString("finish","");
+            if(finish.isEmpty())continue;
+            float[] tint=finish.equals("oak")?new float[]{1f,.68f,.40f}:
+                finish.equals("slate")?new float[]{.35f,.34f,.33f}:
+                finish.equals("linen")?new float[]{1f,.91f,.79f}:null;
+            if(tint==null)continue;
+            float split=(float)((obj.getDouble("elevation")+.18*obj.getJSONArray("size").getDouble(1))*.001);
+            for(int j=objectStarts[i];j<objectStarts[i+1];j++){
+                int k=j*STRIDE;
+                if(body.get(k+11)<-2.5f||body.get(k+13)>.55f||body.get(k+1)<split)continue;
+                for(int c=6;c<9;c++)body.put(k+c,body.get(k+c)*tint[c-6]);
+                if(body.get(k+11)<-.5f)body.put(k+12,finish.equals("linen")?.86f:.51f);
+            }
+        }
         if(interactive){collectPanes();actions.capture(body);}
         if(triangles<1)throw new IllegalArgumentException("Empty project mesh");
         JSONArray bounds=root.getJSONArray("bounds");

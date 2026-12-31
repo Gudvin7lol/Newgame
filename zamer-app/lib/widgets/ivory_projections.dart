@@ -70,6 +70,8 @@ class IvoryProjections extends ChangeNotifier {
     }
     const pad=24.0;
     final dx=w*pad/(image.width-2*pad),dy=h*pad/(image.height-2*pad);
+    final tint=const {'oak':0xffdfb985,'linen':0xffffedd6,'slate':0xff878482}[object.finish];
+    _paint.colorFilter=tint==null?null:ui.ColorFilter.mode(ui.Color(tint),ui.BlendMode.modulate);
     canvas.drawImageRect(image,ui.Rect.fromLTWH(0,0,image.width.toDouble(),image.height.toDouble()),
         ui.Rect.fromLTRB(-dx,-dy,w+dx,h+dy),_paint);
     return true;

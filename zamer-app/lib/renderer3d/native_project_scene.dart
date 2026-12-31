@@ -94,6 +94,7 @@ class NativeProjectScene {
       final model = ZamerModelAssetCatalog.byId(o.catalogId);
       return {
       if (ObjectCatalog.byId(o.catalogId).id == o.catalogId) 'label': ObjectCatalog.byId(o.catalogId).name,
+      if(o.finish.isNotEmpty)'finish':o.finish,
       'id': o.id, 'catalogId': o.catalogId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
       'elevation': o.elevationMm, 'angleRad': o.rotationRad,

@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/space_check_service.dart';
+import '../models/models.dart';
+import '../widgets/cad_plan_painter.dart';
 
 
 import '../design_system/zamer_tokens.dart';
@@ -12,12 +17,14 @@ class MasterEquipmentScreen extends StatefulWidget {
     super.key,
     required this.projectTitle,
     this.onBack,
-    this.onAdd,
+    this.onAdd,this.floor,this.onDrop,
     this.renderModelPreviews = true,
     this.embedded = false,
     this.singleFurnitureView = false,
   });
 
+  final FloorPlan? floor;
+  final void Function(ObjectCatalogItem,Offset)? onDrop;
   final String projectTitle;
   final VoidCallback? onBack;
   final ValueChanged<ObjectCatalogItem>? onAdd;
@@ -37,6 +44,63 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   String _filter = 'Все';
   final Set<String> _favorites = <String>{};
   bool _favoritesOnly = false;
+  final _recent=<String>[];
+  bool _recentOnly=false;
+  static const _favKey='catalog.stars',_lastKey='catalog.last';
+  SharedPreferences? _prefs;
+  Future<void> _restore() async{
+    final prefs=await SharedPreferences.getInstance();
+    if(!mounted)return;
+    setState((){
+      _prefs=prefs;
+      _favorites.addAll(prefs.getStringList(_favKey)??[]);
+      _recent.addAll(prefs.getStringList(_lastKey)??[]);
+    });
+  }
+  void _remember(ObjectCatalogItem item){
+    _recent..remove(item.id)..insert(0,item.id);
+    _prefs?.setStringList(_lastKey,_recent.take(24).toList());
+  }
+
+  OverlayEntry? _map;
+  Offset? _drop;
+  void _hide(){
+    _map?.remove();_map?.dispose();_map=null;
+  }
+  void _drag(ObjectCatalogItem item,Offset global){
+    final f=widget.floor;
+    if(f==null||widget.onDrop==null||f.nodes.isEmpty)return;
+    _drop=null;
+    _hide();
+    final overlay=Overlay.of(context);
+    final box=overlay.context.findRenderObject()! as RenderBox;
+    final size=box.size;
+    final xs=f.nodes.map((n)=>n.xMm),ys=f.nodes.map((n)=>n.yMm);
+    final bounds=Rect.fromLTRB(xs.reduce(math.min),ys.reduce(math.min),xs.reduce(math.max),ys.reduce(math.max)).inflate(500);
+    final scale=math.min(size.width/bounds.width,size.height*.72/bounds.height);
+    final origin=size.center(Offset.zero)-bounds.center*scale;
+    final target=box.globalToLocal(global)-const Offset(0,46);
+    final at=(target-origin)/scale;
+    final probe=PlanObject(id:'preview',type:item.type,xMm:at.dx,yMm:at.dy,
+      widthMm:item.widthMm,heightMm:item.heightMm,depthMm:item.depthMm,elevationMm:item.elevationMm);
+    if(bounds.contains(at)&&!SpaceCheckService.intersectsWall(f,probe))_drop=at;
+    final ok=_drop!=null;
+    _map=OverlayEntry(builder:(_)=>Positioned.fill(child:IgnorePointer(child:Material(color:const Color(0xfffaf5ec),
+      child:Stack(children:[
+        Positioned.fill(child:CustomPaint(painter:CadPlanPainter(floor:f,mmToPx:scale,origin:origin,blueprint:true,showDimensions:false))),
+        Positioned(top:60,left:16,right:16,child:Center(child:Chip(label:Text(ok?'Отпусти, чтобы поставить':'Перенеси в свободное место')))),
+        Positioned.fromRect(rect:Rect.fromCenter(center:target,width:math.max(15.0,item.widthMm*scale),height:math.max(15.0,item.depthMm*scale)),
+          child:Container(decoration:BoxDecoration(border:Border.all(width:2,color:ok?Colors.teal:Colors.red),color:ok?Colors.teal.withValues(alpha:.28):Colors.red.withValues(alpha:.25))))
+      ])))));
+    overlay.insert(_map!);
+  }
+  void _release(ObjectCatalogItem item){
+    _hide();
+    final point=_drop;_drop=null;
+    if(point==null)return;
+    _remember(item);
+    widget.onDrop?.call(item,point);
+  }
 
   static const _filters = ['Все', 'Мебель', 'Сантехника', 'Освещение', 'Электрика'];
   static const _categories = <(String, IconData)>[
@@ -58,11 +122,12 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   @override
   void initState() {
     super.initState();
-    _search.addListener(_refresh);
+    _search.addListener(_refresh);_restore();
   }
 
   @override
   void dispose() {
+    _hide();
     _search
       ..removeListener(_refresh)
       ..dispose();
@@ -92,12 +157,14 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
       if (item.requiresOpening) return false;
       if (!widget.singleFurnitureView &&
           (!_matchesTopFilter(item) || !_matchesCategory(item))) return false;
+      if(_recentOnly&&!_recent.contains(item.id))return false;
       if (_favoritesOnly && !_favorites.contains(item.id)) return false;
       return query.isEmpty ||
           item.id.toLowerCase().contains(query) ||
           item.name.toLowerCase().contains(query) ||
           item.group.toLowerCase().contains(query);
     }).toList();
+    if(_recentOnly)items.sort((a,b)=>_recent.indexOf(a.id).compareTo(_recent.indexOf(b.id)));
     return items;
   }
 
@@ -105,7 +172,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
   void _add(ObjectCatalogItem item) {
     final callback = widget.onAdd;
     if (callback != null) {
-      callback(item);
+      _remember(item);callback(item);
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
@@ -232,10 +299,12 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                   child: Text(_count(items.length), key: ValueKey(items.length),
                     style: ZamerTypography.caption.copyWith(color: ZamerColors.beige))),
                 const SizedBox(width: 5),
+                IconButton(tooltip:'Недавние',icon:Icon(Icons.history,color:_recentOnly?ZamerColors.accent:null),
+                  onPressed:()=>setState((){_recentOnly=!_recentOnly;_favoritesOnly=false;_category=_filter='Все';})),
                 IconButton(tooltip: 'Избранное', isSelected: _favoritesOnly,
                   icon: const Icon(Icons.favorite_border_rounded),
                   selectedIcon: const Icon(Icons.favorite_rounded, color: ZamerColors.accent),
-                  onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly)),
+                  onPressed: () => setState((){_favoritesOnly=!_favoritesOnly;_recentOnly=false;_category=_filter='Все';})),
               ])),
           if(widget.embedded)
           Padding(
@@ -360,8 +429,11 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                       renderModelPreview: widget.renderModelPreviews,
                       onFavorite: () => setState(() {
                         if (!_favorites.add(item.id)) _favorites.remove(item.id);
+                        _prefs?.setStringList(_favKey,_favorites.toList());
                       }),
                       onAdd: () => _add(item),
+                      drag:widget.onDrop!=null&&item.mount==CatalogMount.floor?(p)=>_drag(item,p):null,
+                      release:()=>_release(item),cancel:_hide,
                     );
                     if (reduce || index >= 3 * columns) return card;
                     // Animate the first screen only. Scrolling never waits for a reveal.
@@ -409,13 +481,14 @@ class _EquipmentCard extends StatelessWidget {
     required this.item,
     required this.favorite,
     required this.renderModelPreview,
-    required this.onFavorite,
+    required this.onFavorite,required this.drag,required this.release,required this.cancel,
     required this.onAdd,
   });
 
   final ObjectCatalogItem item;
   final bool favorite;
   final bool renderModelPreview;
+  final ValueChanged<Offset>? drag;final VoidCallback release,cancel;
   final VoidCallback onFavorite;
   final VoidCallback onAdd;
 
@@ -462,14 +535,19 @@ class _EquipmentCard extends StatelessWidget {
             )),
             Positioned(right: 7, bottom: 7, child: SizedBox.square(
               dimension: 40,
-              child: FilledButton(
+              child:GestureDetector(
+                onLongPressStart:drag==null?null:(d)=>drag!(d.globalPosition),
+                onLongPressMoveUpdate:drag==null?null:(d)=>drag!(d.globalPosition),
+                onLongPressEnd:drag==null?null:(_)=>release(),
+                onLongPressCancel:drag==null?null:cancel,
+                child: FilledButton(
                 onPressed: onAdd,
                 style: FilledButton.styleFrom(
                   backgroundColor: ZamerColors.graphite, foregroundColor: ZamerColors.cream,
                   elevation: 3, padding: EdgeInsets.zero, shape: const CircleBorder(),
                 ),
                 child: const Icon(Icons.add_rounded, size: 24),
-              ),
+              )),
             )),
           ])),
           Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11),

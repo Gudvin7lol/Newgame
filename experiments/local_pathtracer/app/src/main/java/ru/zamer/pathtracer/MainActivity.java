@@ -40,6 +40,79 @@ public final class MainActivity extends Activity {
     private int projectUiMode=0,projectQuality=TestPreset.DEFAULT,projectPhotoQuality=1;
     private android.widget.FrameLayout viewport;
     private WalkControls walkPad;
+    private volatile float sensitivity=1f;
+    private android.view.View directionPad;
+
+    private void movementSettings(){
+        android.content.SharedPreferences prefs=getSharedPreferences("walk",MODE_PRIVATE);
+        projectChrome.showQualitySheet("Управление","Для всех проектов",
+          new String[]{"Скорость шага","Чувствительность"},
+          new String[]{"Движение джойстиком","Поворот камеры"},-1,index->{
+            String key=index==0?"speed":"look";
+            float value=prefs.getFloat(key,1f);
+            projectChrome.showQualitySheet(index==0?"Скорость шага":"Чувствительность","Выбери удобный темп",
+              new String[]{"Спокойно","Обычно","Быстро"},new String[]{"× 0,65","× 1","× 1,45"},
+              value<1?0:value>1?2:1,choice->{
+                float factor=choice==0?.65f:choice==2?1.45f:1f;
+                prefs.edit().putFloat(key,factor).apply();
+                if(index==0)submit(()->renderer.walk.speedFactor=factor);else sensitivity=factor;
+              });
+          });
+    }
+
+    private void closeDirection(){
+        if(directionPad==null)return;
+        viewport.removeView(directionPad);
+        directionPad=null;
+    }
+
+    private void chooseDirection(){
+        closeDirection();
+        submit(()->{
+            if(!renderer.topView())renderer.toggleTop();
+            runOnUiThread(()->projectChrome.topState(true));
+        });
+        directionPad=new android.view.View(this){
+            final android.graphics.Paint ink=new android.graphics.Paint(1);
+            float x,y,ex,ey;
+            boolean aiming;
+            @Override protected void onDraw(android.graphics.Canvas c){
+                ink.setColor(0xe0362920);ink.setStyle(android.graphics.Paint.Style.FILL);
+                c.drawRoundRect(dp(14),dp(14),getWidth()-dp(14),dp(58),dp(15),dp(15),ink);
+                ink.setTextSize(dp(14));ink.setTextAlign(android.graphics.Paint.Align.CENTER);
+                ink.setColor(0xffffebce);
+                c.drawText("Потяни от точки старта по ходу взгляда",getWidth()/2f,dp(41),ink);
+                if(!aiming)return;
+                ink.setColor(0xffcf6e26);ink.setStrokeWidth(dp(4));
+                c.drawCircle(x,y,dp(7),ink);c.drawLine(x,y,ex,ey,ink);
+                double a=Math.atan2(ey-y,ex-x);
+                for(double d:new double[]{-.48,.48})c.drawLine(ex,ey,ex-dp(15)*(float)Math.cos(a+d),ey-dp(15)*(float)Math.sin(a+d),ink);
+            }
+            @Override public boolean onTouchEvent(MotionEvent e){
+                if(e.getPointerCount()>1||e.getActionMasked()==MotionEvent.ACTION_CANCEL){aiming=false;invalidate();return true;}
+                ex=e.getX();ey=e.getY();
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN){x=ex;y=ey;aiming=true;}
+                if(aiming&&e.getActionMasked()==MotionEvent.ACTION_UP){
+                    aiming=false;
+                    if(Math.hypot(ex-x,ey-y)>dp(16)){
+                        float px=(x-getWidth()*.5f)/getHeight(),pz=y/getHeight()-.5f;
+                        float angle=(float)Math.atan2(ex-x,y-ey);
+                        submit(()->{
+                            if(!renderer.topView()||renderer.projectScene==null)return;
+                            float mx=renderer.eyeX()+px*2*renderer.topHalfHeight(),mz=renderer.eyeZ()+pz*2*renderer.topHalfHeight();
+                            if(!renderer.projectScene.clear(mx,mz)){renderer.tip("Выбери свободное место внутри комнаты");return;}
+                            renderer.walk.x=mx;renderer.walk.z=mz;
+                            renderer.interiorYaw=angle;renderer.interiorPitch=-.12f;
+                            renderer.startPose=new float[]{mx,mz,angle};
+                            runOnUiThread(()->{if(directionPad==this)selectProjectMode(1);});
+                        });
+                    }
+                }
+                invalidate();return true;
+            }
+        };
+        viewport.addView(directionPad,new android.widget.FrameLayout.LayoutParams(-1,-1));
+    }
     private Button walkButton;
     private int viewMode=1;
     private String fullStatus="";
@@ -80,6 +153,8 @@ public final class MainActivity extends Activity {
         surface.setEGLContextClientVersion(3);
         surface.setEGLConfigChooser(8,8,8,8,16,0);
         renderer=new TraceRenderer();
+        sensitivity=getSharedPreferences("walk",MODE_PRIVATE).getFloat("look",1f);
+        renderer.walk.speedFactor=getSharedPreferences("walk",MODE_PRIVATE).getFloat("speed",1f);
         renderer.configureTestPreset(TestPreset.of(TestPreset.DEFAULT));
         if(projectMode){renderer.requestedWidth=960;renderer.requestedSamples=32;renderer.reconstruct=false;renderer.fsr=true;renderer.denoiseMode=3;}
         surface.setRenderer(renderer);
@@ -96,8 +171,12 @@ public final class MainActivity extends Activity {
             }
             @Override public void look(float dx,float dy){
                 submit(()->{
-                    renderer.yaw=(float)Math.IEEEremainder(renderer.yaw+dx,2*Math.PI);
-                    renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy));
+                    if(projectMode&&projectUiMode==1){
+                        renderer.pendingPan+=dx*sensitivity;renderer.pendingTilt+=dy*sensitivity;
+                    }else{
+                        renderer.yaw=(float)Math.IEEEremainder(renderer.yaw+dx,2*Math.PI);
+                        renderer.pitch=Math.max(-1.25f,Math.min(1.25f,renderer.pitch+dy));
+                    }
                     renderer.aaSamples=renderer.aaPhase=0;
                 });
             }
@@ -472,6 +551,8 @@ public final class MainActivity extends Activity {
             projectChrome=new CashmereProjectChrome(this,root,viewport,status,new CashmereProjectChrome.Actions(){
                 public void back(){finish();}
                 public void quality(){showProjectQuality();}
+                public void walkFromPlan(){chooseDirection();}
+                public void movement(){movementSettings();}
                 public void center(){submit(()->{renderer.homeCamera();if(renderer.planView())runOnUiThread(()->{if(!elevationMode){projectChrome.roofState(false);projectChrome.wallState(true);}});});}
                 public void pause(){toggleProjectPause();}
                 public void roof(){submit(()->{renderer.togglePlanRoof();boolean visible=renderer.planRoof;runOnUiThread(()->projectChrome.roofState(visible));});}
@@ -520,7 +601,11 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
     private void selectProjectMode(int selected){
+        closeDirection();
         if(selected==projectUiMode)return;
+        if(android.os.Build.VERSION.SDK_INT<26 || android.animation.ValueAnimator.areAnimatorsEnabled()){
+            viewport.animate().cancel();viewport.setAlpha(.76f);viewport.animate().alpha(1f).setDuration(210).start();
+        }
         uiHandler.removeCallbacks(settle);renderer.touchActive=false;pinching=false;
         projectUiMode=selected;viewMode=1;paused=false;photoStarted=false;
         walkPad.cancelInput();
@@ -583,6 +668,7 @@ public final class MainActivity extends Activity {
             });
     }
     @Override public void onBackPressed(){
+        if(directionPad!=null){closeDirection();return;}
         if(projectMode&&projectChrome!=null&&projectChrome.isExpanded()){projectChrome.toggleFullscreen();return;}
         if(projectMode&&projectUiMode==2&&photoStarted){startOrEditPhoto();return;}
         super.onBackPressed();
@@ -750,7 +836,12 @@ public final class MainActivity extends Activity {
         boolean initialized=false,failed=false,paused=false,lamp=false,denoise=true;
         int denoiseMode=2;
         float yaw=-.18f,pitch=-.12f;
+        float[] startPose;
         int projectView=0;
+        boolean cutWalls(){
+            return planView()&&(!planWalls||(!topView()&&!planRoof&&projectScene!=null&&
+                projectScene.coversTarget(eyeX(),eyeY(),eyeZ(),planTargetX,planTargetZ)));
+        }
         float planYaw=.75f,planPitch=-.85f,planZoom=1f,interiorYaw=-.18f,interiorPitch=-.12f;
         float planTargetX=0,planTargetZ=0;
         boolean planRoof=false,planWalls=true,projectLamps=true,planTop=false;
@@ -862,7 +953,7 @@ public final class MainActivity extends Activity {
         }
         void homeCamera(){
             if(planView()){planYaw=.75f;planPitch=-.85f;planZoom=1;planTargetX=planTargetZ=0;planRoof=false;planWalls=true;yaw=planYaw;pitch=planPitch;cameraTranslated();reset();return;}
-            pendingPan=pendingTilt=0;lastLook=0;walk.home();yaw=walk.openHeading();pitch=-.12f;stopWalk();walkBudget.reset();
+            pendingPan=pendingTilt=0;lastLook=0;walk.home();yaw=walk.openHeading();if(startPose!=null){walk.x=startPose[0];walk.z=startPose[1];yaw=startPose[2];}pitch=-.12f;stopWalk();walkBudget.reset();
             taaValid=false;screenGiSamples=0;cameraTranslated();reset();
         }
         private void cameraTranslated(){
@@ -1871,7 +1962,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(planView()&&!planWalls&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.drawRange(projectRoof,0,planView()?projectScene.ceilingEnd:projectScene.roofCount);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(cutWalls()&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.drawRange(projectRoof,0,planView()?projectScene.ceilingEnd:projectScene.roofCount);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
@@ -1881,7 +1972,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(program);
             GLES30.glDepthMask(false);GLES30.glEnable(GLES30.GL_BLEND);
             GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA,GLES30.GL_ONE_MINUS_SRC_ALPHA,GLES30.GL_ONE,GLES30.GL_ONE_MINUS_SRC_ALPHA);
-            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!planView()||planWalls,!planView()&&!elevationView());
+            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!cutWalls(),!planView()&&!elevationView());
             GLES30.glBindVertexArray(0);GLES30.glDisable(GLES30.GL_BLEND);GLES30.glDepthMask(true);
         }
         private void drawCameraGeometry(float jx,float jy){

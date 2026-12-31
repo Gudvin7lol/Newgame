@@ -8,6 +8,7 @@ import '../application/workspace_session.dart';
 import '../design_system/zamer_tokens.dart';
 import '../models/models.dart';
 import '../services/equipment_placement_service.dart';
+import '../services/object_catalog.dart';
 import '../services/plan_viewport_link.dart';
 import '../widgets/recovered_workspace_navigation.dart';
 import '../widgets/workspace_master_header.dart';
@@ -430,11 +431,7 @@ class _RecoveredMeasureWorkspaceScreenState
   Future<void> _openCatalogSheet() async {
     // A second tap can arrive before the first save completes.
     var adding = false;
-    await Navigator.of(context).push<void>(CupertinoPageRoute<void>(
-      builder: (sheetContext) => MasterEquipmentScreen(
-          projectTitle: widget.project.name,
-          singleFurnitureView: false,
-          onAdd: (item) {
+    void add(BuildContext sheetContext,ObjectCatalogItem item,Offset? point){
             if (adding || ModalRoute.of(sheetContext)?.isCurrent != true) return;
             adding = true;
             () async {
@@ -442,6 +439,7 @@ class _RecoveredMeasureWorkspaceScreenState
                 floor: widget.floor,
                 item: item,
               );
+              if(point!=null){object..xMm=point.dx..yMm=point.dy;}
               try {
                 await _commitChanged();
                 if (!mounted) return;
@@ -475,8 +473,14 @@ class _RecoveredMeasureWorkspaceScreenState
                 }
               }
             }();
-          },
-        ),
+
+    }
+    await Navigator.of(context).push<void>(CupertinoPageRoute<void>(
+      builder:(sheetContext)=>MasterEquipmentScreen(
+        projectTitle:widget.project.name,singleFurnitureView:false,floor:widget.floor,
+        onDrop:(item,point)=>add(sheetContext,item,point),
+        onAdd:(item)=>add(sheetContext,item,null),
+      ),
     ));
     if (mounted) setState(() {});
   }

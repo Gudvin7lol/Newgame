@@ -17,6 +17,7 @@ final class WalkCamera {
     interface Navigation {boolean clear(float x,float z);float homeX();float homeZ();default boolean freeClear(float x,float z){return clear(x,z);}}
     Navigation navigation;
     boolean freeWalk=false;
+    float speedFactor=1f;
     static float lens(float aspect) {
         // Preserve the pixel aspect ratio, with more peripheral view on phones.
         return Math.max(.80f,Math.min(.94f,1.08f-.28f*aspect));
@@ -68,7 +69,7 @@ final class WalkCamera {
     boolean move(float yaw,float forward,float side,float dt){
         if(!Float.isFinite(yaw)||!Float.isFinite(dt)||!Float.isFinite(forward)||!Float.isFinite(side)||dt<=0)return false;
         float norm=Math.max(1f,(float)Math.hypot(forward,side));
-        float distance=SPEED*Math.min(dt,.10f)/norm;
+        float distance=SPEED*speedFactor*Math.min(dt,.10f)/norm;
         float dx=(float)(Math.sin(yaw)*forward+Math.cos(yaw)*side)*distance;
         float dz=(float)(-Math.cos(yaw)*forward+Math.sin(yaw)*side)*distance;
         float oldX=x,oldZ=z;

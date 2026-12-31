@@ -267,7 +267,7 @@ class ZamerSceneGeometry {
         .map(
           (o) => ZamerObjectPlacement(
             id: o.id,
-            catalogId: o.catalogId,
+            catalogId: o.catalogId,finish:o.finish,
             type: o.type,
             xMm: o.xMm,
             yMm: o.yMm,
@@ -718,7 +718,7 @@ class ZamerElectricalPlacement {
 class ZamerObjectPlacement {
   const ZamerObjectPlacement({
     required this.id,
-    required this.catalogId,
+    required this.catalogId,this.finish='',
     required this.type,
     required this.xMm,
     required this.yMm,
@@ -728,7 +728,7 @@ class ZamerObjectPlacement {
     required this.elevationMm,
     required this.rotationRad,
   });
-  final String id, catalogId;
+  final String id, catalogId,finish;
   final PlanObjectType type;
   final double xMm, yMm, widthMm, depthMm, heightMm, elevationMm, rotationRad;
 }

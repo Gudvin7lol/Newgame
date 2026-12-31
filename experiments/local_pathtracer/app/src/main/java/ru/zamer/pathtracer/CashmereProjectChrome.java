@@ -19,7 +19,7 @@ final class CashmereProjectChrome {
         OUTLINE=0xff403932,ACCENT=0xffe3c5a2,INK=0xff201c14,TEXT=0xfffcf6ed,MUTED=0xffc4b9ac;
     interface Actions {
         void back();void quality();void center();void pause();void select(int mode);
-        void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void nextSwitch();void top();void daylight(int choice);void tune(int power,int kelvin,boolean strip);
+        void walkFromPlan();void movement();void roof();void photo();void fullscreen();void save();void walls();void freeWalk();void lights();void nextSwitch();void top();void daylight(int choice);void tune(int power,int kelvin,boolean strip);
     }
     private final Context context;
     private final Actions actions;
@@ -113,16 +113,16 @@ final class CashmereProjectChrome {
         if(currentMode==0){
             String[] labels={topActive?"Вернуть объёмный вид":"Вид сверху",
                 walls.isSelected()?"Вернуть стены":"Скрыть стены",
-                topActive?"Вписать квартиру":roofVisible?"Открыть потолок":"Показать потолок",topActive?"Полный экран":"Вписать квартиру"};
+                topActive?"Вписать квартиру":roofVisible?"Открыть потолок":"Показать потолок",topActive?"Полный экран":"Вписать квартиру","Старт прогулки"};
             showQualitySheet("Вид и слои","Меняется только отображение проекта",labels,
-                new String[]{"Камера","Стены и проёмы",topActive?"Сброс камеры":"Обзор помещений",topActive?"Скрыть панели":"Сброс камеры"},-1,
-                i->{if(i==0)actions.top();else if(i==1)actions.walls();else if(i==2){if(topActive)actions.center();else actions.roof();}else if(topActive)actions.fullscreen();else actions.center();});
+                new String[]{"Камера","Стены и проёмы",topActive?"Сброс камеры":"Обзор помещений",topActive?"Скрыть панели":"Сброс камеры","Потяни от точки старта в сторону взгляда"},-1,
+                i->{if(i==4)actions.walkFromPlan();else if(i==0)actions.top();else if(i==1)actions.walls();else if(i==2){if(topActive)actions.center();else actions.roof();}else if(topActive)actions.fullscreen();else actions.center();});
         }else if(currentMode==1){
             showQualitySheet("Прогулка","Камера и освещение",
               new String[]{freeWalk.isSelected()?"Включить столкновения":"Проходить сквозь объекты",
-                lights.isSelected()?"Выключить весь свет":"Включить весь свет","Время суток","К выключателю","Настроить свет","Вернуться к старту"},
-              new String[]{"Перемещение","Светильники квартиры","День, закат, сумерки или ночь","По очереди · нажми на клавишу","Яркость, температура, лента","Исходная точка"},-1,
-              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else if(i==3)actions.nextSwitch();else if(i==4)lighting();else actions.center();});
+                lights.isSelected()?"Выключить весь свет":"Включить весь свет","Время суток","К выключателю","Настроить свет","Вернуться к старту","Управление"},
+              new String[]{"Перемещение","Светильники квартиры","День, закат, сумерки или ночь","По очереди · нажми на клавишу","Яркость, температура, лента","Исходная точка","Скорость шага и чувствительность"},-1,
+              i->{if(i==0)actions.freeWalk();else if(i==1)actions.lights();else if(i==2)dayPicker();else if(i==3)actions.nextSwitch();else if(i==4)lighting();else if(i==6)actions.movement();else actions.center();});
         }else if(rendering)actions.quality();
         else showQualitySheet("Настройки кадра","Фоторендер",
             new String[]{"Качество фото","Время суток","Настроить свет"},
