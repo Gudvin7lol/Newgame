@@ -1068,11 +1068,12 @@ void main(){
         if(projectFinish.x<-.5&&motionShadow==0)
             detailFinish(p,projectStagger,max(length(dx),length(dy)),a,n,rough,metal);
         float indirectLamp=0.;
+        if(fuzz>0.)rough=max(rough,mix(.58,.82,clamp(fuzz,0.,1.)));
         float glow=0.;
-        if(projectFinish.x<-.5&&projectStagger<0.){
+        if(projectFinish.x<-.5&&projectStagger<0.&&projectStagger>=-16.){
             for(int j=0;j<16;j++){
                 if(j>=projectLampCount)break;
-                if(abs(projectLampDirection[j].w+projectStagger)<.25)glow=1.;
+                if(abs(projectLampDirection[j].w+projectStagger)<.25){glow=1.;break;}
             }
         }
         vec3 windowColor=mix(vec3(6.,3.7,2.4),vec3(4.5,5.,5.6),smoothstep(.10,.96,dayScale));

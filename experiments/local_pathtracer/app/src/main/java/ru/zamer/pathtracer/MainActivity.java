@@ -839,6 +839,7 @@ public final class MainActivity extends Activity {
         float[] startPose;
         int projectView=0;
         boolean cutWalls(){
+            if(projectScene!=null)projectScene.cut.clear();
             return planView()&&(!planWalls||(!topView()&&!planRoof&&projectScene!=null&&
                 projectScene.coversTarget(eyeX(),eyeY(),eyeZ(),planTargetX,planTargetZ)));
         }
@@ -1363,6 +1364,7 @@ public final class MainActivity extends Activity {
             android.util.Log.i("ZAMER_PT","Released project CPU geometry references: "+cpuGeometryBytes+" bytes");
             hdNodeCount=hdBvhTexture=hdTriangleTexture=0;
             preview=new PreviewMesh();walk.navigation=scene;walk.home();
+            planTargetX=scene.orbitX;planTargetZ=scene.orbitZ;
             interiorYaw=walk.openHeading();interiorPitch=-.12f;
             if(planView()){yaw=planYaw;pitch=planPitch;}else{yaw=interiorYaw;pitch=interiorPitch;}
             report("P91 · проект · "+triangleCount+" tri · "+nodeCount+" BVH");
@@ -1962,7 +1964,7 @@ public final class MainActivity extends Activity {
         private boolean useHd(){return !projectMode&&meshMode&&hdFurniture&&hdNodeCount>0&&preview!=null&&preview.hdVao!=0;}
         private boolean referenceReady(){return preview!=null&&preview.refVao!=0&&refBase!=0&&refNormal!=0&&refOrm!=0;}
         private boolean useReference(){return !projectMode&&mode==1&&meshMode&&referenceFurniture&&referenceReady();}
-        private void drawGameGeometry(){if(projectMode){if(cutWalls()&&projectScene!=null){ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.drawRange(projectRoof,0,planView()?projectScene.ceilingEnd:projectScene.roofCount);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
+        private void drawGameGeometry(){if(projectMode){if(cutWalls()&&projectScene!=null){if(planWalls){projectScene.drawCut(projectBody);}else{ProjectSceneAdapter.drawRange(projectBody,0,projectScene.floorEnd);projectScene.opaque(projectBody,projectScene.wallEnd,projectScene.bodyCount);}}else projectScene.opaque(projectBody,0,projectScene.bodyCount);if(!elevationView()&&(!planView()||planRoof&&!topView()))ProjectSceneAdapter.drawRange(projectRoof,0,planView()?projectScene.ceilingEnd:projectScene.roofCount);GLES30.glBindVertexArray(0);return;}if(useReference())preview.drawReference();else if(useHd())preview.drawHd();else preview.draw(meshMode);}
         // Realtime shell details are excluded from photo-mode primary guides/BVH.
         private void drawPreviewGeometry(){drawGameGeometry();if(!projectMode)preview.drawRoomDetails();}
         // Camera-only passes share the conservative visibility test. Light
@@ -1972,7 +1974,7 @@ public final class MainActivity extends Activity {
             GLES30.glUseProgram(program);
             GLES30.glDepthMask(false);GLES30.glEnable(GLES30.GL_BLEND);
             GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA,GLES30.GL_ONE_MINUS_SRC_ALPHA,GLES30.GL_ONE,GLES30.GL_ONE_MINUS_SRC_ALPHA);
-            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!cutWalls(),!planView()&&!elevationView());
+            projectScene.glass(projectBody,eyeX(),eyeY(),eyeZ(),!planView()||planWalls,!planView()&&!elevationView());
             GLES30.glBindVertexArray(0);GLES30.glDisable(GLES30.GL_BLEND);GLES30.glDepthMask(true);
         }
         private void drawCameraGeometry(float jx,float jy){

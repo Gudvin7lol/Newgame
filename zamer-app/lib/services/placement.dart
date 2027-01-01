@@ -155,3 +155,17 @@ List<PlanObject> copySet(FloorPlan floor,List<PlanObject> originals,String seria
   }
   return [];
 }
+
+List<PlanObject> cabinetRun(PlanObject anchor,List<PlanObject> modules,bool left,String group){
+  final x=Offset.fromDirection(anchor.rotationDeg*math.pi/180),y=Offset(-x.dy,x.dx);
+  var offset=anchor.widthMm/2;
+  final result=<PlanObject>[];
+  for(final (i,part) in modules.indexed){
+    final center=centerOf(anchor)+x*((left?-1:1)*(offset+part.widthMm/2))+y*((part.depthMm-anchor.depthMm)/2);
+    result.add(PlanObject.fromJson({...part.toJson(),'id':'$group-$i','bundle':group})
+      ..xMm=center.dx..yMm=center.dy..rotationDeg=anchor.rotationDeg..elevationMm=anchor.elevationMm
+      ..finish=anchor.finish..baseFinish=anchor.baseFinish..topFinish=anchor.topFinish);
+    offset+=part.widthMm;
+  }
+  return result;
+}

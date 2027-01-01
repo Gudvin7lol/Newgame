@@ -154,7 +154,9 @@ final class ProjectGlb {
                          +.72*bell((ax-.65-.23*(z-shoulder))/.033);
             double free=Math.max(0,Math.min(1,(y-seat)/.095));
             return flattened+free*((front?.017:.009)*crest-.013*crease+.0035*Math.sin(29*x+6*z)*bell((z-shoulder)/.083)
-                +.004*left*fill*Math.sin(13*z+u*1.3));
+                +.004*left*fill*Math.sin(13*z+u*1.3)
+                -.006*bell((u-.24*left)/.30)*bell((z-shoulder+.037*left)/.073)
+                +.0025*crease*Math.sin(42*z+11*u));
         }
         // Broad tension at the mattress corners, localized folds along the
         // overlap, and a shallow depression under the pair of loose pillows.
@@ -168,7 +170,7 @@ final class ProjectGlb {
         double tuck=bell((z-.14-.49*ax)/.21);
         field+=.0048*tuck*(bell((ax-.49+.34*z)/.034)-.62*bell((ax-.43+.34*z)/.026));
         field+=.004*bell((z-.83-.09*x)/.19)*Math.sin(33*x+15*z+Math.sin(13*z));
-        if(part==4)field+=.008+.015*bell((z-.36-.052*x-.027*Math.sin(6*x))/.034)
+        if(part==4)field+=.008+.004*bell((ax-.65)/.14)*Math.sin(30*z+5*x+Math.sin(7*x))+.015*bell((z-.36-.052*x-.027*Math.sin(6*x))/.034)
                 +.009*bell((z-.79+.06*x)/.044)+.004*Math.sin(17*x+4*z);
         return field*side*end+.007*(1.-side)*Math.sin(20*z+2*x);
     }

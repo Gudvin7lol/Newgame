@@ -95,6 +95,8 @@ class NativeProjectScene {
       return {
       if (ObjectCatalog.byId(o.catalogId).id == o.catalogId) 'label': ObjectCatalog.byId(o.catalogId).name,
       if(o.finish.isNotEmpty)'finish':o.finish,
+      if(o.topFinish.isNotEmpty)'topFinish':o.topFinish,
+      if(o.baseFinish.isNotEmpty)'baseFinish':o.baseFinish,
       'id': o.id, 'catalogId': o.catalogId, 'type': o.type.name,
       'center': [o.xMm, o.yMm], 'size': [o.widthMm, o.heightMm, o.depthMm],
       'elevation': o.elevationMm, 'angleRad': o.rotationRad,

@@ -8,6 +8,9 @@ import '../widgets/cad_plan_painter.dart';
 
 import '../design_system/zamer_tokens.dart';
 import '../services/object_catalog.dart';
+import '../services/precision_plan.dart';
+import '../services/geometry_service.dart';
+import 'native_project_screen.dart';
 import '../widgets/zamer157_photo.dart';
 import '../widgets/model_thumbnail.dart';
 import '../widgets/catalog_artwork_preview.dart';
@@ -517,6 +520,21 @@ class _EquipmentCard extends StatelessWidget {
                       )
                     else
                       _FallbackPreview(item: item),
+            if(NativeProjectScreen.enabled && !item.requiresOpening && item.id.startsWith('zm_'))
+              Positioned(left:4,bottom:4,child:IconButton.filledTonal(
+                tooltip:'Рассмотреть в 3D',icon:const Icon(Icons.view_in_ar_rounded,size:20),
+                onPressed:(){
+                  final w=math.max(2400.0,item.widthMm+1200),d=math.max(2200.0,item.depthMm+1200);
+                  final demo=PrecisionPlan.preview(FloorPlan(id:'studio',name:item.name,
+                    defaultHeightMm:math.max(2700.0,item.heightMm+300)),PlanEdit.room,[0,0,w,d,100,0]);
+                  GeometryService.syncRoomMetadata(demo);
+                  final c=GeometryService.roomFaces(demo).single.centroid;
+                  demo.planObjects.add(PlanObject(id:'model',type:item.type,catalogId:item.id,label:item.name,
+                    xMm:c.x,yMm:c.y,widthMm:item.widthMm,heightMm:item.heightMm,depthMm:item.depthMm,
+                    elevationMm:item.elevationMm));
+                  Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>Scaffold(
+                    appBar:AppBar(title:Text(item.name)),body:NativeProjectScreen(floor:demo,title:item.name))));
+                })),
             Positioned(top: 2, right: 2, child: IconButton(
               tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
               onPressed: onFavorite,

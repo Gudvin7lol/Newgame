@@ -200,7 +200,7 @@ class EngineeringService {
     final totals = <ServiceRunType, double>{};
     for (final run in floor.serviceRuns) {
       if (run.points.length < 2) continue;
-      totals[run.type] = (totals[run.type] ?? 0) + run.lengthM;
+      totals[run.type] = (totals[run.type] ?? 0) + run.installedM;
     }
     return totals;
   }

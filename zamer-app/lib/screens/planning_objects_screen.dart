@@ -535,14 +535,15 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       }
     }
     if (best == null) return;
-    o.rotationDeg = best.rotationDeg;
     final a = best.rotationDeg * math.pi / 180;
     final nx = -math.sin(a);
     final ny = math.cos(a);
     final targetPlane = best.xMm * nx + best.yMm * ny - best.depthMm / 2;
     final ownPlane = o.xMm * nx + o.yMm * ny - o.depthMm / 2;
     final delta = targetPlane - ownPlane;
-    if (delta.abs() <= 220) {
+    if(delta.abs()>85)return;
+    o.rotationDeg=best.rotationDeg;
+    {
       o.xMm += nx * delta;
       o.yMm += ny * delta;
     }
@@ -550,7 +551,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final along = (o.xMm - best.xMm) * tx + (o.yMm - best.yMm) * ty;
     final endToStart = (best.widthMm + o.widthMm) / 2;
     final snapped = along >= 0 ? endToStart : -endToStart;
-    if ((along - snapped).abs() <= 220) {
+    if ((along - snapped).abs() <= 85) {
       o.xMm += tx * (snapped - along);
       o.yMm += ty * (snapped - along);
     }
@@ -944,7 +945,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final slope = TextEditingController(text: o.slopePct.toStringAsFixed(1));
     final label = TextEditingController(text: o.label);
     var layer = o.layer;
-    var finish=o.finish;
+    var finish=o.finish,topFinish=o.topFinish,baseFinish=o.baseFinish;
+    var zone=0;
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -986,10 +988,17 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                 ]),
                 if(!o.pinned)...[
                   if(o.type==PlanObjectType.furniture)...[
+                    if(o.bundle.isEmpty&&{'Кухня','Хранение'}.contains(ObjectCatalog.byId(o.catalogId).group)&&ObjectCatalog.byId(o.catalogId).mount==CatalogMount.floor)
+                      OutlinedButton.icon(icon:const Icon(Icons.view_column_outlined),label:const Text('Собрать ряд'),
+                        onPressed:()=>Navigator.pop(context,'row')),
                     OutlinedButton.icon(icon:const Icon(Icons.swap_horiz),label:const Text('Заменить модель'),
                       onPressed:()=>Navigator.pop(context,'replace')),
-                    Wrap(spacing:6,children:[for(final f in const {'':'Оригинал','oak':'Дуб','linen':'Лён','slate':'Графит'}.entries)
-                      ChoiceChip(label:Text(f.value),selected:finish==f.key,onSelected:(_)=>setModal(()=>finish=f.key))]),
+                    Wrap(spacing:6,children:[for(final z in ['Корпус','Верх','Основание'].indexed)
+                      ChoiceChip(label:Text(z.$2),selected:zone==z.$1,onSelected:(_)=>setModal(()=>zone=z.$1))]),
+                    Wrap(spacing:6,children:[for(final f in {'':zone==1?'Как корпус':'Оригинал','oak':'Дуб','linen':'Лён','slate':'Графит'}.entries)
+                      ChoiceChip(label:Text(f.value),selected:[finish,topFinish,baseFinish][zone]==f.key,onSelected:(_)=>setModal((){
+                        if(zone==0){finish=f.key;}else if(zone==1){topFinish=f.key;}else{baseFinish=f.key;}
+                      }))]),
                   ],
                 TextField(
                   controller: label,
@@ -1107,6 +1116,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
         ),
       ),
     );
+    if(result=='row'&&mounted){await _assemble(o);return;}
     if(result=='replace'&&mounted){
       final item=await Navigator.push<ObjectCatalogItem>(context,MaterialPageRoute(builder:(ctx)=>MasterEquipmentScreen(
         projectTitle:'Замена модели',onAdd:(v){
@@ -1133,7 +1143,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
          SpaceCheckService.intersectsWall(widget.floor,proposed)&&!SpaceCheckService.intersectsWall(widget.floor,o)){
         _hint('Проверь размеры и пересечения со стеной');return;
       }
-      o.finish=finish;
+      o..finish=finish..topFinish=topFinish..baseFinish=baseFinish;
       o.label = label.text.trim();
       o.widthMm = double.tryParse(width.text.replaceAll(',', '.')) ?? o.widthMm;
       o.depthMm = double.tryParse(depth.text.replaceAll(',', '.')) ?? o.depthMm;

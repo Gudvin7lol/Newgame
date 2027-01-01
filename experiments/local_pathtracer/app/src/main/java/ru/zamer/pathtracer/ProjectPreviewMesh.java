@@ -56,7 +56,7 @@ final class ProjectPreviewMesh {
             if(e.high>a.low+.01 && e.high<a.high-.01)levels.add(e.high);
         }
     }
-    private static void walls(ProjectPreviewMesh body,JSONArray walls,double ox,double oz)throws Exception{
+    private static void walls(ProjectPreviewMesh body,JSONArray walls,double ox,double oz,int[] starts)throws Exception{
         List<List<End>> links=new ArrayList<>();
         Map<String,List<End>> joints=new HashMap<>();
         End[] ends=new End[walls.length()*2];
@@ -75,6 +75,7 @@ final class ProjectPreviewMesh {
             }
         }
         for(int i=0;i<walls.length();i++){
+            starts[i]=body.count();
             End a=ends[2*i],b=ends[2*i+1];
             if(a.half<=0||a.length<=0||a.high<=a.low)continue;
             JSONObject w=walls.getJSONObject(i);JSONArray c=w.getJSONArray("center");
@@ -399,7 +400,7 @@ final class ProjectPreviewMesh {
         final ProjectPreviewMesh body,roof;final float radius,height;
         WalkActions actions;
         final int floorEnd,wallEnd;
-        int[] objectStarts,openingStarts;
+        int[] objectStarts,openingStarts,wallStarts;
         int ceilingEnd;
         final ProjectTextureBank textures;
         Scene(ProjectPreviewMesh body,ProjectPreviewMesh roof,float radius,float height,ProjectTextureBank textures,int floorEnd,int wallEnd){
@@ -623,7 +624,9 @@ final class ProjectPreviewMesh {
         }
         int floorEnd=body.count();
         JSONArray walls=root.getJSONArray("walls");
-        walls(body,walls,ox,oz);
+        int[] wallStarts=new int[walls.length()+1];
+        walls(body,walls,ox,oz,wallStarts);
+        wallStarts[walls.length()]=body.count();
         for(int i=0;i<walls.length();i++){
             JSONObject w=walls.getJSONObject(i);
             height=Math.max(height,m(w.getDouble("bottom")+w.getDouble("height")));
@@ -785,7 +788,7 @@ final class ProjectPreviewMesh {
         }
         if(body.count()==0)throw new IllegalArgumentException("Пустая сцена");
         Scene result=new Scene(body,roof,Math.max(radius,height*.5f),height,textures,floorEnd,wallEnd);
-        result.actions=actions;result.objectStarts=objectStarts;
+        result.wallStarts=wallStarts;result.actions=actions;result.objectStarts=objectStarts;
         result.openingStarts=openingStarts;result.ceilingEnd=ceilingEnd;
         return result;
     }

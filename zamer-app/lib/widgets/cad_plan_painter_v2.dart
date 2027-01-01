@@ -263,6 +263,13 @@ class CadPlanPainterV2 extends CustomPainter {
             tip + along * spread, tip - along * spread], true);
           canvas.save();
           canvas.clipPath(room);
+          if(half*zoom>12){
+            final sill=start+normal*(65*mmToPx);
+            final edge=along*(half+45*mmToPx);
+            canvas.drawLine(sill-edge,sill+edge,Paint()..strokeWidth=125*mmToPx
+              ..color=const Color(0x664a3928)..maskFilter=MaskFilter.blur(BlurStyle.normal,40*mmToPx));
+            canvas.drawLine(start-edge,start+edge,Paint()..strokeWidth=150*mmToPx..color=const Color(0xfffdfbf4));
+          }
           final halo = Rect.fromCircle(center: start, radius: reach * .9 + half * .6);
           canvas.drawRect(halo, Paint()..shader = const RadialGradient(
             colors: [Color(0x9ffffdf2), Color(0x55ffe0a2), Color(0x00ffdfac)],
@@ -347,7 +354,7 @@ class CadPlanPainterV2 extends CustomPainter {
     final base=Color.lerp(const Color(0xfffaf7f1),tint,tile ? 0.15 : 0.19)!;
     final detail = ((math.min(w,h)*z - 3) / 18).clamp(0.0,1.0).toDouble();
     final shadow=Paint()..style=PaintingStyle.stroke
-      ..color=const Color(0xff79684f).withValues(alpha: (tile ? .115 : .085) + .085 * detail)
+      ..color=const Color(0xff79684f).withValues(alpha: (tile ? .085 : .052) + .060 * detail)
       ..strokeWidth=math.max((tile ? 0.60 : 0.48)/z,mmToPx*(tile?s.floorTileGroutMm:1.2));
     if(!tile&&s.laminatePattern=='herringbone'){
       _herringbone(canvas,b,s,base,anchor);
@@ -888,6 +895,28 @@ class CadPlanPainterV2 extends CustomPainter {
       }
     }
     if(files.isEmpty)return;
+    for(final p in floor.electricalPoints){
+      if(files.containsKey('point:${p.id}'))dot(origin+Offset(p.xMm,p.yMm)*mmToPx);
+    }
+    for(final run in floor.serviceRuns){
+      if(files.containsKey('run:${run.id}')&&run.points.isNotEmpty){
+        final p=run.points[run.points.length~/2];
+        dot(origin+Offset(p.xMm,p.yMm)*mmToPx);
+      }
+    }
+    final net=floor.electricalNetwork;
+    if(net!=null)for(final c in net.cables){
+      if(!files.containsKey('cable:${c.id}'))continue;
+      final path=net.routes3d.where((p)=>p.id==c.route3dId).firstOrNull;
+      if(path==null||path.vertices.isEmpty)continue;
+      final p=path.vertices[path.vertices.length~/2];
+      dot(origin+Offset(p.xMm,p.yMm)*mmToPx);
+    }
+    for(final meta in floor.roomMetas){
+      for(final p in meta.ceiling.zones){
+        if(files.containsKey('zone:${p.id}'))dot(origin+Offset(p.xMm,p.yMm)*mmToPx);
+      }
+    }
     for(final o in floor.planObjects){
       if(files.containsKey('object:${o.id}')&&_objectVisible(o))dot(origin+Offset(o.xMm,o.yMm)*mmToPx);
     }

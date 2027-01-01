@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,8 @@ import '../renderer3d/zamer_scene_geometry.dart';
 /// Other builds retain their existing viewport. Never silently fall back.
 class NativeProjectScreen extends StatefulWidget {
   const NativeProjectScreen({super.key, required this.floor,
-    this.title = '3D', this.onOpen2D, this.onBack, this.onClosed});
+    this.orbitCenter,this.title = '3D', this.onOpen2D, this.onBack, this.onClosed});
+  final Offset? orbitCenter;
   final FloorPlan floor;
   final String title;
   final VoidCallback? onOpen2D;
@@ -44,8 +46,10 @@ class _NativeProjectScreenState extends State<NativeProjectScreen> {
       final packet = NativeProjectScene.encode(
         ZamerSceneGeometry.fromFloor(widget.floor),
       );
+      final pivot=widget.orbitCenter;
+      final data=pivot==null?packet:jsonEncode((jsonDecode(packet) as Map)..['orbitCenter']=[pivot.dx,pivot.dy]);
       final result = await const MethodChannel('ru.zamer/render_lab')
-          .invokeMapMethod<String, int>('openProjectPreview', packet);
+          .invokeMapMethod<String, int>('openProjectPreview', data);
       if (result == null) throw StateError('Пустой ответ движка');
       if (mounted) {
         setState(() => _opened = true);

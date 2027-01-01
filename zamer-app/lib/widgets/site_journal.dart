@@ -27,23 +27,52 @@ class _SiteJournalState extends State<SiteJournal>{
       final locations=<String,Set<String>>{};
       void locate(String key,String label,double x,double y){
         labels[key]=label;
-        locations[key]={for(final e in paths.entries)if(e.value.contains(Offset(x,y)))e.key};
+        (locations[key]??=<String>{}).addAll([for(final e in paths.entries)if(e.value.contains(Offset(x,y)))e.key]);
       }
       for(final v in f.planObjects){locate('object:${v.id}',v.label.isEmpty?v.type.label:v.label,v.xMm,v.yMm);}
       for(final v in f.electricalPoints){locate('point:${v.id}',v.label.isEmpty?'Электроточка':v.label,v.xMm,v.yMm);}
-      for(final v in f.serviceRuns){if(v.points.isNotEmpty)locate('run:${v.id}',v.type.label,v.points.first.xMm,v.points.first.yMm);}
+      for(final v in f.serviceRuns){if(!f.attachments.containsKey('run:${v.id}'))continue;
+        for(final (i,p) in v.points.indexed){
+          locate('run:${v.id}',v.type.label,p.xMm,p.yMm);
+          if(i>0){
+            final a=v.points[i-1];
+            locate('run:${v.id}',v.type.label,(p.xMm+a.xMm)/2,(p.yMm+a.yMm)/2);
+          }
+        }}
       for(final n in f.nodes){labels['node:${n.id}']='Узел стены';}
       for(final w in f.walls){
         final names={for(final face in faces)if(face.edges.any((e)=>e.wallId==w.id)) f.roomMetaByKey(face.key)?.id}.whereType<String>().toSet();
         final title='Стена ${f.walls.indexOf(w)+1}';
         locations['wall:${w.id}']=names;
+        for(final id in [w.startNodeId,w.endNodeId]){
+          (locations['node:$id']??=<String>{}).addAll(names);
+        }
         labels['wall:${w.id}']=title;
         for(final v in w.openings){
           locations['opening:${v.id}']=names;
           labels['opening:${v.id}']='${v.type==OpeningType.window?'Окно':'Проём'} · $title';
         }
       }
+      for(final p in f.electricalPoints){
+        final ids=locations['point:${p.id}']!;
+        if(ids.isEmpty&&p.wallId!=null)ids.addAll(locations['wall:${p.wallId}']??const <String>{});
+      }
+      final net=f.electricalNetwork;
+      if(net!=null)for(final c in net.cables){
+        final key='cable:${c.id}';
+        if(!f.attachments.containsKey(key))continue;
+        final name='Кабель ${c.cableSpec??""} · ${labels["point:${c.fromPointId}"]??"?"} → ${labels["point:${c.toPointId}"]??"?"}';
+        labels[key]=name;
+        locations[key]={...?locations['point:${c.fromPointId}'],...?locations['point:${c.toPointId}']};
+        for(final path in net.routes3d.where((v)=>v.id==c.route3dId)){
+          for(final p in path.vertices){locate(key,name,p.xMm,p.yMm);}
+        }
+      }
       for(final meta in f.roomMetas){
+        for(final zone in meta.ceiling.zones){
+          locations['zone:${zone.id}']={meta.id};
+          labels['zone:${zone.id}']='Зона потолка · ${meta.name}';
+        }
         rooms['${f.id}/${meta.id}']='${f.name} · ${meta.name}';
         for(final tag in ['room','ceiling','heat']){locations['$tag:${meta.id}']={meta.id};}
         labels['room:${meta.id}']=meta.name;

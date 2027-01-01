@@ -273,6 +273,14 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final c=trace.current(_measureCable)!;
     final path=trace.routes[c.id]!;
     final measuring=_measurePoint==point.id;
+    var horizontal=0.0,vertical=0.0,actual=0.0;
+    for(var i=1;i<path.vertices.length&&measuring;i++){
+      final a=path.vertices[i-1],b=path.vertices[i];
+      final dx=a.xMm-b.xMm,dy=a.yMm-b.yMm,dz=a.zMm-b.zMm;
+      horizontal+=math.sqrt(dx*dx+dy*dy);
+      vertical+=dz.abs();
+      actual+=math.sqrt(dx*dx+dy*dy+dz*dz);
+    }
     String name(String id){
       final p=widget.floor.electricalPoints.where((p)=>p.id==id).firstOrNull;
       return p==null?'?':_pointName(p);
@@ -300,6 +308,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                 selected:cable.id==c.id,onSelected:(_)=>setState(()=>_measureCable=cable.id))),
           ])),
           SingleChildScrollView(scrollDirection:Axis.horizontal,child:Text([
+            '${(actual/1000).toStringAsFixed(2)} м без запаса',
+            'По плану ${horizontal.round()} мм',
+            'По вертикали ${vertical.round()} мм',
             'Старт +${path.vertices.first.zMm.round()} мм',
             for(var k=1;k<path.vertices.length;k++) CableTrace.leg(path.vertices[k-1],path.vertices[k]),
             'Финиш +${path.vertices.last.zMm.round()} мм'

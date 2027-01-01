@@ -2,15 +2,21 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 
 /// Orthographic X/Z renders of the actual catalogue meshes, in local axes.
 /// The small bit masks exclude the baked contact shadows from hit testing.
-class IvoryProjections extends ChangeNotifier {
+class IvoryProjections extends ChangeNotifier with WidgetsBindingObserver {
   static final instance = IvoryProjections._();
-  IvoryProjections._();
+  IvoryProjections._(){WidgetsBinding.instance.addObserver(this);}
+  @override
+  void didHaveMemoryPressure(){
+    for(final image in _images.values){image.dispose();}
+    _images.clear();
+    _requested.clear();
+  }
   final _images=<String,ui.Image>{};
   final _bytes=<String,Uint8List>{};
   final _masks=<String,Uint8List>{};
@@ -38,6 +44,7 @@ class IvoryProjections extends ChangeNotifier {
       final codec=await ui.instantiateImageCodec(bytes);
       try {
         final image=(await codec.getNextFrame()).image;
+        if(_images.containsKey(id)){image.dispose();return;}
         _images[id]=image;
       } finally {codec.dispose();}
       notifyListeners();

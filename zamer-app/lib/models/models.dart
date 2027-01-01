@@ -1935,6 +1935,7 @@ class ServiceVertex {
 
 class ServiceRun {
   ServiceRun({
+    this.startRiseMm=0,this.endRiseMm=0,
     required this.id,
     required this.type,
     List<ServiceVertex>? points,
@@ -1958,17 +1959,44 @@ class ServiceRun {
     return result;
   }
 
+  double startRiseMm,endRiseMm;
+  double get installedM=>lengthM*math.sqrt(1+slopePct*slopePct/10000)+(startRiseMm+endRiseMm)/1000;
+  Map<int,int> get bends{
+    final result=<int,int>{};
+    void add(int angle){if(angle>0)result[angle]=(result[angle]??0)+1;}
+    double? last;
+    for(var i=1;i<points.length;i++){
+      final dx=points[i].xMm-points[i-1].xMm,dy=points[i].yMm-points[i-1].yMm;
+      if(dx*dx+dy*dy<.0001)continue;
+      final heading=math.atan2(dy,dx);
+      if(last!=null){
+        final angle=((heading-last)*180/math.pi).abs();
+        add(math.min(angle,360-angle).round());
+      }
+      last=heading;
+    }
+    if(last!=null){
+      if(startRiseMm>0)add(90);
+      if(endRiseMm>0)add(90);
+    }
+    return result;
+  }
+
   double get fallMm => lengthM * 1000 * slopePct / 100;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'type': type.name,
     'diameterMm': diameterMm,
+    if(startRiseMm>0)'startRiseMm':startRiseMm,
+    if(endRiseMm>0)'endRiseMm':endRiseMm,
     'slopePct': slopePct,
     'note': note,
     'points': points.map((p) => p.toJson()).toList(),
   };
   factory ServiceRun.fromJson(Map<String, dynamic> json) => ServiceRun(
+    startRiseMm:(json['startRiseMm'] as num?)?.abs().toDouble()??0,
+    endRiseMm:(json['endRiseMm'] as num?)?.abs().toDouble()??0,
     id: json['id'] as String,
     type: ServiceRunType.values.firstWhere(
       (e) => e.name == json['type'],
@@ -2016,7 +2044,7 @@ extension PlanObjectTypeLabel on PlanObjectType {
 
 class PlanObject {
   PlanObject({
-    this.pinned=false, this.bundle='', this.finish='',
+    this.pinned=false, this.bundle='', this.finish='', this.topFinish='', this.baseFinish='',
     required this.id,
     required this.type,
     required this.xMm,
@@ -2033,7 +2061,7 @@ class PlanObject {
   });
 
   bool pinned;
-  String bundle,finish;
+  String bundle,finish,topFinish,baseFinish;
   final String id;
   PlanObjectType type;
   double xMm;
@@ -2065,9 +2093,12 @@ class PlanObject {
     if(pinned)'pinned':true,
     if(bundle.isNotEmpty)'bundle':bundle,
     if(finish.isNotEmpty)'finish':finish,
+    if(topFinish.isNotEmpty)'topFinish':topFinish,
+    if(baseFinish.isNotEmpty)'baseFinish':baseFinish,
   };
 
   factory PlanObject.fromJson(Map<String, dynamic> json) => PlanObject(
+    topFinish:json['topFinish'] as String? ?? '', baseFinish:json['baseFinish'] as String? ?? '',
     pinned:json['pinned']==true, bundle:json['bundle'] as String? ?? '', finish:json['finish'] as String? ?? '', 
     id: json['id'] as String,
     type: PlanObjectType.values.firstWhere(

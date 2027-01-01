@@ -637,6 +637,8 @@ class _RecoveredProjectWorkspaceScreenState
         icon: Icons.view_in_ar_outlined,
         child: const bool.fromEnvironment('ZAMER_NATIVE_PROJECT')
           ? NativeProjectScreen(floor:widget.floor,
+              orbitCenter:_measureBookmark.viewport==null?null:Offset(
+                _measureBookmark.viewport!.centerXMm,_measureBookmark.viewport!.centerYMm),
               onOpen2D:()=>_selectPrimaryMode(0), onClosed:()=>_selectPrimaryMode(0))
           : Floor3DScreen(
           floor: widget.floor, embedded: true,

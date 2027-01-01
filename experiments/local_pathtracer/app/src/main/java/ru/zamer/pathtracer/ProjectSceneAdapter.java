@@ -11,7 +11,27 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     // CPU vertex storage is needed only during initial GPU upload and BVH packing.
     FloatBuffer body,roof;
     final int bodyCount,roofCount,triangles,floorEnd,wallEnd;
-    final int[] objectStarts,openingStarts;
+    final int[] objectStarts,openingStarts,wallStarts;
+    final String[] wallKeys,openingKeys;
+    final java.util.Set<String> cut=new java.util.HashSet<>();
+    void drawCut(int[] gpu){
+        int next=0;
+        for(int pass=0;pass<2;pass++){
+            int[] starts=pass==0?wallStarts:openingStarts;
+            String[] ids=pass==0?wallKeys:openingKeys;
+            for(int i=0;i<ids.length;i++)if(cut.contains(ids[i])){
+                if(next<starts[i])opaque(gpu,next,starts[i]);
+                next=starts[i+1];
+            }
+        }
+        if(next<bodyCount)opaque(gpu,next,bodyCount);
+    }
+    boolean hiddenPane(int first){
+        if(first>=wallEnd||cut.isEmpty())return false;
+        for(int i=0;i<openingKeys.length;i++)
+            if(first>=openingStarts[i]&&first<openingStarts[i+1])return cut.contains(openingKeys[i]);
+        return false;
+    }
     final int ceilingEnd;
     // Keep the original vertex order for BVH packing and object picking.
     static final class Sheet {
@@ -60,6 +80,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         }
         drawRange(gpu,start,end-start);
     }
+    float orbitX,orbitZ;
     int cameraCalls,cameraCulled;
     // A convex box is hidden only if the projection of all eight corners lies
     // inside one solid rectangle. Door/window gaps remain visible. Never apply
@@ -135,22 +156,24 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         // Segment from the eye to the orbit pivot. A wall behind the pivot
         // cannot obstruct the selected room.
         float dx=tx-x,dz=tz-z;
+        cut.clear();int index=0;
         for(float[] w:actions.walls){
+            String key=wallKeys[index++];
             float denom=dx*w[3]-dz*w[2];
             if(Math.abs(denom)<.00001f)continue;
             float u=w[0]-x,v=w[1]-z;
             float t=(u*w[3]-v*w[2])/denom;
             float s=(u*dz-v*dx)/denom;
             float at=y+t*(height*.4f-y);
-            if(t>0&&t<.98f&&s>=0&&s<=1&&at>w[4]&&at<w[5])return true;
+            if(t>0&&t<.98f&&s>=0&&s<=1&&at>w[4]&&at<w[5])cut.add(key);
         }
-        return false;
+        return !cut.isEmpty();
     }
     boolean hasGlass(){return !panes.isEmpty();}
     void glass(int[] gpu,float x,float y,float z,boolean walls,boolean useVisibility){
         sorted.clear();
         for(Sheet p:panes){
-            if((useVisibility&&p.stamp!=stamp)||(!walls&&p.first<wallEnd))continue;
+            if((useVisibility&&p.stamp!=stamp)||(!walls&&p.first<wallEnd)||hiddenPane(p.first))continue;
             sorted.add(p);
             float dx=x-p.x,dy=y-p.y,dz=z-p.z;
             p.distance=dx*dx+dy*dy+dz*dz;
@@ -185,6 +208,11 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
     ProjectSceneAdapter(JSONObject root,AssetManager assets,java.io.File cache,boolean interactive)throws Exception{
         ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets,cache);
         actions=scene.actions;objectStarts=scene.objectStarts;
+        wallStarts=scene.wallStarts;
+        wallKeys=new String[wallStarts.length-1];
+        openingKeys=new String[scene.openingStarts.length-1];
+        for(int i=0;i<wallKeys.length;i++)wallKeys[i]=root.getJSONArray("walls").getJSONObject(i).optString("wallId","#"+i);
+        for(int i=0;i<openingKeys.length;i++)openingKeys[i]=root.getJSONArray("openings").getJSONObject(i).optString("wallId","?");
         openingStarts=scene.openingStarts;ceilingEnd=scene.ceilingEnd;
         radius=scene.radius;height=scene.height;floorEnd=scene.floorEnd;wallEnd=scene.wallEnd;
         body=scene.body.buffer();roof=scene.roof.buffer();
@@ -195,18 +223,29 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         JSONArray models=root.getJSONArray("objects");
         for(int i=0;i<models.length()&&i+1<objectStarts.length;i++){
             JSONObject obj=models.getJSONObject(i);
-            String finish=obj.optString("finish","");
+            String main=obj.optString("finish","");
+            String[] finishes={obj.optString("baseFinish",""),main,obj.optString("topFinish",main)};
+            float floor=(float)(obj.getDouble("elevation")*.001);
+            float span=(float)(obj.getJSONArray("size").getDouble(1)*.001);
+            if(main.isEmpty()&&finishes[0].isEmpty()&&finishes[2].isEmpty())continue;
+            for(int zone=0;zone<3;zone++){
+            String finish=finishes[zone];
             if(finish.isEmpty())continue;
             float[] tint=finish.equals("oak")?new float[]{1f,.68f,.40f}:
                 finish.equals("slate")?new float[]{.35f,.34f,.33f}:
                 finish.equals("linen")?new float[]{1f,.91f,.79f}:null;
             if(tint==null)continue;
-            float split=(float)((obj.getDouble("elevation")+.18*obj.getJSONArray("size").getDouble(1))*.001);
-            for(int j=objectStarts[i];j<objectStarts[i+1];j++){
-                int k=j*STRIDE;
-                if(body.get(k+11)<-2.5f||body.get(k+13)>.55f||body.get(k+1)<split)continue;
+            float split=floor+.18f*span,upper=floor+.92f*span;
+            for(int j=objectStarts[i];j+2<objectStarts[i+1];j+=3){
+                float y=(body.get(j*STRIDE+1)+body.get((j+1)*STRIDE+1)+body.get((j+2)*STRIDE+1))/3;
+                if((y<split?0:y<upper?1:2)!=zone)continue;
+                for(int vertex=j;vertex<j+3;vertex++){
+                int k=vertex*STRIDE;
+                if(body.get(k+11)<-2.5f||body.get(k+13)>.55f)continue;
                 for(int c=6;c<9;c++)body.put(k+c,body.get(k+c)*tint[c-6]);
                 if(body.get(k+11)<-.5f)body.put(k+12,finish.equals("linen")?.86f:.51f);
+                }
+            }
             }
         }
         if(interactive){collectPanes();actions.capture(body);}
@@ -215,6 +254,11 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         planWidth=Math.max(.1f,(float)((bounds.getDouble(2)-bounds.getDouble(0))*.001));
         planDepth=Math.max(.1f,(float)((bounds.getDouble(3)-bounds.getDouble(1))*.001));
         double ox=(bounds.getDouble(0)+bounds.getDouble(2))*.5,oz=(bounds.getDouble(1)+bounds.getDouble(3))*.5;
+        JSONArray pivot=root.optJSONArray("orbitCenter");
+        if(pivot!=null&&pivot.length()==2){
+            orbitX=(float)Math.max(-planWidth*.5,Math.min(planWidth*.5,(pivot.getDouble(0)-ox)*.001));
+            orbitZ=(float)Math.max(-planDepth*.5,Math.min(planDepth*.5,(pivot.getDouble(1)-oz)*.001));
+        }
         JSONObject tp=root.optJSONObject("topPlanView");
         if(tp==null)topPlan=null;
         else{

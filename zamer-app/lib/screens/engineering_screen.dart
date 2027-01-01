@@ -594,26 +594,23 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
   double _allowance=10;
   Widget _pipes(){
     final totals=<(ServiceRunType,int),double>{};
-    final corners=<(ServiceRunType,int),int>{};
+    final turns=<(ServiceRunType,int),Map<int,int>>{};
     for(final run in widget.floor.serviceRuns){
       final key=(run.type,run.diameterMm.round());
-      totals[key]=(totals[key]??0)+run.lengthM;
-      final p=run.points;
-      for(var i=1;i+1<p.length;i++){
-        final a=Offset(p[i].xMm-p[i-1].xMm,p[i].yMm-p[i-1].yMm);
-        final b=Offset(p[i+1].xMm-p[i].xMm,p[i+1].yMm-p[i].yMm);
-        if((a.dx*b.dy-a.dy*b.dx).abs()>.001*a.distance*b.distance)corners[key]=(corners[key]??0)+1;
-      }
+      totals[key]=(totals[key]??0)+run.installedM;
+      final group=turns.putIfAbsent(key,()=>{});
+      for(final bend in run.bends.entries){group[bend.key]=(group[bend.key]??0)+bend.value;}
     }
+    String details((ServiceRunType,int) key)=>turns[key]!.entries.map((v)=>'${v.key}° × ${v.value}').join(' · ');
     return Card(child:ExpansionTile(leading:const Icon(Icons.format_list_numbered),title:const Text('Ведомость труб'),
       subtitle:Text('Все трассы этажа · ${totals.values.fold<double>(0,(a,b)=>a+b).toStringAsFixed(1)} м'),
       children:[
         Row(children:[const SizedBox(width:16),Text('Запас ${_allowance.round()} %'),Expanded(child:Slider(
           min:0,max:25,divisions:25,value:_allowance,onChanged:(v)=>setState(()=>_allowance=v)))]),
         for(final e in totals.entries)ListTile(title:Text('${e.key.$1.label} · Ø${e.key.$2}'),
-          subtitle:Text('${e.value.toStringAsFixed(2)} м по плану · поворотов ${corners[e.key]??0}'),
+          subtitle:Text('${e.value.toStringAsFixed(2)} м · ${details(e.key)}'),
           trailing:Text('${(e.value*(100+_allowance)).ceil()/100} м')),
-        const Padding(padding:EdgeInsets.all(12),child:Text('В метрах по плану с запасом. Вертикальные участки и фитинги посчитай отдельно.')),
+        const Padding(padding:EdgeInsets.all(12),child:Text('Справа метры с запасом. Учтены уклон и введённые вертикали. Углы указаны по плану, переходы на вертикаль приняты за 90°. Фитинги уточни по месту.')),
       ]));
   }
   Widget _routes(RoomFace face, RoomMeta meta) => ListView(
@@ -743,7 +740,7 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
               ListTile(
                 title: Text(run.type.label),
                 subtitle: Text(
-                  '${run.lengthM.toStringAsFixed(2)} м • Ø${run.diameterMm.round()} мм'
+                  '${run.installedM.toStringAsFixed(2)} м • Ø${run.diameterMm.round()} мм'
                   '${run.type == ServiceRunType.drain ? ' • падение ${run.fallMm.round()} мм' : ''}',
                 ),
                 trailing: IconButton(
@@ -769,6 +766,11 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
                     ),
                     child: Text('Ø ${run.diameterMm.round()} мм'),
                   ),
+                  for(final first in [true,false])
+                    TextButton(onPressed:()=>_editNumber(first?'Вертикаль в начале':'Вертикаль в конце',
+                      first?run.startRiseMm:run.endRiseMm,'мм',(v)=>v.isFinite&&v>=0,
+                      (v){if(first){run.startRiseMm=v;}else{run.endRiseMm=v;}}),
+                      child:Text('${first?"Начало":"Конец"} ↕ ${(first?run.startRiseMm:run.endRiseMm).round()} мм')),
                   if (run.type == ServiceRunType.drain)
                     TextButton(
                       onPressed: () => _editNumber(

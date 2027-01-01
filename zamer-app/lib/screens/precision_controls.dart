@@ -1,6 +1,45 @@
 part of 'planning_objects_screen.dart';
 
 extension _Precision on _PlanningObjectsScreenState {
+  Future<void> _assemble(PlanObject anchor)async{
+    final group=ObjectCatalog.byId(anchor.catalogId).group;
+    final options=ObjectCatalog.placeable.where((p)=>p.mount==CatalogMount.floor&&
+      (p.group==group||group=='Кухня'&&{'zm_k07','zm_k07s','zm_k05'}.contains(p.id)));
+    final parts=<PlanObject>[];
+    final id='row-${DateTime.now().microsecondsSinceEpoch}';
+    var left=false;
+    await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh){
+        final row=cabinetRun(anchor,parts,left,id);
+        final length=row.fold<double>(anchor.widthMm,(a,p)=>a+p.widthMm);
+        final blocked=row.any((p)=>SpaceCheckService.intersectsWall(widget.floor,p)||
+          widget.floor.planObjects.any((q)=>q!=anchor&&SpaceCheckService.overlappingVolumePairs(p,q).isNotEmpty));
+        return SafeArea(child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.65,child:Column(children:[
+          Text('$group · ${length.round()} мм',style:Theme.of(ctx).textTheme.titleLarge),
+          Wrap(spacing:8,children:[for(final side in [true,false])ChoiceChip(
+            label:Text(side?'Влево':'Вправо'),selected:left==side,onSelected:(_)=>refresh(()=>left=side))]),
+          SizedBox(height:54,child:ListView(scrollDirection:Axis.horizontal,children:[
+            for(final item in options)Padding(padding:const EdgeInsets.only(left:6),child:ActionChip(
+              label:Text('+ ${item.name}'),onPressed:()=>refresh(()=>parts.add(PlanObject(
+                id:item.id,type:item.type,catalogId:item.id,label:item.name,xMm:0,yMm:0,
+                widthMm:item.widthMm,heightMm:item.heightMm,depthMm:item.depthMm)))))])),
+          Expanded(child:ListView(children:[
+            ListTile(title:Text(ObjectCatalog.byId(anchor.catalogId).name),subtitle:Text('Основа · ${anchor.widthMm.round()} мм')),
+            for(final p in parts)ListTile(key:ObjectKey(p),title:Text(p.label),
+              trailing:IconButton(icon:const Icon(Icons.remove_circle_outline),onPressed:()=>refresh(()=>parts.remove(p))),
+              subtitle:Wrap(spacing:4,children:[for(final size in [300,400,450,600,800,900,1200,p.widthMm.round()].toSet())
+                ChoiceChip(label:Text('$size'),selected:p.widthMm==size,onSelected:(_)=>refresh(()=>p.widthMm=size.toDouble()))]))])),
+          if(blocked)const Text('Ряд упирается в стену или мебель'),
+          FilledButton(onPressed:blocked||parts.isEmpty?null:(){
+            anchor.bundle=id;
+            widget.floor.planObjects.addAll(row);
+            Navigator.pop(ctx);
+            unawaited(_commitSet(anchor));
+          },child:Text('Добавить модули · ${parts.length}')),
+        ])));
+      }));
+  }
+
   void _hint(String text){
     ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content:Text(text),duration:const Duration(seconds:2)));
   }
