@@ -211,12 +211,22 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
             String suffix = '',
           }) async {
             final c = TextEditingController(text: initial.toString());
+            c.selection=TextSelection(baseOffset:0,extentOffset:c.text.length);
+            void submit(BuildContext ctx){
+              final value=double.tryParse(c.text.trim().replaceAll(',', '.'));
+              if(value==null||!value.isFinite){
+                ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(const SnackBar(content:Text('Введи число')));
+                return;
+              }
+              Navigator.pop(ctx,value);
+            }
             final v = await showDialog<double>(
               context: context,
               builder: (context) => AlertDialog(
                 title: Text(title),
                 content: TextField(
-                  controller: c,
+                  controller: c,autofocus:true,textInputAction:TextInputAction.done,
+                  onSubmitted:(_)=>submit(context),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -228,10 +238,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                     child: const Text('Отмена'),
                   ),
                   FilledButton(
-                    onPressed: () => Navigator.pop(
-                      context,
-                      double.tryParse(c.text.replaceAll(',', '.')),
-                    ),
+                    onPressed: () => submit(context),
                     child: const Text('Готово'),
                   ),
                 ],
@@ -715,10 +722,12 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     final wallVolumes = MaterialService.wallConstructionVolumes(widget.floor);
 
     return ListView(
+      key:PageStorageKey('materials-${widget.floor.id}-${face.key}'),
+      keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(12),
       children: [
         DropdownButtonFormField<String>(
-          value: face.key,
+          value: face.key,isExpanded:true,
           decoration: const InputDecoration(labelText: 'Помещение'),
           items: faces.map((f) {
             final m = widget.floor.roomMetaByKey(f.key)!;

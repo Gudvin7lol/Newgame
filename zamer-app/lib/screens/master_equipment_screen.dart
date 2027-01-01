@@ -408,7 +408,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
                       : 'По этим фильтрам ничего не найдено', textAlign: TextAlign.center),
                   TextButton(onPressed: () => setState(() {
                     _filter = _category = 'Все';
-                    _favoritesOnly = false;
+                    _favoritesOnly = _recentOnly = false;
                     _search.clear();
                   }), child: const Text('Показать все модели')),
                 ]),
@@ -416,10 +416,10 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
             : LayoutBuilder(builder: (context, box) {
                 final side = (box.maxWidth - 28 - (columns - 1) * 12) / columns;
                 return GridView.builder(
-                  key: ValueKey(filterKey),
+                  key: PageStorageKey(filterKey),
                   primary: false,
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(14, 0, 14, 14 + MediaQuery.viewInsetsOf(context).bottom),
+                  padding: EdgeInsets.fromLTRB(14, 0, 14, 14 + (widget.embedded?MediaQuery.viewInsetsOf(context).bottom:0)),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns, mainAxisExtent: side + footer,
                     crossAxisSpacing: 12, mainAxisSpacing: 14,
@@ -466,7 +466,7 @@ class _MasterEquipmentScreenState extends State<MasterEquipmentScreen> {
     }
     return Scaffold(
       backgroundColor: ZamerColors.background,
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       body: DecoratedBox(
         decoration: const BoxDecoration(gradient: LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,

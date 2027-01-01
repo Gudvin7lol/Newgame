@@ -17,6 +17,17 @@ class ZamerApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Замер',
       theme: ZamerMasterTheme.dark,
+      builder: (context,child)=>Actions(actions:{
+        EditableTextTapOutsideIntent:CallbackAction<EditableTextTapOutsideIntent>(
+          onInvoke:(intent){intent.focusNode.unfocus();return null;}),
+      },child:NotificationListener<ScrollStartNotification>(
+        onNotification:(n){
+          if(n.dragDetails!=null&&n.metrics.axis==Axis.vertical&&
+              MediaQuery.viewInsetsOf(context).bottom>0){
+            FocusManager.instance.primaryFocus?.unfocus();
+          }
+          return false;
+        },child:child!)),
       home: const ProductionHomeScreen(),
     );
   }

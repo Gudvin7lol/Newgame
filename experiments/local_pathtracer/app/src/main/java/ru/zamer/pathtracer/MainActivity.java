@@ -498,22 +498,33 @@ public final class MainActivity extends Activity {
                 final float factor=detector.getScaleFactor();
                 final float dx=detector.getFocusX()-scaleFocusX,dy=detector.getFocusY()-scaleFocusY;
                 scaleFocusX=detector.getFocusX();scaleFocusY=detector.getFocusY();
-                if(Float.isFinite(factor)&&factor>0)submit(()->{renderer.zoomPlan(factor);renderer.panPlan(dx,dy);});
+                final float fx=scaleFocusX-surface.getWidth()*.5f,fy=scaleFocusY-surface.getHeight()*.5f;
+                if(Float.isFinite(factor)&&factor>0)submit(()->{
+                    float before=renderer.elevationView()?renderer.elevationHalf():renderer.topView()?renderer.topHalfHeight():0;
+                    renderer.zoomPlan(factor);
+                    float after=renderer.elevationView()?renderer.elevationHalf():renderer.topView()?renderer.topHalfHeight():0;
+                    float ratio=after>0?before/after:1f;
+                    renderer.panPlan(fx-(fx-dx)*ratio,fy-(fy-dy)*ratio);
+                });
                 return true;
             }
         });
+        projectScale.setQuickScaleEnabled(false);
         surface.setOnTouchListener((v,e)->{
             if(projectMode&&projectUiMode==0){
                 projectScale.onTouchEvent(e);
+                if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP){
+                    renderer.touchActive=false;pinching=false;surface.requestRender();return true;
+                }
                 if(e.getPointerCount()>1){pinching=true;return true;}
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN){pinching=false;lastX=e.getX();lastY=e.getY();renderer.touchActive=true;return true;}
                 if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                     float dx=e.getX()-lastX,dy=e.getY()-lastY;lastX=e.getX();lastY=e.getY();
                     final float density=Math.max(1f,getResources().getDisplayMetrics().density);
                     if(!pinching)submit(()->renderer.rotatePlan(dx/density,dy/density));
-                    pinching=false;return true;
+                    // A pinch owns the whole contact sequence. Orbit resumes on the next down.
+                    return true;
                 }
-                if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){renderer.touchActive=false;pinching=false;surface.requestRender();}
                 return true;
             }
             if(projectMode&&projectUiMode==2&&photoStarted)return true;
@@ -671,6 +682,7 @@ public final class MainActivity extends Activity {
         if(directionPad!=null){closeDirection();return;}
         if(projectMode&&projectChrome!=null&&projectChrome.isExpanded()){projectChrome.toggleFullscreen();return;}
         if(projectMode&&projectUiMode==2&&photoStarted){startOrEditPhoto();return;}
+        if(projectMode&&!elevationMode&&projectUiMode!=0){selectProjectMode(0);return;}
         super.onBackPressed();
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}

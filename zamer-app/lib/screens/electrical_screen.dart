@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../widgets/element_attachments.dart';
 import '../design_system/zamer_press_effect.dart';
 import 'dart:convert';
@@ -5277,18 +5278,20 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final partners = _pairNext == null ? <String>{} : {
       for (final p in widget.floor.electricalPoints) if (PlanTools.canPair(widget.floor,p)) p.id,
     };
-    return PopScope(
-      canPop: (widget.embedded && !widget.viewportActive) || !_inline && (!widget.labCompactUi || (_workspaceView == ElectricalWorkspaceView.pointsRoutes && !_inLightMode)),
-      onPopInvokedWithResult: (didPop, result) {
-        if (widget.embedded && !widget.viewportActive) return;
-        if (!didPop && _inline) { _cancelInline(); return; }
-        if(!didPop&&_lightPreview){_closeLightPreview();return;}
-        if (!didPop && (_lightDraft != null || _editingLamp != null)) {
-          _cancelLightEdit();
-          return;
-        }
-        if (!didPop && widget.labCompactUi && _workspaceView != ElectricalWorkspaceView.pointsRoutes) _backToLabPlan();
-      },
+    final local=_inline||widget.labCompactUi&&(_workspaceView!=ElectricalWorkspaceView.pointsRoutes||
+      _inLightMode||_selectedId!=null||_wireStartId!=null||_labMulti||_addArcOpen||_mode!=ElectricalMode.select);
+    return BackStep(BackLevel.panel,action:(!widget.embedded||widget.viewportActive)&&local?(){
+      if(_inline){_cancelInline();return;}
+      if(_lightPreview){_closeLightPreview();return;}
+      if(_lightDraft!=null||_editingLamp!=null){_cancelLightEdit();return;}
+      if(_workspaceView!=ElectricalWorkspaceView.pointsRoutes){_backToLabPlan();return;}
+      setState((){
+        if(_measurePoint!=null){_measurePoint=_measureCable=null;return;}
+        if(_addArcOpen){_addArcOpen=false;return;}
+        _wireStartId=_selectedId=null;
+        _labMulti=false;_labSelection.clear();_mode=ElectricalMode.select;
+      });
+    }:null,
       child: Material(
       color: ZamerColors.background,
       child: Column(

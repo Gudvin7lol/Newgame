@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../design_system/zamer_press_effect.dart';
 import 'dart:async';
 import '../widgets/element_attachments.dart';
@@ -582,11 +583,8 @@ class _RecoveredProjectWorkspaceScreenState
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_saveFailed,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _saveFailed) _goHome();
-      },
+    return WorkspaceBack(onExit:_saveFailed?_goHome:null,
+      child:BackStep(BackLevel.mode,action:_mode==0?null:()=>_selectPrimaryMode(0),
       child: Column(
         children: [
           if (_saveFailed)
@@ -603,7 +601,7 @@ class _RecoveredProjectWorkspaceScreenState
             ),
           Expanded(child: WorkspaceMotion(index: _mode, child: _workspace())),
         ],
-      ),
+      )),
     );
   }
 

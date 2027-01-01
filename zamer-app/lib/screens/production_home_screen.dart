@@ -687,7 +687,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   Widget build(BuildContext context) {
     final current = _currentProject;
     final visible = _visibleProjects;
-    return Scaffold(
+    final filtered=_search.text.isNotEmpty||_filter!=_ProjectFilter.all;
+    return PopScope(canPop:!filtered,onPopInvokedWithResult:(done,_){
+      if(done||!filtered)return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      if(_search.text.isNotEmpty){_search.clear();}else{setState(()=>_filter=_ProjectFilter.all);}
+    },child:Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
         bottom: false,
@@ -804,6 +809,10 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 30),
                         child: Column(
                           children: [
+                            if(filtered)TextButton.icon(onPressed:(){
+                              _search.clear();
+                              setState(()=>_filter=_ProjectFilter.all);
+                            },icon:const Icon(Icons.filter_alt_off),label:const Text('Показать все проекты')),
                             const Icon(
                               Icons.history_rounded,
                               size: 48,
@@ -832,7 +841,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                 ),
               ),
       ),
-    );
+    ));
   }
 }
 
@@ -888,11 +897,13 @@ class _SearchField extends StatelessWidget {
         decoration: InputDecoration(
           hintText: 'Проект, адрес или заказчик…',
           prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: IconButton(
+          suffixIcon: Row(mainAxisSize:MainAxisSize.min,children:[
+            if(controller.text.isNotEmpty)IconButton(icon:const Icon(Icons.close),tooltip:'Очистить поиск',onPressed:controller.clear),
+            IconButton(
             tooltip: 'Фильтр',
             onPressed: onFilter,
             icon: const Icon(Icons.tune_rounded),
-          ),
+          )]),
           filled: true,
           fillColor: _surface,
           border: OutlineInputBorder(

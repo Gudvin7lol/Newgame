@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../design_system/zamer_press_effect.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import 'package:flutter/material.dart';
@@ -128,6 +129,7 @@ class _RecoveredMeasureWorkspaceScreenState
   void didUpdateWidget(covariant RecoveredMeasureWorkspaceScreen oldWidget){
     super.didUpdateWidget(oldWidget);
     if(widget.floor.id!=oldWidget.floor.id || widget.project.id!=oldWidget.project.id){
+      _previousLayers.clear();
       _blending=false;
       _selectionKind=null;
       _planTool=MeasurePlanTool.select;
@@ -204,10 +206,24 @@ class _RecoveredMeasureWorkspaceScreenState
   int _switchSerial = 0;
   bool _blending = false;
 
-  void _selectLayer(int value) {
+  final _previousLayers=<int>[];
+  void _backLayer(){
+    _selectLayer(_previousLayers.isEmpty?0:_previousLayers.removeLast(),returning:true);
+  }
+
+  void _selectLayer(int value,{bool returning=false}) {
     // Re-selecting the active domain must preserve the current task and
     // any partially drawn geometry, as required by UI Kit 1.2.
     if (value == _layer) return;
+    if(!returning){
+      if(value==0){_previousLayers.clear();}
+      else{
+        _previousLayers.remove(value);
+        _previousLayers.remove(_layer);
+        _previousLayers.add(_layer);
+      }
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
     _switchSerial++;
     _blending = _layer <= 4 && value <= 4 && _livePlan && _sharedViewport.value != null;
     setState(() {
@@ -583,7 +599,7 @@ class _RecoveredMeasureWorkspaceScreenState
         onChanged: _commitChanged,
       ),
       WorksScreen(
-        key: const ValueKey('works-embedded'),
+        key: const ValueKey('works-embedded'),active:_layer==6,
         project: widget.project,
         floorId: widget.floor.id,
         embedded: true,
@@ -591,7 +607,23 @@ class _RecoveredMeasureWorkspaceScreenState
       ),
     ];
 
-    return Scaffold(
+    final editing=_layer==0&&(_taskActivated||_planTool!=MeasurePlanTool.select)||
+      _layer==1&&_activeFanCommand!='select';
+    return BackStep(BackLevel.layer,action:_layer==0?null:_backLayer,
+      child:BackStep(BackLevel.fullscreen,action:_focusPlan?()=>setState(()=>_focusPlan=false):null,
+      child:BackStep(BackLevel.tool,action:editing?(){
+        if(_layer==1){
+          _floorFanCommands.value='${++_floorCommandSerial}:select';
+          return;
+        }
+        setState((){
+        _planTool=MeasurePlanTool.select;
+        _taskActivated=false;
+        _selectionKind=null;
+        _activeFanCommand='select';
+      });}:null,
+      child:BackStep(BackLevel.panel,action:_confirmDelete?()=>setState(()=>_pendingDelete=null):null,
+      child:Scaffold(
       backgroundColor: ZamerColors.background,
       appBar: _focusPlan?null:ZWorkspaceHeader(
         projectName: widget.project.name,
@@ -721,6 +753,6 @@ class _RecoveredMeasureWorkspaceScreenState
           )),
         ],
       ),
-    );
+    )))));
   }
 }

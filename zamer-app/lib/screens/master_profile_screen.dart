@@ -176,6 +176,8 @@ class _MasterProfileScreenState extends State<MasterProfileScreen> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : ListView(
+                      key:const PageStorageKey('profile-options'),
+                      keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
                       children: [
                         InkWell(

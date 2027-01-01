@@ -21,6 +21,7 @@ final class WalkControls extends View {
     private float knobX,knobY,lastX,lastY;
     private boolean cashmereStyle,armed;
     private float downX,downY;
+    private long lookDownTime;
     void setCashmereStyle(boolean value){cashmereStyle=value;invalidate();}
     WalkControls(Context context,Listener listener){
         super(context);this.listener=listener;density=getResources().getDisplayMetrics().density;
@@ -64,22 +65,15 @@ final class WalkControls extends View {
     }
     private void release(int id){
         if(id==moveId){moveId=-1;knobX=knobY=0;listener.move(0,0);invalidate();}
-        if(id==lookId)lookId=-1;
+        if(id==lookId){lookId=-1;armed=false;}
     }
     void cancelInput(){
-        moveId=lookId=-1;knobX=knobY=0;listener.move(0,0);invalidate();
+        armed=false;moveId=lookId=-1;knobX=knobY=0;listener.move(0,0);invalidate();
     }
     @Override public boolean onTouchEvent(MotionEvent event){
         int action=event.getActionMasked(),i=event.getActionIndex();
-        if(action==MotionEvent.ACTION_DOWN){
-            downX=event.getX();downY=event.getY();
-            armed=cashmereStyle&&!inMoveArea(downX,downY);
-        }
-        if(event.getPointerCount()>1||action==MotionEvent.ACTION_CANCEL||
-            Math.hypot(event.getX()-downX,event.getY()-downY)>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop())armed=false;
-        if(armed&&action==MotionEvent.ACTION_MOVE)return true;
-        if(armed&&action==MotionEvent.ACTION_UP&&event.getEventTime()-event.getDownTime()<500)
-            listener.tap(downX/Math.max(1,getWidth()),downY/Math.max(1,getHeight()));
+        final int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if(event.getPointerCount()>2)armed=false;
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
             if(action==MotionEvent.ACTION_DOWN)cancelInput();
             float x=event.getX(i),y=event.getY(i);
@@ -91,19 +85,34 @@ final class WalkControls extends View {
                     stickY=Math.max(radius(),Math.min(getHeight()-radius(),y));
                 }
                 moveId=id;moveAt(x,y);
-            }else if(lookId<0){lookId=id;lastX=x;lastY=y;}
+            }else if(lookId<0){
+                lookId=id;lastX=downX=x;lastY=downY=y;
+                lookDownTime=event.getEventTime();
+                armed=cashmereStyle&&!inMoveArea(x,y)&&event.getPointerCount()<=2;
+            }
         }else if(action==MotionEvent.ACTION_MOVE){
             int m=event.findPointerIndex(moveId);
             if(m>=0)moveAt(event.getX(m),event.getY(m));
             int l=event.findPointerIndex(lookId);
             if(l>=0){
                 float x=event.getX(l),y=event.getY(l);
+                if(armed){
+                    if(Math.hypot(x-downX,y-downY)<=slop)return true;
+                    armed=false;
+                    // Discard only the touch slop, not the whole first turn.
+                    float f=slop/(float)Math.hypot(x-downX,y-downY);
+                    lastX=downX+(x-downX)*f;lastY=downY+(y-downY)*f;
+                }
                 float span=Math.max(1f,Math.min(getWidth(),getHeight()));
                 float sensitivity=cashmereStyle?2.55f/span:.0045f/Math.max(1f,density);
                 listener.look((x-lastX)*sensitivity,(y-lastY)*sensitivity*(cashmereStyle?.68f:1f));
                 lastX=x;lastY=y;
             }
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){
+            if(armed&&event.getPointerId(i)==lookId&&event.getEventTime()-lookDownTime<500&&
+                Math.hypot(event.getX(i)-downX,event.getY(i)-downY)<=slop){
+                listener.tap(downX/Math.max(1,getWidth()),downY/Math.max(1,getHeight()));
+            }
             release(event.getPointerId(i));
             if(action==MotionEvent.ACTION_UP){cancelInput();performClick();}
         }else if(action==MotionEvent.ACTION_CANCEL)cancelInput();

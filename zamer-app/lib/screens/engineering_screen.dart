@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../widgets/element_attachments.dart';
 import 'dart:math' as math;
 
@@ -270,6 +271,8 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
         content: TextFormField(
           initialValue: raw,
           onChanged: (value) => raw = value,
+          textInputAction:TextInputAction.done,
+          onFieldSubmitted:(value)=>Navigator.pop(context,double.tryParse(value.replaceAll(',','.'))),
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(suffixText: unit),
@@ -802,7 +805,10 @@ class _EngineeringScreenState extends State<EngineeringScreen> {
     );
     final meta = widget.floor.roomMetaByKey(face.key)!;
     final roomName = widget.floor.roomMetaByKey(face.key)?.name ?? 'Помещение';
-    if(widget.sharedViewport!=null)return _workspace(face,meta,faces,roomName);
+    if(widget.sharedViewport!=null)return BackStep(BackLevel.panel,
+      action:widget.active&&(_settings||!_hand)?()=>setState((){
+        if(_settings){_settings=false;}else{_hand=true;}
+      }):null,child:_workspace(face,meta,faces,roomName));
     return Column(
       children: [
         Padding(

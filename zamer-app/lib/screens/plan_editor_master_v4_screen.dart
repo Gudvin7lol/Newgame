@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../services/furniture_slide.dart';
 import '../services/placement.dart';
 import '../widgets/element_attachments.dart';
@@ -3683,9 +3684,16 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   // Selection never changes the available CAD viewport height.
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: ZamerColors.background,
-    child: _canvas(),
+  Widget build(BuildContext context) => BackStep(BackLevel.selection,
+    action:widget.viewportActive&&widget.planTool==MeasurePlanTool.select&&
+        [_selectedNodeId,_selectedWallId,_selectedObjectId,_selectedRoomFaceKey,_selectedOpeningId].any((id)=>id!=null)?(){
+      setState((){
+        _selectedNodeId=_selectedWallId=_selectedObjectId=_selectedRoomFaceKey=null;
+        _selectedOpeningWallId=_selectedOpeningId=null;
+      });
+      widget.onSelectionChanged?.call(null);
+    }:null,
+    child:ColoredBox(color:ZamerColors.background,child:_canvas()),
   );
 
   // Anchored overlay rather than a permanently reserved bottom panel.

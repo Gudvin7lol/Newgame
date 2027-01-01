@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -43,10 +44,10 @@ String _number(double n) => n.toStringAsFixed(n % 1 == 0 ? 0 : 1);
 
 class WorksScreen extends StatefulWidget {
   const WorksScreen({super.key, required this.project,
-    required this.onChanged, this.embedded = false, this.floorId, this.initialControl});
+    required this.onChanged, this.embedded = false, this.active=true, this.floorId, this.initialControl});
   final MeasureProject project;
   final Future<void> Function() onChanged;
-  final bool embedded;
+  final bool embedded,active;
   final String? floorId;
   final int? initialControl;
 
@@ -785,7 +786,7 @@ class _WorksScreenState extends State<WorksScreen> {
         ]),
       ),
       Expanded(child: ListView(
-        key: ValueKey('works-compact-tab-' + _compactTab.toString()),
+        key: PageStorageKey('works-compact-tab-' + _compactTab.toString()),
         padding: const EdgeInsets.fromLTRB(12, 5, 12, 72),
         children: [
           if (_compactTab == 0) _compactStages(),
@@ -806,7 +807,9 @@ class _WorksScreenState extends State<WorksScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.embedded) return _embeddedBuild();
+    if (widget.embedded) return BackStep(BackLevel.panel,
+      action:widget.active&&_compactTab!=0?()=>setState(()=>_compactTab=0):null,
+      child:_embeddedBuild());
     final base = Theme.of(context);
     final palette = ColorScheme.fromSeed(
       seedColor: _peach, brightness: Brightness.dark, surface: _bg,
@@ -851,6 +854,7 @@ class _WorksScreenState extends State<WorksScreen> {
             ]),
           ),
           Expanded(child: ListView(
+            key:PageStorageKey('work-list-$_tab'),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
             children: _tab == 0 ? _calendarContent() : _controlContent(),
           )),

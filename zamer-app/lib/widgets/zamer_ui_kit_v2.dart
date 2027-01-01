@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../design_system/zamer_press_effect.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -141,7 +142,12 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
     final extra=(_next?widget.nextArc:widget.outer).where((cmd)=>cmd.enabled).toList();
     final inlineMore=extra.isEmpty && widget.onMore!=null;
     if(inlineMore)extra.add(const ZamerKitCommand('views','Виды',Icons.layers_outlined));
-    return TweenAnimationBuilder<double>(
+    return BackStep(BackLevel.fan,action:_expanded?()=>setState((){
+      if(_next){_next=false;}else{_expanded=false;}
+      _scroll=0;
+    }):null,child:TapRegion(onTapOutside:_expanded?(_)=>setState((){
+      _next=false;_expanded=false;_scroll=0;
+    }):null,child:TweenAnimationBuilder<double>(
       tween:Tween(begin:0.0,end:_expanded?1.0:0.0),
       duration:Duration(milliseconds:MediaQuery.disableAnimationsOf(context)?0:(_expanded?285:175)),
       curve:_expanded?Curves.easeOutCubic:Curves.easeInCubic,
@@ -218,7 +224,7 @@ class _ZamerKitFanState extends State<ZamerKitFan> {
                 duration:const Duration(milliseconds:220),
                 child:Icon(_expanded?Icons.close_rounded:Icons.apps_rounded,color:ZamerKitColors.ink,size:24)))))))),
         ])));
-      });
+      })));
   }
 }
 class CashmereFanArcPainter extends CustomPainter {

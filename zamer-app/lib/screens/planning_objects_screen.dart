@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import '../services/furniture_slide.dart';
 import '../widgets/element_attachments.dart';
 import '../widgets/cad_focus.dart';
@@ -1649,7 +1650,13 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final spaceIssues=idle?_issues:const <SpaceIssue>[];
     if (!groupItems.any((e) => e.id == _catalogId) && groupItems.isNotEmpty)
       _catalogId = groupItems.first.id;
-    return Column(
+    return BackStep(BackLevel.selection,action:widget.embedded&&widget.viewportActive&&
+        (_picked.isNotEmpty||_selectedId!=null)?(){
+      _cancelHold();
+      _cancelObjectDrag();
+      setState((){_picked.clear();_selectedId=null;_collapsedId=null;});
+      _notifySelection();
+    }:null,child:Column(
       children: [
         if (!widget.embedded)
           Padding(
@@ -2027,7 +2034,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
         ),
 
       ],
-    );
+    ));
   }
 }
 

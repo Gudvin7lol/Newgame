@@ -1,3 +1,4 @@
+import '../widgets/workspace_back.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -71,6 +72,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
   double _drag = 0;
   bool _swipe = false;
   bool _zoomed = false;
+  Offset _zoomAnchor=Offset.zero;
   final _shift = ValueNotifier<double>(0);
   final _previews = _PreviewQueue();
   Duration get motion => Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 360);
@@ -727,9 +729,8 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
               textAlign:TextAlign.center,style:TextStyle(fontSize:11))),
         ]));
     }
-    return PopScope(canPop:!_expanded,onPopInvokedWithResult:(popped,_){
-      if(!popped && _expanded)_focus(false);
-    }, child:ColoredBox(color:ZamerColors.background,child:DrawingWorkspace(
+    return BackStep(BackLevel.panel,action:_zoomed?_fit:_expanded?()=>_focus(false):null,
+      child:ColoredBox(color:ZamerColors.background,child:DrawingWorkspace(
       focused:_expanded,
       controls:_Fold(_expanded,toolbar(),fromTop:true),
       details:_Fold(_expanded,gallery()),
@@ -741,7 +742,15 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
             builder:(_,offset,child)=>AnimatedContainer(
               duration:offset==0?duration:Duration.zero,curve:Curves.easeOutCubic,
               transform:Matrix4.translationValues(offset,0,0),child:child),
-            child:InteractiveViewer(transformationController:_camera,minScale:1,maxScale:5,
+            child:GestureDetector(
+              onDoubleTapDown:(d)=>_zoomAnchor=d.localPosition,
+              onDoubleTap:(){
+                if(_zoomed){_fit();return;}
+                final anchor=_zoomAnchor;
+                _camera.value=Matrix4.diagonal3Values(2,2,1)..setTranslationRaw(-anchor.dx,-anchor.dy,0);
+                setState(()=>_zoomed=true);
+              },
+              child:InteractiveViewer(transformationController:_camera,minScale:1,maxScale:5,
               boundaryMargin:const EdgeInsets.all(180),panEnabled:_zoomed,
               onInteractionStart:(details){
                 _swipe=details.pointerCount==1 && _camera.value.getMaxScaleOnAxis()<=1.001;
@@ -779,7 +788,7 @@ class _LayeredElevationsScreenState extends State<LayeredElevationsScreen> {
                 child:_WallFrame(packet:packet,previewSource:_previews,builder:(frame,loading,preview)=>TweenAnimationBuilder<double>(
                   key:ValueKey(wallKey),tween:Tween(begin:0.0,end:1.0),duration:duration,curve:Curves.easeOutCubic,
                   builder:(_,v,c)=>Opacity(opacity:v,child:FractionalTranslation(translation:Offset(_direction*.26*(1-v),0),child:c)),
-                  child:wallView(frame,loading,preview))))))),
+                  child:wallView(frame,loading,preview)))))))),
           Positioned(bottom:3,right:4,child:action(_expanded?'Свернуть':'Во весь экран',
             _expanded?Icons.fullscreen_exit_rounded:Icons.fullscreen_rounded,(){
               _focus(!_expanded);

@@ -69,6 +69,39 @@ Offset _position(WidgetTester tester,PlanObject object){
 }
 
 void main(){
+  testWidgets('Back collapses fan, clears selection and returns through visited layers one step at a time',(tester)async{
+    final floor=await _workspace(tester);
+    Future<void> back()async{
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    await _select(tester,floor.planObjects.single);
+    await tester.tap(_key('fan-expand'));
+    await tester.pumpAndSettle();
+    expect(_key('fan-collapse'),findsOneWidget);
+    await back();
+    expect(_key('fan-expand'),findsOneWidget);
+    _selected(tester,'chair');
+    await back();
+    expect(_fan(tester).contextId,startsWith('objects.idle'));
+    await tester.tap(_key('kit-v2-domain-1'));
+    await tester.pumpAndSettle();
+    await back();
+    expect(_fan(tester).contextId,startsWith('objects.idle'));
+    await back();
+    expect(_fan(tester).contextId,startsWith('plan.'));
+    expect(floor.planObjects,hasLength(1));
+  });
+  testWidgets('Back from fullscreen restores the same drawing',(tester)async{
+    await _workspace(tester);
+    await tester.tap(find.byTooltip('План во весь экран'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Вернуть панели'),findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(_fan(tester).contextId,startsWith('objects.idle'));
+    expect(find.byTooltip('План во весь экран'),findsOneWidget);
+  });
   testWidgets('Hold without travel selects a batch, fine drag moves in mm and undoes once',(tester)async{
     final floor=await _workspace(tester);
     final o=floor.planObjects.single;
