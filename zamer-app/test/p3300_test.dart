@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'package:zamer_app/services/engineering_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zamer_app/models/models.dart';
 import 'package:zamer_app/services/placement.dart';
@@ -22,6 +22,8 @@ void main(){
     expect(saved.fallMm,80);
     expect(saved.installedM,closeTo(4.5008,.00001));
     expect(saved.bends,{90:3});
+    final plan=FloorPlan(id:'p',name:'P',serviceRuns:[saved]);
+    expect(EngineeringService.routeLengths(plan)[ServiceRunType.drain],4.5);
   });
   test('Rotated resize anchors opposite corner',(){
     final start=item('1')..rotationDeg=90;

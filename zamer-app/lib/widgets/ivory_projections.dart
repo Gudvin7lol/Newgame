@@ -10,7 +10,7 @@ import '../models/models.dart';
 /// The small bit masks exclude the baked contact shadows from hit testing.
 class IvoryProjections extends ChangeNotifier with WidgetsBindingObserver {
   static final instance = IvoryProjections._();
-  IvoryProjections._(){WidgetsBinding.instance.addObserver(this);}
+  IvoryProjections._();
   @override
   void didHaveMemoryPressure(){
     for(final image in _images.values){image.dispose();}
@@ -24,6 +24,7 @@ class IvoryProjections extends ChangeNotifier with WidgetsBindingObserver {
   Future<void>? _ready;
   Future<void> _load() async {
     final data=await rootBundle.load('assets/zamer157/ivory.bin');
+    WidgetsBinding.instance.addObserver(this);
     var i=0;
     while(i<data.lengthInBytes){
       final n=data.getUint8(i), size=data.getUint32(i+1,Endian.little);
