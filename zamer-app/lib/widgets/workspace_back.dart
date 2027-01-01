@@ -24,12 +24,15 @@ class _WorkspaceBackState extends State<WorkspaceBack>{
     });
   }
   void back(){
+    // A failed write must be acknowledged before changing the workspace.
+    final guard=widget.onExit;
+    if(guard!=null){guard();return;}
     _BackStepState? top;
     for(final step in steps){
       if(step.mounted && step.widget.action!=null &&
           (top==null||step.widget.level.index>=top.widget.level.index))top=step;
     }
-    (top?.widget.action??widget.onExit)?.call();
+    top?.widget.action?.call();
   }
   @override
   Widget build(BuildContext context)=>PopScope(
