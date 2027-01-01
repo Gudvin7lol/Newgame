@@ -66,6 +66,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   _AddSource _source = _AddSource.catalog;
   ProjectLayer _layer = ProjectLayer.proposed;
   String? _selectedId,_collapsedId;
+  final _picked=<String>{};
+  PlanObject? _seed;
+  Offset _grip=Offset.zero;
+  bool _sizing=false;
   Offset _dialStart=Offset.zero,_dialOffset=Offset.zero;
   double _dialAngle=0;
   bool _onMagnet=false;
@@ -167,6 +171,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     // that object without a canvas tap. Reconcile the stable ID after build.
     final missing = _selectedId != null && _objectById(_selectedId) == null;
     if (missing) _selectedId = null;
+    if(!widget.viewportActive||oldWidget.floor!=widget.floor){_picked.clear();}
+    _picked.removeWhere((id)=>_objectById(id)==null);
     if (widget.viewportActive && (!oldWidget.viewportActive || missing)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.viewportActive) _notifySelection();
@@ -193,6 +199,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (command == 'edit' || command.startsWith('edit:')) {
       final item = _objectById(command == 'edit' ? _selectedId : command.substring(5));
       if (item != null) unawaited(_edit(item));
+      return;
+    }
+    if(_picked.isNotEmpty){
+      if(command=='duplicate'){_copyPicked();}else{setState(_picked.clear);}
       return;
     }
     final chosen=_objectById(_selectedId);
@@ -240,23 +250,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Future<void> _duplicateSelected() async {
     final original = _objectById(_selectedId);
     if (original == null) return;
-    final copy = PlanObject.fromJson({
-      ...original.toJson(),
-      'id': _id(),'pinned':false,'bundle':'',
-      'xMm': original.xMm + 180,
-      'yMm': original.yMm + 180,
-    });
-    if (SpaceCheckService.intersectsWall(widget.floor, copy)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Нет места для копии, сначала переместите предмет.'),
-      ));
-      return;
-    }
-    widget.floor.planObjects.add(copy);
-    _syncLightingElectricalPoint(copy);
-    setState(() => _selectedId = copy.id);
-    _notifySelection();
-    await widget.onChanged();
+    await _insertCopies(members(widget.floor,original));
   }
 
   Future<void> _deleteSelected() async {
@@ -630,7 +624,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     // Resolve the original hit, before the drag recognizer crosses its slop.
     final start = _touchOrigin ?? d.localFocalPoint;
     final o = _near(_screenToMm(start, size));
-    if (o == null||o.pinned) {
+    if (o == null||o.pinned||_picked.isNotEmpty) {
       _panning = true;
       _pinchCamera = _camera ?? _fitCamera(size);
       _pinchStartFocal = start;
@@ -864,6 +858,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       (d.localPosition.dy - tx.origin.dy) / tx.scale,
     );
     final existing = _near(p);
+    if(_picked.isNotEmpty){
+      if(existing!=null)_toggleMember(existing);
+      return;
+    }
     if (existing != null) {
       final repeated = _selectedId == existing.id;
       setState(() => _selectedId = existing.id);
@@ -1567,7 +1565,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Widget build(BuildContext context) {
     final groupItems = ObjectCatalog.inGroup(_group);
     // Only the active, idle canvas needs a complete pairwise collision pass.
-    final idle=_gestureObjectId==null&&_gestureSnapAngleDeg==null&&_pinchCamera==null;
+    final idle=!_sizing&&_gestureObjectId==null&&_gestureSnapAngleDeg==null&&_pinchCamera==null;
     if(widget.viewportActive&&idle)_issues=SpaceCheckService.inspect(widget.floor);
     final spaceIssues=idle?_issues:const <SpaceIssue>[];
     if (!groupItems.any((e) => e.id == _catalogId) && groupItems.isNotEmpty)
@@ -1744,6 +1742,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   key: const ValueKey('planning-objects-canvas'),
+                  onLongPressStart:!widget.embedded?null:(d){
+                    final hit=_near(_screenToMm(d.localPosition,size));
+                    if(hit!=null)_toggleMember(hit);
+                  },
                   onTapUp: (d) => _tap(d, size),
                   onScaleStart: (d) => _objectScaleStart(d, size),
                   onScaleUpdate: (d) => _objectScaleUpdate(d, size),
@@ -1762,7 +1764,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                         )
                       : drawPlan(false),
                 )))),
-                if(widget.embedded&&_objectById(_selectedId)!=null)
+                if(widget.embedded&&_picked.isNotEmpty)..._multiUi(size),
+                if(widget.embedded&&_picked.isEmpty&&_objectById(_selectedId)!=null)
                   ..._handles(size,_objectById(_selectedId)!),
                 if(_collapsedId!=null&&_collapsedId==_selectedId)
                   if(_objectById(_collapsedId) case final item?)

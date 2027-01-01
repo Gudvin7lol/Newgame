@@ -121,3 +121,37 @@ Offset magnet(FloorPlan f,PlanObject o,double radius){
   return shift;
 }
 
+
+/// The corner opposite the finger stays fixed in world coordinates, even
+/// when the cabinet is rotated. All intermediate steps use the same seed.
+bool resizeCorner(FloorPlan floor,PlanObject live,PlanObject start,Offset sign,Offset travel){
+  if(live.pinned||live.bundle.isNotEmpty||!travel.isFinite)return false;
+  final a=start.rotationDeg*math.pi/180;
+  final x=Offset(math.cos(a),math.sin(a)),y=Offset(-x.dy,x.dx);
+  final w=math.max(1.0,(start.widthMm+sign.dx*dot(travel,x)).roundToDouble());
+  final d=math.max(1.0,(start.depthMm+sign.dy*dot(travel,y)).roundToDouble());
+  final center=centerOf(start)+x*((w-start.widthMm)*sign.dx/2)+y*((d-start.depthMm)*sign.dy/2);
+  final next=PlanObject.fromJson(start.toJson())..widthMm=w..depthMm=d..xMm=center.dx..yMm=center.dy;
+  if(SpaceCheckService.intersectsWall(floor,next))return false;
+  live..widthMm=w..depthMm=d..xMm=center.dx..yMm=center.dy;
+  return true;
+}
+
+List<PlanObject> copySet(FloorPlan floor,List<PlanObject> originals,String serial){
+  if(originals.isEmpty)return [];
+  Rect? bounds;
+  for(final v in originals){
+    final r=Rect.fromCenter(center:centerOf(v),width:2*reach(v,const Offset(1,0)),height:2*reach(v,const Offset(0,1)));
+    bounds=bounds?.expandToInclude(r)??r;
+  }
+  final dx=bounds!.width+40,dy=bounds.height+40;
+  final clones=[for(final (i,v) in originals.indexed)PlanObject.fromJson({...v.toJson(),
+    'id':'$serial-$i','bundle':originals.length==1?'':'group-$serial','pinned':false})];
+  for(final shift in [Offset(dx,0),Offset(-dx,0),Offset(0,dy),Offset(0,-dy),const Offset(180,180),const Offset(-180,-180)]){
+    for(final (i,v) in clones.indexed){
+      v..xMm=originals[i].xMm+shift.dx..yMm=originals[i].yMm+shift.dy;
+    }
+    if(!clones.any((v)=>SpaceCheckService.intersectsWall(floor,v)))return clones;
+  }
+  return [];
+}

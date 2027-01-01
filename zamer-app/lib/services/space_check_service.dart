@@ -110,12 +110,14 @@ class SpaceCheckService {
     }
     final id = o.catalogId.toLowerCase();
     final table = {
+      'zm_l04','zm_l10','zm_l12','zm_l16','zm_l21','zm_l32','zm_l33',
       'table-rect', 'table-round', 'dining-table-6',
       'dining-table-1800', 'desk', 'office-desk-1400',
       'coffee-table', 'coffee-table-marble', 'coffee-table-oval',
       'coffee-table-dark',
     }.contains(id);
     final chair = {
+      'zm_l05','zm_k11','zm_l22',
       'chair', 'dining-chair-upholstered', 'office-chair',
       'bar-stool',
     }.contains(id);
@@ -162,6 +164,7 @@ class SpaceCheckService {
   static List<(List<math.Point<double>>, List<math.Point<double>>)>
       overlappingVolumePairs(PlanObject a, PlanObject b) {
     final results = <(List<math.Point<double>>, List<math.Point<double>>)>[];
+    if(_floorTextile(a)||_floorTextile(b))return results;
     for (final partA in _collisionParts(a)) {
       for (final partB in _collisionParts(b)) {
         if (_volumesOverlap(partA, partB)) {
@@ -291,6 +294,8 @@ class SpaceCheckService {
     return sector;
   }
 
+  static bool _floorTextile(PlanObject o)=>o.catalogId=='zm_dec03'&&o.elevationMm<=1&&o.heightMm<=30;
+
   static List<SpaceIssue> inspect(FloorPlan floor) {
     final issues = <SpaceIssue>[];
     final objects = floor.planObjects.where(_occupiesFloor).toList();
@@ -305,16 +310,22 @@ class SpaceCheckService {
           ),
         );
     }
-    for (var i = 0; i < objects.length; i++) {
-      final a = objects[i];
-      final av = _collisionParts(a);
-      for (var j = i + 1; j < objects.length; j++) {
-        final b = objects[j];
+    final solids=objects.where((v)=>!_floorTextile(v)).toList()..sort((a,b)=>a.xMm.compareTo(b.xMm));
+    final radius=[for(final o in solids)math.sqrt(o.widthMm*o.widthMm+o.depthMm*o.depthMm)*.5];
+    final maxRadius=radius.fold<double>(0,(a,b)=>math.max(a,b));
+    final parts={for(final o in solids)o:_collisionParts(o)};
+    for (var i = 0; i < solids.length; i++) {
+      final a = solids[i];
+      final av = parts[a]!;
+      for (var j = i + 1; j < solids.length; j++) {
+        final b = solids[j];
+        if(b.xMm-a.xMm>radius[i]+maxRadius)break;
+        if((b.yMm-a.yMm).abs()>radius[i]+radius[j]||b.xMm-a.xMm>radius[i]+radius[j])continue;
         if (a.elevationMm >= b.elevationMm + b.heightMm ||
             b.elevationMm >= a.elevationMm + a.heightMm) {
           continue;
         }
-        final bv = _collisionParts(b);
+        final bv = parts[b]!;
         if (av.any((one) => bv.any((two) =>
             _volumesOverlap(one, two)))) {
           issues.add(

@@ -75,10 +75,83 @@ extension _Precision on _PlanningObjectsScreenState {
     await widget.onChanged();
   }
 
+  void _toggleMember(PlanObject o){
+    final list=members(widget.floor,o);
+    if(list.any((v)=>v.pinned)){_hint('Сначала открепи предмет');return;}
+    HapticFeedback.selectionClick();
+    setState((){
+      if(_picked.contains(o.id)){_picked.removeAll(list.map((v)=>v.id));}
+      else{_picked.addAll(list.map((v)=>v.id));}
+      _selectedId=null;
+    });
+    _notifySelection();
+  }
+  List<PlanObject> get _batchItems=>widget.floor.planObjects.where((v)=>_picked.contains(v.id)).toList();
+  Future<void> _copyPicked()=>_insertCopies(_batchItems);
+  Future<void> _insertCopies(List<PlanObject> list)async{
+    final copies=copySet(widget.floor,list,_id());
+    if(copies.isEmpty){_hint('Нет места для копии');return;}
+    widget.floor.planObjects.addAll(copies);
+    for(final item in copies){_syncLightingElectricalPoint(item);}
+    setState((){_selectedId=copies.first.id;_picked.clear();});
+    _notifySelection();
+    await widget.onChanged();
+  }
+  Iterable<Widget> _multiUi(Size size)sync*{
+    final tx=_tx(size);
+    final list=_batchItems;
+    for(final (i,item) in list.indexed){
+      final c=tx.origin+centerOf(item)*tx.scale;
+      yield Positioned(left:c.dx-12,top:c.dy-12,child:IgnorePointer(child:CircleAvatar(radius:12,
+        backgroundColor:const Color(0xff9a5c32),child:Text('${i+1}',style:const TextStyle(color:Colors.white,fontSize:12)))));
+    }
+    yield Positioned(left:10,top:61,child:Material(elevation:4,color:const Color(0xff322923),
+      borderRadius:BorderRadius.circular(20),child:Row(mainAxisSize:MainAxisSize.min,children:[
+        IconButton(tooltip:'Снять выделение',onPressed:()=>setState(_picked.clear),icon:const Icon(Icons.close)),
+        Text('${list.length}'),
+        IconButton(tooltip:'Копировать выделенное',onPressed:_copyPicked,icon:const Icon(Icons.copy_rounded)),
+        IconButton(tooltip:'Сгруппировать',icon:const Icon(Icons.group_work_outlined),onPressed:list.length<2?null:()async{
+          final id='set-${_id()}';
+          for(final v in list){v.bundle=id;}
+          setState((){_picked.clear();_selectedId=list.first.id;});
+          _notifySelection();
+          await widget.onChanged();
+        }),
+      ])));
+  }
+
+  Iterable<Widget> _corners(PlanObject o,Offset c,double scale,List<Rect> occupied)sync*{
+    if(o.pinned||o.bundle.isNotEmpty||o.type!=PlanObjectType.furniture||
+        (!_sizing&&math.min(o.widthMm,o.depthMm)*scale<48))return;
+    final a=o.rotationDeg*math.pi/180;
+    for(final x in [-1.0,1.0]){
+      for(final y in [-1.0,1.0]){
+        final at=c+Offset.fromDirection(a,x*scale*o.widthMm/2)+Offset.fromDirection(a+math.pi/2,y*scale*o.depthMm/2);
+        final rect=Rect.fromCenter(center:at,width:34,height:34);
+        if(!_sizing&&occupied.any((b)=>b.overlaps(rect)))continue;
+        occupied.add(rect);
+        yield Positioned.fromRect(key:ValueKey('grip-$x-$y'),rect:rect,
+          child:GestureDetector(behavior:HitTestBehavior.opaque,
+            onPanStart:(d){
+              _seed=PlanObject.fromJson(o.toJson());_grip=d.globalPosition;
+              setState(()=>_sizing=true);HapticFeedback.selectionClick();
+            },onPanUpdate:(d){
+              if(_seed!=null&&resizeCorner(widget.floor,o,_seed!,Offset(x,y),(d.globalPosition-_grip)/scale))setState((){});
+            },onPanCancel:(){
+              final s=_seed;
+              if(s!=null){o..xMm=s.xMm..yMm=s.yMm..widthMm=s.widthMm..depthMm=s.depthMm;}
+              setState((){_sizing=false;_seed=null;});
+            },onPanEnd:(_){setState((){_sizing=false;_seed=null;});_commitSet(o);},
+            child:Center(child:Container(width:14,height:14,decoration:BoxDecoration(
+              color:const Color(0xfffff8eb),shape:BoxShape.circle,border:Border.all(width:2,color:const Color(0xffac622e)))))));
+      }
+    }
+    if(_sizing)yield Positioned(left:64,top:58,child:IgnorePointer(child:Chip(label:Text('${o.widthMm.round()} × ${o.depthMm.round()} мм'))));
+  }
   Iterable<Widget> _handles(Size size,PlanObject o)sync*{
     final tx=_tx(size);
     final c=tx.origin+centerOf(o)*tx.scale;
-    if(!(Offset.zero&size).contains(c))return;
+    if(!_sizing&&!(Offset.zero&size).contains(c))return;
     final occupied=<Rect>[];
     final radius=math.max(41.0,reach(o,const Offset(0,1))*tx.scale+27);
     final handle=c+Offset(0,c.dy>radius+22?-radius:radius);
@@ -106,7 +179,8 @@ extension _Precision on _PlanningObjectsScreenState {
         onPanEnd:(_){setState(()=>_gestureSnapAngleDeg=null);if(_dialAngle!=o.rotationDeg)_commitSet(o);},
         child:Center(child:Material(elevation:3,color:const Color(0xff352a23),shape:const CircleBorder(),
           child:Padding(padding:const EdgeInsets.all(8),child:Icon(o.pinned?Icons.lock_outline:Icons.rotate_right,size:19,color:const Color(0xffffd6a4)))))));
-    if(o.pinned||_gestureSnapAngleDeg!=null)return;
+    yield* _corners(o,c,tx.scale,occupied);
+    if(_sizing||o.pinned||_gestureSnapAngleDeg!=null)return;
     for(final g in clearances(widget.floor,o)){
       final pos=tx.origin+g.face*tx.scale+g.normal*(g.mm*tx.scale/2);
       final r=Rect.fromCenter(center:pos,width:58,height:36);
