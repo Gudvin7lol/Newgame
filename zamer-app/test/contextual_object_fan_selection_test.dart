@@ -60,7 +60,62 @@ void _selected(WidgetTester tester,String label){
   expect(_fan(tester).outer.map((c)=>c.id),contains('properties'));
 }
 
+Offset _position(WidgetTester tester,PlanObject object){
+  final viewport=tester.widget<PlanningObjectsScreen>(
+      find.byType(PlanningObjectsScreen)).sharedViewport!.value!;
+  final canvas=_key('planning-objects-canvas');
+  return tester.getTopLeft(canvas)+viewport.worldToScreen(
+      Offset(object.xMm,object.yMm),tester.getSize(canvas));
+}
+
 void main(){
+  testWidgets('Hold without travel selects a batch, fine drag moves in mm and undoes once',(tester)async{
+    final floor=await _workspace(tester);
+    final o=floor.planObjects.single;
+    final start=_position(tester,o);
+    final x=o.xMm,y=o.yMm;
+    await tester.longPressAt(start);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Снять выделение'),findsOneWidget);
+    await tester.tap(find.byTooltip('Снять выделение'));
+    await tester.pumpAndSettle();
+    final finger=await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds:650));
+    await finger.moveBy(const Offset(40,2));
+    await tester.pump();
+    expect(_key('move-readout'),findsOneWidget);
+    expect(o.xMm,x+40);
+    expect(o.yMm,y);
+    await finger.moveBy(const Offset(20,0));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(o.xMm,x+60);
+    expect(_key('move-readout'),findsNothing);
+    await tester.tap(find.descendant(of:find.byType(ZWorkspaceHeader),
+        matching:find.byTooltip('Отменить')));
+    await tester.pumpAndSettle();
+    expect(floor.planObjects.single.xMm,x);
+  });
+
+  testWidgets('Second finger rolls back an unfinished precise move',(tester)async{
+    final floor=await _workspace(tester);
+    final o=floor.planObjects.single;
+    final start=_position(tester,o),x=o.xMm;
+    final finger=await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds:650));
+    await finger.moveBy(const Offset(35,0));
+    await tester.pump();
+    expect(o.xMm,x+35);
+    final other=await tester.startGesture(start+const Offset(-70,0));
+    await tester.pump();
+    expect(o.xMm,x);
+    await other.up();
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(o.xMm,x);
+    expect(_key('move-readout'),findsNothing);
+  });
+
   testWidgets('object fan stays contextual after switching to another domain '
       'and back; deletion must be confirmed in the fan',(tester)async{
     final floor=await _workspace(tester);

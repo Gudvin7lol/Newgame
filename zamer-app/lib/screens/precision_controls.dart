@@ -1,6 +1,19 @@
 part of 'planning_objects_screen.dart';
 
 extension _Precision on _PlanningObjectsScreenState {
+  Widget _movementReadout(PlanObject? moving){
+    final delta=moving==null||_dragWorld==null?Offset.zero:centerOf(moving)-_dragWorld!;
+    String axis(double v)=>v.round()>0?'+${v.round()}':'${v.round()}';
+    final prefix=_fine?(_blocked?'Предел':'Точно'):_onMagnet?'Привязка':'Сдвиг';
+    final text=moving==null?(_picked.isNotEmpty||_held?.pinned==true?'Отпусти для выбора':'Веди точно · отпусти для выбора'):
+        '$prefix   X ${axis(delta.dx)}   Y ${axis(delta.dy)} мм';
+    return Positioned(top:12,left:12,right:12,child:IgnorePointer(child:Center(
+      child:Material(color:const Color(0xf538302c),borderRadius:BorderRadius.circular(20),elevation:3,
+        child:Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:8),
+          child:Text(text,key:const ValueKey('move-readout'),maxLines:1,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(color:Color(0xffffebce),fontSize:13,fontWeight:FontWeight.w600)))))));
+  }
+
   Future<void> _assemble(PlanObject anchor)async{
     final group=ObjectCatalog.byId(anchor.catalogId).group;
     final options=ObjectCatalog.placeable.where((p)=>p.mount==CatalogMount.floor&&
@@ -193,16 +206,19 @@ extension _Precision on _PlanningObjectsScreenState {
     if(!_sizing&&!(Offset.zero&size).contains(c))return;
     final occupied=<Rect>[];
     final radius=math.max(41.0,reach(o,const Offset(0,1))*tx.scale+27);
-    final handle=c+Offset(0,c.dy>radius+22?-radius:radius);
+    final handle=_gestureSnapAngleDeg==null
+        ? c+Offset(0,c.dy>radius+22?-radius:radius)
+        : c+Offset.fromDirection(_dialOffset.direction+(o.rotationDeg-_dialAngle)*math.pi/180,_dialOffset.distance);
     occupied.add(Rect.fromCenter(center:handle,width:46,height:46));
     yield Positioned(left:handle.dx-22,top:handle.dy-22,width:44,height:44,
       child:GestureDetector(key:const ValueKey('rotation-handle'),behavior:HitTestBehavior.opaque,
         onTap:o.pinned?()=>_pin(o):()=>_rotateSelected(15),
-        onPanStart:o.pinned?null:(d){
+        onPanDown:o.pinned?null:(d){
           _dialStart=d.globalPosition;
           _dialAngle=o.rotationDeg;
           _dialOffset=handle-c;
         },
+        onPanStart:o.pinned?null:(_)=>setState(()=>_gestureSnapAngleDeg=_dialAngle),
         onPanUpdate:o.pinned?null:(d){
           final v=_dialOffset+(d.globalPosition-_dialStart);
           if(v.distance<10)return;
@@ -214,11 +230,15 @@ extension _Precision on _PlanningObjectsScreenState {
             if(angle==magnet)HapticFeedback.selectionClick();
             setState(()=>_gestureSnapAngleDeg=angle);
           }
-        },onPanCancel:(){turnSet(widget.floor,o,_dialAngle-o.rotationDeg);setState(()=>_gestureSnapAngleDeg=null);},
+        },onPanCancel:(){
+          if(_gestureSnapAngleDeg==null)return;
+          turnSet(widget.floor,o,_dialAngle-o.rotationDeg);
+          setState(()=>_gestureSnapAngleDeg=null);
+        },
         onPanEnd:(_){setState(()=>_gestureSnapAngleDeg=null);if(_dialAngle!=o.rotationDeg)_commitSet(o);},
         child:Center(child:Material(elevation:3,color:const Color(0xff352a23),shape:const CircleBorder(),
           child:Padding(padding:const EdgeInsets.all(8),child:Icon(o.pinned?Icons.lock_outline:Icons.rotate_right,size:19,color:const Color(0xffffd6a4)))))));
-    yield* _corners(o,c,tx.scale,occupied);
+    if(_gestureSnapAngleDeg==null)yield* _corners(o,c,tx.scale,occupied);
     if(_sizing||o.pinned||_gestureSnapAngleDeg!=null)return;
     for(final g in clearances(widget.floor,o)){
       final pos=tx.origin+g.face*tx.scale+g.normal*(g.mm*tx.scale/2);

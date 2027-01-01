@@ -73,6 +73,67 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   Offset _dialStart=Offset.zero,_dialOffset=Offset.zero;
   double _dialAngle=0;
   bool _onMagnet=false;
+  PlanObject? _held;
+  Offset _holdOrigin=Offset.zero;
+  Offset? _dragWorld;
+  bool _fine=false;
+  bool _blocked=false;
+
+  void _holdStart(LongPressStartDetails d,Size size){
+    if(_navigationOnly||_contacts.length!=1)return;
+    final hit=_near(_screenToMm(d.localPosition,size),preferSelected:true);
+    if(hit==null)return;
+    _holdOrigin=d.localPosition;
+    _held=hit;
+    HapticFeedback.selectionClick();
+    setState((){});
+  }
+
+  void _holdMove(LongPressMoveUpdateDetails d,Size size){
+    final o=_held;
+    if(o==null||o.pinned||_picked.isNotEmpty||_navigationOnly)return;
+    final travel=d.localPosition-_holdOrigin;
+    if(!_fine){
+      if(travel.distance<6)return;
+      _beginMove(o,_holdOrigin,size);
+      _fine=true;
+    }
+    final shift=fineShift(travel);
+    final target=_dragWorld!+shift;
+    final old=centerOf(o);
+    if(o.bundle.isNotEmpty){
+      transformSet(widget.floor,members(widget.floor,o),(v)=>centerOf(v)+(target-old));
+    }else{
+      o..xMm=target.dx..yMm=target.dy;
+      _snapRadiatorToWall(o);
+      _snapCatalogMount(o);
+      if(ObjectCatalog.byId(o.catalogId).mount!=CatalogMount.wall&&
+          SpaceCheckService.intersectsWall(widget.floor,o)){
+        slideToWall(widget.floor,o,old.dx,old.dy,target.dx,target.dy);
+      }
+    }
+    _blocked=(centerOf(o)-target).distance>1;
+    _gestureDirty=(centerOf(o)-_dragWorld!).distance>.001;
+    setState((){});
+  }
+  void _holdEnd(LongPressEndDetails d){
+    final o=_held;
+    if(o==null)return;
+    _held=null;
+    if(_fine){
+      unawaited(_objectScaleEnd(ScaleEndDetails()));
+    }else{
+      setState((){});
+      _toggleMember(o);
+    }
+  }
+  void _cancelHold(){
+    if(_held==null)return;
+    _held=null;
+    if(_fine)_cancelObjectDrag();
+    if(mounted)setState((){});
+  }
+
   List<SpaceIssue> _issues=const [];
   String? _gestureObjectId;
   double? _gestureSnapAngleDeg;
@@ -106,6 +167,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       return;
     }
     _touchOrigin = null;
+    _cancelHold();
     // ScaleGestureRecognizer may end the one-finger segment before
     // starting the pinch. Cancel the tentative edit before that happens.
     _cancelObjectDrag();
@@ -115,6 +177,9 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (_gestureObjectId == null) return;
     setState(() {
       _restoreDrag?.call();
+      _fine=false;
+      _dragWorld=null;
+      _onMagnet=false;
       _restoreDrag = null;
       _gestureObjectId = null;
       _gestureDirty = false;
@@ -541,8 +606,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final targetPlane = best.xMm * nx + best.yMm * ny - best.depthMm / 2;
     final ownPlane = o.xMm * nx + o.yMm * ny - o.depthMm / 2;
     final delta = targetPlane - ownPlane;
-    if(delta.abs()>85)return;
-    o.rotationDeg=best.rotationDeg;
+    final tolerance=_viewportSize.isEmpty?35.0:(4/_tx(_viewportSize).scale).clamp(2.0,55.0);
+    if(delta.abs()>tolerance)return;
+    // Keep an intentional rotation, including a cabinet facing the other way.
+    if(((o.rotationDeg-best.rotationDeg+180)%360-180).abs()>1)return;
     {
       o.xMm += nx * delta;
       o.yMm += ny * delta;
@@ -551,7 +618,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     final along = (o.xMm - best.xMm) * tx + (o.yMm - best.yMm) * ty;
     final endToStart = (best.widthMm + o.widthMm) / 2;
     final snapped = along >= 0 ? endToStart : -endToStart;
-    if ((along - snapped).abs() <= 85) {
+    if ((along - snapped).abs() <= tolerance) {
       o.xMm += tx * (snapped - along);
       o.yMm += ty * (snapped - along);
     }
@@ -624,7 +691,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     // Resolve the original hit, before the drag recognizer crosses its slop.
     final start = _touchOrigin ?? d.localFocalPoint;
-    final o = _near(_screenToMm(start, size));
+    final o = _near(_screenToMm(start, size),preferSelected:true);
     if (o == null||o.pinned||_picked.isNotEmpty) {
       _panning = true;
       _pinchCamera = _camera ?? _fitCamera(size);
@@ -632,6 +699,12 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       _pinchStartScale = 1;
       return;
     }
+    _beginMove(o,start,size);
+  }
+
+  void _beginMove(PlanObject o,Offset start,Size size){
+    _dragWorld=centerOf(o);
+    _blocked=false;
     {
       final x = o.xMm, y = o.yMm, angle = o.rotationDeg;
       final elevation = o.elevationMm;
@@ -692,6 +765,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     o.yMm = target.y;
     _gestureSnapAngleDeg = null;
     _snapObjectGuides(o);
+    if(o.bundle.isEmpty&&_kitchen(o))_alignKitchenPlane(o);
     if(o.bundle.isNotEmpty){
       final shift=centerOf(o)-Offset(previousX,previousY);
       o..xMm=previousX..yMm=previousY;
@@ -762,17 +836,9 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     if (_gestureObjectId == null) return;
     final object = _objectById(_gestureObjectId);
-    if (object != null && object.bundle.isEmpty && _kitchen(object)) {
-      final x = object.xMm, y = object.yMm, angle = object.rotationDeg;
-      _alignKitchenPlane(object);
-      if (SpaceCheckService.intersectsWall(widget.floor, object)) {
-        object.xMm = x;
-        object.yMm = y;
-        object.rotationDeg = angle;
-      }
-      _gestureDirty |=
-          object.xMm != x || object.yMm != y || object.rotationDeg != angle;
-    }
+    _fine=false;
+    _dragWorld=null;
+    _onMagnet=false;
     if (object != null) {
       for(final v in members(widget.floor,object)){_gestureDirty |= _syncLightingElectricalPoint(v);}
     }
@@ -786,7 +852,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     if (changed) await widget.onChanged();
   }
 
-  PlanObject? _near(math.Point<double> p) {
+  PlanObject? _near(math.Point<double> p,{bool preferSelected=false}) {
     PlanObject? best;
     var distance = double.infinity;
     for (final o in widget.floor.planObjects.reversed) {
@@ -802,7 +868,10 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       if (extra == 0 && widget.embedded && !_livePlan && o.widthMm>0 && o.depthMm>0 &&
           !IvoryProjections.instance.contains(o.catalogId,.5-localX/o.widthMm,.5-localY/o.depthMm) &&
           o.id != _selectedId) continue;
-      final dd = (extra > 0 ? 1e9 + extra : 0.0) + math.sqrt(dx*dx+dy*dy);
+      if(preferSelected&&o.id==_selectedId&&extra==0)return o;
+      // A carpet beneath a chair should not swallow the chair's touch.
+      final dd = (extra > 0 ? 1e9 + extra : 0.0) +
+          (o.catalogId=='zm_dec03'?1e8:0.0)+math.sqrt(dx*dx+dy*dy);
       if (dd < distance) {
         distance = dd;
         best = o;
@@ -1747,15 +1816,16 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   onPointerUp: (e) => _contacts.remove(e.pointer),
                   onPointerCancel: (e) {
                     _contacts.remove(e.pointer);
+                    _cancelHold();
                     _cancelObjectDrag();
                   },
                   child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   key: const ValueKey('planning-objects-canvas'),
-                  onLongPressStart:!widget.embedded?null:(d){
-                    final hit=_near(_screenToMm(d.localPosition,size));
-                    if(hit!=null)_toggleMember(hit);
-                  },
+                  onLongPressStart:widget.embedded?(d)=>_holdStart(d,size):null,
+                  onLongPressMoveUpdate:widget.embedded?(d)=>_holdMove(d,size):null,
+                  onLongPressEnd:widget.embedded?_holdEnd:null,
+                  onLongPressCancel:widget.embedded?_cancelHold:null,
                   onTapUp: (d) => _tap(d, size),
                   onScaleStart: (d) => _objectScaleStart(d, size),
                   onScaleUpdate: (d) => _objectScaleUpdate(d, size),
@@ -1775,7 +1845,9 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                       : drawPlan(false),
                 )))),
                 if(widget.embedded&&_picked.isNotEmpty)..._multiUi(size),
-                if(widget.embedded&&_picked.isEmpty&&_objectById(_selectedId)!=null)
+                if(widget.embedded&&(_held!=null||dragging!=null))
+                  _movementReadout(dragging),
+                if(widget.embedded&&_picked.isEmpty&&dragging==null&&_held==null&&_objectById(_selectedId)!=null)
                   ..._handles(size,_objectById(_selectedId)!),
                 if(_collapsedId!=null&&_collapsedId==_selectedId)
                   if(_objectById(_collapsedId) case final item?)

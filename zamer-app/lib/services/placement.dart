@@ -169,3 +169,11 @@ List<PlanObject> cabinetRun(PlanObject anchor,List<PlanObject> modules,bool left
   }
   return result;
 }
+
+/// One logical pixel per millimetre, independent of plan zoom.
+/// Suppress small lateral finger tremors on near-horizontal/vertical strokes.
+Offset fineShift(Offset travel){
+  final x=travel.dx.roundToDouble(),y=travel.dy.roundToDouble();
+  final dead=math.min(6.0,math.max(x.abs(),y.abs())*.12);
+  return Offset(x.abs()<=dead?0:x,y.abs()<=dead?0:y);
+}
