@@ -31,27 +31,33 @@ class WorkScheduleService {
       return 'Работа не может зависеть от самой себя.';
     }
 
-    // Walk the predecessor chain to exclude a task dependency cycle.
-    var current = predecessor;
-    final visited = <String>{};
-    while (current != null) {
-      if (current.id == taskId || !visited.add(current.id)) {
-        return 'Зависимости образуют замкнутый цикл.';
+    final byId = WorkCoStageService.indexed(board);
+    final required = <String>{
+      ...?byId[taskId]?.requiredPredecessorIds,
+      if (predecessorId != null) predecessorId,
+    };
+    final visiting = {taskId};
+    final done = <String>{};
+    String? visit(String id) {
+      if (done.contains(id)) return null;
+      if (!visiting.add(id)) return 'Зависимости образуют замкнутый цикл.';
+      final prior = byId[id];
+      if (prior == null) return 'Предыдущая работа не найдена.';
+      for (final parent in WorkCoStageService.expandedPredecessors(board, prior)) {
+        final problem = visit(parent);
+        if (problem != null) return problem;
       }
-      final priorId = current.predecessorId;
-      current = priorId == null
-          ? null
-          : board.tasks.where((t) => t.id == priorId).firstOrNull;
+      visiting.remove(id);
+      done.add(id);
+      return null;
     }
-
-    if (predecessor != null) {
-      for (final memberId in WorkCoStageService.memberIds(
-          board, predecessor.id)) {
-        final peer = board.tasks.firstWhere((task) => task.id == memberId);
-        if (from.isBefore(
-            board.calendar.firstDayAfter(peer.finish, lagDays))) {
-          return 'Начало раньше завершения связанного этапа «' +
-              peer.title + '».';
+    for (final id in required) {
+      for (final memberId in {id, ...WorkCoStageService.memberIds(board, id)}) {
+        final problem = visit(memberId);
+        if (problem != null) return problem;
+        final peer = byId[memberId]!;
+        if (from.isBefore(board.calendar.firstDayAfter(peer.finish, lagDays))) {
+          return 'Начало раньше завершения связанного этапа «${peer.title}».';
         }
       }
     }
@@ -262,8 +268,8 @@ class WorkSchedulePlanner {
     // forward when it would overlap its prerequisite. Never pull it earlier.
     final queue = <String>[root.id];
     final scheduled = <String>{root.id};
-    while (queue.isNotEmpty) {
-      final parentId = queue.removeAt(0);
+    for (int cursor=0; cursor<queue.length; cursor++) {
+      final parentId = queue[cursor];
       scheduled.remove(parentId);
       for (final childId in children[parentId] ?? const <String>[]) {
         final child = byId[childId]!;

@@ -1270,6 +1270,7 @@ class _WorksScreenState extends State<WorksScreen> {
                   onPressed: plan.tasks.isEmpty ? null : () {
                     final error = WorkGenerationService.apply(board, plan);
                     if (error != null) {
+                      redraw(() => preview = null);
                       ScaffoldMessenger.of(sheet).showSnackBar(
                         SnackBar(content: Text(error)));
                       return;

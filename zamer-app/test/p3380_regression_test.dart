@@ -50,7 +50,7 @@ void main(){
       photoPaths:[image.path,image.path]));
     for(var i=0;i<2;i++){
       final zip=ProjectBackupService.decodePortable(await ProjectBackupService.encodePortable(p));
-      expect(zip.photos,lengthOf(1));
+      expect(zip.photos,hasLength(1));
       p=await zip.importAsCopy('copy$i',dir);
       final paths=p.floors.single.roomMetas.single.photoPaths;
       expect(paths.toSet(),hasLength(1));

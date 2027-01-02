@@ -60,15 +60,30 @@ class SurveyGeometry {
     final f=FloorPlan.fromJson(original.toJson());
     final old=face.innerPolygon,n=old.length;
     final lines=SurveyLine.lines(face);
-    if(n<3||lines.length<n||face.edges.length!=n||
-        face.edges.any((e)=>f.wallById(e.wallId)!.isCurved)||
-        List.generate(n,(i)=>i).any((i)=>cross(old[(i+1)%n]-old[i],old[(i+2)%n]-old[(i+1)%n])<=1)){
-      throw StateError('Для пересчёта нужен выпуклый контур без промежуточных узлов');
+    if(n<3 || face.edges.length!=n ||
+        RoomInteriorDimensionsService.forFace(face).length!=n ||
+        face.edges.any((e)=>f.wallById(e.wallId)!.isCurved)){
+      throw StateError('Для пересчёта нужны прямые стены без промежуточных узлов');
     }
     final ids=face.edges.map((e)=>e.wallId).toSet();
-    if(f.walls.any((w)=>!ids.contains(w.id)&&(face.nodeIds.contains(w.startNodeId)||face.nodeIds.contains(w.endNodeId)))||
-        f.electricalPoints.any((p)=>ids.contains(p.wallId))){
-      throw StateError('Есть общие узлы или электрика. Измените стены по отдельности');
+    final external = f.walls.where((w)=>!ids.contains(w.id)).toList();
+    final shared = {for(final w in external) ...[w.startNodeId,w.endNodeId]}
+        .intersection(face.nodeIds.toSet());
+    bool intersects(Vertex a,Vertex b,Vertex c,Vertex d) {
+      bool overlap(double a,double b,double c,double d) =>
+        math.max(math.min(a,b),math.min(c,d)) <= math.min(math.max(a,b),math.max(c,d)) + 1e-6;
+      return overlap(a.x,b.x,c.x,d.x) && overlap(a.y,b.y,c.y,d.y) &&
+        cross(b-a,c-a)*cross(b-a,d-a)<=0 && cross(d-c,a-c)*cross(d-c,b-c)<=0;
+    }
+    void simple(List<Vertex> points){
+      for(int i=0;i<n;i++){
+        for(int j=i+2;j<n;j++){
+          if(i==0 && j==n-1) continue;
+          if(intersects(points[i],points[(i+1)%n],points[j],points[(j+1)%n])){
+            throw StateError('Пересечение сторон ${i+1} и ${j+1}');
+          }
+        }
+      }
     }
     double getLength(int i,int j){
       final l=lines.firstWhere((v)=>v.i==i&&v.j==j||v.i==j&&v.j==i);
@@ -81,16 +96,27 @@ class SurveyGeometry {
       final a=p.last-p.first,d=a.magnitude,b=getLength(0,i),c=getLength(i-1,i);
       final x=(b*b+d*d-c*c)/(2*d),h=b*b-x*x;
       if(h<=1)throw StateError('Стороны и диагональ не образуют треугольник у угла ${i+1}');
-      p.add(p.first+a*(x/d)+Vertex(-a.y,a.x)*(math.sqrt(h)/d));
+      // Each triangle has two solutions. Preserve the measured side
+      // of the diagonal, including reflex corners of a recessed room.
+      final orientation=cross(old[i-1]-old.first,old[i]-old.first);
+      if(orientation.abs()<=1 || d<=0 || !h.isFinite){
+        throw StateError('Неоднозначная диагональ у угла ${i+1}');
+      }
+      p.add(p.first+a*(x/d)+Vertex(-a.y,a.x)*(orientation.sign*math.sqrt(h)/d));
     }
     for(final l in lines){
       final m=f.dimensionRecords[l.key];
       if(m!=null&&(p[l.i].distanceTo(p[l.j])-m.valueMm).abs()>=5)throw StateError('Противоречие · ${l.name}. Проверьте диагонали');
     }
+    simple(p);
     final axes=<Vertex>[],directions=<Vertex>[];
     for(int i=0;i<n;i++){
       final v=p[(i+1)%n]-p[i];
-      if(p.asMap().entries.any((e)=>e.key!=i&&e.key!=(i+1)%n&&cross(v,e.value-p[i])<=1))throw StateError('Контур пересекается или меняет форму');
+      final turn=cross(v,p[(i+2)%n]-p[(i+1)%n]);
+      final originalTurn=cross(old[(i+1)%n]-old[i],old[(i+2)%n]-old[(i+1)%n]);
+      if(!turn.isFinite || turn.abs()<=1 || originalTurn*turn<=0) {
+        throw StateError('Изменится направление угла ${(i+1)%n+1}');
+      }
       final w=f.wallById(face.edges[i].wallId)!;
       axes.add(p[i]+Vertex(v.y,-v.x)*(w.thicknessMm/(2*v.magnitude)));
       directions.add(v);
@@ -99,6 +125,31 @@ class SurveyGeometry {
       final j=(i+n-1)%n,u=directions[j],v=directions[i];
       final pos=axes[j]+u*(cross(axes[i]-axes[j],v)/cross(u,v));
       f.nodeById(face.edges[i].fromNodeId)!..xMm=pos.x..yMm=pos.y;
+    }
+    simple([for(final e in face.edges) node(f,e.fromNodeId)]);
+    for(final id in shared){
+      if(node(f,id).distanceTo(node(original,id))>.001){
+        throw StateError('Пересчёт сдвинет общую стену. Измените соседние комнаты вместе');
+      }
+    }
+    for(final point in f.electricalPoints.where((p)=>ids.contains(p.wallId))){
+      final w=f.wallById(point.wallId!)!;
+      final start=node(original,w.startNodeId), end=node(original,w.endNodeId);
+      final a=node(f,w.startNodeId), b=node(f,w.endNodeId);
+      if(a.distanceTo(start)<.001 && b.distanceTo(end)<.001) continue;
+      if(f.electricalNetwork?.cables.any((c)=>c.fromPointId==point.id||c.toPointId==point.id)==true){
+        throw StateError('Перенос точки изменит трассу. Проверьте электрику');
+      }
+      final u=(end-start)*(1.0/end.distanceTo(start));
+      final v=(b-a)*(1.0/b.distanceTo(a));
+      final delta=Vertex(point.xMm,point.yMm)-start;
+      final offset=point.wallOffsetMm ?? (u.x*delta.x+u.y*delta.y);
+      if(!offset.isFinite || offset<0 || offset>b.distanceTo(a) ||
+        w.openings.any((o)=>offset>o.offsetFromStartMm && offset<o.offsetFromStartMm+o.widthMm)){
+        throw StateError('Электроточка выйдет за стену или попадёт в проём');
+      }
+      final moved=a+v*offset+Vertex(-v.y,v.x)*cross(u,delta);
+      point..xMm=moved.x..yMm=moved.y..wallOffsetMm=offset;
     }
     final reason=lockConflict(original,f);
     if(reason!=null)throw StateError(reason);
@@ -111,9 +162,17 @@ class SurveyGeometry {
     for(final edge in face.edges){
       for(final w in f.walls.where((w)=>!ids.contains(w.id))){
         final a=node(f,edge.fromNodeId),b=node(f,edge.toNodeId),c=node(f,w.startNodeId),d=node(f,w.endNodeId);
-        if(cross(b-a,c-a)*cross(b-a,d-a)<=0&&cross(d-c,a-c)*cross(d-c,b-c)<=0&&
-          math.max(math.min(a.x,b.x),math.min(c.x,d.x))<=math.min(math.max(a.x,b.x),math.max(c.x,d.x))&&
-          math.max(math.min(a.y,b.y),math.min(c.y,d.y))<=math.min(math.max(a.y,b.y),math.max(c.y,d.y)))throw StateError('Пересечение с другой стеной');
+        final common = {edge.fromNodeId,edge.toNodeId}.intersection({w.startNodeId,w.endNodeId});
+        if(common.isNotEmpty){
+          final origin=node(f,common.first);
+          final u=(a.distanceTo(origin)<.001?b:a)-origin;
+          final v=(c.distanceTo(origin)<.001?d:c)-origin;
+          if(common.length>1 || (cross(u,v).abs()<.001 && u.x*v.x+u.y*v.y>0)){
+            throw StateError('Наложение стен');
+          }
+        }else if(intersects(a,b,c,d)){
+          throw StateError('Пересечение с другой стеной');
+        }
       }
     }
     if(SurveyLine.lines(updated).any((l)=>f.dimensionRecords.containsKey(l.key)&&(f.dimensionRecords[l.key]!.valueMm-l.mm).abs()>=5))throw StateError('Не удалось согласовать размеры');
