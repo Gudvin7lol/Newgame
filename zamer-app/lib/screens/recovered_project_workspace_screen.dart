@@ -86,11 +86,13 @@ class _RecoveredProjectWorkspaceScreenState
     final resume = widget.resume;
     final id = widget.floor.id;
     _measureBookmark = MeasureBookmark(
+      onViewport:(view)=>unawaited(resume?.saveView(id,view)),
       domain: widget.initialEngineering ? WorkspaceDomain.engineering : widget.initialElectricalView != null ? WorkspaceDomain.electrical :
           resume?.domain(id) ?? WorkspaceDomain.plan,
       electricalView: widget.initialElectricalView ?? ElectricalWorkspaceView.pointsRoutes,
       onDomain: (domain) => unawaited(resume?.remember(id, domain)),
     );
+    _measureBookmark.viewport=resume?.viewport(id);
     unawaited(resume?.remember(id, _measureBookmark.domain));
     _mode = widget.initialMode.clamp(0, 2).toInt();
     _history.record(jsonEncode(widget.floor.toJson()));

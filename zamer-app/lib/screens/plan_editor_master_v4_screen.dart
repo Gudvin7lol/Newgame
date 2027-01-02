@@ -22,6 +22,8 @@ import '../models/models.dart';
 import '../models/work_board.dart';
 import '../services/work_surface_service.dart';
 import '../widgets/room_survey.dart';
+import '../services/field_measure.dart';
+import '../widgets/meter_input.dart';
 import '../widgets/plan_annotations.dart';
 import '../services/geometry_service.dart';
 import '../services/precision_plan.dart';
@@ -604,10 +606,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
               Row(children:[
                 command(Icons.calculate_outlined,'Объёмы','Объёмы · шпаклёвка',_putty),
                 command(Icons.crop_square,'Комната','Прямоугольная комната',()=>_precise(PlanEdit.room)),
-                command(Icons.straighten,'Обмер','Контрольный обмер',(){
-                  showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
-                    builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed)));
-                }),
+                command(Icons.straighten,'Обмер','Контрольный обмер',_survey),
               ]),
               Row(children:[
                 command(Icons.view_in_ar,'Конструкции','Конструкции',()=>_architecture()),
@@ -744,7 +743,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   @override
   void initState() {
     super.initState();
-    widget.propertyRequests?.addListener(_openSelection);
+    widget.propertyRequests?.addListener(_requestedAction);
     // Includes inertial motion after InteractiveViewer.onInteractionEnd.
     _transform.addListener(_viewportTransformChanged);
     GeometryService.syncRoomMetadata(floor);
@@ -756,8 +755,8 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   void didUpdateWidget(covariant PlanEditorMasterV4Screen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.propertyRequests != oldWidget.propertyRequests) {
-      oldWidget.propertyRequests?.removeListener(_openSelection);
-      widget.propertyRequests?.addListener(_openSelection);
+      oldWidget.propertyRequests?.removeListener(_requestedAction);
+      widget.propertyRequests?.addListener(_requestedAction);
     }
     if(!widget.viewportActive || oldWidget.planTool!=widget.planTool)_flight.stop();
     final wasProjectionTool = oldWidget.planTool == MeasurePlanTool.overview ||
@@ -824,7 +823,7 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
 
   @override
   void dispose() {
-    widget.propertyRequests?.removeListener(_openSelection);
+    widget.propertyRequests?.removeListener(_requestedAction);
     _stopEdgePan();
     _flight.dispose();
     _transform.removeListener(_viewportTransformChanged);
@@ -3697,6 +3696,13 @@ class _PlanEditorMasterV4ScreenState extends State<PlanEditorMasterV4Screen> wit
   );
 
   // Anchored overlay rather than a permanently reserved bottom panel.
+  void _requestedAction(){
+    if((widget.propertyRequests?.value??0)<0){_survey();}else{_openSelection();}
+  }
+  void _survey(){
+    showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,
+                    builder:(_)=>SafeArea(child:RoomSurvey(floor,_faces.where((f)=>f.edges.every((e)=>floor.wallById(e.wallId)?.isCurved==false)).toList(),_changed,initialRoom:_selectedRoomFaceKey)));
+  }
   Future<void> _openSelection() async {
     if (!mounted || !widget.viewportActive) return;
     if (_selectedNodeId != null && widget.planTool == MeasurePlanTool.nodes) {
@@ -5538,6 +5544,7 @@ class _SideEntryState extends State<_SideEntry> {
   late final angle = TextEditingController(text: widget.initialAngle.toStringAsFixed(2));
   final input = FocusNode();
   bool entered = false;
+  MeterUnit meter=MeterUnit.manual;
   @override
   void initState() {
     super.initState();
@@ -5618,7 +5625,7 @@ class _SideEntryState extends State<_SideEntry> {
 
   Future<void> add({double? direction, bool close = false, bool next = false}) async {
     if (busy || listening) return;
-    final mm = double.tryParse(length.text.trim().replaceAll(',', '.'));
+    final mm = readingMm(length.text,metres:meter==MeterUnit.metres&&!byVoice);
     final bearing = direction ?? double.tryParse(angle.text.trim().replaceAll(',', '.'));
     if (!close && (mm == null || !mm.isFinite || mm < minWallMm ||
         mm > WallDrawingService.maximumLengthMm || bearing == null || !bearing.isFinite)) {
@@ -5641,6 +5648,7 @@ class _SideEntryState extends State<_SideEntry> {
         stats.manual++;
       }
     }
+    if(warning==null)HapticFeedback.selectionClick();
     if (warning == null && (!next || widget.finished())) {
       Navigator.pop(context);
       return;
@@ -5667,6 +5675,10 @@ class _SideEntryState extends State<_SideEntry> {
         Row(children: [
           Expanded(child: Text('Стена ${widget.segment() + 1} · ${widget.inside ? "от угла до угла" : "по оси"}',
             style: Theme.of(context).textTheme.titleMedium)),
+          MeterButton(unit:meter,onChanged:(value){
+            setState((){meter=value;length.clear();entered=false;byVoice=false;});
+            input.requestFocus();
+          }),
           if (widget.stats.enabled) Text(widget.stats.elapsed)
           else IconButton(tooltip: 'Засечь время ввода стен',
               onPressed: startTimer, icon: const Icon(Icons.timer_outlined)),
@@ -5682,7 +5694,7 @@ class _SideEntryState extends State<_SideEntry> {
             // before the validated wall transaction has completed.
             onEditingComplete: () {},
             onSubmitted: (_) => add(next: true),
-            decoration: InputDecoration(labelText: 'Длина, мм',
+            decoration: InputDecoration(labelText: meter==MeterUnit.metres&&!byVoice?'Дальномер, м':'Длина, мм',
               suffixIcon: IconButton(key: const ValueKey('voice-length'),
                 tooltip: 'Продиктовать длину', onPressed: busy || listening ? null : dictate,
                 icon: const Icon(Icons.mic_none_rounded))),

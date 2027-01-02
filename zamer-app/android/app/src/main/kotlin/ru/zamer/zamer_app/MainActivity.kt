@@ -155,6 +155,21 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/rangefinder")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "settings" -> try {
+                        startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                        result.success(true)
+                    } catch (_: Exception) { result.success(false) }
+                    "keyboards" -> result.success(android.view.InputDevice.getDeviceIds().asList()
+                        .mapNotNull { android.view.InputDevice.getDevice(it) }
+                        .filter { !it.isVirtual && (Build.VERSION.SDK_INT < 29 || it.isExternal) &&
+                            it.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD) }
+                        .map { it.name })
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/journal").setMethodCallHandler(::audio)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ru.zamer/measure_voice")
             .setMethodCallHandler { call, result ->

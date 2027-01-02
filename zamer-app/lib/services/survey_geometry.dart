@@ -91,22 +91,34 @@ class SurveyGeometry {
       if(m==null||!m.isFinite||m<minWallMm||m>100000)throw StateError('Укажите размер от 1 мм до 100 м · ${l.name}');
       return m;
     }
-    final p=<Vertex>[old.first,old.first+(old[1]-old[0])*(getLength(0,1)/old[0].distanceTo(old[1]))];
+    // Rotate the triangle fan when only the other diagonal was accessible.
+    final shift=n==4&&!f.dimensionRecords.containsKey(lines[4].key)&&f.dimensionRecords.containsKey(lines[5].key)?1:0;
+    int corner(int i)=>(i+shift)%n;
+    final p=<Vertex>[old[shift],old[shift]+(old[corner(1)]-old[shift])*(getLength(shift,corner(1))/old[shift].distanceTo(old[corner(1)]))];
     for(int i=2;i<n;i++){
-      final a=p.last-p.first,d=a.magnitude,b=getLength(0,i),c=getLength(i-1,i);
+      final a=p.last-p.first,d=a.magnitude,b=getLength(shift,corner(i)),c=getLength(corner(i-1),corner(i));
       final x=(b*b+d*d-c*c)/(2*d),h=b*b-x*x;
-      if(h<=1)throw StateError('Стороны и диагональ не образуют треугольник у угла ${i+1}');
+      if(h<=1)throw StateError('Стороны и диагональ не образуют треугольник у угла ${corner(i)+1}');
       // Each triangle has two solutions. Preserve the measured side
       // of the diagonal, including reflex corners of a recessed room.
-      final orientation=cross(old[i-1]-old.first,old[i]-old.first);
+      final orientation=cross(old[corner(i-1)]-old[shift],old[corner(i)]-old[shift]);
       if(orientation.abs()<=1 || d<=0 || !h.isFinite){
-        throw StateError('Неоднозначная диагональ у угла ${i+1}');
+        throw StateError('Неоднозначная диагональ у угла ${corner(i)+1}');
       }
       p.add(p.first+a*(x/d)+Vertex(-a.y,a.x)*(orientation.sign*math.sqrt(h)/d));
     }
+    if(shift!=0){
+      p.insert(0,p.removeLast());
+      final first=p.first,v=p[1]-p.first,axis=old[1]-old.first;
+      final turn=math.atan2(axis.y,axis.x)-math.atan2(v.y,v.x);
+      for(int i=0;i<n;i++){
+        final a=p[i]-first;
+        p[i]=old.first+Vertex(a.x*math.cos(turn)-a.y*math.sin(turn),a.x*math.sin(turn)+a.y*math.cos(turn));
+      }
+    }
     for(final l in lines){
       final m=f.dimensionRecords[l.key];
-      if(m!=null&&(p[l.i].distanceTo(p[l.j])-m.valueMm).abs()>=5)throw StateError('Противоречие · ${l.name}. Проверьте диагонали');
+      if(m!=null&&(p[l.i].distanceTo(p[l.j])-m.valueMm).abs()>=5)throw StateError('Противоречие · ${l.name}. Расхождение ${(p[l.i].distanceTo(p[l.j])-m.valueMm).abs().toStringAsFixed(1)} мм. Проверьте диагонали');
     }
     simple(p);
     final axes=<Vertex>[],directions=<Vertex>[];

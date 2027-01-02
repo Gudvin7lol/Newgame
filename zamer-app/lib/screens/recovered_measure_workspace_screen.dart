@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../widgets/workspace_back.dart';
 import '../design_system/zamer_press_effect.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
@@ -29,11 +30,12 @@ import '../widgets/zamer_fan_profiles_v2.dart';
 /// release the canvases without losing the user's place. Never resume an edit
 /// gesture, selection or placement tool on a newly mounted canvas.
 class MeasureBookmark {
-  MeasureBookmark({this.domain = WorkspaceDomain.plan, this.onDomain,
+  MeasureBookmark({this.onViewport,this.domain = WorkspaceDomain.plan, this.onDomain,
     this.electricalView = ElectricalWorkspaceView.pointsRoutes});
   ElectricalWorkspaceView electricalView;
   WorkspaceDomain domain;
   final ValueChanged<WorkspaceDomain>? onDomain;
+  final ValueChanged<PlanViewportSnapshot>? onViewport;
   PlanViewportSnapshot? viewport;
   bool livePlan = false;
 }
@@ -138,8 +140,15 @@ class _RecoveredMeasureWorkspaceScreenState
     }
   }
 
+  Timer? _viewTimer;
   void _rememberViewport() {
-    widget.bookmark?.viewport = _sharedViewport.value;
+    final view=_sharedViewport.value;
+    final book=widget.bookmark;
+    book?.viewport=view;
+    _viewTimer?.cancel();
+    if(view!=null&&book?.onViewport!=null){
+      _viewTimer=Timer(const Duration(milliseconds:280),()=>book?.onViewport?.call(view));
+    }
   }
 
   int _objectCommandSerial = 0;
@@ -179,6 +188,9 @@ class _RecoveredMeasureWorkspaceScreenState
     _propertyRequests.dispose();
     _objectFanCommands.dispose();
     _floorFanCommands.dispose();
+    _viewTimer?.cancel();
+    final last=_sharedViewport.value;
+    if(last!=null)widget.bookmark?.onViewport?.call(last);
     _sharedViewport.dispose();
     _session.dispose();
     super.dispose();
@@ -321,13 +333,17 @@ class _RecoveredMeasureWorkspaceScreenState
 
   void _fanCommand(String id) {
     if (id == 'properties') {
-      if (_layer == 0) _propertyRequests.value++;
+      if (_layer == 0) _propertyRequests.value=_propertyRequests.value.abs()+1;
       if (_layer == 2) _objectFanCommands.value = '${++_objectCommandSerial}:edit';
       return;
     }
     if(id!='delete'&&_pendingDelete!=null)setState(()=>_pendingDelete=null);
     if (id=='projection') { _changePlanMode(!_livePlan);return; }
-    if (_layer==2 && const {'fit','issues','cw','ccw','pin','group'}.contains(id)){
+    if(_layer==0&&id=='survey'){
+      _propertyRequests.value=-(_propertyRequests.value.abs()+1);
+      return;
+    }
+    if (_layer==2 && const {'fit','issues','cw','ccw','pin','group','nudge'}.contains(id)){
       _objectFanCommands.value='${++_objectCommandSerial}:$id';return;
     }
     if(_layer==0 && id=='partition'){_selectTask(1);return;}
@@ -693,6 +709,8 @@ class _RecoveredMeasureWorkspaceScreenState
                       if ((_layer == 0 && const {'door','window','wall','object','room','node'}.contains(_selectionKind)) ||
                           (_layer == 2 && _selectionKind == 'object'))
                         const ZamerKitCommand('properties','Свойства',Icons.tune_rounded),
+                      if(_layer==0&&_selectionKind=='room')
+                        const ZamerKitCommand('survey','Обмер',Icons.straighten),
                       ...fan.outer,
                       if (_layer == 0) ...[
                         fan.first, fan.second,
@@ -711,6 +729,7 @@ class _RecoveredMeasureWorkspaceScreenState
                         const ZamerKitCommand('ccw','−15°',Icons.rotate_left),
                         const ZamerKitCommand('cw','+15°',Icons.rotate_right),
                         const ZamerKitCommand('group','Группа',Icons.group_work_outlined),
+                        const ZamerKitCommand('nudge','Сдвиг',Icons.open_with),
                         const ZamerKitCommand('pin','Фикс.',Icons.lock_outline),
                       ],
                       if(_layer==2)...[

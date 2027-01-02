@@ -255,6 +255,39 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
   void _notifySelection() =>
       widget.onSelectedObjectChanged?.call(_objectById(_selectedId));
 
+  String? _nudgeId;
+  int _stepMm=10;
+  bool _movingStep=false;
+  Future<void> _moveStep(PlanObject o,Offset d)async{
+    if(_movingStep||o.id!=_selectedId)return;
+    final items=members(widget.floor,o);
+    if(items.any((v)=>v.pinned||ObjectCatalog.byId(v.catalogId).mount!=CatalogMount.floor)){
+      _hint('Сдвиг доступен для свободной напольной мебели');return;
+    }
+    final shift=d*_stepMm.toDouble();
+    if(!transformSet(widget.floor,items,(v)=>centerOf(v)+shift)){
+      _hint('Сдвиг заблокирован препятствием');return;
+    }
+    _movingStep=true;
+    try{
+      HapticFeedback.selectionClick();
+      await _commitSet(o);
+    }finally{_movingStep=false;}
+  }
+  Widget _stepBar(PlanObject o){
+    Widget arrow(IconData icon,Offset d,String label)=>IconButton(
+      tooltip:label,icon:Icon(icon),onPressed:()=>_moveStep(o,d));
+    return Positioned(left:6,right:6,bottom:112,child:Center(child:Material(
+      borderRadius:BorderRadius.circular(26),elevation:4,
+      child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(mainAxisSize:MainAxisSize.min,children:[
+        TextButton(onPressed:()=>setState(()=>_stepMm=_stepMm==100?1:_stepMm*10),child:Text('$_stepMm мм')),
+        arrow(Icons.arrow_back,const Offset(-1,0),'Влево'),
+        arrow(Icons.arrow_upward,const Offset(0,-1),'Вверх'),
+        arrow(Icons.arrow_downward,const Offset(0,1),'Вниз'),
+        arrow(Icons.arrow_forward,const Offset(1,0),'Вправо'),
+        IconButton(onPressed:()=>setState(()=>_nudgeId=null),icon:const Icon(Icons.done)),
+      ])))));
+  }
   int _issueIndex=0;
   void _handleFanCommand() {
     final message = widget.fanCommand?.value;
@@ -273,6 +306,13 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
     }
     final chosen=_objectById(_selectedId);
     if(chosen!=null){
+      if(command=='nudge'){
+        if(chosen.pinned||ObjectCatalog.byId(chosen.catalogId).mount!=CatalogMount.floor){
+          _hint('Сдвиг доступен для свободной напольной мебели');return;
+        }
+        setState(()=>_nudgeId=_nudgeId==chosen.id?null:chosen.id);
+        return;
+      }
       if(command=='pin'){_pin(chosen);return;}
       if(command=='group'&&!chosen.pinned){_editGroup(chosen);return;}
       if(chosen.pinned&&const {'group','cw','ccw','rotate','delete'}.contains(command)){
@@ -1652,6 +1692,7 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
       _catalogId = groupItems.first.id;
     return BackStep(BackLevel.selection,action:widget.embedded&&widget.viewportActive&&
         (_picked.isNotEmpty||_selectedId!=null)?(){
+      if(_nudgeId!=null&&_nudgeId==_selectedId){setState(()=>_nudgeId=null);return;}
       _cancelHold();
       _cancelObjectDrag();
       setState((){_picked.clear();_selectedId=null;_collapsedId=null;});
@@ -1856,6 +1897,8 @@ class _PlanningObjectsScreenState extends State<PlanningObjectsScreen> {
                   _movementReadout(dragging),
                 if(widget.embedded&&_picked.isEmpty&&dragging==null&&_held==null&&_objectById(_selectedId)!=null)
                   ..._handles(size,_objectById(_selectedId)!),
+                if(idle&&_held==null&&_picked.isEmpty&&_nudgeId!=null&&_nudgeId==_selectedId)
+                  if(_objectById(_nudgeId) case final target?)_stepBar(target),
                 if(_collapsedId!=null&&_collapsedId==_selectedId)
                   if(_objectById(_collapsedId) case final item?)
                     Positioned(left:10,top:62,child:InputChip(avatar:const Icon(Icons.tune,size:18),
