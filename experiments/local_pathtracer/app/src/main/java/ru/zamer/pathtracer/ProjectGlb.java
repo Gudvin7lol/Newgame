@@ -53,6 +53,9 @@ final class ProjectGlb {
     float get(int i,int j){return pages.get(i*STRIDE+j);}
     static ProjectGlb load(AssetManager assets,String path)throws Exception{return load(assets,path,null);}
     static ProjectGlb load(AssetManager assets,String path,ProjectTextureBank textures)throws Exception{
+        return load(assets,path,textures,0);
+    }
+    static ProjectGlb load(AssetManager assets,String path,ProjectTextureBank textures,int level)throws Exception{
         if(!path.startsWith("assets/models/")||!path.endsWith(".glb")||path.contains(".."))
             throw new IOException("Asset path");
         byte[] raw;
@@ -63,6 +66,16 @@ final class ProjectGlb {
             raw=new byte[length];
             in.readFully(raw);
             if(in.read()!=-1)throw new IOException("GLB length");
+        }
+        if(raw[0]=='Z' && raw[1]=='M' && raw[2]=='P' && raw[3]=='1') {
+            raw=restoreShared(raw,name->assets.open("flutter_assets/assets/zamer157/shared/"+name));
+        }
+        if(level>0){
+            String key=path.substring(path.lastIndexOf('/')+1,path.length()-4);
+            try(DataInputStream patch=new DataInputStream(assets.open(
+                    "flutter_assets/assets/zamer157/shared/"+key+"."+level+".bin"))){
+                raw=applyIndices(raw,patch);
+            }catch(IOException optional){ /* Full detail if no safe reduction exists. */ }
         }
         ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
         if(b.remaining()<20||b.getInt()!=0x46546c67||b.getInt()!=2||b.getInt()!=raw.length)throw new IOException("GLB header");
@@ -86,6 +99,42 @@ final class ProjectGlb {
         for(int i=0;i<3;i++)if(model.max[i]-model.min[i]<1e-6f)throw new IOException("Degenerate bounds");
         model.root=null;model.bin=null;return model;
     }
+    static byte[] applyIndices(byte[] original,DataInputStream patch)throws IOException{
+        byte[] raw=original.clone();
+        int end=0;
+        while(patch.available()>0){
+            int start=Integer.reverseBytes(patch.readInt());
+            int size=Integer.reverseBytes(patch.readInt());
+            if(size<=0||start<end||start>raw.length-size)throw new IOException("Index range");
+            patch.readFully(raw,start,size);
+            end=start+size;
+        }
+        return raw;
+    }
+    interface ImageSource { InputStream open(String name) throws IOException; }
+    static byte[] restoreShared(byte[] data,ImageSource images)throws IOException{
+        ByteBuffer header=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if(header.getInt()!=0x31504d5a)throw new IOException("Model package");
+        int length=header.getInt(),count=header.getInt();
+        if(length<20||length>67108864||count<0||count>4096)throw new IOException("Model size");
+        byte[] raw=new byte[length];
+        int pos=12+12*count,dst=0;
+        for(int i=0;i<count;i++){
+            int start=header.getInt(),size=header.getInt(),key=header.getInt();
+            if(start<dst||size<0||start>length-size)throw new IOException("Image range");
+            System.arraycopy(data,pos,raw,dst,start-dst);
+            pos+=start-dst;
+            try(DataInputStream in=new DataInputStream(images.open("t"+key+".bin"))){
+                in.readFully(raw,start,size);
+                if(in.read()!=-1)throw new IOException("Texture length");
+            }
+            dst=start+size;
+        }
+        if(data.length-pos!=length-dst)throw new IOException("Model length");
+        System.arraycopy(data,pos,raw,dst,length-dst);
+        return raw;
+    }
+
     private static float part(JSONArray a,int i,float fallback)throws JSONException{
         float v=a==null?fallback:(float)a.getDouble(i);
         if(!Float.isFinite(v))throw new JSONException("Transform");return v;

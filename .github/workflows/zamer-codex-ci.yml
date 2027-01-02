@@ -242,10 +242,21 @@ jobs:
       - name: Compact normal maps for mobile CAD packages
         if: github.ref == 'refs/heads/codex/zamer-cad-2'
         run: python3 zamer-app/tool/mobile_normals.py
+      - name: Pack shared GLB images and verify the native decoder
+        if: github.ref == 'refs/heads/codex/zamer-cad-2'
+        run: |
+          python3 zamer-app/tool/catalog_pack.py zamer-app
+          python3 zamer-app/tool/check_shared_java.py zamer-app
       - name: Exclude previous CAD test artwork from Android packages
         working-directory: zamer-app
         run: |
-          sed -i '/assets\/topview\/imported_2026_10_02/d' pubspec.yaml
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest=Path('pubspec.yaml')
+          lines=manifest.read_text().splitlines()
+          lines.remove('    - assets/topview/imported_2026_10_02/')
+          manifest.write_text(chr(10).join(lines)+chr(10))
+          PY
           flutter pub get
 
       # PR builds must NOT receive signing keys. Their APK is for testing.
@@ -316,8 +327,16 @@ jobs:
             args+=(--dart-define=ZAMER_NATIVE_PROJECT=true --target-platform android-arm64)
           fi
           flutter build "${args[@]}"
+          flutter build appbundle --release --dart-define=ZAMER_NATIVE_PROJECT=true
           echo "mode=stable-release; identical keystore required for updates" > build/app/outputs/flutter-apk/signature-mode.txt
 
+      - name: Keep manual release bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.stable_release
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zamer-Release-Bundle
+          path: zamer-app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
       - name: Verify APK certificate, checksum and signing mode
         working-directory: zamer-app
         shell: bash
@@ -418,8 +437,12 @@ jobs:
               assert bundled == {prefix+r['assetPath'] for r in index}
               assert not any(n.startswith(prefix+'assets/topview/') for n in names)
               import hashlib
+              import sys
+              sys.path.insert(0,'zamer-app/tool')
+              from catalog_pack import restore
               for row in index:
-                  assert hashlib.sha256(z.read(prefix+row['assetPath'])).hexdigest()==row['glbSha256']
+                  data=restore(z.read(prefix+row['assetPath']),lambda n:z.read(prefix+'assets/zamer157/shared/'+n))
+                  assert hashlib.sha256(data).hexdigest()==row['glbSha256']
                   for field in ('photo','thumbnail'):
                       assert z.read(prefix+row[field])[8:12]==b'WEBP'
               print('Verified R3.1 APK: 157 GLB, 314 images, no previous assets')

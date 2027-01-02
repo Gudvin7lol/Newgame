@@ -67,6 +67,8 @@ class _RecoveredProjectWorkspaceScreenState
   late final MeasureBookmark _measureBookmark;
   int _revision = 0;
   bool _saveFailed = false;
+  Future<void>? _pendingWrite;
+  bool _leaving=false;
   int _mode = 0;
   bool _wallFocus = false;
   final _history=FloorHistory();
@@ -108,7 +110,19 @@ class _RecoveredProjectWorkspaceScreenState
     _history.record(snapshot);
   }
 
-  Future<void> _persist() async {
+  Future<void> _persist() {
+    final write=_write();
+    _pendingWrite=write;
+    if(mounted)setState((){});
+    return write.whenComplete((){
+      if(identical(_pendingWrite,write)){
+        _pendingWrite=null;
+        if(mounted)setState((){});
+      }
+    });
+  }
+
+  Future<void> _write() async {
     final revision = ++_revision;
     var failed = false;
     try {
@@ -197,6 +211,18 @@ class _RecoveredProjectWorkspaceScreenState
   }
 
   Future<void> _goHome() async {
+    if(_leaving)return;
+    _leaving=true;
+    try{
+      while(_pendingWrite!=null){
+        await _pendingWrite;
+        if(!mounted)return;
+      }
+      if(mounted)await _confirmExit();
+    } finally {_leaving=false;}
+  }
+
+  Future<void> _confirmExit() async {
     if (_saveFailed) {
       final leave = await showDialog<bool>(
         context: context,
@@ -583,7 +609,7 @@ class _RecoveredProjectWorkspaceScreenState
 
   @override
   Widget build(BuildContext context) {
-    return WorkspaceBack(onExit:_saveFailed?_goHome:null,
+    return WorkspaceBack(onExit:_saveFailed || _pendingWrite!=null ? _goHome:null,
       child:BackStep(BackLevel.mode,action:_mode==0?null:()=>_selectPrimaryMode(0),
       child: Column(
         children: [

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../models/models.dart';
 
@@ -16,7 +17,6 @@ class PortableProjectBackup {
     final directory = Directory('${documents.path}/zamer_photos/$newId');
     await directory.create(recursive: true);
     var serial = 0;
-    final restored = <String, String>{};
 
     // Revision snapshots can also contain room photo references.
     // Restore their files too, not just the newest live floor.
@@ -29,18 +29,13 @@ class PortableProjectBackup {
         for (var i = 0; i < paths.length; i++) {
           final name = paths[i];
 
-          final existing = restored[name];
-          if (existing != null) {
-            paths[i] = existing;
-            continue;
-          }
           final data = photos[name];
           if (data == null)
             throw const FormatException('Фото отсутствует в копии');
           final ext = name.endsWith('.m4a')?'m4a':name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final file = File('${directory.path}/photo-${serial++}.$ext');
           await file.writeAsBytes(data, flush: true);
-          paths[i] = restored[name] = file.path;
+          paths[i] = file.path;
         }
       }
     }
@@ -127,6 +122,8 @@ class ProjectBackupService {
     var count = 0;
     int uncompressed=0;
     final packed=<String,String>{};
+    // Keep distinct editable paths on disk, share identical media only in ZIP.
+    final unique=<(int,String),List<(String,Uint8List)>>{};
     for (var f = 0; f < modelFloors.length; f++) {
       final dataFloor = dataFloors[f];
       final targets = <List>[
@@ -149,15 +146,23 @@ class ProjectBackupService {
           final cached=packed[paths[i]];
           if(cached!=null){savedPaths[i]=cached;continue;}
 
-          total += size;
-          if (size > 16 * 1024 * 1024 ||
-              total > 75 * 1024 * 1024 ||
-              ++count > 300) {
-            throw const FormatException('Для копии слишком много фотографий');
-          }
+          if(size>16*1024*1024)throw const FormatException('Вложение превышает 16 МБ');
           final ext = paths[i].endsWith('.m4a')?'m4a':paths[i].toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+          final data=await file.readAsBytes();
+          if(data.length!=size)throw const FormatException('Вложение изменилось при экспорте');
+          final bucket=unique[(size,ext)]??=[];
+          final previous=bucket.where((item)=>listEquals(item.$2,data)).firstOrNull;
+          if(previous!=null){
+            savedPaths[i]=packed[paths[i]]=previous.$1;
+            continue;
+          }
+          total+=size;
+          if(total>75*1024*1024 || ++count>300) {
+            throw const FormatException('Для копии слишком много вложений');
+          }
           final name = 'photos/$f-$r-$i.$ext';
-          archive.add(ArchiveFile.bytes(name, await file.readAsBytes()));
+          bucket.add((name,data));
+          archive.add(ArchiveFile.bytes(name,data));
           savedPaths[i] = name;packed[paths[i]]=name;
         }
       }

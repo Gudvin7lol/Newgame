@@ -206,7 +206,7 @@ final class ProjectSceneAdapter implements WalkCamera.Navigation {
         this(root,assets,null,true);
     }
     ProjectSceneAdapter(JSONObject root,AssetManager assets,java.io.File cache,boolean interactive)throws Exception{
-        ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets,cache);
+        ProjectPreviewMesh.Scene scene=ProjectPreviewMesh.fromJson(root,assets,cache,interactive);
         actions=scene.actions;objectStarts=scene.objectStarts;
         wallStarts=scene.wallStarts;
         wallKeys=new String[wallStarts.length-1];

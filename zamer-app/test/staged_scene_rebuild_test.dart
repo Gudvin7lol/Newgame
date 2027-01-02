@@ -1,41 +1,30 @@
-import 'dart:io';
-
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zamer_app/renderer3d/scene_commit.dart';
+import 'package:zamer_app/renderer3d/catalog_bytes.dart';
 
 void main() {
-  test('GPU scene rebuild stages replacement before touching active scene', () {
-    final source = File('lib/renderer3d/zamer_gpu_viewport.dart')
-        .readAsStringSync();
-    final start = source.indexOf(
-      'Future<void> _rebuildScene({bool photoQuality = false}) async',
-    );
-    final end = source.indexOf('Node? _buildFloorNode(', start);
-    expect(start, greaterThanOrEqualTo(0));
-    expect(end, greaterThan(start));
-    final body = source.substring(start, end);
-
-    expect(
-      body,
-      contains('final keepCurrentScene = _ready && _loadError == null;'),
-    );
-    expect(body, contains('final nextNodes = <Node>[];'));
-    expect(body, contains('final nextWallVisuals = <_WallVisual>[];'));
-    expect(body, contains('final nextCeilingNodes = <Node>[];'));
-
-    final modelLoad = body.indexOf('await _buildObjectNode(');
-    final activeSceneClear = body.indexOf('scene.removeAll();');
-    final geometrySwap = body.indexOf('_geometry = geometry;');
-    expect(modelLoad, greaterThanOrEqualTo(0));
-    expect(activeSceneClear, greaterThan(modelLoad));
-    expect(geometrySwap, greaterThan(activeSceneClear));
-
-    expect(
-      body.substring(0, activeSceneClear),
-      isNot(contains('_wallVisuals.clear();')),
-    );
-    expect(
-      body.substring(0, activeSceneClear),
-      isNot(contains('_ceilingNodes.clear();')),
-    );
+  test('failed attachment restores all previous nodes in order', () {
+    final active=['wall','sofa'];
+    final previous=active.toList();
+    expect(()=>commitScene<String>(previous,['floor','bad'],active.clear,(item){
+      if(item=='bad') throw StateError('failed');
+      active.add(item);
+    }),throwsStateError);
+    expect(active,previous);
+    commitScene<String>(previous,['chair'],active.clear,active.add);
+    expect(active,['chair']);
+  });
+  test('shared image insertion reconstructs bytes without changing source',() async {
+    final source=Uint8List.fromList([
+      90,77,80,49, 7,0,0,0, 1,0,0,0, 2,0,0,0, 3,0,0,0, 8,0,0,0, 1,2,6,7,
+    ]);
+    final data=await CatalogBytes.unpack(source,(name)async{
+      expect(name,'t8.bin');
+      return Uint8List.fromList([3,4,5]);
+    });
+    expect(data,[1,2,3,4,5,6,7]);
+    expect(CatalogBytes.applyPatch(data,Uint8List.fromList([2,0,0,0,2,0,0,0,9,8])),[1,2,9,8,5,6,7]);
+    expect(data,[1,2,3,4,5,6,7]);
   });
 }

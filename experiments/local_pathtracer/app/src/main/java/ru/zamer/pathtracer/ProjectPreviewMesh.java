@@ -597,13 +597,16 @@ final class ProjectPreviewMesh {
         return fromJson(root,assets,null);
     }
     static Scene fromJson(JSONObject root,AssetManager assets,java.io.File cache)throws Exception{
+        return fromJson(root,assets,cache,false);
+    }
+    static Scene fromJson(JSONObject root,AssetManager assets,java.io.File cache,boolean interactive)throws Exception{
         try(VertexPages.Staging staging=new VertexPages.Staging(cache)){
-            Scene result=assemble(root,assets,staging);
+            Scene result=assemble(root,assets,staging,interactive);
             staging.finish(result.body.pages,result.body.used);
             return result;
         }
     }
-    private static Scene assemble(JSONObject root,AssetManager assets,VertexPages.Staging staging)throws Exception{
+    private static Scene assemble(JSONObject root,AssetManager assets,VertexPages.Staging staging,boolean interactive)throws Exception{
         if(root.getInt("version")!=1||!"mm".equals(root.getString("units"))||
            !"planXZ_heightY".equals(root.getString("axes")))throw new IllegalArgumentException("Неверная версия сцены");
         JSONArray bounds=root.getJSONArray("bounds");
@@ -691,7 +694,14 @@ final class ProjectPreviewMesh {
                     ProjectGlb model=models.get(path);
                     if(model==null){
                         models.clear();
-                        try{model=ProjectGlb.load(assets,path,textures);}
+                        // Static upholstery only. Moving leaves, hardware, lamps and
+                        // offline rendering retain authored vertex ranges.
+                        int level=0;
+                        if(interactive && objects.length()>=16 &&
+                                path.matches(".*/zm_l(01|05|06|11|17|19|22|25|39)[.]glb")){
+                            level=objects.length()>=40?2:1;
+                        }
+                        try{model=ProjectGlb.load(assets,path,textures,level);}
                         finally{textures.releaseDecoded();}
                         models.put(path,model);
                     }

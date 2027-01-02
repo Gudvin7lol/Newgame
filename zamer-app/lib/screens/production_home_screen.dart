@@ -81,6 +81,10 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
   }
 
   Future<void> _load() async {
+    if (_failure != null) {
+      await _saveFromPage();
+      if (_failure != null || !mounted) return;
+    }
     final preferences = await SharedPreferences.getInstance();
     final result = await _store.loadWithStatus();
     final loaded = <MeasureProject>[...result.projects];
@@ -138,11 +142,15 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
       if (!mounted || serial != _saveSerial) return;
       final messenger = ScaffoldMessenger.of(context);
       messenger.clearSnackBars();
-      _failure = messenger.showSnackBar(SnackBar(
+      final notice = messenger.showSnackBar(SnackBar(
         duration: const Duration(days: 1),
         content: const Text('Не сохранено. Правки остались в памяти.'),
         action: SnackBarAction(label: 'Повторить', onPressed: _saveFromPage),
       ));
+      _failure = notice;
+      notice.closed.then((_){
+        if (identical(_failure, notice)) _failure = null;
+      });
     }
   }
 
@@ -243,7 +251,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
 
   Future<void> _openHomePage(Widget page) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
+      MaterialPageRoute<void>(builder: (_) => _PageBackGesture(child: page)),
     );
     if (mounted) setState(() {});
   }
@@ -1578,4 +1586,37 @@ class _RevealTile extends StatelessWidget {
     curve: Interval(index.clamp(0,12)*.034,1, curve:Curves.easeOutCubic),
     builder: (_,v,c)=>Opacity(opacity:v,child:Transform.translate(offset:Offset(0,18*(1-v)),child:c)),
     child:child);
+}
+
+/// Only standalone lists get edge navigation. CAD and camera gestures
+/// remain owned by their editors.
+class _PageBackGesture extends StatefulWidget {
+  const _PageBackGesture({required this.child});
+  final Widget child;
+  @override
+  State<_PageBackGesture> createState()=>_PageBackGestureState();
+}
+class _PageBackGestureState extends State<_PageBackGesture>{
+  double travel=0;
+  bool active=false;
+  @override
+  Widget build(BuildContext context)=>GestureDetector(
+    excludeFromSemantics:true,
+    onHorizontalDragDown:(d){
+      active=d.localPosition.dx<=24;
+      travel=0;
+    },
+    onHorizontalDragUpdate:(d){
+      if(active)travel+=d.delta.dx;
+    },
+    onHorizontalDragCancel:()=>active=false,
+    onHorizontalDragEnd:(d){
+      if(active && travel>=65 && (d.primaryVelocity??0)>=-50 &&
+         ModalRoute.of(context)?.isCurrent==true){
+        Navigator.of(context).maybePop();
+      }
+      active=false;
+    },
+    child:widget.child,
+  );
 }

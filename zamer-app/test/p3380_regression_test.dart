@@ -41,7 +41,7 @@ void main(){
     expect(result.projects.map((p)=>p.name),['Новые данные','Объект']);
   });
 
-  test('portable backup keeps one file across repeated restorations',() async {
+  test('portable ZIP stores one copy while restored attachments remain independent',() async {
     final dir=await Directory.systemTemp.createTemp('zamer-roundtrip');
     addTearDown(()=>dir.delete(recursive:true));
     final image=await File('${dir.path}/a.jpg').writeAsBytes([1,2,3]);
@@ -53,7 +53,7 @@ void main(){
       expect(zip.photos,hasLength(1));
       p=await zip.importAsCopy('copy$i',dir);
       final paths=p.floors.single.roomMetas.single.photoPaths;
-      expect(paths.toSet(),hasLength(1));
+      expect(paths.toSet(),hasLength(2));
       expect(await File(paths.first).readAsBytes(),[1,2,3]);
     }
   });

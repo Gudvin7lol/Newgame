@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import '../widgets/workspace_back.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../models/cost_entry.dart';
@@ -321,8 +322,9 @@ class _FinanceState extends State<FinanceScreen> {
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>BudgetScreen(project:p,onChanged:widget.onChanged)));
       if(mounted)setState((){});
     }
-    return Scaffold(appBar:AppBar(title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('Финансы'),Text(p.name,style:Theme.of(context).textTheme.bodySmall)]),
+    return BackStep(BackLevel.panel,action:filter>=0?()=>go(2):tab!=0?()=>go(0):null,
+      child:Scaffold(appBar:AppBar(title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Финансы'),Text(p.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)]),
       actions:[IconButton(onPressed:details,tooltip:'Подробный расчёт',icon:const Icon(Icons.more_horiz))]),
       body:SafeArea(child:Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Column(children:[
         Stack(children:[
@@ -334,7 +336,7 @@ class _FinanceState extends State<FinanceScreen> {
         const SizedBox(height:12),
         Expanded(child:AnimatedSwitcher(duration:_speed,transitionBuilder:(child,a)=>FadeTransition(opacity:a,child:SlideTransition(
           position:Tween(begin:const Offset(0,.045),end:Offset.zero).animate(a),child:child)),
-          child:ListView(key:ValueKey((tab,filter)),children:[
+          child:ListView(key:PageStorageKey((tab,filter)),keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,children:[
             if(tab==0)...[
               panel([
                 InkWell(onTap:()=>edit('budget'),child:line(limit==null?'Задать бюджет':'Остаток бюджета','Изменить ›',color:_gold)),
@@ -426,7 +428,7 @@ class _FinanceState extends State<FinanceScreen> {
         Padding(padding:const EdgeInsets.symmetric(vertical:8),child:SizedBox(width:double.infinity,height:48,
           child:FilledButton.icon(onPressed:()=>edit(tab==3?'due':tab==1?'budget':'expense'),icon:Icon(tab==1?Icons.edit_outlined:Icons.add),
             label:Text(tab==3?'Добавить платёж':tab==1?'Бюджет проекта':'Добавить расход'))))
-      ]))));
+      ])))));
   }
 }
 class _Ring extends CustomPainter {

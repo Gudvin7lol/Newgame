@@ -6,6 +6,7 @@ import '../models/work_board.dart';
 import 'geometry_service.dart';
 import 'engineering_service.dart';
 import 'work_surface_service.dart';
+import 'workload_service.dart';
 import 'work_floor_surface_service.dart';
 
 enum WorkQuantityBasis { floorArea, wallArea, ceilingArea, skirting, package }
@@ -308,6 +309,7 @@ class WorkGenerationService {
   /// confirm its quantity before reporting progress.
   static WorkGenerationPlan preview(MeasureProject project, {
     DateTime? begin,
+    String assignee = '',
     bool includeOptional = false,
     bool inspections=false,
     bool serialRooms=false,
@@ -318,6 +320,7 @@ class WorkGenerationService {
     Set<String>? roomIds,
   }) {
     final board = project.workBoard;
+    final capacity=WorkloadService.capacityFor(board,assignee);
     final existing = <String, WorkTask>{
       for (final task in board.tasks)
         if (task.generatedKey != null) task.generatedKey!: task,
@@ -481,10 +484,10 @@ class WorkGenerationService {
               ? started
               : board.calendar.firstDayAfter(latest.finish, lag);
           final hours = math.max(1.0, quantity * op.hoursPerUnit);
-          final days = math.max(1, (hours / 8).ceil());
+          final days = math.max(1, (hours / capacity).ceil());
           final taskFinish = board.calendar.finishForDuration(taskStart, days);
           final task = WorkTask(
-            id: key, generatedKey: key, operationCode: op.code,
+            id: key, generatedKey: key, operationCode: op.code, assignee: assignee.trim(),
             title: op.title, category: op.phase,
             floorId: floor.id, roomId: room.id, roomName: room.name,
             start: taskStart, finish: taskFinish,
@@ -572,7 +575,7 @@ class WorkGenerationService {
           if (!start.isAfter(task.start)) continue;
           task.predecessorId = id;
           task.start = start;
-          task.finish = board.calendar.finishForDuration(start, math.max(1,(task.hours/8-1e-8).ceil()));
+          task.finish = board.calendar.finishForDuration(start, math.max(1,(task.hours/capacity-1e-8).ceil()));
         }
       }
     }
@@ -589,7 +592,7 @@ class WorkGenerationService {
   /// Checks the entire proposed batch before committing anything.
   static String? apply(WorkBoard board, WorkGenerationPlan plan) {
     if (plan.isCurrent?.call(board) == false) {
-      return 'Изменились замеры или график. Выполните предварительный расчёт заново.';
+      return 'План или график изменился. Выполните предварительный расчёт заново.';
     }
     final ids = board.tasks.map((t) => t.id).toSet();
     final keys = board.tasks.map((t) => t.generatedKey).toSet();

@@ -42,7 +42,15 @@ class ZamerModelAsset {
 }
 
 class ZamerModelAssetCatalog {
-  // R3.1 contains one authored mesh per size. All LOD requests use that file.
+  // CI fills these sets from the generated index patches. Development
+  // checkouts keep using the normal GLB without optional assets.
+  static const mediumIds = <String>{};
+  static const lowIds = <String>{};
+  static int indexLevel(String id,int count) {
+    if (count>=40 && lowIds.contains(id)) return 2;
+    if (count>=16 && mediumIds.contains(id)) return 1;
+    return 0;
+  }
   static const productionLodIds = <String>{};
   static final _models = <String,ZamerModelAsset>{
     for (final entry in ZamerProductionCatalog.linked2d3d)

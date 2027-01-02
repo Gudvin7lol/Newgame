@@ -814,7 +814,8 @@ class _WorksScreenState extends State<WorksScreen> {
     final palette = ColorScheme.fromSeed(
       seedColor: _peach, brightness: Brightness.dark, surface: _bg,
     );
-    return Theme(
+    return BackStep(BackLevel.panel,action:_tab==0?null:()=>setState(()=>_tab=0),
+      child:Theme(
       data: base.copyWith(
         colorScheme: palette,
         scaffoldBackgroundColor: _bg,
@@ -867,7 +868,7 @@ class _WorksScreenState extends State<WorksScreen> {
           child: const Icon(Icons.add),
         ),
       ),
-    );
+    ));
   }
 
   Widget _segment(String text, bool active, VoidCallback tap) => InkWell(
@@ -1139,6 +1140,8 @@ class _WorksScreenState extends State<WorksScreen> {
     final waits=<String,int>{'Штукатурка':3,'Гидроизоляция':1,'Грунт перед окраской':0,'Стяжка':28};
     var query = '';
     var selectedRoom = _roomId;
+    var crew = '';
+    final crews = WorkloadService.assignedCrews(board).where((c)=>c.trim().isNotEmpty).toSet();
     WorkGenerationPlan? preview;
     final result = await showModalBottomSheet<bool>(
       context: context,
@@ -1149,7 +1152,7 @@ class _WorksScreenState extends State<WorksScreen> {
         builder: (sheet, redraw) {
           final plan = preview ??= WorkGenerationService.preview(
             widget.project,
-            begin: _selected,
+            begin: _selected, assignee: crew,
             includeOptional: includeOptional,
             serialRooms:serialRooms,inspections:inspections,
             plasterDays:waits['Штукатурка']!,waterproofDays:waits['Гидроизоляция']!,
@@ -1186,6 +1189,16 @@ class _WorksScreenState extends State<WorksScreen> {
                     ])),
                   ])),
                 const Text('По объёмам проекта. Существующие задачи сохранятся.',style:TextStyle(color:_muted,fontSize:12)),
+                if (crews.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    initialValue: crew, isExpanded:true,
+                    decoration:const InputDecoration(labelText:'Исполнитель новых задач'),
+                    items:[for(final name in ['',...crews])
+                      DropdownMenuItem(value:name,child:Text(
+                        '${name.isEmpty?"Без назначения":name} · ${WorkloadService.capacityFor(board,name)} ч/день',
+                        overflow:TextOverflow.ellipsis))],
+                    onChanged:(v)=>redraw((){crew=v??'';preview=null;}),
+                  ),
                 const SizedBox(height:10),
                 DropdownButtonFormField<String?>(
                   initialValue: selectedRoom,

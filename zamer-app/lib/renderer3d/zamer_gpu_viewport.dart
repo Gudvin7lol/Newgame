@@ -15,6 +15,8 @@ import '../services/object_catalog.dart';
 import '../services/runtime_material_pack_v4.dart';
 import '../widgets/floor_3d_painter.dart';
 import 'camera_clip_policy.dart';
+import 'catalog_bytes.dart';
+import 'scene_commit.dart';
 import 'p91_plan.dart';
 import 'orthographic_plan_camera.dart';
 import 'ceiling_visibility_policy.dart';
@@ -327,6 +329,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
       _NativePlanState.transitionFrame(floor,camera);
 
   Scene? _scene;
+  List<Node> _committedNodes = const [];
   final Map<String, Node> _modelTemplates = <String, Node>{};
   final List<_WallVisual> _wallVisuals = <_WallVisual>[];
   final List<_HostedWallVisual> _hostedWallVisuals = <_HostedWallVisual>[];
@@ -466,6 +469,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
     _liveRebuildPending = false;
     _scene?.removeAll();
     _scene = null;
+    _committedNodes = const [];
     _modelTemplates.clear();
     _finishTextures.clear();
     _concreteTexture = null;
@@ -543,6 +547,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
       await Scene.initializeStaticResources();
       if (!mounted) return;
       _scene?.removeAll();
+      _committedNodes = const [];
       _scene = Scene();
       _configureScene();
       await _loadFallbackTextures();
@@ -906,14 +911,12 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
 
     // Capture moves that happened while models were loading.
     transforms?.sync(widget.floor, geometry.bounds);
-    _planTransforms = transforms;
     // Keep the last valid frame visible while GLBs and materials are prepared.
     // Only touch the active Scene after the replacement graph is complete, so
     // editing a plan never produces an empty or half-populated 3D viewport.
-    scene.removeAll();
-    for (final node in nextNodes) {
-      scene.add(node);
-    }
+    commitScene<Node>(_committedNodes,nextNodes,()=>scene.removeAll(),(node)=>scene.add(node));
+    _committedNodes = nextNodes;
+    _planTransforms = transforms;
     _geometry = geometry;
     _renderedFingerprint = sourceFingerprint;
     _wallVisuals
@@ -2311,6 +2314,17 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
       ..shadowStatic = true;
   }
 
+  Future<Node> _loadTemplate(String path,int level) async {
+    if (level != 0) {
+      try {
+        return await Node.fromGlbBytes(await CatalogBytes.load(path,level));
+      } catch (_) {
+        // An optional patch must never take the original mesh down.
+      }
+    }
+    return Node.fromGlbBytes(await CatalogBytes.load(path,0));
+  }
+
   Future<Node> _buildObjectNode(
     ZamerObjectPlacement object,
     ZamerSceneBounds bounds, {
@@ -2339,10 +2353,12 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
           walkMode: widget.walkMode,
           performanceMode: widget.performanceMode,
         );
-        activeModelPaths.add(modelPath);
-        final template = _modelTemplates[modelPath] ??= await Node.fromGlbAsset(
-          modelPath,
-        );
+        // Preserve the full mesh for the plan, Quality and final photos.
+        final level = photoQuality || !widget.performanceMode || widget.planBackdrop
+            ? 0 : ZamerModelAssetCatalog.indexLevel(asset.catalogId, visibleObjectCount);
+        final cacheKey = '$modelPath#$level';
+        activeModelPaths.add(cacheKey);
+        final template = _modelTemplates[cacheKey] ??= await _loadTemplate(modelPath,level);
         final model = template.clone(recursive: true);
         importedModel = true;
 
@@ -2913,6 +2929,7 @@ class ZamerGpuViewportState extends State<ZamerGpuViewport> with WidgetsBindingO
     _retryTimer?.cancel();
     _buildGeneration++;
     _scene?.removeAll();
+    _committedNodes = const [];
     _modelTemplates.clear();
     _planTransforms = null;
     _wallVisuals.clear();
