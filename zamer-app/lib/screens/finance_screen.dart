@@ -246,10 +246,19 @@ class _FinanceState extends State<FinanceScreen> {
           ]));
       }));
     if(ok==null||!mounted)return;
+    for (final key in rates.keys.where((k) => rates[k]! <= 0)) {
+      p.workRates.remove(key);
+    }
+    for (final key in prices.keys.where((k) => prices[k]! <= 0)) {
+      p.unitPrices.remove(key);
+    }
     p.workRates.addEntries(rates.entries.where((e)=>e.value>0));
     p.unitPrices.addEntries(prices.entries.where((e)=>e.value>0));
     book.data['consumption']=norms;
-    book.data['suggestedPrices']={for(final key in suggested)key:prices[key]};
+    book.data['suggestedPrices']={
+      for (final e in savedHints.entries) if (!prices.containsKey(e.key)) e.key:e.value,
+      for(final key in suggested)key:prices[key],
+    };
     if(!ok){await save();return;}
     final calculated = BudgetService.review(p);
     if(calculated.quantityIssues.isEmpty){
@@ -297,7 +306,7 @@ class _FinanceState extends State<FinanceScreen> {
     final hasFixedEstimate=book.limits.isNotEmpty;
     final estimate=BudgetService.review(p);
     final planned=estimate.plannedTotal;
-    final hasSuggestedPrices=(book.data['suggestedPrices'] as Map?)?.isNotEmpty==true;
+    final hasSuggestedPrices=estimate.suggestedPriceCount>0;
     final currentFullyPriced=estimate.completeEstimate&&!hasSuggestedPrices;
     final due=book.upcoming.cast<Map>().toList()..sort((a,b)=>a['date'].toString().compareTo(b['date'].toString()));
     final names=rooms;

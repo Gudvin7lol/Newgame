@@ -72,7 +72,7 @@ class ProjectFinancialReport {
         .where((e) => e.isReversal).map((e) => e.reversesId).toSet();
     return cashEntries.where((e) =>
         e.category == CostCategory.materials &&
-        e.purchaseId == null && !e.isReversal &&
+        !budget.deliveryIds.contains(e.id) && e.purchaseId == null && !e.isReversal &&
         !reversed.contains(e.id)).length;
   }
 
@@ -138,6 +138,8 @@ class ProjectFinancialReport {
     add(['План работ (оценённые позиции)', f(budget.plannedLabor)]);
     add(['План суммарный (оценённые позиции)', f(budget.plannedTotal)]);
     add(['Оплачено материалов', f(budget.actualMaterials)]);
+    add(['Оплачено доставки', f(budget.actualDelivery)]);
+    add(['Ориентировочных цен', '${budget.suggestedPriceCount}']);
     add(['Оплачено работ', f(budget.actualLabor)]);
     add(['Оплачено всего', f(budget.actualTotal)]);
     add(['Принято работ по известным ставкам', f(workValue.acceptedPricedValue)]);
@@ -191,7 +193,7 @@ class ProjectFinancialReport {
         'Работа ID', 'Закупка ID', 'Корректирует запись']);
     for (final e in cashEntries) {
       add([e.id, e.at.toIso8601String(),
-        e.category == CostCategory.materials ? 'Материалы' : 'Работы',
+        budget.deliveryIds.contains(e.id) ? 'Доставка' : e.category == CostCategory.materials ? 'Материалы' : 'Работы',
         e.description, cash(e), e.taskId ?? '', e.purchaseId ?? '',
         e.reversesId ?? '']);
     }

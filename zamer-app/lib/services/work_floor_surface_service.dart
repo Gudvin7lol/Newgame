@@ -158,7 +158,14 @@ class WorkFloorSurfaceService {
       if (task.floorId != floor.id || task.roomId != room.id ||
           task.generatedKey == null || task.operationCode == null ||
           !affectedCodes.contains(task.operationCode)) continue;
-      final newQty = quantityFor(board, floor, face, task.operationCode!);
+      final double newQty;
+      try {
+        newQty = quantityFor(board, floor, face, task.operationCode!);
+      } on ArgumentError {
+        task.needsQuantityReview = true;
+        count++;
+        continue;
+      }
       if (task.done > 0 || task.accepted > 0) {
         // Recorded work is historical evidence: never alter measured,
         // completed or accepted quantities. Flag a meaningful area change.

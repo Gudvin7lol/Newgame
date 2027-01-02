@@ -15,21 +15,27 @@ class BudgetReview {
     required this.plannedPositions,
     required this.currentRoomCosts,
     this.quantityIssues = const [],
+    this.suggestedPriceCount = 0,
+    this.actualDelivery = 0,
+    this.deliveryIds = const {},
   });
 
   final double plannedMaterials, plannedLabor;
   final double actualMaterials, actualLabor;
   final int unpricedMaterials, unpricedLabor, derivedPackagePrices;
   final int plannedPositions;
+  final int suggestedPriceCount;
+  final double actualDelivery;
+  final Set<String> deliveryIds;
   /// Current priced estimate by stable floor/room ID. The empty key holds
   /// project-wide items. This is a calculation, not a stored room budget.
   final Map<String, double> currentRoomCosts;
   final List<String> quantityIssues;
   double get plannedTotal => plannedMaterials + plannedLabor;
-  double get actualTotal => actualMaterials + actualLabor;
+  double get actualTotal => actualMaterials + actualLabor + actualDelivery;
   int get unpricedCount => unpricedMaterials + unpricedLabor;
   bool get completeEstimate => plannedPositions > 0 &&
-      unpricedCount == 0 && derivedPackagePrices == 0 && quantityIssues.isEmpty;
+      suggestedPriceCount == 0 && unpricedCount == 0 && derivedPackagePrices == 0 && quantityIssues.isEmpty;
   double? get remainingIfFullyPriced =>
       completeEstimate ? plannedTotal - actualTotal : null;
 }
@@ -43,10 +49,18 @@ class BudgetService {
     final labor = EstimateService.buildWork(project, roomCosts: roomCosts);
     final materials = EstimateService.buildPurchases(project,
         roomCosts: roomCosts);
+    final hints = project.finance['suggestedPrices'];
+    final tags = project.finance['tags'];
+    final deliveries = <String>{};
+    var delivery = 0.0;
     var spentMaterials = 0.0;
     var spentLabor = 0.0;
     for (final entry in project.costEntries) {
-      if (entry.category == CostCategory.materials) {
+      final tag = tags is Map ? tags[entry.reversesId ?? entry.id] : null;
+      if (tag is Map && tag['kind'] == 2 && entry.category == CostCategory.materials && entry.purchaseId == null) {
+        deliveries.add(entry.id);
+        delivery += entry.signedAmount;
+      } else if (entry.category == CostCategory.materials) {
         spentMaterials += entry.signedAmount;
       } else {
         spentLabor += entry.signedAmount;
@@ -57,6 +71,10 @@ class BudgetService {
       plannedLabor: labor.pricedTotal,
       actualMaterials: spentMaterials,
       actualLabor: spentLabor,
+      actualDelivery: delivery,
+      deliveryIds: Set.unmodifiable(deliveries),
+      suggestedPriceCount: hints is Map ? materials.lines.where(
+        (line) => line.unitPrice > 0 && hints[line.key] == line.unitPrice).length : 0,
       unpricedMaterials: materials.unpricedCount,
       unpricedLabor: labor.unpricedCount,
       derivedPackagePrices: materials.derivedPriceCount,

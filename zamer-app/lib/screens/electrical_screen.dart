@@ -74,6 +74,7 @@ import '../services/plan_visibility_service.dart';
 import '../services/plan_viewport_link.dart';
 import '../renderer3d/zamer_gpu_viewport.dart';
 import '../services/electrical_board_draft_service.dart';
+import '../services/cable_takeoff.dart';
 
 enum ElectricalMode { add, wire, select }
 enum _LightPick { single, rooms, test }
@@ -3458,6 +3459,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             children: [
+              if (board.takeoff?.caption.isNotEmpty == true) Text(board.takeoff!.caption),
               Text('Нагрузки и распределительный щит',
                 style: Theme.of(sheet).textTheme.titleLarge),
               const SizedBox(height: 8),
@@ -3491,7 +3493,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                       '${circuit.load.connectedWatts.toStringAsFixed(0)} Вт'
                       ' · ≈${circuit.load.estimatedAmps.toStringAsFixed(1)} А '
                       '(известные нагрузки)\n'
-                      '${circuit.runCount} трасс · '
+                      '2D: ${circuit.runCount} трасс · '
                       '${circuit.routedCableMeters.toStringAsFixed(1)} м · '
                       '${circuit.cableTypes.isEmpty ? 'кабель не указан' : circuit.cableTypes.join(', ')}\n'
                       '${circuit.protectiveDeviceStatus}'),
@@ -4825,6 +4827,7 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
             key: const ValueKey('electrical-board-workspace'),
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
             children: [
+              if (draft.takeoff?.caption.isNotEmpty == true) Text(draft.takeoff!.caption),
               if (_boardView == ElectricalBoardView.layout)
                 _cashmereBoardLayout(
                   din:din,panel:panel,
@@ -5261,8 +5264,10 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
     final previewControllers = testingDraft
         ? _lightDraft!.controllers.map((c) => c.pointId).toSet()
         : previewGroups.expand((g) => g.controllers).map((r) => r.pointId).toSet();
+    final takeoff = CableTakeoff.of(widget.floor);
     final cableTotals = <String, double>{};
-    for (final r in widget.floor.electricalRuns) {
+    if (takeoff.hasNetwork) cableTotals.addAll(takeoff.meters);
+    if (!takeoff.hasNetwork) for (final r in widget.floor.electricalRuns) {
       cableTotals[r.cable] = (cableTotals[r.cable] ?? 0) + _runLength(r);
     }
     final planFloor = _bend?.preview ?? _generation?.preview ?? _routes?.preview ?? (_boxes == null ? widget.floor :
@@ -5654,8 +5659,9 @@ class _ElectricalScreenState extends State<ElectricalScreen> with SingleTickerPr
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Точек: ${widget.floor.electricalPoints.length} • линий: ${widget.floor.electricalRuns.length}',
+                      'Точек: ${widget.floor.electricalPoints.length} • линий 2D: ${widget.floor.electricalRuns.length}',
                     ),
+                    if (takeoff.caption.isNotEmpty) Text(takeoff.caption),
                     ...cableTotals.entries.map(
                       (e) => Text('${e.key}: ${e.value.toStringAsFixed(1)} м'),
                     ),

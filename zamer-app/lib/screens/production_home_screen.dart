@@ -124,12 +124,40 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
 
   Future<void> _save() => _store.save(_projects);
 
+  int _saveSerial = 0;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _failure;
+
+  Future<void> _saveFromPage() async {
+    final serial = ++_saveSerial;
+    try {
+      await _save();
+      if (!mounted || serial != _saveSerial) return;
+      _failure?.close();
+      _failure = null;
+    } catch (_) {
+      if (!mounted || serial != _saveSerial) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      _failure = messenger.showSnackBar(SnackBar(
+        duration: const Duration(days: 1),
+        content: const Text('Не сохранено. Правки остались в памяти.'),
+        action: SnackBarAction(label: 'Повторить', onPressed: _saveFromPage),
+      ));
+    }
+  }
+
   Future<void> _rememberOpened(MeasureProject project) async {
     _lastOpenedProjectId = project.id;
     if (mounted) setState(() {});
     if (!_rememberLastProject) return;
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_lastOpenedProjectKey, project.id);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!await preferences.setString(_lastOpenedProjectKey, project.id)) {
+        throw StateError('Настройки не записаны');
+      }
+    } catch (_) {
+      if (mounted) _message('Не удалось запомнить последний открытый проект.');
+    }
   }
 
   Iterable<MeasureProject> get _availableProjects => _projects.where((p) =>
@@ -347,18 +375,28 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
           ? ProjectBackupService.decodePortable(bytes)
           : null;
       final decoded = portable?.project ?? ProjectBackupService.decode(bytes);
-      final copy = portable == null
-          ? ProjectBackupService.importAsCopy(decoded, _id('p'))
-          : await portable.importAsCopy(
-              _id('p'),
-              await getApplicationDocumentsDirectory(),
-            );
+      final newId = _id('p');
+      final documents = portable == null ? null : await getApplicationDocumentsDirectory();
+      final folder = documents == null ? null : Directory('${documents.path}/zamer_photos/$newId');
+      if (folder != null && await folder.exists()) throw StateError('Повторите импорт');
+      late final MeasureProject copy;
+      try {
+        copy = portable == null
+            ? ProjectBackupService.importAsCopy(decoded, newId)
+            : await portable.importAsCopy(newId, documents!);
+        if (!mounted) throw StateError('Импорт прерван');
+        await _store.save([copy, ..._projects]);
+      } catch (_) {
+        if (folder != null && await folder.exists()) {
+          await folder.delete(recursive: true);
+        }
+        rethrow;
+      }
       if (!mounted) return;
       setState(() {
         _projects.insert(0, copy);
         _unreadable = false;
       });
-      await _save();
       await _rememberOpened(copy);
       _message('Проект восстановлен.');
     } catch (error) {
@@ -426,6 +464,12 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
     setState(() => _projects.remove(project));
     try {
       await _save();
+    } catch (error) {
+      if (mounted) setState(() => _projects.insert(index, project));
+      _error(error);
+      return;
+    }
+    try {
       final prefs = await SharedPreferences.getInstance();
       await WorkspaceResume.clear(prefs, projectId: project.id);
       if (_lastOpenedProjectId == project.id) {
@@ -433,8 +477,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
         await prefs.remove(_lastOpenedProjectKey);
       }
     } catch (error) {
-      if (mounted) setState(() => _projects.insert(index, project));
-      _error(error);
+      if (mounted) _message('Проект удалён. Не удалось очистить настройки открытия.');
     }
   }
 
@@ -724,7 +767,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                         onOpen: () => _openProject(current),
                         onMore: () => _projectMenu(current),
                         onSettings: _settings,
-                        onCalendar: () => _openHomePage(WorksScreen(project: current, onChanged: _save)),
+                        onCalendar: () => _openHomePage(WorksScreen(project: current, onChanged: _saveFromPage)),
                         on3D: () => _openWorkspace(1),
                       ),
                     if (current != null) ...[
@@ -753,7 +796,7 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                       Row(children: [
                         Expanded(child: _CashmereHomeTile(artwork: _HomeArtwork.wallet, title: 'Финансы', subtitle: financeCaption(current),
                         icon: Icons.account_balance_wallet_outlined,
-                        onTap: () => _openHomePage(FinanceScreen(project: current, onChanged: _save)))),
+                        onTap: () => _openHomePage(FinanceScreen(project: current, onChanged: _saveFromPage)))),
                         const SizedBox(width: 8),
                         Expanded(child: _CashmereHomeTile(title: 'Инженерия', subtitle: 'Сети',
                           artwork: _HomeArtwork.network, icon: Icons.plumbing_rounded,
@@ -765,13 +808,13 @@ class _ProductionHomeScreenState extends State<ProductionHomeScreen> {
                     if (current != null) ...[
                       const SizedBox(height: 12),
                       _CashmereCalendar(project: current, onTap: () => _openHomePage(
-                        WorksScreen(project: current, onChanged: _save))),
+                        WorksScreen(project: current, onChanged: _saveFromPage))),
                       const SizedBox(height: 16),
                       _RenovationOverview(
                         project: current,
-                        onProgress: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 0)),
+                        onProgress: () => _openHomePage(WorksScreen(project: current, onChanged: _saveFromPage, initialControl: 0)),
                         onDocuments: () => _sharePdf(current),
-                        onQuality: () => _openHomePage(WorksScreen(project: current, onChanged: _save, initialControl: 2)),
+                        onQuality: () => _openHomePage(WorksScreen(project: current, onChanged: _saveFromPage, initialControl: 2)),
                       ),
                     ],
                     const SizedBox(height: 24),

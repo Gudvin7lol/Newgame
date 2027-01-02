@@ -1,5 +1,6 @@
 import '../models/models.dart';
 import 'engineering_service.dart';
+import 'cable_takeoff.dart';
 import 'geometry_service.dart';
 import 'material_service.dart';
 import 'work_floor_surface_service.dart';
@@ -72,6 +73,8 @@ class EstimateService {
   static List<String> quantityIssues(MeasureProject project, {FloorPlan? onlyFloor}) {
     final issues = <String>[];
     for (final floor in onlyFloor == null ? project.floors : [onlyFloor]) {
+      final cables = CableTakeoff.of(floor);
+      if (cables.review) issues.add('${floor.name} · ${cables.caption}');
       for (final face in GeometryService.roomFaces(floor)) {
         final room = floor.roomMetaByKey(face.key);
         if (room == null) continue;
@@ -311,6 +314,9 @@ class EstimateService {
       lines.add(MaterialEstimate(
           name: 'Направляющий профиль перегородок', unit: 'м',
           quantity: partitions.trackM));
+      for (final cable in CableTakeoff.of(floor).meters.entries) {
+        lines.add(MaterialEstimate(name: 'Кабель: ${cable.key}', unit: 'м', quantity: cable.value));
+      }
       for (final entry in EngineeringService.routeLengths(floor).entries) {
         lines.add(MaterialEstimate(
             name: 'Труба: ${entry.key.label}', unit: 'м',

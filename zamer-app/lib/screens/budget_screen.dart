@@ -276,7 +276,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Материалы: ${review.actualMaterials.toStringAsFixed(0)} ₽'
-                  ' · Работы: ${review.actualLabor.toStringAsFixed(0)} ₽',
+                  ' · Работы: ${review.actualLabor.toStringAsFixed(0)} ₽ · Доставка: ${review.actualDelivery.toStringAsFixed(0)} ₽',
                   style: ZamerTypography.caption,
                 ),
                 const Divider(height: 24),
@@ -298,7 +298,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 else
                   Text(
                     'План неполный: без цен ${review.unpricedCount}, '
-                    'расчётных цен упаковок ${review.derivedPackagePrices}. '
+                    'ориентиров ${review.suggestedPriceCount}, расчётных цен упаковок ${review.derivedPackagePrices}. '
                     'Остаток бюджета пока не определён.',
                     style: const TextStyle(
                       color: ZamerColors.warning,
@@ -413,7 +413,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      entry.category == CostCategory.materials
+                      review.deliveryIds.contains(entry.id) ? Icons.local_shipping_outlined : entry.category == CostCategory.materials
                           ? Icons.inventory_2_outlined
                           : Icons.handyman_outlined,
                       color: entry.isReversal

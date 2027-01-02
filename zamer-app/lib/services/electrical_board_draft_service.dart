@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import 'electrical_load_service.dart';
+import 'cable_takeoff.dart';
 
 /// A preliminary **layout inventory**, not an electrical installation design.
 ///
@@ -47,6 +48,7 @@ class ElectricalBoardDraft {
   const ElectricalBoardDraft({
     required this.circuits,
     required this.sections,
+    this.takeoff,
     required this.voltageV,
     required this.powerFactor,
     required this.knownConnectedWatts,
@@ -57,6 +59,7 @@ class ElectricalBoardDraft {
 
   final List<ElectricalBoardCircuitDraft> circuits;
   final List<ElectricalBoardSection> sections;
+  final CableTakeoff? takeoff;
   final double voltageV;
   final double powerFactor;
   final double knownConnectedWatts;
@@ -141,6 +144,7 @@ class ElectricalBoardDraftService {
           role: 'Размер уточнить после расчёта'),
     ];
     return ElectricalBoardDraft(
+      takeoff: CableTakeoff.of(floor),
       circuits: List.unmodifiable(circuits),
       sections: List.unmodifiable(sections),
       voltageV: voltageV,

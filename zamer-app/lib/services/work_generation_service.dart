@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:convert';
 
 import '../models/models.dart';
 import '../models/work_board.dart';
@@ -292,7 +293,8 @@ class WorkOperationCatalog {
 
 class WorkGenerationPlan {
   const WorkGenerationPlan(this.tasks, this.skippedExisting,
-      this.skippedRooms, this.roomsProcessed);
+      this.skippedRooms, this.roomsProcessed, [this.isCurrent]);
+  final bool Function(WorkBoard)? isCurrent;
   final List<WorkTask> tasks;
   final int skippedExisting, skippedRooms, roomsProcessed;
   int get reviewCount => tasks.where((t) => t.needsQuantityReview).length;
@@ -574,13 +576,21 @@ class WorkGenerationService {
         }
       }
     }
+    String snapshot() => jsonEncode([
+      for (final f in project.floors) f.toJson(), board.toJson(),
+    ]);
+    final source = snapshot();
     return WorkGenerationPlan(
       List.unmodifiable(drafts.map((t) => WorkTask.fromJson(t.toJson()
-        ..remove('baselineStart')..remove('baselineFinish')))), duplicates, roomsSkipped, roomsProcessed);
+        ..remove('baselineStart')..remove('baselineFinish')))), duplicates, roomsSkipped, roomsProcessed,
+      (target) => identical(target, board) && source == snapshot());
   }
 
   /// Checks the entire proposed batch before committing anything.
   static String? apply(WorkBoard board, WorkGenerationPlan plan) {
+    if (plan.isCurrent?.call(board) == false) {
+      return 'Изменились замеры или график. Выполните предварительный расчёт заново.';
+    }
     final ids = board.tasks.map((t) => t.id).toSet();
     final keys = board.tasks.map((t) => t.generatedKey).toSet();
     final incomingIds = <String>{};

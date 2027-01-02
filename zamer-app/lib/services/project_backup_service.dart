@@ -16,6 +16,7 @@ class PortableProjectBackup {
     final directory = Directory('${documents.path}/zamer_photos/$newId');
     await directory.create(recursive: true);
     var serial = 0;
+    final restored = <String, String>{};
 
     // Revision snapshots can also contain room photo references.
     // Restore their files too, not just the newest live floor.
@@ -28,13 +29,18 @@ class PortableProjectBackup {
         for (var i = 0; i < paths.length; i++) {
           final name = paths[i];
 
+          final existing = restored[name];
+          if (existing != null) {
+            paths[i] = existing;
+            continue;
+          }
           final data = photos[name];
           if (data == null)
             throw const FormatException('Фото отсутствует в копии');
           final ext = name.endsWith('.m4a')?'m4a':name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
           final file = File('${directory.path}/photo-${serial++}.$ext');
           await file.writeAsBytes(data, flush: true);
-          paths[i] = file.path;
+          paths[i] = restored[name] = file.path;
         }
       }
     }
@@ -156,17 +162,16 @@ class ProjectBackupService {
         }
       }
     }
-    archive.add(
-      ArchiveFile.string(
-        'project.json',
-        jsonEncode({
+    final manifest = utf8.encode(jsonEncode({
           'format': format,
           'version': portableVersion,
           'exportedAt': DateTime.now().toUtc().toIso8601String(),
           'project': data,
-        }),
-      ),
-    );
+        }));
+    if (manifest.length > maxBytes) {
+      throw const FormatException('Данные проекта превышают 20 МБ. Удалите лишние версии.');
+    }
+    archive.add(ArchiveFile.bytes('project.json', manifest));
     final bytes = ZipEncoder().encodeBytes(archive);
     if (bytes.length > maxPortableBytes) {
       throw const FormatException('Размер копии превышает 100 МБ');
