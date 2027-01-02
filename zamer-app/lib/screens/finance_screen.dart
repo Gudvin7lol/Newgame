@@ -322,7 +322,7 @@ class _FinanceState extends State<FinanceScreen> {
       await Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>BudgetScreen(project:p,onChanged:widget.onChanged)));
       if(mounted)setState((){});
     }
-    return BackStep(BackLevel.panel,action:filter>=0?()=>go(2):tab!=0?()=>go(0):null,
+    return BackStep(BackLevel.panel,action:filter>=0?()=>go(2):null,
       child:Scaffold(appBar:AppBar(title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Финансы'),Text(p.name,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)]),
       actions:[IconButton(onPressed:details,tooltip:'Подробный расчёт',icon:const Icon(Icons.more_horiz))]),

@@ -814,8 +814,7 @@ class _WorksScreenState extends State<WorksScreen> {
     final palette = ColorScheme.fromSeed(
       seedColor: _peach, brightness: Brightness.dark, surface: _bg,
     );
-    return BackStep(BackLevel.panel,action:_tab==0?null:()=>setState(()=>_tab=0),
-      child:Theme(
+    return Theme(
       data: base.copyWith(
         colorScheme: palette,
         scaffoldBackgroundColor: _bg,
@@ -868,7 +867,7 @@ class _WorksScreenState extends State<WorksScreen> {
           child: const Icon(Icons.add),
         ),
       ),
-    ));
+    );
   }
 
   Widget _segment(String text, bool active, VoidCallback tap) => InkWell(
